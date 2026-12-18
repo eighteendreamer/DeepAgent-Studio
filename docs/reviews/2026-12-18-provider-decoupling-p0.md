@@ -2,6 +2,42 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P3 变更记录
+
+以下为本地设计。沿用原有 URL、密钥、模型名和协议配置，无需填写新的计量参数或迁移数据库。以下数字用于发送前的预算管理，实际用量以服务返回为准。
+
+### 模板和图片
+
+[注册表](../../crates/deepagent-app-core/src/harness_model_resolver.rs) 先取当前模型列表的显式声明，缺少模板时再检查 P2 确定的目录归属和精确别名。注册表不按域名分支。地址或协议变化、刷新后模型或字段消失，都会撤回旧声明并重新解析。单独使用 Rust 模型库时，旧的 `ModelConfig::deepseek` 和 `deepseek_chat` 构造器仍附带绑定初始地址的预设，改地址后原预设失效。
+
+以下示例为可选的模型列表扩展。字段只用于本地计量，不进入推理请求。
+
+```json
+{"data":[{"id":"example-model","deepagent_metering":{"template":"deepseek_v41","image_tokens":1536}}]}
+```
+
+- [模板解析](../../crates/deepagent-models/src/tokenizer.rs) 支持 `deepseek_v4`、`deepseek_v41`。未知模板显式回退到估算，不再试用目录模板。Responses 和 Chat Completions 使用对应协议序列化后的离线估算，保留模板版本和摘要。Messages 暂无匹配的模板，且锁定的 Messages SDK 列表类型未暴露自定义扩展，无法从该列表读取上述两个字段。
+- [上下文计量](../../crates/deepagent-context/src/meter.rs) 对无匹配模板的预算请求和原生压缩采用同一混合文本估算。未启用预算的诊断路径采用 UTF-8 字节估算。离线编码失败时标记失败来源并回退到字节估算。仅有模型名的 `ModelTokenCounter::for_model` 也使用字节估算，需要按连接计量时使用 `for_client`。
+- 协议允许且能解析的图片按出现次数预留 Token。`image_tokens` 必须是正的 32 位无符号整数，缺省每次预留 1,024。图片块分别标明 `image_token_estimate:declared` 或 `image_token_estimate:local_default`。图片数量校验、文件和请求体大小防护仍独立生效。
+- [请求计量缓存](../../crates/deepagent-runtime/src/model_agent.rs) 和服务端用量校准区分连接 ID、地址、协议、模型和计量规则。切换连接时不沿用旧校准。图片可用性变化会重算本地预留；同一连接的用量增量仍可校准。重开会话保留历史，重新计量。
+
+### 工作窗口与兼容性
+
+[主会话](../../crates/deepagent-app-core/src/run_assembler.rs)、[子会话](../../crates/deepagent-app-core/src/subagent_runner.rs) 和启用上下文管理的运行时共用[请求预算](../../crates/deepagent-context/src/policy.rs)。工作窗口不超过总容量。输出先受请求值或默认值和模型上限约束，再取 256,000 和工作窗口一半中的较小上限。剩余容量用于输入。装配阶段的工具预留最多占输入预算一半，实际工具定义计入请求后不再重复预留。例如工作窗口为 8,192、申请输出 32,000 且模型上限充足时，实际最多发送 4,096 的输出上限，输入预算为 4,096。
+
+旧序列化记录缺少计量声明时采用默认值。直接构造 Rust 结构体的调用方需要补齐新增字段，涉及 `ModelInfo.deepagent_metering`、`ModelCapability.metering`、`ModelConfig.metering_preset` 和 `SurfaceTokenBreakdown.image_source`。本轮没有修改 SDK 源码。P0 中仅凭别名选择模板的旧用例已替换为双地址、显式预设和未知模板对照。
+
+以下命令使用合成输入、本地 SDK 夹具及临时数据库，覆盖模板、图片、预算、原生压缩和冷启动恢复。
+
+```powershell
+cargo test --offline -p deepagent-models --test provider_decoupling_p0
+cargo test --offline -p deepagent-context
+cargo test --offline -p deepagent-runtime --lib -- p3_ h297_ request_measurement
+cargo test --offline -p deepagent-runtime --test tokenizer_pressure_audit
+cargo test --offline -p deepagent-app-core --lib -- p3_ h297_
+cargo test --offline -p deepagent-app-core --test harness_model_service --test kernel_v2_e2e -- p3_ h297_
+```
+
 ## P2 变更记录
 
 以下为本地设计。保留现有连接、协议选择和密钥管理。无需重新添加模型。下方 P0 表格是改动前的记录。

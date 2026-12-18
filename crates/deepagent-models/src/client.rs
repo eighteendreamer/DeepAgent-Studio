@@ -17,6 +17,7 @@ use crate::chat::{ReasoningEffort, Response, ResponseRequest};
 use crate::chat_completions::ChatCompletionAccumulator;
 use crate::chat_completions::ChatCompletionRequest;
 use crate::responses::ResponseInputItem;
+use crate::tokenizer::{MeteringPreset, PromptMeasurement, TokenMetering};
 
 use crate::transport::HttpTransport;
 #[cfg(test)]
@@ -88,6 +89,8 @@ pub struct ModelConfig {
     /// Immutable provider catalog capabilities, shared by main and child runs.
     /// Host-only metadata; never serialized into a provider request.
     pub capabilities: Vec<crate::ModelCapability>,
+    /// Legacy standalone preset. Registry connections leave this unset.
+    pub metering_preset: Option<MeteringPreset>,
     /// Host selection provenance, never serialized into provider requests.
     /// When true, a published model default wins over the compatibility default.
     pub prefer_model_reasoning_default: bool,
@@ -109,11 +112,16 @@ pub struct ResponseDefaults {
 impl ModelConfig {
     /// DeepSeek defaults (base URL is hard-coded); supply your API key.
     pub fn deepseek(api_key: impl Into<String>) -> Self {
+        let base_url = crate::discovery::DEEPSEEK_BASE_URL.to_string();
         Self {
-            base_url: crate::discovery::DEEPSEEK_BASE_URL.to_string(),
+            base_url: base_url.clone(),
             api_key: api_key.into(),
             defaults: ResponseDefaults::default(),
             wire_mode: WireMode::Responses,
+            metering_preset: Some(MeteringPreset {
+                base_url,
+                vendor: "deepseek".into(),
+            }),
             capabilities: Vec::new(),
             prefer_model_reasoning_default: false,
         }
@@ -121,14 +129,7 @@ impl ModelConfig {
 
     /// DeepSeek Chat Completions configuration for the Harness provider route.
     pub fn deepseek_chat(api_key: impl Into<String>) -> Self {
-        Self {
-            base_url: crate::discovery::DEEPSEEK_BASE_URL.to_string(),
-            api_key: api_key.into(),
-            defaults: ResponseDefaults::default(),
-            wire_mode: WireMode::ChatCompletions,
-            capabilities: Vec::new(),
-            prefer_model_reasoning_default: false,
-        }
+        Self::deepseek(api_key).with_wire_mode(WireMode::ChatCompletions)
     }
 
     pub fn with_model_reasoning_defaults(mut self, enabled: bool) -> Self {
@@ -455,7 +456,32 @@ impl ModelClient {
     /// uncertain byte estimate instead. No credentials or image bytes are read.
     /// Use `count_response_prompt_async` on a Tokio worker.
     pub fn count_response_prompt(&self, request: &ResponseRequest) -> Result<Option<usize>> {
-        let Some(tokenizer) = crate::tokenizer::DeepSeekTokenizer::for_model(&request.model) else {
+        Ok(self.measure_prompt(request)?.map(|count| count.tokens))
+    }
+
+    /// Resolve the selected model and protocol before touching a template.
+    pub fn token_metering(&self, model: &str) -> TokenMetering {
+        let mut metering = self
+            .config
+            .capabilities
+            .iter()
+            .find(|cap| cap.model_id == model)
+            .map(|cap| cap.metering)
+            .unwrap_or_default();
+        metering.template = match self.config.wire_mode {
+            WireMode::Messages => None,
+            WireMode::Responses | WireMode::ChatCompletions => metering.template.or_else(|| {
+                self.config
+                    .metering_preset
+                    .as_ref()?
+                    .template(&self.config.base_url, model)
+            }),
+        };
+        metering
+    }
+
+    pub fn measure_prompt(&self, request: &ResponseRequest) -> Result<Option<PromptMeasurement>> {
+        let Some(tokenizer) = self.token_metering(&request.model).encoder() else {
             return Ok(None);
         };
         if request.tools.iter().any(|tool| tool.kind == "web_search")
@@ -480,7 +506,27 @@ impl ModelClient {
         let count = self.cached_prompt_count(key, || {
             tokenizer.count_wire(serde_json::from_str(&body)?, self.config.wire_mode)
         })?;
-        Ok(Some(count))
+        Ok(Some(PromptMeasurement {
+            tokens: count,
+            source: tokenizer.source(),
+        }))
+    }
+
+    /// Process-local calibration identity. No credential or prompt is hashed.
+    pub fn metering_fingerprint(&self, model: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        self.origin
+            .as_ref()
+            .map(|origin| &origin.provider_id)
+            .hash(&mut hash);
+        self.config.base_url.trim_end_matches('/').hash(&mut hash);
+        crate::protocol::codec_for(self.config.wire_mode)
+            .name()
+            .hash(&mut hash);
+        model.hash(&mut hash);
+        self.token_metering(model).hash(&mut hash);
+        hash.finish()
     }
 
     /// Price the request without running the encoder on the async executor.
@@ -488,9 +534,22 @@ impl ModelClient {
         self: &Arc<Self>,
         request: &ResponseRequest,
     ) -> Result<Option<usize>> {
+        Ok(self
+            .measure_prompt_async(request)
+            .await?
+            .map(|count| count.tokens))
+    }
+
+    pub async fn measure_prompt_async(
+        self: &Arc<Self>,
+        request: &ResponseRequest,
+    ) -> Result<Option<PromptMeasurement>> {
+        if self.token_metering(&request.model).encoder().is_none() {
+            return Ok(None);
+        }
         let client = Arc::clone(self);
         let request = request.clone();
-        tokio::task::spawn_blocking(move || client.count_response_prompt(&request))
+        tokio::task::spawn_blocking(move || client.measure_prompt(&request))
             .await
             .map_err(|error| CoreError::other(format!("prompt pricing task failed: {error}")))?
     }
@@ -671,14 +730,9 @@ impl ModelClient {
         })
     }
 
-    /// Conservative native-image request price for the DeepSeek route.
-    /// The local Harness image-tokens implementation documents a 1,024-token
-    /// provider cap per image. Actual provider usage calibrates the full request.
-    /// References that cannot be resolved or are routed as text have no visual cost.
-    pub fn image_token_reserve(&self, _model: &str) -> usize {
-        // This client owns the DeepSeek route. Other provider adapters must
-        // supply their own image pricing rather than reusing this estimate.
-        1024
+    /// Callers charge each resolvable image occurrence once.
+    pub fn image_token_reserve(&self, model: &str) -> usize {
+        self.token_metering(model).image_reserve()
     }
 
     fn apply_defaults(&self, request: &mut ResponseRequest) {
@@ -1769,6 +1823,7 @@ mod tests {
     #[test]
     fn request_budget_capability_prefers_provider_catalog_metadata() {
         let catalog = vec![crate::discovery::ModelInfo {
+            deepagent_metering: Default::default(),
             tool_protocol: None,
             input_modalities: None,
             effort: None,

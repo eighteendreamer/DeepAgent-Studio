@@ -86,12 +86,14 @@ impl HttpTransport for RecordingModel {
 
 async fn observe(sample: &Value, model: &str) -> (usize, usize) {
     let capability = ModelCapability {
+        metering: Default::default(),
         input_modalities: None,
         effort: None,
         thinking: None,
         model_id: model.into(),
         context_window: 70_000,
-        effective_context_window: None,
+        // A 56k Unicode sample fits the full window but exceeds this working budget.
+        effective_context_window: Some(62_000),
         max_output_tokens: 8192,
         supports_tools: true,
         supports_thinking: true,
@@ -102,11 +104,8 @@ async fn observe(sample: &Value, model: &str) -> (usize, usize) {
         fallback_reason: None,
     };
     let policy = ContextPolicy::for_capability(&capability, ReasoningEffort::None);
-    let threshold = deepagent_context::policy::RequestContextBudget::new(
-        capability.context_window,
-        capability.max_output_tokens,
-    )
-    .input_tokens;
+    let threshold = 62_000 - 8192;
+    assert_eq!(policy.effective_context_window(), threshold);
     let mut config = ModelConfig::deepseek("offline-audit-placeholder");
     config.capabilities = vec![capability];
     config.defaults.max_output_tokens = Some(8192);

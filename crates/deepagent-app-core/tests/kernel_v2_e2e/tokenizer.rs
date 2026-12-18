@@ -6,28 +6,40 @@ use deepagent_runtime::RuntimeEvent;
 use serde_json::{json, Value};
 
 struct Recorder {
-    requests: Mutex<Vec<Value>>,
-    note_calls: AtomicUsize,
+    requests: Arc<Mutex<Vec<Value>>>,
+    note_calls: Arc<AtomicUsize>,
 }
 
 #[async_trait]
 impl HttpTransport for Recorder {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: Value = serde_json::from_str(&request.body)?;
-        // Real usage=60k opens the existing post-run note gate. Route that
-        // auxiliary call by its established note identity, not queue position;
-        // it is not another main prompt or a token-counter request.
-        if request.body.contains("session-memory.md") {
-            self.note_calls.fetch_add(1, Ordering::SeqCst);
-            return emit_responses_events(sink, &response_text("No note edit in this fixture."));
-        }
-        self.requests.lock().unwrap().push(body);
-        let mut events = response_text("H297 持久化答案");
-        let mut terminal: Value = serde_json::from_str(events.last().unwrap())?;
-        terminal["response"]["usage"] =
-            json!({"input_tokens":60000,"output_tokens":10,"total_tokens":60010});
-        *events.last_mut().unwrap() = terminal.to_string();
-        emit_responses_events(sink, &events)
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let notes = self.note_calls.clone();
+        sdk_fixture::routed(
+            move |request| {
+                let body = sdk_fixture::body(request);
+                assert!(body.get("deepagent_metering").is_none());
+                assert!(body.get("metering").is_none());
+                if body.to_string().contains("session-memory.md") {
+                    notes.fetch_add(1, Ordering::SeqCst);
+                    return sequence_fixture::numbered(response_text(
+                        "No note edit in this fixture.",
+                    ));
+                }
+                requests.lock().unwrap().push(body);
+                sequence_fixture::numbered(super::responses_fixture::completed(
+                    "h297-response",
+                    "deepseek-flash",
+                    super::responses_fixture::text("h297-text", "H297 持久化答案"),
+                    json!({"input_tokens":60000,"output_tokens":10,"total_tokens":60010}),
+                ))
+            },
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("tokenizer audit must exercise the SDK HTTP boundary")
     }
 }
 
@@ -45,7 +57,7 @@ async fn h297_kernel_cold_reopen_keeps_history_but_not_a_stale_usage_anchor() {
         let settings = Arc::new(SettingsService::new(
             db.clone(),
             Arc::new(MockTransport::with_get_json(
-                json!({"data":[{"id":"deepseek-flash"}]}).to_string(),
+                json!({"data":[{"id":"deepseek-flash","deepagent_metering":{"template":"deepseek_v41"}}]}).to_string(),
             )),
             secrets.clone(),
         ));
@@ -61,8 +73,8 @@ async fn h297_kernel_cold_reopen_keeps_history_but_not_a_stale_usage_anchor() {
         .unwrap();
         let snapshots = Arc::new(Mutex::new(Vec::new()));
         let model = Arc::new(Recorder {
-            requests: Mutex::new(Vec::new()),
-            note_calls: AtomicUsize::new(0),
+            requests: Arc::default(),
+            note_calls: Arc::default(),
         });
         let chat = ChatService::new(db.clone(), settings, model.clone(), &workspace);
         let captured = snapshots.clone();

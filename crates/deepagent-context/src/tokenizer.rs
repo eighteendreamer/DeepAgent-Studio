@@ -109,32 +109,39 @@ impl TokenCounter for ByteTokenCounter {
 /// Plain-text counter at the existing TokenCounter seam. Full requests must
 /// additionally use the model client's official template/serializer boundary.
 #[derive(Debug, Clone, Copy)]
-pub struct ModelTokenCounter(Option<deepagent_models::tokenizer::DeepSeekTokenizer>);
+pub struct ModelTokenCounter(deepagent_models::tokenizer::TokenMetering);
 
 impl ModelTokenCounter {
-    pub fn for_model(model: &str) -> Self {
-        Self(deepagent_models::tokenizer::DeepSeekTokenizer::for_model(
-            model,
-        ))
+    /// A name without a route cannot establish a tokenizer version.
+    pub fn for_model(_model: &str) -> Self {
+        Self(Default::default())
+    }
+
+    pub fn for_client(client: &deepagent_models::ModelClient, model: &str) -> Self {
+        Self(client.token_metering(model))
     }
 }
 
 impl TokenCounter for ModelTokenCounter {
     fn count(&self, text: &str) -> usize {
-        match self.0.map(|tokenizer| tokenizer.count_text(text)) {
-            Some(Ok(count)) => count,
-            Some(Err(_)) => {
+        match self.0.count_text(text) {
+            Ok(Some(count)) => count,
+            Err(_) => {
                 tracing::warn!("offline text encoding failed; using UTF-8 byte estimate");
                 ByteTokenCounter.count(text)
             }
-            None => ByteTokenCounter.count(text),
+            Ok(None) => ByteTokenCounter.count(text),
         }
     }
 
     fn source(&self) -> &'static str {
         // Even a matched text counter is not a full prompt measurement. Its
         // infallible trait may use byte fallback on an encoder failure.
-        "model_text_estimate:byte_fallback_possible"
+        if !self.0.has_encoder() {
+            ByteTokenCounter.source()
+        } else {
+            "model_text_estimate:byte_fallback_possible"
+        }
     }
 }
 

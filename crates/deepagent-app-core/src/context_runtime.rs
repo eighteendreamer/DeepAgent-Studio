@@ -719,16 +719,27 @@ impl HookedReactiveContextCompactor {
             instructions.map(str::to_owned),
             items.to_vec(),
         );
-        deepagent_context::measure_response_request(&self.client, &request, |attachment| {
-            if deepagent_runtime::AttachmentDataResolver::is_resolvable(
-                &crate::attachment_service::FileAttachmentResolver,
-                attachment,
-            ) {
-                self.client.image_token_reserve(&self.model)
-            } else {
-                0
-            }
-        })
+        let valid_images = self
+            .client
+            .validate_response_image_contract(&request)
+            .is_ok();
+        let reserve = self.client.image_token_reserve(&self.model);
+        deepagent_context::meter::measure_budgeted_response_request(
+            &self.client,
+            &request,
+            |attachment| {
+                if valid_images
+                    && deepagent_runtime::AttachmentDataResolver::is_resolvable(
+                        &crate::attachment_service::FileAttachmentResolver,
+                        attachment,
+                    )
+                {
+                    reserve
+                } else {
+                    0
+                }
+            },
+        )
         .total() as u64
     }
 
@@ -2292,6 +2303,31 @@ mod p5_acceptance_tests;
 mod tests {
     use super::*;
     use deepagent_context::TokenCounter;
+
+    #[test]
+    fn p3_native_compaction_and_dispatch_share_the_unmatched_template_estimate() {
+        let client = crate::session_memory::testing::unreachable_client();
+        let compactor = HookedReactiveContextCompactor::new(
+            client.clone(),
+            "opaque".into(),
+            Arc::new(HookRegistry::new()),
+            SessionId::new(),
+            Arc::new(Database::open_in_memory().unwrap()),
+        );
+        let request = deepagent_models::ResponseRequest::with_instructions_and_user_input(
+            "opaque",
+            "stable rules",
+            "保留历史 mixed history ".repeat(120),
+        );
+        let bytes = deepagent_context::measure_response_request(&client, &request, |_| 0);
+        let budgeted =
+            deepagent_context::meter::measure_budgeted_response_request(&client, &request, |_| 0);
+        assert_ne!(bytes.total(), budgeted.total());
+        assert_eq!(
+            compactor.measure_native_items(request.instructions.as_deref(), &request.input),
+            budgeted.total() as u64
+        );
+    }
 
     #[test]
     fn turn_anchor_is_wrapped_appended_and_never_touches_blank_anchors() {

@@ -37,6 +37,7 @@ fn config(mode: WireMode, window: usize, limit: usize, configured: Option<u32>) 
     let mut config = ModelConfig::deepseek("synthetic").with_wire_mode(mode);
     config.defaults.max_output_tokens = configured;
     config.capabilities = vec![crate::ModelCapability {
+        metering: Default::default(),
         model_id: "active".into(),
         effort: None,
         thinking: None,

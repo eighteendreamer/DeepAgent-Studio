@@ -960,9 +960,7 @@ impl HarnessModelService {
             .default_effort
             .map(deepagent_models::ReasoningEffort::from)
             .map(|effort| effort.label().to_owned());
-        let effective_context_window = capability
-            .effective_context_window
-            .unwrap_or(capability.context_window);
+        let effective_context_window = capability.working_window();
         Ok(ActiveModelView {
             reasoning_effort: None,
             default_reasoning_effort,

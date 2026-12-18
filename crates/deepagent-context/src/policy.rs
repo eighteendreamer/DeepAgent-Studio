@@ -19,6 +19,19 @@ pub struct RequestContextBudget {
 }
 
 impl RequestContextBudget {
+    /// Runtime dispatch, retries and initial assembly share the same ceiling.
+    pub fn for_client(
+        client: &deepagent_models::ModelClient,
+        model: &str,
+        requested: Option<u32>,
+    ) -> Self {
+        let capability = client.capability(model);
+        let output = client
+            .effective_output_tokens(model, requested)
+            .map_or(capability.max_output_tokens, |value| value as usize);
+        Self::new(capability.working_window(), output)
+    }
+
     pub fn new(window: usize, output: usize) -> Self {
         let output_tokens = output.min(256_000).min(window / 2);
         Self {
@@ -94,6 +107,20 @@ pub struct ContextPolicy {
 }
 
 impl ContextPolicy {
+    /// Assembly reserves space for tool schemas until the actual tools are measured.
+    pub fn for_client(
+        client: &deepagent_models::ModelClient,
+        model: &str,
+        effort: ReasoningEffort,
+    ) -> Self {
+        let budget = RequestContextBudget::for_client(client, model, None);
+        Self::for_capability_with_output(
+            &client.capability(model),
+            effort,
+            Some(budget.output_tokens),
+        )
+    }
+
     /// Build policy from official/model capability and the active thinking
     /// depth. Thresholds are ratios of the real model budget, not fixed magic
     /// numbers scattered through the app.
@@ -108,13 +135,16 @@ impl ContextPolicy {
         reasoning_effort: ReasoningEffort,
         requested_output_tokens: Option<usize>,
     ) -> Self {
-        let management_window = capability
-            .effective_context_window
-            .unwrap_or(capability.context_window);
+        let management_window = capability.working_window();
         let _ = reasoning_effort; // Reasoning effort does not change the provider capacity.
         let reserved_output_tokens = capability
             .bound_output_tokens(requested_output_tokens.unwrap_or(capability.max_output_tokens));
-        let reserved_tool_tokens = (management_window / 16).clamp(8_000, 64_000);
+        // A fixed tool floor can otherwise consume the entire input allowance
+        // on a small route. The dispatch gate measures the real schemas.
+        let input_window = management_window.saturating_sub(reserved_output_tokens);
+        let reserved_tool_tokens = (management_window / 16)
+            .clamp(8_000, 64_000)
+            .min(input_window / 2);
         let budget = ContextBudget::new(
             management_window,
             reserved_output_tokens,
@@ -122,7 +152,6 @@ impl ContextPolicy {
             AUTOCOMPACT_BUFFER_TOKENS,
         );
         let prompt_budget = budget.prompt_budget;
-        let input_window = management_window.saturating_sub(reserved_output_tokens);
         let auto_compact_at = management_window
             .saturating_sub(reserved_output_tokens.min(20_000))
             .saturating_sub(13_000)
@@ -213,6 +242,7 @@ mod tests {
 
     fn cap() -> ModelCapability {
         ModelCapability {
+            metering: Default::default(),
             input_modalities: None,
             effort: None,
             thinking: None,
@@ -285,6 +315,18 @@ mod tests {
             policy.autocompact_threshold_tokens(None, Some(150.0)),
             616_000
         );
+    }
+
+    #[test]
+    fn p3_small_working_window_leaves_room_for_the_prompt() {
+        let mut small = cap();
+        small.context_window = 8192;
+        small.effective_context_window = Some(16384);
+        let policy =
+            ContextPolicy::for_capability_with_output(&small, ReasoningEffort::None, Some(4096));
+        assert_eq!(policy.context_window, 8192);
+        assert!(policy.prompt_budget > 0);
+        assert_eq!(policy.prompt_budget + policy.reserved_tool_tokens, 4096);
     }
 
     #[test]

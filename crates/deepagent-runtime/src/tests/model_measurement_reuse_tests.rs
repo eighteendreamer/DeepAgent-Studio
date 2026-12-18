@@ -147,6 +147,41 @@ fn request_measurement_refreshes_after_each_request_dependency_changes() {
 }
 
 #[test]
+fn p3_same_alias_cannot_reuse_a_different_routes_measurement_or_anchor() {
+    let (mut agent, computations) = measurement_agent();
+    let request = agent.context_request();
+    let mut previous = None;
+    for (url, template, image_tokens) in [
+        ("https://a.invalid", "deepseek_v41", 700),
+        ("https://b.invalid", "deepseek_v41", 700),
+        ("https://b.invalid", "deepseek_v41", 701),
+        ("https://b.invalid", "estimate", 701),
+    ] {
+        let info = serde_json::from_value(serde_json::json!({
+            "id": request.model,
+            "deepagent_metering":{"template":template,"image_tokens":image_tokens}
+        }))
+        .unwrap();
+        let mut config = ModelConfig::deepseek("fixture");
+        config.base_url = url.into();
+        config.capabilities =
+            vec![deepagent_models::ModelCapabilityResolver::new().resolve_model(&info)];
+        agent.client = Arc::new(ModelClient::new(
+            Arc::new(deepagent_models::MockTransport::default()),
+            config,
+        ));
+        let (key, surface) = agent.measure_request(&request);
+        assert_ne!(previous, Some(key));
+        assert_eq!(surface.source.contains(":v41:"), template == "deepseek_v41");
+        assert_eq!(agent.estimate_context_tokens(), surface.total() as u64);
+        agent.context_meter.anchor(key, surface.total(), 12345);
+        assert_eq!(agent.estimate_context_tokens(), 12345);
+        previous = Some(key);
+    }
+    assert_eq!(computations.load(std::sync::atomic::Ordering::SeqCst), 4);
+}
+
+#[test]
 fn request_measurement_rechecks_image_availability_before_reuse() {
     struct AvailableImage {
         available: AtomicBool,
@@ -165,6 +200,7 @@ fn request_measurement_rechecks_image_availability_before_reuse() {
     let (mut agent, computations) = measurement_agent();
     let model: deepagent_models::ModelInfo = serde_json::from_value(serde_json::json!({
         "id":"third-party-model",
+        "deepagent_metering":{"image_tokens":1536},
     }))
     .unwrap();
     let mut config = ModelConfig::deepseek("synthetic");
@@ -193,7 +229,8 @@ fn request_measurement_rechecks_image_availability_before_reuse() {
     agent.context_snapshot = None;
     agent.push_message(message);
     let first = agent.context_measurement();
-    assert!(first.1.attachments > 0);
+    assert_eq!(first.1.attachments, 1536);
+    assert_eq!(first.1.image_source, "image_token_estimate:declared");
     let mut request = agent
         .response_history
         .request(agent.model.clone())

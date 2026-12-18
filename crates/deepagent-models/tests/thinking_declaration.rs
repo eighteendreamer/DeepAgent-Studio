@@ -96,6 +96,7 @@ async fn client(mode: WireMode, mut declaration: Value) -> (ModelClient, Arc<Cap
             },
             wire_mode: mode,
             capabilities: vec![capability],
+            metering_preset: None,
             prefer_model_reasoning_default: false,
         },
     );
@@ -319,6 +320,7 @@ async fn provider_defaults_ignore_global_fallback_and_match_the_wire_on_all_prot
                     },
                     wire_mode: mode,
                     capabilities: vec![capability],
+                    metering_preset: None,
                     prefer_model_reasoning_default: true,
                 },
             );
@@ -404,6 +406,7 @@ async fn discovered_efforts_are_exact_and_do_not_gain_model_name_aliases() {
             defaults: ResponseDefaults::default(),
             wire_mode: mode,
             capabilities: vec![capability],
+            metering_preset: None,
             prefer_model_reasoning_default: true,
         },
     );
@@ -464,6 +467,7 @@ async fn h029_user_choices_reach_each_protocol_without_provider_default() {
                     },
                     wire_mode: mode,
                     capabilities: vec![capability],
+                    metering_preset: None,
                     prefer_model_reasoning_default: true,
                 },
             );
@@ -570,6 +574,7 @@ async fn declared_claude_efforts_send_only_configured_values() {
                     },
                     wire_mode: mode,
                     capabilities: vec![capability],
+                    metering_preset: None,
                     prefer_model_reasoning_default: true,
                 },
             );

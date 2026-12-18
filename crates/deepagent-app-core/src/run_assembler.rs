@@ -1070,20 +1070,8 @@ impl<'a> RunAssembler<'a> {
         let turn_anchor = render_turn_anchor(active_goal_objective.as_deref(), &todo_store);
         let prompt_for_model = model_prompt.as_str();
         let effective_reasoning_effort = reasoning_effort;
-        let model_capability = client.capability(&model);
-        let requested_output_tokens = client
-            .prepare_response_request(deepagent_models::ResponseRequest::from_response_items(
-                model.clone(),
-                None,
-                Vec::new(),
-            ))
-            .max_output_tokens
-            .map(|tokens| tokens as usize);
-        let context_policy = ContextPolicy::for_capability_with_output(
-            &model_capability,
-            effective_reasoning_effort,
-            requested_output_tokens,
-        );
+        let context_policy = ContextPolicy::for_client(&client, &model, effective_reasoning_effort);
+        let working_window = context_policy.context_window;
 
         // The native model loop owns all context pressure decisions after
         // instructions, user input, attachments and visible tools are assembled.
@@ -1614,11 +1602,7 @@ impl<'a> RunAssembler<'a> {
                     session.id(),
                 ),
             )),
-            context_window: Some(
-                model_capability
-                    .effective_context_window
-                    .unwrap_or(model_capability.context_window),
-            ),
+            context_window: Some(working_window),
         })?;
         append_run_preparation_phase(
             self.runtime_logs,
@@ -2136,12 +2120,7 @@ impl<'a> RunAssembler<'a> {
             nested_instructions: None,
             context_window: run_model
                 .as_ref()
-                .map(|rm| {
-                    let capability = rm.client.capability(&rm.model);
-                    capability
-                        .effective_context_window
-                        .unwrap_or(capability.context_window)
-                }),
+                .map(|rm| rm.client.capability(&rm.model).working_window()),
         })?;
         let mut config = kernel_runtime.config;
         // Nodes need the original bounded HTTP value, not the model preview or

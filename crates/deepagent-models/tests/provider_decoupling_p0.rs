@@ -22,6 +22,7 @@ fn config(mode: WireMode, url: &str) -> ModelConfig {
         defaults: ResponseDefaults::default(),
         wire_mode: mode,
         capabilities: vec![],
+        metering_preset: None,
         prefer_model_reasoning_default: true,
     }
 }
@@ -321,18 +322,78 @@ fn image_count_is_scoped_to_the_configured_provider_and_wire() {
 }
 
 #[test]
-fn observed_tokenizer_still_follows_the_alias_but_modalities_do_not() {
+fn p3_unqualified_alias_never_selects_a_template_by_hostname() {
     let req = ResponseRequest::new("deepseek-flash", vec![Message::user("fixture")]);
     let official = client(ModelConfig::deepseek("synthetic"));
     let gateway = client(config(WireMode::Responses, "https://gateway.invalid/v1"));
     let count = official.count_response_prompt(&req).unwrap().unwrap();
     assert!(count > 0);
-    assert_eq!(gateway.count_response_prompt(&req).unwrap(), Some(count));
+    for url in ["https://gateway.invalid/v1", "https://api.deepseek.com"] {
+        let mut cfg = config(WireMode::Responses, url);
+        let neutral = client(cfg.clone());
+        assert_eq!(neutral.count_response_prompt(&req).unwrap(), None);
+        cfg.metering_preset = Some(deepagent_models::tokenizer::MeteringPreset {
+            base_url: url.into(),
+            vendor: "deepseek".into(),
+        });
+        assert_eq!(
+            client(cfg).count_response_prompt(&req).unwrap(),
+            Some(count)
+        );
+    }
     assert_eq!(gateway.count_response_prompt(&request()).unwrap(), None);
     assert_eq!(gateway.capability("deepseek-flash").input_modalities, None);
     assert_eq!(gateway.capability(UNKNOWN).input_modalities, None);
     assert_ne!(
         official.cache_scope_fingerprint(&req).unwrap(),
         gateway.cache_scope_fingerprint(&req).unwrap()
+    );
+}
+
+#[test]
+fn p3_catalog_metering_uses_the_declared_template_and_image_reserve() {
+    for mode in wire::MODES {
+        let mut cfg = config(mode, "https://fixture.invalid/v1");
+        let info = serde_json::from_value(json!({
+            "id":"opaque",
+            "deepagent_metering":{"template":"deepseek_v41","image_tokens":1536}
+        }))
+        .unwrap();
+        cfg.capabilities
+            .push(deepagent_models::ModelCapabilityResolver::new().resolve_model(&info));
+        let client = client(cfg);
+        assert_eq!(client.image_token_reserve("opaque"), 1536);
+        assert_eq!(client.image_token_reserve(UNKNOWN), 1024);
+        let req = ResponseRequest::new("opaque", vec![Message::user("fixture")]);
+        let result = client.count_response_prompt(&req).unwrap();
+        if mode == WireMode::Messages {
+            assert_eq!(result, None);
+        } else {
+            assert!(result.is_some_and(|count| count > 0));
+        }
+    }
+}
+
+#[test]
+fn p3_unknown_template_cannot_activate_a_preset_and_zero_is_not_a_price() {
+    let model = |tokens: u32| {
+        serde_json::from_value::<deepagent_models::ModelInfo>(json!({
+            "id":"deepseek-flash","owned_by":"deepseek",
+            "deepagent_metering":{"template":"future_unknown","image_tokens":tokens}
+        }))
+    };
+    assert!(model(0).is_err());
+    let mut cfg = ModelConfig::deepseek("fixture");
+    let cap = deepagent_models::ModelCapabilityResolver::new().resolve_model(&model(256).unwrap());
+    cfg.capabilities.push(cap);
+    let request = ResponseRequest::new("deepseek-flash", vec![Message::user("fixture")]);
+    let configured = client(cfg);
+    assert_eq!(configured.count_response_prompt(&request).unwrap(), None);
+    assert_eq!(configured.image_token_reserve("deepseek-flash"), 256);
+    let mut switched = ModelConfig::deepseek("fixture");
+    switched.base_url = "https://other.invalid".into();
+    assert_eq!(
+        client(switched).count_response_prompt(&request).unwrap(),
+        None
     );
 }

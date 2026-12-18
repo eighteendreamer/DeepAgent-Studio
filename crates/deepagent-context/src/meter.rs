@@ -15,6 +15,7 @@ pub const DYNAMIC_INSTRUCTIONS_BOUNDARY: &str =
 pub struct SurfaceTokenBreakdown {
     /// Pricing provenance, also bound into provider-anchor fingerprints.
     pub source: &'static str,
+    pub image_source: &'static str,
     pub instructions: usize,
     pub dynamic_runtime: usize,
     pub messages: usize,
@@ -37,14 +38,14 @@ pub struct SurfaceTokenBreakdown {
 impl SurfaceTokenBreakdown {
     /// Total estimated tokens in the provider-facing request surface.
     pub const fn total(self) -> usize {
-        self.instructions
+        let text = self.instructions
             + self.dynamic_runtime
             + self.messages
             + self.reasoning
             + self.tool_calls
             + self.tool_outputs
-            + self.tools
-            + self.attachments
+            + self.tools;
+        text.saturating_add(self.attachments)
     }
 }
 
@@ -60,9 +61,8 @@ pub fn measure_response_surface(
     measure_response_surface_with(&ByteTokenCounter, instructions, items, tools)
 }
 
-/// Full prepared provider request, shared by pressure management and native
-/// compaction accounting. Block weights are UTF-8 estimates apportioned to the
-/// official full-prompt total; they are not independent exact token counts.
+/// Prepared request with a byte fallback for diagnostics. When an encoder
+/// matches, UTF-8 block weights are apportioned to its full-prompt estimate.
 pub fn measure_response_request(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
@@ -71,8 +71,8 @@ pub fn measure_response_request(
     measure_routed_request(client, request, image_price, false)
 }
 
-/// Tianshu's mixed-script estimate for routes without an exact prompt tokenizer.
-/// Keep exact tokenization and byte diagnostics for already modelled routes.
+/// Shared by dispatch pressure checks and native compaction. When no template
+/// matches, both use the same mixed-script estimate.
 pub fn measure_budgeted_response_request(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
@@ -92,7 +92,7 @@ fn measure_routed_request(
         request,
         image_price,
         use_tianshu_estimate,
-        client.count_response_prompt(request),
+        client.measure_prompt(request),
     )
 }
 
@@ -102,7 +102,7 @@ pub async fn measure_response_request_async(
     request: &deepagent_models::ResponseRequest,
     image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
 ) -> SurfaceTokenBreakdown {
-    let count = client.count_response_prompt_async(request).await;
+    let count = client.measure_prompt_async(request).await;
     measure_routed_request_with_count(client, request, image_price, false, count)
 }
 
@@ -112,7 +112,7 @@ pub async fn measure_budgeted_response_request_async(
     request: &deepagent_models::ResponseRequest,
     image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
 ) -> SurfaceTokenBreakdown {
-    let count = client.count_response_prompt_async(request).await;
+    let count = client.measure_prompt_async(request).await;
     measure_routed_request_with_count(client, request, image_price, true, count)
 }
 
@@ -121,7 +121,7 @@ fn measure_routed_request_with_count(
     request: &deepagent_models::ResponseRequest,
     mut image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
     use_tianshu_estimate: bool,
-    exact: deepagent_core::error::Result<Option<usize>>,
+    exact: deepagent_core::error::Result<Option<deepagent_models::tokenizer::PromptMeasurement>>,
 ) -> SurfaceTokenBreakdown {
     let original_request = request;
     let request = client.prepare_response_request(request.clone());
@@ -136,19 +136,17 @@ fn measure_routed_request_with_count(
         &request.input,
         &request.top_level_tools(),
     );
+    measured.image_source = client.token_metering(&request.model).image_source();
     measured.attachments = request
         .input
         .iter()
         .flat_map(ResponseInputItem::image_attachments)
         .map(&mut image_price)
-        .sum();
+        .fold(0usize, usize::saturating_add);
     match exact {
-        Ok(Some(text_tokens)) => {
-            let tokenizer =
-                deepagent_models::tokenizer::DeepSeekTokenizer::for_model(&request.model)
-                    .expect("a prompt count requires an explicit tokenizer match");
-            measured.apportion_text_tokens(text_tokens);
-            measured.source = tokenizer.source();
+        Ok(Some(count)) => {
+            measured.apportion_text_tokens(count.tokens);
+            measured.source = count.source;
         }
         Ok(None) => {
             if !use_tianshu_estimate {
@@ -180,7 +178,7 @@ pub fn measure_response_surface_for_route(
         .iter()
         .flat_map(ResponseInputItem::image_attachments)
         .map(&mut image_price)
-        .sum();
+        .fold(0usize, usize::saturating_add);
     measured
 }
 
@@ -460,7 +458,11 @@ impl SurfaceTokenBreakdown {
                 } else {
                     CacheScope::Dynamic
                 },
-                source: self.pricing_source().into(),
+                source: if kind == ContextBlockKind::Attachments && !self.image_source.is_empty() {
+                    self.image_source.into()
+                } else {
+                    self.pricing_source().into()
+                },
             })
             .collect();
         let remainder = projected.saturating_sub(blocks.iter().map(|block| block.tokens).sum());

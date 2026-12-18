@@ -1389,6 +1389,62 @@ async fn p2_listing_from_a_replaced_connection_cannot_update_the_registry() {
 }
 
 #[test]
+fn p3_metering_follows_the_current_route_and_can_be_withdrawn() {
+    use deepagent_app_core::harness_model_resolver::resolve_active_model;
+    use deepagent_models::tokenizer::PromptTemplate;
+
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let declared = service(
+        r#"{"data":[{"id":"deepseek-flash","owned_by":"deepseek","deepagent_metering":{"template":"deepseek_v4","image_tokens":1664}}]}"#,
+    );
+    let plain = service(r#"{"data":[{"id":"deepseek-flash"}]}"#);
+    let owner = service(r#"{"data":[{"id":"deepseek-flash","owned_by":"deepseek"}]}"#);
+    let metering = |id| {
+        resolve_active_model(&db, id, "deepseek-flash")
+            .unwrap()
+            .capability
+            .metering
+    };
+    for (id, url) in [
+        ("alpha", "https://api.deepseek.com"),
+        ("beta", "https://fixture.test/v1"),
+    ] {
+        let mut provider = input(id, Some("fixture"));
+        provider.model_url = url.into();
+        declared.save_provider(provider).unwrap();
+        futures_block_on(plain.fetch_models(id)).unwrap();
+        plain.set_model_active(id, "deepseek-flash", true).unwrap();
+        assert!(metering(id).is_empty());
+        futures_block_on(owner.fetch_models(id)).unwrap();
+        assert_eq!(metering(id).template, Some(PromptTemplate::DeepSeekV41));
+        futures_block_on(declared.fetch_models(id)).unwrap();
+        assert_eq!(metering(id).template, Some(PromptTemplate::DeepSeekV4));
+        assert_eq!(metering(id).image_reserve(), 1664);
+    }
+    futures_block_on(plain.fetch_models("alpha")).unwrap();
+    assert!(metering("alpha").is_empty());
+    assert_eq!(metering("beta").image_reserve(), 1664);
+    let mut changed = input("beta", None);
+    changed.protocol = "messages".into();
+    changed.model_url = "https://fixture.test/v1".into();
+    declared.save_provider(changed).unwrap();
+    assert!(metering("beta").is_empty());
+    futures_block_on(declared.fetch_models("alpha")).unwrap();
+    let mut changed = input("alpha", None);
+    changed.model_url = "https://new.test".into();
+    declared.save_provider(changed).unwrap();
+    assert!(metering("alpha").is_empty());
+}
+
+#[test]
 fn p2_catalog_needs_unambiguous_identity_and_does_not_depend_on_channel_or_host() {
     let db = Arc::new(Database::open_in_memory().unwrap());
     let secrets = Arc::new(MemorySecretStore::new());

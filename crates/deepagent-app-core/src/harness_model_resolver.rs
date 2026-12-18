@@ -132,6 +132,7 @@ pub(crate) fn registry_capability(
         stored["output_limit_source"].as_str().unwrap_or("fallback"),
     );
     let defaults = ModelCapability {
+        metering: Default::default(),
         model_id: model.model_name.clone(),
         context_window: capacity(model.context_window)?,
         effective_context_window: None,
@@ -164,6 +165,22 @@ pub(crate) fn registry_capability(
             .flatten()
     });
     value["tool_protocol"] = policy.cloned().unwrap_or(Value::Null);
+    // Never reuse a prior effective template after a catalog change. Only the
+    // declaration itself is stored. The catalog candidate is resolved on read.
+    let mut metering: deepagent_models::tokenizer::TokenMetering = stored
+        .get("deepagent_metering")
+        .cloned()
+        .map(serde_json::from_value)
+        .transpose()
+        .map_err(|_| CoreError::invalid("invalid model metering declaration"))?
+        .unwrap_or_default();
+    if let Some((vendor, id)) = stored["catalog_model_id"]
+        .as_str()
+        .and_then(|id| id.split_once('/'))
+    {
+        metering = metering.with_catalog(vendor, id);
+    }
+    value["metering"] = serde_json::to_value(metering)?;
     // Registry columns own identity and limits; embedded legacy metadata may be stale.
     value["model_id"] = defaults.model_id.into();
     value["context_window"] = defaults.context_window.into();
@@ -349,6 +366,7 @@ pub(crate) fn resolve_metadata(
             }
         }
         fields.remove("effort");
+        fields.remove("deepagent_metering");
         fields.remove("catalog_owner");
         if fields.get("tool_protocol_source").and_then(Value::as_str) == Some("provider") {
             fields.remove("tool_protocol");
@@ -364,6 +382,12 @@ pub(crate) fn resolve_metadata(
         _ => None,
     };
     if let Some(info) = discovered {
+        if !info.deepagent_metering.is_empty() {
+            fields.insert(
+                "deepagent_metering".into(),
+                serde_json::to_value(info.deepagent_metering)?,
+            );
+        }
         if let Some(owner) = normalize_vendor_hint(&info.owned_by) {
             fields.insert("catalog_owner".into(), owner.into());
         }

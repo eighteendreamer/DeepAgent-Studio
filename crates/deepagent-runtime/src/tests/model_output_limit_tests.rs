@@ -4,6 +4,7 @@ mod h49_tests {
 
     pub(super) fn capability(model: &str, window: usize, limit: usize) -> ModelCapability {
         ModelCapability {
+            metering: Default::default(),
             model_id: model.into(),
             effort: None,
             thinking: None,
@@ -53,6 +54,33 @@ mod h49_tests {
         .with_context_snapshot(snapshot_estimating(1, primary.context_window))
         .with_events(Arc::new(sink));
         (agent, transport, rx)
+    }
+
+    #[tokio::test]
+    async fn p3_small_route_assembly_pressure_and_dispatch_share_the_working_window() {
+        let primary = capability("primary", 8192, 65536);
+        let mut config = ModelConfig::deepseek("synthetic");
+        config.defaults.max_output_tokens = Some(32000);
+        config.capabilities = vec![primary];
+        let transport = Arc::new(AttemptTransport {
+            attempts: Mutex::new(VecDeque::from([response_text_completed("done")])).into(),
+            requests: Mutex::new(Vec::new()).into(),
+        });
+        let client = Arc::new(ModelClient::new(transport.clone(), config));
+        let policy =
+            deepagent_context::ContextPolicy::for_client(&client, "primary", ReasoningEffort::None);
+        assert_eq!(policy.reserved_output_tokens, 4096);
+        assert_eq!(policy.prompt_budget + policy.reserved_tool_tokens, 4096);
+        let mut agent = ModelAgent::new(client, "primary", "rules", "question", vec![])
+            .with_context_policy(policy);
+        assert_eq!(agent.context_request().max_output_tokens, Some(4096));
+        let pressure = agent.current_context_policy().unwrap();
+        assert_eq!(pressure.prompt_budget, 4096);
+        assert_eq!(pressure.reserved_tool_tokens, 0);
+        agent.think(0, &[]).await.unwrap();
+        let sent = transport.requests.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0]["max_output_tokens"], 4096);
     }
 
     #[tokio::test]

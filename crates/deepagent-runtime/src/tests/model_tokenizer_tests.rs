@@ -135,7 +135,7 @@ async fn h297_selected_model_prices_the_actual_tokenizer_before_dispatch() {
         client,
         "deepseek-flash",
         "rules",
-        "🧪🔧📁✅".repeat(8000),
+        "🧪🔧📁✅".repeat(10000),
         vec![],
     )
     .with_reasoning_effort(ReasoningEffort::None)
@@ -144,6 +144,12 @@ async fn h297_selected_model_prices_the_actual_tokenizer_before_dispatch() {
         ReasoningEffort::None,
     ))
     .with_reactive_compactor(pressure.clone());
+    let limit = agent
+        .request_budget("deepseek-flash", None)
+        .unwrap()
+        .input_tokens;
+    assert_eq!(limit, 70_000 - 8192);
+    assert!(agent.context_measurement().1.total() > limit);
     let result = agent.think(0, &[]).await;
     assert!(result
         .unwrap_err()

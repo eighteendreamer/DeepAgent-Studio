@@ -286,6 +286,7 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
                             },
                             wire_mode: route.wire_mode,
                             capabilities: vec![route.capability.clone()],
+                            metering_preset: None,
                             prefer_model_reasoning_default: false,
                         },
                     );

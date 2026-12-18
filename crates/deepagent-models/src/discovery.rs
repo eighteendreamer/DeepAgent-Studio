@@ -18,6 +18,12 @@ pub const MODELS_PATH: &str = "/models";
 /// One model entry as returned by the OpenAI-compatible `GET /models`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelInfo {
+    /// Optional DeepAgent extension. No template is inferred from a bare id.
+    #[serde(
+        default,
+        skip_serializing_if = "crate::tokenizer::TokenMetering::is_empty"
+    )]
+    pub deepagent_metering: crate::tokenizer::TokenMetering,
     /// Optional DeepAgent catalog extension, scoped to this provider and model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_protocol: Option<crate::ToolProtocol>,

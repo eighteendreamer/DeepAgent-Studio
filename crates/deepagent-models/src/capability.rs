@@ -55,6 +55,11 @@ pub struct ToolProtocol {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelCapability {
     pub model_id: String,
+    #[serde(
+        default,
+        skip_serializing_if = "crate::tokenizer::TokenMetering::is_empty"
+    )]
+    pub metering: crate::tokenizer::TokenMetering,
     /// Upstream protocol capacity. Used for provider limits and output bounds.
     pub context_window: usize,
     /// Local working window used for context accounting and automatic compaction.
@@ -96,6 +101,13 @@ fn is_false(value: &bool) -> bool {
 }
 
 impl ModelCapability {
+    /// A local working window may narrow but never enlarge the total window.
+    pub fn working_window(&self) -> usize {
+        self.effective_context_window
+            .unwrap_or(self.context_window)
+            .min(self.context_window)
+    }
+
     /// Resolve Responses effort without silently downgrading an explicit value.
     /// `none` is the independent thinking-off switch, not a supported-level entry.
     pub fn resolve_reasoning_effort(
@@ -234,6 +246,9 @@ impl ModelCapabilityResolver {
             (None, None) => {}
         }
         capability.input_modalities = model.input_modalities.clone();
+        capability.metering = model
+            .deepagent_metering
+            .with_catalog(&model.owned_by, &model.id);
         capability.effort = model.effort.clone();
         capability.tool_protocol = model.tool_protocol;
         if let Some(effort) = &model.effort {
@@ -244,6 +259,7 @@ impl ModelCapabilityResolver {
 
     fn fallback(&self, model_id: &str) -> ModelCapability {
         ModelCapability {
+            metering: Default::default(),
             input_modalities: None,
             effort: None,
             thinking: None,
@@ -283,6 +299,7 @@ mod tests {
     #[test]
     fn provider_metadata_wins_when_present() {
         let model = ModelInfo {
+            deepagent_metering: Default::default(),
             tool_protocol: None,
             input_modalities: None,
             effort: None,
@@ -372,6 +389,7 @@ mod tests {
     #[test]
     fn reasoning_metadata_preserves_unknown_levels_and_distinct_supported_efforts() {
         let model = ModelInfo {
+            deepagent_metering: Default::default(),
             tool_protocol: None,
             id: "limited".into(),
             object: "model".into(),

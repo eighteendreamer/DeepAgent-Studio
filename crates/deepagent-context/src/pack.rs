@@ -210,6 +210,7 @@ mod tests {
     #[test]
     fn snapshot_sums_blocks_and_keeps_cache_separate() {
         let cap = ModelCapability {
+            metering: Default::default(),
             input_modalities: None,
             effort: None,
             thinking: None,

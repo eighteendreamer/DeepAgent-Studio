@@ -112,6 +112,7 @@ impl SdkRuntime {
                         .map_err(|e| errors::anthropic(e, &context))?;
                     output.extend(page.data.into_iter().map(|model| {
                         ModelInfo {
+                            deepagent_metering: Default::default(),
                             tool_protocol: None,
                             id: model.id,
                             object: model.type_name,

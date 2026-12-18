@@ -61,12 +61,20 @@ fn english_control_is_conservative_and_injected_anchor_is_preserved() {
 
 #[test]
 fn audit_official_offline_text_is_not_underestimated() {
+    let client = ModelClient::new(
+        Arc::new(MockTransport::default()),
+        ModelConfig::deepseek("offline"),
+    );
+    assert_eq!(
+        ModelTokenCounter::for_model("deepseek-flash").count("中文"),
+        6
+    );
     let mut undercounted = Vec::new();
     for sample in samples() {
         let content = sample.text.repeat(sample.repeat);
-        let estimated = ModelTokenCounter::for_model("deepseek-v4-pro").count(&content);
+        let estimated = ModelTokenCounter::for_client(&client, "deepseek-v4-pro").count(&content);
         assert_eq!(
-            ModelTokenCounter::for_model("deepseek-flash").count(&content),
+            ModelTokenCounter::for_client(&client, "deepseek-flash").count(&content),
             sample.offline_tokens
         );
         assert_eq!(estimated, sample.offline_tokens);
@@ -87,6 +95,7 @@ fn audit_official_offline_text_is_not_underestimated() {
 #[test]
 fn audit_offline_text_pressure_reaches_the_shared_context_threshold() {
     let capability = ModelCapability {
+        metering: Default::default(),
         input_modalities: None,
         effort: None,
         thinking: None,
@@ -102,16 +111,28 @@ fn audit_offline_text_pressure_reaches_the_shared_context_threshold() {
         capability_source: CapabilitySource::ProviderMetadata,
         fallback_reason: None,
     };
-    let policy = ContextPolicy::for_capability(&capability, ReasoningEffort::None);
+    let full = ContextPolicy::for_capability(&capability, ReasoningEffort::None);
+    assert_eq!(
+        full.autocompact_threshold_tokens(None, None),
+        128_000 - 8192 - 13_000
+    );
+    // Keep the pinned Unicode samples on both sides of the active trigger.
+    let policy = ContextPolicy::for_capability(
+        &ModelCapability {
+            effective_context_window: Some(70_000),
+            ..capability
+        },
+        ReasoningEffort::None,
+    );
     let threshold = policy.autocompact_threshold_tokens(None, None);
-    assert_eq!(threshold, 54_272);
+    assert_eq!(threshold, 70_000 - 8192 - 13_000);
     let mut missed = Vec::new();
     for sample in samples() {
         let surface = measure_text("deepseek-flash", sample.text.repeat(sample.repeat));
         assert!(surface.source.starts_with("offline_prompt_estimate:"));
         let cold_projection = ContextMeter::default().projected_tokens(7, surface);
         eprintln!("offline pressure audit: sample={} projection={cold_projection} offline_text={} threshold={threshold}", sample.name, sample.offline_tokens);
-        if sample.offline_tokens >= threshold && cold_projection < threshold {
+        if (sample.offline_tokens >= threshold) != (cold_projection >= threshold) {
             missed.push(sample.name);
         }
     }
@@ -171,6 +192,37 @@ fn full_prompt_tools_unicode_and_unknown_routes_have_honest_provenance() {
 }
 
 #[test]
+fn p3_template_and_image_sources_follow_the_same_route() {
+    let info = serde_json::from_value(serde_json::json!({
+        "id":"alias",
+        "deepagent_metering":{"template":"deepseek_v4","image_tokens":1777}
+    }))
+    .unwrap();
+    let mut config = ModelConfig::deepseek("offline");
+    config.base_url = "https://example.invalid".into();
+    config.capabilities =
+        vec![deepagent_models::ModelCapabilityResolver::new().resolve_model(&info)];
+    let client = ModelClient::new(Arc::new(MockTransport::default()), config.clone());
+    let request = ResponseRequest::with_instructions_and_user_input("alias", "rules", "hello");
+    let measured = measure_response_request(&client, &request, |_| 0);
+    assert!(measured.source.contains(":v4:"));
+    assert_eq!(
+        measured.total(),
+        client.count_response_prompt(&request).unwrap().unwrap()
+    );
+    assert_eq!(measured.image_source, "image_token_estimate:declared");
+    assert_eq!(client.image_token_reserve("alias"), 1777);
+    let messages = ModelClient::new(
+        Arc::new(MockTransport::default()),
+        config.with_wire_mode(deepagent_models::WireMode::Messages),
+    );
+    let fallback = measure_response_request(&messages, &request, |_| 0);
+    assert_eq!(fallback.source, "utf8_bytes_estimate:unmatched_template");
+    assert!(fallback.total() > 0);
+    assert_eq!(messages.image_token_reserve("alias"), 1777);
+}
+
+#[test]
 fn repeated_image_placeholders_use_the_existing_reserve_without_reading_paths() {
     use deepagent_core::message::MessageAttachment;
     use deepagent_core::response_item::ResponseInputItem;
@@ -202,6 +254,9 @@ fn repeated_image_placeholders_use_the_existing_reserve_without_reading_paths() 
     });
     assert_eq!(occurrences, 2);
     assert_eq!(priced.attachments, 2048);
+    assert!(priced.blocks(priced.total()).iter().any(|block| {
+        block.source == "image_token_estimate:local_default" && block.tokens == 2048
+    }));
     assert!(priced.source.starts_with("offline_prompt_estimate:"));
     assert_eq!(
         priced.total(),

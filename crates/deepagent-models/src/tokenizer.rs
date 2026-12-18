@@ -14,6 +14,114 @@ use sha2::{Digest, Sha256};
 
 use crate::WireMode;
 
+/// Optional local projection metadata. Never forwarded to an inference API.
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+pub struct TokenMetering {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<PromptTemplate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image_tokens: Option<std::num::NonZeroU32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptTemplate {
+    #[serde(rename = "deepseek_v4")]
+    DeepSeekV4,
+    #[serde(rename = "deepseek_v41")]
+    DeepSeekV41,
+    /// Unknown versions opt out of the bundled encoders.
+    #[serde(other)]
+    Estimate,
+}
+
+/// Only explicit standalone constructors opt into a preset. Registry clients
+/// use resolved capabilities, even if the same URL happens to be configured.
+#[derive(Debug, Clone)]
+pub struct MeteringPreset {
+    pub base_url: String,
+    pub vendor: String,
+}
+
+impl MeteringPreset {
+    pub(crate) fn template(&self, base_url: &str, model: &str) -> Option<PromptTemplate> {
+        if self.base_url.trim_end_matches('/') != base_url.trim_end_matches('/') {
+            return None;
+        }
+        PromptTemplate::from_catalog(&self.vendor, model)
+    }
+}
+
+impl PromptTemplate {
+    pub fn from_catalog(vendor: &str, model: &str) -> Option<Self> {
+        if !vendor.eq_ignore_ascii_case("deepseek") {
+            return None;
+        }
+        DeepSeekTokenizer::for_model(model).map(|encoder| match encoder {
+            DeepSeekTokenizer::V4 => Self::DeepSeekV4,
+            DeepSeekTokenizer::V41 => Self::DeepSeekV41,
+        })
+    }
+
+    fn encoder(self) -> Option<DeepSeekTokenizer> {
+        match self {
+            Self::DeepSeekV4 => Some(DeepSeekTokenizer::V4),
+            Self::DeepSeekV41 => Some(DeepSeekTokenizer::V41),
+            Self::Estimate => None,
+        }
+    }
+}
+
+/// The source comes from the encoder that produced the result, including its digest.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PromptMeasurement {
+    pub tokens: usize,
+    pub source: &'static str,
+}
+
+impl TokenMetering {
+    pub fn with_catalog(mut self, vendor: &str, model: &str) -> Self {
+        self.template = self
+            .template
+            .or_else(|| PromptTemplate::from_catalog(vendor, model));
+        self
+    }
+
+    pub fn has_encoder(self) -> bool {
+        self.encoder().is_some()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.template.is_none() && self.image_tokens.is_none()
+    }
+
+    /// A local estimate per resolvable occurrence, not an upstream image limit.
+    pub fn image_reserve(self) -> usize {
+        self.image_tokens
+            .map_or(1024, |tokens| tokens.get() as usize)
+    }
+
+    pub fn image_source(self) -> &'static str {
+        if self.image_tokens.is_some() {
+            "image_token_estimate:declared"
+        } else {
+            "image_token_estimate:local_default"
+        }
+    }
+
+    pub fn count_text(self, text: &str) -> Result<Option<usize>> {
+        self.encoder()
+            .map(|encoder| encoder.count_text(text))
+            .transpose()
+    }
+
+    pub(crate) fn encoder(self) -> Option<DeepSeekTokenizer> {
+        self.template.and_then(PromptTemplate::encoder)
+    }
+}
+
 /// Version families explicitly supported by the bundled official templates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeepSeekTokenizer {

@@ -1020,8 +1020,9 @@ impl ChatSubagentRunner {
         // the same reactive + proactive compaction the main run uses. The
         // sub-agent engine has no hook registry, so it compacts without hook
         // dispatch (an empty registry returns `Continue`).
-        let context_policy = deepagent_context::ContextPolicy::for_capability(
-            &self.client.capability(&sub_model),
+        let context_policy = deepagent_context::ContextPolicy::for_client(
+            &self.client,
+            &sub_model,
             sub_reasoning_effort,
         );
         let mut reactive_compactor = crate::context_runtime::HookedReactiveContextCompactor::new(

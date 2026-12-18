@@ -624,9 +624,16 @@ impl ResponseHistory {
 /// in-run tool discovery must refresh pricing too. Never retain image bytes.
 struct RequestMeasurement {
     request: ResponseRequest,
-    attachment_tokens: usize,
+    pricing: RequestPricing,
     fingerprint: u64,
     surface: deepagent_context::SurfaceTokenBreakdown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct RequestPricing {
+    route: u64,
+    budgeted: bool,
+    attachment_tokens: usize,
 }
 
 /// An [`Agent`] that delegates decision-making to a model.
@@ -1240,15 +1247,11 @@ impl ModelAgent {
 
     fn request_budget(&self, model: &str, output: Option<u32>) -> Option<RequestContextBudget> {
         self.context_policy.as_ref()?;
-        let capability = self.client.capability(model);
-        let output = self
-            .client
-            .effective_output_tokens(model, output)
-            .map_or(capability.max_output_tokens, |value| value as usize);
-        let working_window = capability
-            .effective_context_window
-            .unwrap_or(capability.context_window);
-        Some(RequestContextBudget::new(working_window, output))
+        Some(RequestContextBudget::for_client(
+            &self.client,
+            model,
+            output,
+        ))
     }
 
     fn current_context_policy(&self) -> Option<deepagent_context::ContextPolicy> {
@@ -1571,7 +1574,10 @@ impl ModelAgent {
             .request(self.model.clone())
             .with_tools(self.tools.clone());
         request.reasoning_effort = self.requested_reasoning_effort;
-        request.max_output_tokens = self.request_max_output_override;
+        request.max_output_tokens = self
+            .request_budget(&self.model, self.request_max_output_override)
+            .map(|budget| budget.output_tokens as u32)
+            .or(self.request_max_output_override);
         request
     }
 
@@ -1579,20 +1585,24 @@ impl ModelAgent {
         self.measure_request(&self.context_request())
     }
 
-    fn prepare_request_measurement(&self, request: &ResponseRequest) -> (ResponseRequest, usize) {
+    fn prepare_request_measurement(
+        &self,
+        request: &ResponseRequest,
+    ) -> (ResponseRequest, RequestPricing) {
         let mut request = self.client.prepare_response_request(request.clone());
         // Prompt pricing always uses streaming and placeholders for images.
         // Normalize those transient transport fields before comparing snapshots.
         request.stream = true;
         request.attachment_data_urls.clear();
         request.image_file_ids.clear();
-        // Resolve image bytes for pricing only when their placement is valid
+        // Check image availability only when placement is valid
         // for this protocol. Provider capability metadata is advisory; the
         // selected upstream route decides whether it accepts the image.
         let image_contract_valid = self
             .client
             .validate_response_image_contract(&request)
             .is_ok();
+        let reserve = self.client.image_token_reserve(&request.model);
         let attachment_tokens = request
             .input
             .iter()
@@ -1604,9 +1614,14 @@ impl ModelAgent {
                         .as_ref()
                         .is_some_and(|resolver| resolver.is_resolvable(attachment))
             })
-            .map(|_| self.client.image_token_reserve(&request.model))
-            .sum();
-        (request, attachment_tokens)
+            .count()
+            .saturating_mul(reserve);
+        let pricing = RequestPricing {
+            route: self.client.metering_fingerprint(&request.model),
+            budgeted: self.context_policy.is_some(),
+            attachment_tokens,
+        };
+        (request, pricing)
     }
 
     fn request_measurement_cache(&self) -> std::sync::MutexGuard<'_, Option<RequestMeasurement>> {
@@ -1622,24 +1637,23 @@ impl ModelAgent {
     fn cached_request_measurement(
         cached: &Option<RequestMeasurement>,
         request: &ResponseRequest,
-        attachment_tokens: usize,
+        pricing: RequestPricing,
     ) -> Option<(u64, deepagent_context::SurfaceTokenBreakdown)> {
         cached
             .as_ref()
-            .filter(|cached| {
-                cached.request == *request && cached.attachment_tokens == attachment_tokens
-            })
+            .filter(|cached| cached.pricing == pricing && cached.request == *request)
             .map(|cached| (cached.fingerprint, cached.surface))
     }
 
     fn record_request_measurement(
         cached: &mut Option<RequestMeasurement>,
         request: ResponseRequest,
-        attachment_tokens: usize,
+        pricing: RequestPricing,
         mut surface: deepagent_context::SurfaceTokenBreakdown,
     ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
-        surface.attachments = attachment_tokens;
-        let header = serde_json::json!({"model": request.model, "max_output_tokens": request.max_output_tokens,
+        surface.attachments = pricing.attachment_tokens;
+        // Attachment availability changes the signed usage delta, not the route.
+        let header = serde_json::json!({"route": pricing.route, "model": request.model, "max_output_tokens": request.max_output_tokens,
             "reasoning_effort": request.reasoning_effort, "tool_choice": request.tool_choice, "text": request.text,
             "temperature": request.temperature, "top_p": request.top_p, "user": request.user});
         let key = deepagent_context::ContextMeter::request_fingerprint(
@@ -1649,7 +1663,7 @@ impl ModelAgent {
         );
         *cached = Some(RequestMeasurement {
             request,
-            attachment_tokens,
+            pricing,
             fingerprint: key,
             surface,
         });
@@ -1660,11 +1674,9 @@ impl ModelAgent {
         &self,
         request: &ResponseRequest,
     ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
-        let (prepared, attachment_tokens) = self.prepare_request_measurement(request);
+        let (prepared, pricing) = self.prepare_request_measurement(request);
         let mut cached = self.request_measurement_cache();
-        if let Some(cached) =
-            Self::cached_request_measurement(&cached, &prepared, attachment_tokens)
-        {
+        if let Some(cached) = Self::cached_request_measurement(&cached, &prepared, pricing) {
             return cached;
         }
         let measurement_started = self.start_preparation_timer();
@@ -1677,8 +1689,7 @@ impl ModelAgent {
         } else {
             deepagent_context::measure_response_request(&self.client, request, |_| 0)
         };
-        let measured =
-            Self::record_request_measurement(&mut cached, prepared, attachment_tokens, surface);
+        let measured = Self::record_request_measurement(&mut cached, prepared, pricing, surface);
         drop(cached);
         self.report_preparation(
             "model_agent_context_measurement_computed",
@@ -1691,12 +1702,10 @@ impl ModelAgent {
         &self,
         request: &ResponseRequest,
     ) -> (u64, deepagent_context::SurfaceTokenBreakdown) {
-        let (prepared, attachment_tokens) = self.prepare_request_measurement(request);
-        if let Some(cached) = Self::cached_request_measurement(
-            &self.request_measurement_cache(),
-            &prepared,
-            attachment_tokens,
-        ) {
+        let (prepared, pricing) = self.prepare_request_measurement(request);
+        if let Some(cached) =
+            Self::cached_request_measurement(&self.request_measurement_cache(), &prepared, pricing)
+        {
             return cached;
         }
         let measurement_started = self.start_preparation_timer();
@@ -1711,13 +1720,10 @@ impl ModelAgent {
             deepagent_context::measure_response_request_async(&self.client, request, |_| 0).await
         };
         let mut cached = self.request_measurement_cache();
-        if let Some(cached) =
-            Self::cached_request_measurement(&cached, &prepared, attachment_tokens)
-        {
+        if let Some(cached) = Self::cached_request_measurement(&cached, &prepared, pricing) {
             return cached;
         }
-        let measured =
-            Self::record_request_measurement(&mut cached, prepared, attachment_tokens, surface);
+        let measured = Self::record_request_measurement(&mut cached, prepared, pricing, surface);
         drop(cached);
         self.report_preparation(
             "model_agent_context_measurement_computed",
@@ -5230,6 +5236,7 @@ mod tests {
         window: usize,
     ) -> deepagent_context::ContextUsageSnapshot {
         let capability = deepagent_models::ModelCapability {
+            metering: Default::default(),
             input_modalities: None,
             effort: None,
             thinking: None,

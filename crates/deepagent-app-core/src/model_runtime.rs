@@ -30,7 +30,7 @@ pub(crate) struct RunModelPlan {
 impl RunModelPlan {
     pub(crate) fn tool_search_threshold(&self) -> usize {
         let cap = self.config.capability(&self.model);
-        automatic_tool_threshold(cap.effective_context_window.unwrap_or(cap.context_window))
+        automatic_tool_threshold(cap.working_window())
     }
 
     pub(crate) fn supports_tools(&self) -> bool {
@@ -206,6 +206,7 @@ pub(crate) fn resolve_run_model(
         defaults,
         wire_mode: route.wire_mode,
         capabilities: vec![route.capability],
+        metering_preset: None,
         prefer_model_reasoning_default: requested.is_none(),
     };
     let reasoning_effort = config.effective_reasoning_effort(model, None)?;
