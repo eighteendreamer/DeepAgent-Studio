@@ -98,6 +98,7 @@ test("a direct send rerouted to the queue cancels its prepared flight before the
   const steps = [];
   const context = {
     parsePetCommand,
+    recordAction() {},
     view: "chat",
     activeId: "audit-session",
     chatEnvMode: "remote", chatConnectionId: "fixture-server",
@@ -169,7 +170,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
   const { advanceTurnActivity } = loadTypeScript("../src/components/chat-timeline/processDisclosure.ts");
   const previews = loadTypeScript("../src/components/conversationModePreview.ts");
   const context = {
-    ...api, ...previews, advanceTurnActivity, console, parsePetCommand,
+    ...api, ...previews, advanceTurnActivity, console, parsePetCommand, recordAction() {},
     setPetDraft: () => {},
     modePreviews: new Map(), planMode: false,
     updateModePreview: (key, update) => {

@@ -1,6 +1,7 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useAppKeyboardShortcuts } from "../keyboardShortcuts";
+import type { TranscriptFrame } from "./chat-timeline/transcriptFrame";
 import type { ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -81,6 +82,7 @@ interface Props {
   selectedConnectionId: string | null;
   onEnvironmentChange: (mode: "local" | "remote", connectionId: string | null) => void;
   messages: ChatMessage[];
+  transcriptFrame?: TranscriptFrame;
   historyOpening?: boolean;
   historyOpenError?: string | null;
   onRetryHistory?: () => void;
@@ -747,6 +749,7 @@ export function ChatView({
   selectedConnectionId,
   onEnvironmentChange,
   messages,
+  transcriptFrame,
   hasOlderHistory = false, historyLoading = false, historyError, onLoadOlderHistory,
   historyOpening = false, historyOpenError, onRetryHistory, onLoadFullHistory,
   onSend,
@@ -1303,6 +1306,7 @@ export function ChatView({
               onReload={onRetryHistory} onReadFull={onLoadFullHistory} />
             <SubagentWorkbenchContext.Provider value={sessionId ? subagentWorkbench : null}>
             <ChatTimeline
+              transcriptFrame={transcriptFrame}
               key={sessionId ?? "pending"}
               messages={messages}
               preserveAnchor={historyLoading}

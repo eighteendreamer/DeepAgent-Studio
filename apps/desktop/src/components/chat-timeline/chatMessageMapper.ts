@@ -51,7 +51,7 @@ function restoreDraft(text: string, positions: {offset: number; marker: string}[
 export function stripUserContext(content: string): string {
   const positions: {offset: number; marker: string}[] = [];
   // Consume exactly the separators added by the composer, never user whitespace.
-  const text = content.replace(/^(?:<skill-context\b[^>]*>[\s\S]*?<\/skill-context>(?:\n\n|$))*(?:<context-items>[\s\S]*?<\/context-items>(?:\n\n|$))?/, prefix => {
+  const text = content.replace(/^(?:<skill-context\b[^>]*>[\s\S]*?<\/skill-context>(?:\n\n|$))*(?:<context-items>[\s\S]*?<\/context-items>(?:\n\n|$)|<context-items><context-item index="\d+" kind="plugin" [^>]+>[^<]*<\/context-item><\/context-items>)?/, prefix => {
     for (const match of prefix.matchAll(/<(skill-context|context-item)\s([^>]*)>/g)) {
       const attrs = parseAttachmentAttrs(match[2]);
       positions.push({offset: Number(attrs.offset), marker: match[1] === "skill-context" ? USER_SKILL_MARKER : USER_MENTION_MARKER});

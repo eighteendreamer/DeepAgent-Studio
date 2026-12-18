@@ -196,9 +196,11 @@ function planModeEffect(getPlanMode, proposal = null) {
   const state = { mode: true, preview: {}, errors: [] };
   const bindings = {
     activeId: "synthetic-session", activeIdRef: { current: null },
-    view: "chat", activePendingRunKey: null,
+    view: "chat", chatVisible: true, activePendingRunKey: null,
     activeSessionRevision: 1, historyEpoch: { current: 0 }, setHistoryOpen: () => {},
-    sessionPrefetch: { take: async () => ({ context_usage: null }) },
+    sessionPrefetch: { peek: () => undefined, take: async () => ({ summary: { id: "synthetic-session" }, context_usage: null }) },
+    activePendingRunKeyRef: { current: null }, liveTranscripts: { current: new Map() },
+    mapConversationToChatMessages: rows => rows, setMessages() {},
     getPlanReview: async () => ({ active: await getPlanMode(), proposal }),
     activeRunIdsRef: { current: new Map() },
     updateModePreview: (_, update) => { state.preview = update(state.preview); },

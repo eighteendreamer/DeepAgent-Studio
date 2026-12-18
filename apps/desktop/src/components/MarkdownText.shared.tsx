@@ -9,6 +9,7 @@ import { renderMarkdownLink } from "./MarkdownLink";
 import { ImagePreviewTrigger } from "./ImagePreviewTrigger";
 import { Button } from "./shadcn/button";
 import { MarkdownTable } from "./MarkdownTable";
+import { CodeSurface } from "./CodeSurface";
 
 const EChartsBlock = lazy(() =>
   import("./EChartsBlock").then((module) => ({ default: module.EChartsBlock })),
@@ -17,11 +18,13 @@ const MermaidBlock = lazy(() =>
   import("./MermaidBlock").then((module) => ({ default: module.MermaidBlock })),
 );
 const SyntaxHighlightedCode = lazy(() =>
-  import("./SyntaxHighlightedCode").then((module) => ({ default: module.SyntaxHighlightedCode })),
+  import("./SyntaxHighlightedCode").then((module) => ({ default: module.ChatCode })),
 );
 
 export interface MarkdownTextProps {
   text: string;
+  streaming?: boolean;
+  fragment?: boolean;
   tone?: "normal" | "error";
   className?: string;
   /** Explicit message navigation: web URLs or file references. */
@@ -84,22 +87,11 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         </Button>;
       }
       return !isInlineCode ? (
-        <div className="markdown-code-surface relative mb-4 mt-2 overflow-hidden rounded-lg border border-border-theme bg-hover-bg">
-          <div className="flex items-center justify-between border-b border-border-theme px-4 py-1.5 text-xs text-text-secondary">
-            <span className="font-mono lowercase">{language || "text"}</span>
-          </div>
-          <div className="overflow-x-auto p-4 pt-2 text-[13px]">
-            <Suspense
-              fallback={
-                <pre className="m-0 whitespace-pre-wrap bg-transparent p-0 font-mono text-text-base">
-                  {content}
-                </pre>
-              }
-            >
-              <SyntaxHighlightedCode language={language} content={content} />
-            </Suspense>
-          </div>
-        </div>
+        <CodeSurface language={language}>
+          <Suspense fallback={<pre className="m-0 whitespace-pre bg-transparent p-0 font-mono text-text-base">{content}</pre>}>
+            <SyntaxHighlightedCode language={language} content={content} />
+          </Suspense>
+        </CodeSurface>
       ) : (
         <code
           className="markdown-inline-code rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[0.92em] font-mono text-slate-700 dark:border-slate-600 dark:bg-slate-800/40 dark:text-slate-100"

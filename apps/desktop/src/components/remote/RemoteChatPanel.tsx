@@ -239,7 +239,7 @@ function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: b
           <div className="whitespace-pre-wrap break-words">{msg.text}</div>
         </>
           : msg.parts?.map((part, index) => part.kind === "text"
-            ? <MarkdownText key={index} text={part.text} tone={part.tone} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
+            ? <MarkdownText key={index} text={part.text} streaming={pending} tone={part.tone} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
             : part.kind === "tool" ? <ProcessToolRow key={part.tool.call_id} tool={part.tool} /> : null)}
         {pending && !msg.parts?.length && <p role="status" className="text-text-secondary">等待模型响应…</p>}
       </div>

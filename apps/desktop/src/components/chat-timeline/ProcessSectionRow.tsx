@@ -21,9 +21,9 @@ function blockHasError(block: ChatBlock): boolean {
   return block.kind === "tool" && (block.tool.status === "error" || block.tool.status === "blocked");
 }
 
-function ProcessBlockDetail({ block, onOpenUrl }: { block: ChatBlock; onOpenUrl?: (target: string) => void }) {
+function ProcessBlockDetail({ block, onOpenUrl, streaming }: { block: ChatBlock; onOpenUrl?: (target: string) => void; streaming?: boolean }) {
   if (block.kind === "reasoning") {
-    return <MarkdownText text={block.text} className="text-[13.5px] text-text-secondary" onOpenUrl={onOpenUrl} />;
+    return <MarkdownText text={block.text} streaming={streaming} className="text-[13.5px] text-text-secondary" onOpenUrl={onOpenUrl} />;
   }
   if (block.kind === "assistant") {
     return <MarkdownText text={block.text} tone={block.tone} className="text-[13.5px]" onOpenUrl={onOpenUrl} />;
@@ -87,7 +87,7 @@ function ProcessCollapsibleRow({
     >
         <div className="flex min-w-0 flex-col gap-0.5">
           {section.blocks.map((block) => (
-            <ProcessBlockDetail key={block.id} block={block} onOpenUrl={onOpenUrl} />
+            <ProcessBlockDetail key={block.id} block={block} onOpenUrl={onOpenUrl} streaming={processing} />
           ))}
         </div>
       </CollapseBlurPanel>

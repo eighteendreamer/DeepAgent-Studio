@@ -15,8 +15,9 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || 'playwrigh
           return execFileSync('git', ['show', `HEAD:${file}`], { cwd: root, encoding: 'utf8' });
       },
     }] : [],
-    cacheDir: path.join(root, 'target/message-stream-vite-cache'), logLevel: 'error',
-    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false } });
+    cacheDir: path.join(root, 'node_modules/.vite-message-stream'), logLevel: 'error',
+    optimizeDeps: { entries: ['scripts/message-stream-verification.html'], include: ['prismjs'] },
+    server: { host: '127.0.0.1', port: 0, strictPort: false, open: false, watch: null } });
   let browser;
   try {
     await server.listen();
@@ -56,6 +57,28 @@ const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || 'playwrigh
     await page.getByRole('button', { name: '编辑', exact: true }).click();
     await page.getByRole('button', { name: '取消', exact: true }).click();
     await page.waitForFunction(() => document.querySelector('[data-message-edit-shell]')?.dataset.editAnimating === 'false');
+    const update = (answer, settled = false) => page.evaluate(({answer, settled}) =>
+      window.messageSnapshot({chunk:92, text:'fixture', answer, settled}), {answer, settled});
+    const code = 'const example = "<img onerror=bad>";';
+    const prefix = '```typescript\n' + code;
+    const surface = page.locator('.markdown-code-surface code');
+    await update(prefix);
+    await surface.waitFor();
+    assert.equal(await surface.textContent(), code);
+    assert.equal(await surface.locator('.token').count(), 0);
+    await update(prefix + '\n```\n\n**first**');
+    await surface.locator('.token.keyword').waitFor();
+    const token = await surface.locator('.token.keyword').elementHandle();
+    await update(prefix + '\n```\n\n**first** and more');
+    await page.getByText(/and more/).first().waitFor();
+    assert.ok(await token.evaluate(node => node.isConnected), 'completed fence must retain its DOM');
+    assert.equal(await surface.locator('img').count(), 0);
+    await update('```rust\nlet n = 7;\n```', true);
+    await surface.locator('.token.keyword').waitFor();
+    await page.waitForFunction(() => document.querySelector('.markdown-code-surface code')?.textContent === 'let n = 7;');
+    await update('**replacement**', true);
+    await page.getByText('replacement',{exact:true}).waitFor();
+    assert.equal(await surface.count(),0,'a rewind removes all stale code');
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ samples: streamed.length, painted: streamed.filter(frame => frame.painted).length,
       heightRange: [Math.min(...streamed.map(frame => frame.height)), Math.max(...streamed.map(frame => frame.height))], pageErrors: errors }));

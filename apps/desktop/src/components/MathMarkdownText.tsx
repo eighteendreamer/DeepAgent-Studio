@@ -51,6 +51,7 @@ export const MathMarkdownText = memo(function MathMarkdownText({
   tone = "normal",
   className = "",
   onOpenUrl,
+  fragment,
 }: MarkdownTextProps) {
   const components = useMarkdownComponents(onOpenUrl);
   const [runtime, setRuntime] = useState<MathMarkdownRuntime | null>(() => mathRuntime);
@@ -73,18 +74,17 @@ export const MathMarkdownText = memo(function MathMarkdownText({
 
   const { ReactMarkdown, rehypeKatex, remarkGfm, remarkMath } = runtime;
 
-  return (
-    <div className={markdownBodyClass(tone, className)}>
-      <MarkdownTableSource.Provider value={text}>
-        <ReactMarkdown
-          remarkPlugins={[remarkGfm, remarkMath]}
-          rehypePlugins={[rehypeKatex]}
-          components={components}
-          urlTransform={markdownUrlTransform}
-        >
-          {text}
-        </ReactMarkdown>
-      </MarkdownTableSource.Provider>
-    </div>
+  const body = (
+    <MarkdownTableSource.Provider value={text}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm, remarkMath]}
+        rehypePlugins={[rehypeKatex]}
+        components={components}
+        urlTransform={markdownUrlTransform}
+      >
+        {text}
+      </ReactMarkdown>
+    </MarkdownTableSource.Provider>
   );
+  return fragment ? body : <div className={markdownBodyClass(tone, className)}>{body}</div>;
 });

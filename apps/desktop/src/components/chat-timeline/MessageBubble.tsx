@@ -173,6 +173,7 @@ export function AssistantMessageBubble({
         <div className="custom-scrollbar max-h-80 overflow-y-auto px-4 py-3">
           <MarkdownText
             text={plan}
+            streaming={streaming}
             onOpenUrl={onOpenUrl}
             className="[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6"
           />
@@ -183,7 +184,7 @@ export function AssistantMessageBubble({
   return (
     <div className="group/message flex min-w-0 max-w-full flex-col">
       <div data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
-        <MarkdownText text={block.text} tone={block.tone} onOpenUrl={onOpenUrl} />
+        <MarkdownText text={block.text} tone={block.tone} onOpenUrl={onOpenUrl} streaming={streaming} />
       </div>
     </div>
   );

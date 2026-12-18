@@ -10,6 +10,7 @@ import { groupTurns } from "../src/components/chat-timeline/groupTurns";
 import { ProcessStoreContext } from "../src/components/chat-timeline/ProcessDisclosureContext";
 import { ProcessDisclosureStore } from "../src/components/chat-timeline/processDisclosure";
 import type { ChatMessage } from "../src/types";
+import { ThemeProvider } from "../src/theme/ThemeProvider";
 
 const resend = () => {};
 function Fixture() {
@@ -31,4 +32,4 @@ function Fixture() {
 }
 const root = createRoot(document.getElementById("root")!);
 import.meta.hot?.dispose(() => root.unmount());
-root.render(<React.StrictMode><Fixture /></React.StrictMode>);
+root.render(<React.StrictMode><ThemeProvider><Fixture /></ThemeProvider></React.StrictMode>);

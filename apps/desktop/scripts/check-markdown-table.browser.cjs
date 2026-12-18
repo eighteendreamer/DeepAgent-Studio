@@ -13,8 +13,12 @@ async function main() {
     import '/src/styles.css'; import '/src/i18n';
     import { BasicMarkdownText } from '/src/components/BasicMarkdownText';
     import { MathMarkdownText } from '/src/components/MathMarkdownText';
+    import { MarkdownText } from '/src/components/MarkdownText';
     const table = ${JSON.stringify('| 指标 | 结果 | 统计口径 |\n| :--- | ---: | :--- |\n| 消息定义 | **36** | 具体消息与通用 `S*F0` |\n| 报告模板 | 12 | [官方资料](https://example.com/spec) |')};
     function App() { const [text, setText] = React.useState(table); const [math,setMath] = React.useState(false);
+      const [stream,setStream] = React.useState(null);
+      window.__stream = setStream;
+      if (stream !== null) return <MarkdownText text={stream} streaming />;
       window.__appendTable = () => setText(table + '\\n| 后续输出 | 47 | 流式更新 |');
       window.__setTableText = setText;window.__enableMath = () => setMath(true);
       const Renderer = math ? MathMarkdownText : BasicMarkdownText;
@@ -22,7 +26,9 @@ async function main() {
     createRoot(document.getElementById('root')!).render(<App />);
   `);
   const { createServer } = await import('vite');
-  const server = await createServer({ root, configFile:false, cacheDir:path.join(output,'.vite'), server:{ host:'127.0.0.1', port:0, watch:{ ignored:['**/target/**','**/src-tauri/**'] } } });
+  const server = await createServer({ root, configFile:false, cacheDir:path.join(output,'.vite'),
+    optimizeDeps:{entries:[path.join(output,'index.html')]},
+    server:{ host:'127.0.0.1', port:0, watch:null } });
   let browser; const errors = [];
   try {
     await server.listen();
@@ -127,6 +133,21 @@ async function main() {
     await page.evaluate(()=>{window.__copied=[]});
     await page.getByRole('button',{name:'复制表格',exact:true}).nth(1).click();
     await page.waitForFunction(expected=>window.__copied[0]?.['text/plain']===expected,second);
+    const large = '| Name | Value |\n| --- | ---: |\n' + Array.from({length:96},(_,i)=>`| row${i} | **${i}** |`).join('\n');
+    await page.evaluate(value=>window.__stream(value),large);
+    await page.getByText('row95',{exact:true}).waitFor();
+    assert.equal(await page.locator('table thead').count(),1);
+    const firstRow = await page.locator('tbody tr').first().elementHandle();
+    const next = large + '\n| last | 96 |';
+    await page.evaluate(value=>window.__stream(value),next);
+    await page.getByText('last',{exact:true}).waitFor();
+    assert.ok(await firstRow.evaluate(row=>row.isConnected));
+    assert.equal(await page.locator('table tbody tr').count(),97);
+    await page.getByRole('button',{name:'复制表格',exact:true}).click();
+    await page.waitForFunction(expected=>window.__copied[0]?.['text/plain']===expected,next);
+    await page.getByRole('button',{name:'放大表格'}).click();
+    await page.getByRole('dialog').getByText('row95',{exact:true}).waitFor();
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors,[]);
     console.log('PASS: styled HTML + original Markdown clipboard, expanded live table, Escape/focus, responsive viewport, rich fallback/error');
   } finally { await browser?.close(); await server.close(); }

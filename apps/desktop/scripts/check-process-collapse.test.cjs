@@ -366,7 +366,7 @@ function liveAccumulator() {
   const context = vm.createContext({
     liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity, projectTurnProgress,
     rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool,
-    activeRunIdsRef: activeRuns, pendingKey: "pending-a",
+    activeRunIdsRef: activeRuns, pendingKey: "pending-a", ownerTask: undefined,
     goal: undefined, requestedPlanMode: false, approvedPlan: undefined,
     activePendingRunKeyRef: { current: null },
     preflightAbortControllersRef: { current: new Map() },

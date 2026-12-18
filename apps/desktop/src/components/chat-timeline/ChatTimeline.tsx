@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -22,6 +23,10 @@ import { SUBAGENT_GROUP_DETAIL } from "./SubagentGroup";
 import type { Turn } from "./timelineTypes";
 import { TIMELINE_JUMP_INSET_PX, layoutTimeline, timelineReadingPosition, timelineWindow, type TimelineTurn } from "./timelineLayout";
 import type { NavigateTimeline } from "./useTimelineScroll";
+import type { TranscriptFrame } from "./transcriptFrame";
+
+const noSubscription = () => () => {};
+const noTranscript = () => null;
 
 const VIRTUALIZE_TURN_THRESHOLD = 8;
 
@@ -29,6 +34,7 @@ export type SubagentSourceTarget = { parentRunId: string; id: string };
 
 export function ChatTimeline({
   messages,
+  transcriptFrame,
   busy,
   onResend,
   onOpenUrl,
@@ -43,6 +49,7 @@ export function ChatTimeline({
   preserveAnchor,
 }: {
   messages: ChatMessage[];
+  transcriptFrame?: TranscriptFrame;
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
@@ -57,7 +64,13 @@ export function ChatTimeline({
   preserveAnchor?: boolean;
 }) {
   const [project] = useState(createTimelineProjection);
-  const timelineTurns = useMemo(() => project(messages), [project, messages]);
+  const live = useSyncExternalStore(transcriptFrame?.subscribe ?? noSubscription,
+    transcriptFrame?.read ?? noTranscript, noTranscript);
+  const timelineTurns = useMemo(() => {
+    if (!live || live === transcriptFrame?.initial) return project(messages);
+    // Task conversations can have an intro supplied by the automation view.
+    return project(messages.length === live.length ? live : [...messages.slice(0, messages.length - live.length), ...live]);
+  }, [project, messages, live, transcriptFrame]);
 
   return (
     <MeasuredChatTimeline

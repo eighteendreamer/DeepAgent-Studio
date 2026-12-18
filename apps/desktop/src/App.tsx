@@ -13,6 +13,7 @@ import { summarizeWebSearch } from "./components/chat-timeline/webSearchSummary"
 import { Activity, lazy, Suspense, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { SurfaceVisibility } from "./components/ui/SurfaceVisibility";
 import { useAppKeyboardShortcuts } from "./keyboardShortcuts";
+import { createTranscriptFrame } from "./components/chat-timeline/transcriptFrame";
 import { CHAT_SHORTCUT_IDS } from "./keyboardShortcutDefaults";
 import { SettingsView } from "./components/SettingsView";
 import { CreateProjectDialog } from "./components/CreateProjectDialog";
@@ -683,7 +684,16 @@ export function App() {
   const pluginMenuPages = useMemo(() => pluginMoreMenuPages(plugins), [plugins]);
   const activePluginPage = pluginMenuPages.find(page => page.id === view);
   const isPluginMenuView = view.startsWith("plugin:");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [frame, setFrame] = useState(() => createTranscriptFrame([]));
+  const frameRef = useRef(frame);
+  const messagesRef = useRef<ChatMessage[]>([]);
+  const setMessages = useCallback((next: ChatMessage[], textOnly = false) => {
+    messagesRef.current = next;
+    if (textOnly && frameRef.current.publishText(next)) return;
+    if (frameRef.current.initial === next && frameRef.current.read() === next) return;
+    frameRef.current = createTranscriptFrame(next);
+    setFrame(frameRef.current);
+  }, []);
   // FIFO queue of tool-approval requests awaiting the user's decision.
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   // FIFO queues of `ask_user_question` sets, isolated by session. The backend
@@ -764,9 +774,6 @@ export function App() {
   const runPhaseRef = useRef<Map<string, "preparing" | "starting" | "admitted">>(new Map());
   const projectSelectionRef = useRef<Promise<boolean> | null>(null);
   const navigationIntentRef = useRef(0);
-  // Always-current `messages`, so a continuation can read the on-screen thread
-  // without taking a stale closure (and without re-creating onSubmit).
-  const messagesRef = useRef<ChatMessage[]>([]);
 
   const [navState, setNavState] = useState({
     history: [] as { activeId: string | null; view: View }[],
@@ -939,10 +946,6 @@ export function App() {
     }
   }, [activeId, view, chatVisible, activePendingRunKey, refreshSessionGoal]);
 
-  // Keep a ref mirror of `messages` for stale-closure-free reads in onSubmit.
-  useEffect(() => {
-    messagesRef.current = messages;
-  }, [messages]);
 
   useEffect(() => {
     activePendingRunKeyRef.current = activePendingRunKey;
@@ -2009,6 +2012,7 @@ export function App() {
       // a different page — and show up intact when they return.
       let renderTimer: number | null = null;
       let pendingRenderKey: string | null = null;
+      let textOnly = true;
       const isTranscriptVisible = (key: string) =>
         activePendingRunKeyRef.current === key ||
         (visibleSessionIdRef.current === key && activeIdRef.current === key);
@@ -2018,16 +2022,18 @@ export function App() {
           renderTimer = null;
         }
         const key = pendingRenderKey;
+        const publishText = textOnly;
+        textOnly = true;
         pendingRenderKey = null;
         if (!key || !isTranscriptVisible(key)) return;
         const latest = liveTranscripts.current.get(key);
         if (latest) {
-          messagesRef.current = latest;
-          setMessages(latest);
+          setMessages(latest, publishText);
         }
       };
-      const scheduleTranscriptRender = (key: string, immediate: boolean) => {
+      const scheduleTranscriptRender = (key: string, immediate: boolean, delta = false) => {
         pendingRenderKey = key;
+        textOnly = textOnly && delta && !immediate;
         if (!isTranscriptVisible(key)) return;
         if (immediate) {
           flushTranscriptRender();
@@ -2038,6 +2044,7 @@ export function App() {
       const updateTranscript = (
         fn: (prev: ChatMessage[]) => ChatMessage[],
         immediate = false,
+        delta = false,
       ) => {
         const key = runKey;
         const current = liveTranscripts.current.get(key) ?? [];
@@ -2053,7 +2060,7 @@ export function App() {
           }
         }
         liveTranscripts.current.set(key, updated);
-        scheduleTranscriptRender(key, immediate);
+        scheduleTranscriptRender(key, immediate, delta);
       };
 
       // --- ordered-parts helpers ------------------------------------------
@@ -2065,6 +2072,7 @@ export function App() {
         fn: (parts: MessagePart[]) => MessagePart[],
         phase?: "working" | "answering" | "settled",
         reset = false,
+        delta = false,
       ) => {
         updateTranscript((prev) => {
           const next = [...prev];
@@ -2081,7 +2089,7 @@ export function App() {
             turn: nextPhase ? advanceTurnActivity(msg.turn, nextPhase, reset) : msg.turn,
           };
           return next;
-        });
+        }, false, delta);
       };
 
       // Append a streaming text/reasoning delta. Extends the last part when it
@@ -2101,7 +2109,7 @@ export function App() {
             );
           }
           return parts;
-        }, kind === "reasoning" ? "working" : "answering");
+        }, kind === "reasoning" ? "working" : "answering", false, true);
       };
 
       // Insert or update a tool part keyed by call_id, preserving its position.
@@ -2831,7 +2839,7 @@ export function App() {
     }
   };
 
-  const chatMessages = messages;
+  const chatMessages = frame.initial;
   const activeQuestions = questionsForSession(questionsBySession, activeId);
   const activeContextUsage =
     contextUsageByKey.get(activeId ?? "") ??
@@ -3213,6 +3221,7 @@ export function App() {
         immediate={!chatSessionId || activeChatBusy || !!approvals.length || !!activeQuestions.length || modePreview?.plan?.phase === "review"}>
       <ProcessStoreContext.Provider value={processDisclosureStore}>
       <ChatView
+        transcriptFrame={frame}
         header={task?.header}
         draft={task?.draft}
         sessionId={chatSessionId}

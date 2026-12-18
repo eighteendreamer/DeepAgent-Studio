@@ -1,8 +1,9 @@
-import { memo, type ComponentPropsWithoutRef } from "react";
+import { memo, useEffect, useState, type ComponentPropsWithoutRef, type CSSProperties } from "react";
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import { vs, vscDarkPlus } from "react-syntax-highlighter/dist/esm/styles/prism";
 import { useThemeContext } from "../theme/ThemeProvider";
 import styles from "./SyntaxHighlightedCode.module.css";
+import { highlightCode, type CodeToken } from "./highlightCode";
 import bash from "react-syntax-highlighter/dist/esm/languages/prism/bash";
 import c from "react-syntax-highlighter/dist/esm/languages/prism/c";
 import cpp from "react-syntax-highlighter/dist/esm/languages/prism/cpp";
@@ -100,6 +101,27 @@ function useActiveCodeStyle(override?: CodeTheme) {
 function ThemedCodeTag({ style, ...props }: ComponentPropsWithoutRef<"code">) {
   return <code {...props} style={{ ...style, fontFamily: "inherit" }} />;
 }
+
+export const ChatCode = memo(function ChatCode({ language, content }: { language: string; content: string }) {
+  const theme: Record<string, CSSProperties> = useActiveCodeStyle();
+  const grammar = LANGUAGE_ALIASES[language] ?? language;
+  const [result, setResult] = useState<{ grammar: string; content: string; tokens: CodeToken[] }>();
+  useEffect(() => {
+    if (!grammar || grammar === "text" || !content || content.length > 128 * 1024) return;
+    return highlightCode(grammar, content, tokens => setResult({ grammar, content, tokens }));
+  }, [grammar, content]);
+  const tokens = result?.grammar === grammar && result.content === content ? result.tokens : null;
+  return <div className={styles.root} style={{ whiteSpace: "pre", fontFamily: "var(--code-font, monospace)" }}>
+    <ThemedCodeTag className={`language-${grammar}`} style={{ color: theme['code[class*="language-"]']?.color }}>
+      {tokens ? tokens.map(([text, classes], index) => {
+        if (!classes) return text;
+        const style = classes.split(" ").reduce<CSSProperties>((acc, name) =>
+          Object.prototype.hasOwnProperty.call(theme, name) ? Object.assign(acc, theme[name]) : acc, {});
+        return <span key={index} className={`token ${classes}`} style={style}>{text}</span>;
+      }) : content}
+    </ThemedCodeTag>
+  </div>;
+});
 
 export const SyntaxHighlightedCode = memo(function SyntaxHighlightedCode({
   language,

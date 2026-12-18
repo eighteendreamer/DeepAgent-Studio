@@ -1,6 +1,8 @@
-import { lazy, memo, Suspense } from "react";
+import { lazy, memo, Suspense, useState } from "react";
 import type { MarkdownTextProps } from "./MarkdownText.shared";
 import { MarkdownLoading } from "./MarkdownLoading";
+import { createMarkdownStream } from "./streamingMarkdown";
+import { CodeSurface } from "./CodeSurface";
 
 const loadMathMarkdown = () => import("./MathMarkdownText").then(async (module) => {
   await module.loadMathMarkdownRuntime();
@@ -46,25 +48,46 @@ export async function preloadMarkdownRenderers(texts: string[]): Promise<void> {
   await Promise.all(pending);
 }
 
-export const MarkdownText = memo(function MarkdownText({
+export const MarkdownText = memo(function MarkdownText(props: MarkdownTextProps) {
+  if (props.streaming && (containsRichMarkdown(props.text) || containsMath(props.text))) {
+    return <StreamingMarkdown {...props} />;
+  }
+  return <MarkdownBlock {...props} />;
+});
+
+function StreamingMarkdown({ text, tone, className = "", onOpenUrl }: MarkdownTextProps) {
+  const [split] = useState(createMarkdownStream);
+  const chunks = split(text);
+  return <div className={markdownBodyClass(tone, className)} data-streaming-markdown>
+    {chunks.map(chunk => chunk.fence
+      ? <CodeSurface key={chunk.start} language={chunk.fence.language}>
+          <pre className="m-0 whitespace-pre bg-transparent p-0 font-mono text-text-base"><code>{chunk.fence.content}</code></pre>
+        </CodeSurface>
+      : <MarkdownBlock key={chunk.start} text={chunk.text} onOpenUrl={onOpenUrl} fragment />)}
+  </div>;
+}
+
+const MarkdownBlock = memo(function MarkdownBlock({
   text,
   tone = "normal",
   className = "",
   onOpenUrl,
+  fragment,
 }: MarkdownTextProps) {
   if (containsMath(text)) {
     return (
       <Suspense fallback={<MarkdownLoading />}>
-        <MathMarkdownText text={text} tone={tone} className={className} onOpenUrl={onOpenUrl} />
+        <MathMarkdownText text={text} tone={tone} className={className} onOpenUrl={onOpenUrl} fragment={fragment} />
       </Suspense>
     );
   }
 
-  if (containsRichMarkdown(text)) {
-    const BasicMarkdownText = loadedBasic ?? LazyBasicMarkdownText;
+  if (fragment || containsRichMarkdown(text)) {
+    // Keep the component identity stable after the first streamed chunk loads.
+    const BasicMarkdownText = fragment ? LazyBasicMarkdownText : loadedBasic ?? LazyBasicMarkdownText;
     return (
       <Suspense fallback={<MarkdownLoading />}>
-        <BasicMarkdownText text={text} tone={tone} className={className} onOpenUrl={onOpenUrl} />
+        <BasicMarkdownText text={text} tone={tone} className={className} onOpenUrl={onOpenUrl} fragment={fragment} />
       </Suspense>
     );
   }

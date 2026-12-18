@@ -1,0 +1,27 @@
+import type { ChatMessage } from "../../types";
+
+// A view over the existing transcript, scoped to one structural React update.
+// A navigation, tool event or replay replaces the frame and its subscriptions.
+export function createTranscriptFrame(initial: ChatMessage[]) {
+  let latest = initial;
+  const listeners = new Set<() => void>();
+  return {
+    initial,
+    read: () => latest,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    publishText(next: ChatMessage[]) {
+      const tail = latest[latest.length - 1];
+      const updated = next[next.length - 1];
+      if (!tail?.turn || tail.turn.phase === "settled" || next.length !== latest.length ||
+        updated?.role !== "assistant" || updated.turn?.id !== tail.turn.id || updated.turn.phase === "settled") return false;
+      latest = next;
+      listeners.forEach(listener => listener());
+      return true;
+    },
+  };
+}
+
+export type TranscriptFrame = ReturnType<typeof createTranscriptFrame>;
