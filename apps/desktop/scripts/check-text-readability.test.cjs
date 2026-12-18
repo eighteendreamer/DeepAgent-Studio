@@ -15,6 +15,7 @@ function loader(overrides = {}) {
   function load(file) {
   if (file.endsWith('.css')) return {};
     const filename = path.resolve(root, file);
+    if (file.endsWith(".json")) return { default: JSON.parse(fs.readFileSync(filename, "utf8")) };
     if (cache.has(filename)) return cache.get(filename).exports;
     const module = { exports: {} };
     cache.set(filename, module);
@@ -90,6 +91,11 @@ const loadUi = () => loader({
   "../ui/useSpringPress": { useSpringPress: () => null },
   "./ui/SlidingPill": { useSlidingIndicator: () => ({ containerProps: {}, indicatorStyle: {} }), SlidingPill: () => null },
   "./settings/settingsCategories": { preloadSettingsCategory: async () => {} },
+  "../hooks/usePluginContributions": { usePluginContributions: () => [
+    { id: "fixture", enabled: true, available: true, contributions: [
+      { id: "options", kind: "page", placement: "settings", title: "Fixture", entry: { kind: "settings_schema" } },
+    ] },
+  ] },
   "./ui/HoverInfo": { HoverInfo: ({ children }) => children },
   "./plugins/toolIconComponents": { toolIconComponent: () => () => null },
   "../ui/HoverInfo": { HoverInfo: ({ children }) => children },
@@ -116,6 +122,7 @@ test("settings return and tool tab labels keep the primary foreground in both se
   }));
   const buttons = sidebar.match(/<button[^>]*>/g);
   assert.equal(buttons.length, 20);
+  assert.match(sidebar, /data-cat="plugin:fixture:options"/);
   assert.doesNotMatch(sidebar, /data-cat="worktree"/);
   for (const button of buttons) assert.match(button, /(?: |\")text-text-base(?: |\")/);
   const { SidebarPluginHeader } = load("src/components/SidebarPluginHeader.tsx");

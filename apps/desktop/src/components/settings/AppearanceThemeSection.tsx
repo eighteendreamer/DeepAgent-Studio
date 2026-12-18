@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { ColorPicker } from "../shadcn/arc/color-picker";
 import { useThemeSweep } from "../liquid-glass/use-theme-sweep";
 import { ThemePresetMenu } from "./ThemePresetMenu";
+import { processModes, setProcessViewMode, useProcessViewMode } from "../chat-timeline/processViewMode";
 
 function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
   return (
@@ -40,7 +41,7 @@ function SegmentedControl<T extends string>({
           <button
             type="button"
             key={opt.value}
-            aria-pressed={indicatorLayoutId ? selected : undefined}
+            aria-pressed={selected}
             onClick={(event) => onChange(opt.value, event.currentTarget)}
             className={`relative flex items-center justify-center px-3 py-1 text-[12px] font-medium transition-colors rounded-md ${selected ? `text-text-base ${indicatorLayoutId ? '' : 'bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]'}` : 'text-text-secondary hover:text-text-base'}`}
           >
@@ -81,6 +82,7 @@ function FontSelect<K extends FontKind>({ kind, value, label, onChange }: {
 
 export function AppearanceThemeSection() {
   const { t } = useTranslation();
+  const processMode = useProcessViewMode();
   const { config, activeIsDark, updateThemeDetails } = useTheme();
   const { isCustom, saveWorkingPalette, activeVariant, exportTheme, importTheme, activePalette, setMode } =
     useThemeContext();
@@ -277,6 +279,14 @@ export function AppearanceThemeSection() {
 
       {/* 其他 UI 选项 */}
       <div data-appearance-part data-appearance-card className="overflow-hidden rounded-xl border border-border-theme bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-theme p-4">
+          <div className="text-[14px] font-medium text-text-base">{t("settings.appearance.reasoning.title")}</div>
+          <SegmentedControl
+            options={processModes.map(value => ({ value, label: t(`settings.appearance.reasoning.${value}`) }))}
+            value={processMode}
+            onChange={setProcessViewMode}
+          />
+        </div>
         <div className="flex items-center justify-between p-4 border-b border-border-theme">
           <div>
             <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.usePointerCursor")}</div>

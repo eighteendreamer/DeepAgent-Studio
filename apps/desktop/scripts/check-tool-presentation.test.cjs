@@ -12,6 +12,16 @@ vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
 const { presentTool } = moduleUnderTest.exports;
 const tool = (fields) => ({ call_id: "one", name: "skill", args: "{}", status: "ok", ...fields });
 
+test("collapsed tool headers never format results or scan command, directory and file bodies", () => {
+  const output = { get stdout() { throw Error("stdout"); }, get content() { throw Error("content"); },
+    get entries() { throw Error("entries"); }, get body() { throw Error("body"); } };
+  for (const name of ["bash", "read_file", "list_dir", "skill", "custom"]) {
+    const header = presentTool(tool({ name, args: '{"command":"pwd","path":"src","name":"demo"}', output }), false);
+    assert.equal(header.raw, "");
+    assert.equal(header.target, name === "bash" ? "pwd" : name === "skill" ? "demo" : "src");
+  }
+});
+
 test("remote environment tools retain their names and structured requests even in old command categories", () => {
   const check = presentTool(tool({ name: "remote_require", toolKind: "command_execution",
     args: JSON.stringify({ commands: ["antiword", "libreoffice"] }),
@@ -116,7 +126,8 @@ function timelineFixture(tools) {
   const slots = ["CodeBlock", "CodeBlockContent", "CodeBlockHeader", "CodeBlockTitle",
     "CodeBlockActions", "CodeBlockCopyButton"];
   const dependencies = {
-    react: { useMemo: fn => fn() },
+    react: { useMemo: fn => fn(), memo: fn => fn },
+    "./processViewMode": { useProcessViewMode: () => "standard" },
     "@tauri-apps/api/core": { convertFileSrc: value => `asset:${value}` },
     "react-i18next": { useTranslation: () => ({ t: (key, options) =>
       key.endsWith(".viewedImages") ? `Viewed ${options.count} image` : "Capture screenshot",

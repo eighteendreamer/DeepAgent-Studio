@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { Box, ChevronRight, Code2, FileText, Maximize, Network, RotateCw, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { NotFound } from "../arc/empty-states/not-found";
+import { mixHex } from "../../theme/colorUtils";
 import {
   projectMapGraph,
   projectMapNeighbors,
@@ -67,8 +68,8 @@ async function loadProjectGraph(status: string, projectPath?: string | null) {
 }
 
 function complexityClass(complexity: string): string {
-  if (complexity === "complex") return "text-red-500 bg-red-50 border-red-100";
-  if (complexity === "moderate") return "text-amber-600 bg-amber-50 border-amber-100";
+  if (complexity === "complex") return "text-red-700 dark:text-red-300 bg-red-500/10 border-red-500/25";
+  if (complexity === "moderate") return "text-amber-700 dark:text-amber-300 bg-amber-500/10 border-amber-500/25";
   return "text-text-secondary bg-sidebar-bg border-border-theme";
 }
 
@@ -305,8 +306,8 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
   };
 
   return (
-    <div className="h-full min-h-0 flex flex-col bg-bg-base">
-      <div className="px-4 py-2 border-b border-border-theme flex-shrink-0">
+    <div data-app-surface="workspace" className="h-full min-h-0 flex flex-col bg-bg-base text-text-base">
+      <div data-app-surface="caption" className="px-4 py-2 border-b border-border-theme flex-shrink-0">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex shrink-0 items-center whitespace-nowrap">
             <Network className="mr-2 h-4 w-4 text-text-secondary" aria-hidden="true" />
@@ -397,7 +398,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
               />
             </div>
           ) : (
-            <div className="project-map-view flex-1 min-h-0 grid grid-cols-[260px_1fr]">
+            <div data-app-surface="copy" className="project-map-view flex-1 min-h-0 grid grid-cols-[min(45%,260px)_minmax(0,1fr)]">
               <div className="border-r border-border-theme min-h-0 flex flex-col">
                 <div className="p-3 flex-shrink-0">
                   <div className="relative">
@@ -509,6 +510,7 @@ function ProjectMapGraphView({
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | null>(null);
+  const paletteRef = useRef<ReturnType<typeof graphPalette> | null>(null);
   const viewportSizeRef = useRef({ width: 0, height: 0 });
   const viewRef = useRef({ x: 0, y: 0, k: 1 });
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -533,6 +535,7 @@ function ProjectMapGraphView({
     }
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+    const palette = paletteRef.current ??= graphPalette(canvas);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
@@ -552,7 +555,7 @@ function ProjectMapGraphView({
       if (!source || !target) continue;
       if (Math.max(source.x, target.x) < left || Math.min(source.x, target.x) > right
         || Math.max(source.y, target.y) < top || Math.min(source.y, target.y) > bottom) continue;
-      ctx.strokeStyle = edgeColor(edge.edge_type);
+      ctx.strokeStyle = palette.edges.get(edge.edge_type) ?? palette.secondary;
       ctx.globalAlpha = selected && edge.source !== selected.node_id && edge.target !== selected.node_id
         ? 0.12 : detailed ? 0.58 : 0.3;
       ctx.lineWidth = edge.edge_type === "calls" ? 1.8 : 1.2;
@@ -567,8 +570,9 @@ function ProjectMapGraphView({
       const position = layout.positions.get(node.node_id);
       if (!position || position.x < left || position.x > right || position.y < top || position.y > bottom) continue;
       const isSelected = selected?.node_id === node.node_id;
+      const accent = palette.nodes.get(node.node_type) ?? palette.secondary;
       if (!detailed && !isSelected) {
-        ctx.fillStyle = nodeAccent(node.node_type);
+        ctx.fillStyle = accent;
         ctx.beginPath();
         ctx.arc(position.x, position.y, Math.max(9, 2.5 / view.k), 0, Math.PI * 2);
         ctx.fill();
@@ -580,20 +584,20 @@ function ProjectMapGraphView({
       const y = position.y - 22;
       ctx.beginPath();
       ctx.roundRect(x, y, nodeWidth, 44, 8);
-      ctx.fillStyle = isSelected ? "#111827" : nodeFill(node.node_type);
+      ctx.fillStyle = isSelected ? palette.selected : palette.surface;
       ctx.fill();
-      ctx.strokeStyle = isSelected ? "#111827" : nodeStroke(node.node_type);
+      ctx.strokeStyle = isSelected ? palette.accent : palette.border;
       ctx.lineWidth = isSelected ? 2 : 1;
       ctx.stroke();
       ctx.beginPath();
       ctx.arc(x + 17, y + 22, 5, 0, Math.PI * 2);
-      ctx.fillStyle = isSelected ? "#ffffff" : nodeAccent(node.node_type);
+      ctx.fillStyle = isSelected ? palette.accent : accent;
       ctx.fill();
       ctx.font = `${isSelected ? 700 : 600} 12px sans-serif`;
-      ctx.fillStyle = isSelected ? "#ffffff" : "#172033";
+      ctx.fillStyle = palette.text;
       ctx.fillText(shortLabel(node.name, node.node_type === "function" ? 12 : 15), x + 30, y + 19);
       ctx.font = "9px sans-serif";
-      ctx.fillStyle = isSelected ? "#d1d5db" : "#667085";
+      ctx.fillStyle = isSelected ? palette.text : palette.secondary;
       ctx.fillText(translateNodeType(node.node_type), x + 30, y + 34);
     }
     ctx.restore();
@@ -607,6 +611,15 @@ function ProjectMapGraphView({
       drawRef.current();
     });
   }, []);
+
+  useEffect(() => {
+    const observer = new MutationObserver(() => {
+      paletteRef.current = null;
+      scheduleDraw();
+    });
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "class"] });
+    return () => observer.disconnect();
+  }, [scheduleDraw]);
 
   useEffect(() => {
     const viewport = viewportRef.current;
@@ -756,7 +769,7 @@ function ProjectMapGraphView({
   }
 
   return (
-    <div className="relative min-h-0 flex-1 bg-[#fbfcfd]">
+    <div className="relative min-h-0 flex-1">
       <div ref={viewportRef} className="absolute inset-0 overflow-hidden" role="region" aria-label="项目地图画布" tabIndex={0}>
         <canvas
           ref={canvasRef}
@@ -770,7 +783,7 @@ function ProjectMapGraphView({
         />
       </div>
 
-      <div className="absolute bottom-4 right-4 z-10 flex items-center gap-1 rounded-xl border border-border-theme bg-elevated-bg/95 p-1 shadow-sm">
+      <div data-app-surface="popover" className="absolute bottom-4 right-4 z-10 flex items-center gap-1 rounded-xl border border-border-theme bg-elevated-bg p-1 shadow-sm">
         <HoverInfo content="缩小">
           <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="缩小项目地图" disabled={zoomPercent <= MIN_GRAPH_ZOOM * 100} onClick={() => zoomAtCenter(1 / GRAPH_ZOOM_STEP)}>
             <ZoomOut className="h-4 w-4" aria-hidden="true" />
@@ -794,7 +807,7 @@ function ProjectMapGraphView({
       </div>
 
       {selected && (
-          <div className="popover-menu absolute right-4 top-4 w-[280px] rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border-theme bg-elevated-bg/95 backdrop-blur-md p-4 flex flex-col max-h-[calc(100%-32px)] overflow-y-auto custom-scrollbar z-10">
+          <div data-app-surface="popover" className="popover-menu absolute right-4 top-4 w-[280px] max-w-[calc(100%-32px)] rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border-theme bg-elevated-bg backdrop-blur-md p-4 flex flex-col max-h-[calc(100%-88px)] overflow-y-auto custom-scrollbar z-10">
             <div className="text-[12px] font-medium text-text-secondary mb-3">当前节点信息</div>
             <div className="text-[14px] font-medium text-text-base break-words">{selected.name}</div>
             <div className="mt-1 text-[11px] text-text-secondary break-all">
@@ -809,7 +822,7 @@ function ProjectMapGraphView({
               </span>
             </div>
             {selected.summary && (
-              <div className="mt-3 text-[12px] leading-5 text-text-secondary bg-sidebar-bg/50 p-2 rounded-lg border border-border-theme/50">
+              <div className="mt-3 break-words text-[12px] leading-5 text-text-secondary bg-sidebar-bg p-2 rounded-lg border border-border-theme">
                 {selected.summary}
               </div>
             )}
@@ -823,36 +836,22 @@ function shortLabel(value: string, limit: number): string {
   return value.length > limit ? `${value.slice(0, limit - 1)}...` : value;
 }
 
-function nodeFill(type: string): string {
-  if (type === "class") return "#eef6ff";
-  if (type === "function") return "#effaf3";
-  if (type === "endpoint") return "#fff7ed";
-  if (type === "service") return "#f5f3ff";
-  return "#ffffff";
-}
-
-function nodeStroke(type: string): string {
-  if (type === "class") return "#9cc8ff";
-  if (type === "function") return "#9ed8b2";
-  if (type === "endpoint") return "#fdba74";
-  if (type === "service") return "#c4b5fd";
-  return "#d9dee8";
-}
-
-function nodeAccent(type: string): string {
-  if (type === "class") return "#2f80ed";
-  if (type === "function") return "#22a06b";
-  if (type === "endpoint") return "#f97316";
-  if (type === "service") return "#7c3aed";
-  return "#667085";
-}
-
-function edgeColor(type: string): string {
-  if (type === "calls") return "#2563eb";
-  if (type === "imports") return "#7c3aed";
-  if (type === "contains") return "#64748b";
-  if (type === "routes") return "#f97316";
-  return "#94a3b8";
+function graphPalette(canvas: HTMLCanvasElement) {
+  const style = getComputedStyle(canvas);
+  const token = (name: string) => style.getPropertyValue(`--theme-${name}`).trim();
+  const surface = token("elevated") || token("bg");
+  const text = token("fg");
+  const secondary = token("text-secondary");
+  const accent = mixHex(token("accent"), text, 0.22);
+  const service = mixHex(token("skill") || "#7c3aed", text, 0.28);
+  const endpoint = mixHex("#f97316", text, 0.28);
+  return {
+    surface, text, secondary, accent, border: mixHex(token("border"), text, 0.15),
+    selected: mixHex(surface, accent, 0.16),
+    nodes: new Map([["class", accent], ["function", mixHex(token("diff-added") || "#22a06b", text, 0.28)],
+      ["endpoint", endpoint], ["service", service]]),
+    edges: new Map([["calls", accent], ["imports", service], ["contains", secondary], ["routes", endpoint]]),
+  };
 }
 
 function RelationBlock({

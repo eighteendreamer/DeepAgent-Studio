@@ -29,6 +29,7 @@ async function main() {
           import React from ${JSON.stringify(react)};
           import ReactDOM from ${JSON.stringify(dom)};
           import '/src/styles.css';
+          import '/src/theme/themeBackground.css';
           import { bootstrapTheme } from '/src/theme/themeBootstrap.ts';
           import { ProjectMapPanel } from '/src/components/project-map/ProjectMapPanel.tsx';
           bootstrapTheme();
@@ -43,7 +44,9 @@ async function main() {
                 await new Promise(resolve => window.generated = resolve);
                 return {ok:true};
               case "project_map_graph":
-                return {nodes:[{node_id:"module",name:"module"}],edges:[]};
+                return {nodes:[{node_id:"module",name:"module.ts",node_type:"file",complexity:"moderate",summary:"Entry point"}],edges:[]};
+              case "project_map_neighbors":
+                return {imports:[], imported_by:[], calls:[], called_by:[], related:[]};
               default: throw Error(cmd);
             }
           }};
@@ -77,7 +80,38 @@ async function main() {
     await refresh.click();
     await page.waitForFunction(() => !!window.generated);
     await page.evaluate(() => { window.statusCode = "ready"; window.generated(); });
-    await page.locator(".project-map-view canvas").waitFor();
+    const canvas = page.locator(".project-map-view canvas");
+    await canvas.waitFor();
+    await page.setViewportSize({ width: 480, height: 740 });
+    const pixel = () => canvas.evaluate(el => Array.from(el.getContext("2d")
+      .getImageData(el.width / 2, el.height / 2, 1, 1).data));
+    await page.getByRole("button", {name:"重置项目地图缩放"}).click();
+    await page.mouse.move(1, 1);
+    await page.waitForFunction(() => {
+      const el = document.querySelector("canvas");
+      return el.getContext("2d").getImageData(el.width / 2, el.height / 2, 1, 1).data[3] === 255;
+    });
+    const light = await pixel();
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.evaluate(async () => (await import("/src/theme/themeBootstrap.ts")).bootstrapTheme());
+    await page.screenshot({ path: path.join(output, "graph-dark.png"), animations: "disabled" });
+    assert.notDeepEqual(await pixel(), light, "canvas must repaint on theme change");
+    await canvas.click();
+    await page.getByText("当前节点信息").waitFor();
+    await page.evaluate(() => {
+      const root = document.documentElement;
+      root.classList.add("theme-custom-background");
+      root.style.setProperty("--app-wallpaper-opacity", "1");
+      root.style.setProperty("--app-wallpaper-base", "var(--theme-bg)");
+      root.style.setProperty("--app-background-image", 'url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27800%27 height=%27800%27%3E%3Crect width=%27800%27 height=%27800%27 fill=%27%23112d30%27/%3E%3Cpath d=%27M0 300L800 600V800H0Z%27 fill=%27%23172230%27/%3E%3C/svg%3E")');
+    });
+    assert.ok(await canvas.evaluate(el => {
+      for (let node = el; node && node !== document.body; node = node.parentElement) {
+        if (getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)") return false;
+      }
+      return true;
+    }), "wallpaper should remain visible through the graph");
+    await page.screenshot({ path: path.join(output, "graph-wallpaper.png"), animations: "disabled" });
     assert.deepEqual(await page.evaluate(() => window.refreshes), ["map-fixture", "map-fixture"]);
     assert.deepEqual(errors, []);
     console.log("Project map empty state passed", output);

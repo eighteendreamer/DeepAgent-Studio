@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo } from "react";
 import { Brain, Terminal, type LucideIcon } from "lucide-react";
 import type { ChatBlock, ProcessSection } from "./timelineTypes";
 import { MarkdownText } from "../MarkdownText";
@@ -6,6 +6,7 @@ import { ProcessToolRow } from "./ProcessToolRow";
 import { CollapseBlurPanel, CollapseChevron } from "./CollapseBlurPanel";
 import { useProcessDetail } from "./ProcessDisclosureContext";
 import { Button } from "../shadcn/button";
+import { reasoningPreview, useProcessViewMode } from "./processViewMode";
 
 function sectionTitle(section: ProcessSection): string {
   if (section.kind === "reasoning") return "思考";
@@ -57,9 +58,13 @@ function ProcessCollapsibleRow({
 }) {
   const hasError = section.blocks.some(blockHasError);
   const active = processing && section.blocks.some((block) => block.kind === "tool" && block.tool.status === "running");
-  const [open, toggle] = useProcessDetail(section.id, processing && section.kind === "reasoning");
+  const mode = useProcessViewMode();
+  const thought = section.kind === "reasoning" ? section.blocks[0] : undefined;
+  const [open, toggle] = useProcessDetail(section.id, !!thought && processing && mode === "detailed");
+  const preview = !open && mode !== "compact" && thought?.kind === "reasoning"
+    ? reasoningPreview(thought.text, processing) : "";
   const canOpen = section.blocks.length > 0;
-  const title = useMemo(() => sectionTitle(section), [section]);
+  const title = sectionTitle(section);
   const Icon = sectionIcon(section);
 
   return (
@@ -74,10 +79,11 @@ function ProcessCollapsibleRow({
         }`}
       >
         <Icon size={14} className="shrink-0 opacity-75" />
-        <span className={`inline-flex min-w-0 items-center gap-1 ${active && !hasError ? "text-primary" : ""}`}>
-          <span className="truncate">{title}</span>
+        <span className={`inline-flex shrink-0 items-center gap-1 ${active && !hasError ? "text-primary" : ""}`}>
+          <span>{title}</span>
           <CollapseChevron open={open && canOpen} />
         </span>
+        {preview && <span data-reasoning-preview className="min-w-0 truncate text-[12px] font-normal">{preview}</span>}
       </Button>
       <CollapseBlurPanel
       open={open && canOpen}
@@ -95,7 +101,7 @@ function ProcessCollapsibleRow({
   );
 }
 
-export function ProcessSectionRow({
+export const ProcessSectionRow = memo(function ProcessSectionRow({
   section,
   processing,
   onOpenUrl,
@@ -108,4 +114,12 @@ export function ProcessSectionRow({
   if (onlyBlock?.kind === "tool") return <ProcessToolRow tool={onlyBlock.tool} />;
   if (section.kind === "output") return <ProcessOutputRow section={section} onOpenUrl={onOpenUrl} />;
   return <ProcessCollapsibleRow section={section} processing={processing} onOpenUrl={onOpenUrl} />;
-}
+}, (prev, next) => {
+  if (prev.section.id !== next.section.id || prev.section.kind !== next.section.kind ||
+    prev.section.blocks.length !== 1 || next.section.blocks.length !== 1) return false;
+  const a = prev.section.blocks[0];
+  const b = next.section.blocks[0];
+  if (a.kind === "tool" && b.kind === "tool") return a.tool === b.tool;
+  return a.kind === "reasoning" && b.kind === "reasoning" && a.text === b.text &&
+    prev.processing === next.processing && prev.onOpenUrl === next.onOpenUrl;
+});

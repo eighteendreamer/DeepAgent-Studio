@@ -86,18 +86,18 @@ function MessageTurnComponent({
       <ProcessDetailsContext.Provider value={detailsContext}>
         <div className="flex min-w-0 flex-col">
           {/* Classification controls disclosure, never chronology or React parents. */}
-          {orderedBlocks.map((block) => (
+          {orderedBlocks.map((block, index) => (
             <CollapseBlurPanel key={block.id}
               open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
               className={block.kind === "assistant" ? "pb-3" : "pb-1"}>
               {block.kind === "assistant" ? (
-                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing} />
+                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing && index === orderedBlocks.length - 1} />
               ) : block.kind === "tool_draft" ? (
                 <FileGenerationRow processing={processing} progress={block.progress} />
               ) : (
                 <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
                   kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
-                  processing={processing} onOpenUrl={onOpenUrl} />
+                  processing={processing && index === orderedBlocks.length - 1} onOpenUrl={onOpenUrl} />
               )}
             </CollapseBlurPanel>
           ))}

@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useTranslation } from "react-i18next";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
@@ -25,17 +25,17 @@ const statuses = {
   blocked: { label: "已阻止", className: "text-orange-700 dark:text-orange-400" },
 };
 
-export function ProcessToolRow({ tool }: { tool: ToolCall }) {
+export const ProcessToolRow = memo(function ProcessToolRow({ tool }: { tool: ToolCall }) {
   if (tool.name === "plan_execute" && tool.output) {
     const execution = parseDagExecution(tool);
     if (execution) return <DagExecutionRow execution={execution} />;
   }
   return <StandardToolRow tool={tool} />;
-}
+});
 
 function StandardToolRow({ tool }: { tool: ToolCall }) {
   const [open, toggle] = useProcessDetail("tool:" + tool.call_id);
-  const summary = useMemo(() => presentTool(tool), [tool]);
+  const summary = useMemo(() => presentTool(tool, open), [tool, open]);
   const { t } = useTranslation();
   const images = tool.status === "ok" ? (tool.images ?? []).flatMap(({ id, path }) => path ? [{ id, path }] : []) : [];
   const status = statuses[tool.status];
@@ -43,7 +43,7 @@ function StandardToolRow({ tool }: { tool: ToolCall }) {
     : tool.name === "screen_capture" ? t("composer.attachments.captureImage") : summary.label;
   const Icon = images.length || tool.name === "screen_capture" ? ImageIcon : icons[summary.kind as keyof typeof icons] || Wrench;
   const browser = tool.name === "workspace_browser";
-  const canOpen = Boolean(browser || images.length || summary.raw || summary.read || summary.command || summary.changes.length || summary.skillBody || summary.entries);
+  const canOpen = Boolean(browser || images.length || tool.output != null || tool.detail || tool.args || tool.meta);
   return <div className="min-w-0">
     <Button variant="ghost" aria-expanded={open && canOpen} onClick={() => canOpen && toggle()}
       aria-label={[label, summary.target, status.label].filter(Boolean).join(" · ")}

@@ -4,6 +4,25 @@ const { loadTypeScript } = require("./audit-workflow-contract.cjs");
 const { createTranscriptFrame } = loadTypeScript("../src/components/chat-timeline/transcriptFrame.ts");
 const { createMarkdownStream, tableBatches } = loadTypeScript("../src/components/streamingMarkdown.ts");
 
+test("reasoning keeps the full snapshot while coalescing notifications and never delays prose", async () => {
+  const rows = (text, answer) => [{ role: "assistant", turn: {id:"run",phase:"working"},
+    parts: [{kind:"reasoning",text}, ...(answer ? [{kind:"text", text:answer}] : [])] }];
+  const frame = createTranscriptFrame(rows(""));
+  const updates = [];
+  const stop = frame.subscribe(() => updates.push(frame.read()[0].parts.at(-1).text));
+  for (let i = 1; i <= 100; i++) frame.publishText(rows("a".repeat(i)));
+  assert.equal(frame.read()[0].parts[0].text.length, 100);
+  assert.deepEqual(updates, []);
+  await new Promise(resolve => setTimeout(resolve, 160));
+  frame.publishText(rows("a".repeat(101)));
+  frame.publishText(rows("a".repeat(101), "answer"));
+  frame.publishText(rows("reset"));
+  frame.publishText(rows("reset pending"));
+  stop();
+  await new Promise(resolve => setTimeout(resolve, 160));
+  assert.deepEqual(updates, ["a".repeat(100), "answer", "reset"]);
+});
+
 test("stream notifications are isolated by run, frame and subscription lifetime", () => {
   const rows = (id, text, phase = "answering") => [
     { role:"user", content:"request" },

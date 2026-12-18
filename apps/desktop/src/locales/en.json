@@ -1216,6 +1216,12 @@
       "title": "Appearance",
       "theme": "Theme",
       "themeDesc": "Use light, dark, or match system settings",
+      "reasoning": {
+        "title": "Reasoning display",
+        "compact": "Compact",
+        "standard": "Standard",
+        "detailed": "Detailed"
+      },
       "light": "Light",
       "dark": "Dark",
       "system": "System",

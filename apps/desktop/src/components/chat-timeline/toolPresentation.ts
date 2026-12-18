@@ -42,9 +42,12 @@ function rawText(value: unknown): string {
 
 /** One presentation projection for both section titles and individual tools.
  * Raw tool output remains available, but never becomes a navigation title. */
-export function presentTool(tool: ToolCall): ToolPresentation {
-  const args = record(tool.args);
-  const data = record(tool.output ?? tool.detail);
+export function presentTool(tool: ToolCall, details = true): ToolPresentation {
+  // Large serialized records can contain complete files or terminal logs.
+  const headerRecord = (value: unknown) =>
+    !details && typeof value === "string" && value.length > 4096 ? {} : record(value);
+  const args = headerRecord(tool.args);
+  const data = headerRecord(tool.output ?? tool.detail);
   const meta = record(tool.meta);
   const name = tool.name.toLowerCase();
   const command = string(data.command) || string(args.command) || string(args.cmd) || string(args.script) || string(meta.command);
@@ -65,8 +68,8 @@ export function presentTool(tool: ToolCall): ToolPresentation {
   };
   const result: ToolPresentation = {
     kind, label: name === "write_file" ? "写入文件" : labels[kind] || tool.name, target: compact(path), description: "",
-    raw: rawText(tool.output ?? tool.detail ?? args), changes: [],
-    matches: Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
+    raw: details ? rawText(tool.output ?? tool.detail ?? args) : "", changes: [],
+    matches: details && Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
   };
   if (remote) {
     const requested = [args.commands, args.packages, args.archives].flatMap(value =>
@@ -87,13 +90,21 @@ export function presentTool(tool: ToolCall): ToolPresentation {
       (string(args.action).startsWith("webmcp_") ? [string(data.origin), string(data.name)].filter(Boolean).join(" · ") : ""));
   } else if (kind === "skill") {
     result.target = compact(string(data.name) || string(data.id) || string(args.name) || string(args.skill));
-    result.skillBody = string(data.body) || undefined;
-  } else if (name === "list_dir" && Array.isArray(data.entries)) {
+    if (details) result.skillBody = string(data.body) || undefined;
+  } else if (details && name === "list_dir" && Array.isArray(data.entries)) {
     result.entries = data.entries.map(record).filter(entry => typeof entry.name === "string")
       .map(entry => ({ name: string(entry.name), directory: entry.dir === true }));
   } else if (kind === "read") {
     if (data.unchanged_stub === true) result.description = "文件未变化，复用已读取的内容";
-    else if (typeof data.content === "string") {
+    else if (!details) {
+      const start = Math.max(1, number(data.offset) ?? number(args.offset) ?? 1);
+      let count = number(data.returned_lines);
+      // Older results carry only an offset. Bound line counting to small previews.
+      if (!count && data.offset != null && typeof data.content === "string" && data.content.length <= 4096) {
+        count = data.content.split("\n").length;
+      }
+      if (count && count > 0) result.description = `第 ${start}–${start + count - 1} 行${data.truncated ? " · 部分内容" : ""}`;
+    } else if (typeof data.content === "string") {
       const startLine = Math.max(1, number(data.offset) ?? number(args.offset) ?? 1);
       const lines = data.content.split("\n");
       // read_file uses cat -n prefixes. Only remove them when every number
@@ -105,11 +116,11 @@ export function presentTool(tool: ToolCall): ToolPresentation {
     }
   } else if (kind === "command") {
     result.target = compact(command);
-    if (command.trim()) result.command = { command, stdout: terminalText(string(data.stdout)), stderr: terminalText(string(data.stderr) || string(data.error)), exitCode: number(data.exit_code) };
+    if (details && command.trim()) result.command = { command, stdout: terminalText(string(data.stdout)), stderr: terminalText(string(data.stderr) || string(data.error)), exitCode: number(data.exit_code) };
     if (result.command && !result.command.stdout && !result.command.stderr && !Object.keys(data).length && tool.output != null) {
       result.command.stdout = terminalText(rawText(tool.output));
     }
-  } else if (kind === "change" && tool.status === "ok") {
+  } else if (details && kind === "change" && tool.status === "ok") {
     const preview = record(record(meta.client_metadata).file_change);
     if (preview.version === 1 && typeof preview.before === "string" && typeof preview.after === "string") {
       result.changes = [{ before: preview.before, after: preview.after, startLine: number(preview.start_line), scope: "本次修改" }];
