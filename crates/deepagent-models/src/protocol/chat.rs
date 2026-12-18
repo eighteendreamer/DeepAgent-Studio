@@ -8,11 +8,12 @@ impl WireCodec for ChatCompletionsCodec {
     async fn stream(
         &self,
         client: &ModelClient,
-        request: ResponseRequest,
+        mut request: ResponseRequest,
         observer: &mut dyn DeltaObserver,
         cancel: Option<Arc<AtomicBool>>,
     ) -> Result<Response> {
         client.validate_response_image_contract(&request)?;
+        client.prepare_tools(&mut request);
         self.stream_chat(
             client,
             response_to_chat_completion(request)?,
@@ -53,11 +54,13 @@ impl WireCodec for ChatCompletionsCodec {
         &self,
         _client: &ModelClient,
         tools: &[ToolSchema],
+        _policy: crate::ToolProtocol,
     ) -> Result<Vec<serde_json::Value>> {
         crate::chat_completions::chat_tools_to_wire(tools)
     }
 
-    fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {
+    fn encode_body(&self, client: &ModelClient, mut request: ResponseRequest) -> Result<String> {
+        client.prepare_tools(&mut request);
         let mut chat = response_to_chat_completion(request)?;
         chat.stream = true;
         client.apply_chat_defaults(&mut chat)?;

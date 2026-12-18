@@ -134,7 +134,7 @@ fn measure_routed_request_with_count(
         counter,
         request.instructions.as_deref(),
         &request.input,
-        &request.tools,
+        &request.top_level_tools(),
     );
     measured.attachments = request
         .input

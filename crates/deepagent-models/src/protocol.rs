@@ -24,6 +24,7 @@ pub(crate) trait WireCodec: Send + Sync {
         &self,
         client: &ModelClient,
         tools: &[ToolSchema],
+        policy: crate::ToolProtocol,
     ) -> Result<Vec<serde_json::Value>>;
 
     fn tool_kind<'a>(&self, schema: &'a serde_json::Value) -> Result<&'a str> {
@@ -93,9 +94,9 @@ use chat::ChatCompletionsCodec;
 use messages::MessagesCodec;
 #[cfg(test)]
 pub(crate) use responses::request::response_input_items_to_wire;
-pub(crate) use responses::request::{
-    response_tools_to_wire, serialize as serialize_response_request,
-};
+#[cfg(test)]
+pub(crate) use responses::request::response_tools_to_wire;
+pub(crate) use responses::request::{check_search_budget, serialize as serialize_response_request};
 use responses::ResponsesCodec;
 
 static RESPONSES: ResponsesCodec = ResponsesCodec;
@@ -147,13 +148,13 @@ mod tests {
 
         assert_eq!(
             codec_for(WireMode::Responses)
-                .project_tools(&client, &tools)
+                .project_tools(&client, &tools, Default::default())
                 .unwrap(),
             crate::chat::response_tools_to_wire(&tools).unwrap()
         );
         assert_eq!(
             codec_for(WireMode::ChatCompletions)
-                .project_tools(&client, &tools)
+                .project_tools(&client, &tools, Default::default())
                 .unwrap(),
             crate::chat_completions::chat_tools_to_wire(&tools).unwrap()
         );

@@ -28,6 +28,59 @@ impl HttpTransport for Capture {
 }
 
 #[tokio::test]
+async fn p2_sdk_projection_and_budget_match_dispatched_tools() {
+    for mode in [WireMode::Responses, WireMode::ChatCompletions] {
+        let capture = Arc::new(Capture::default());
+        let mut config = ModelConfig::deepseek("fixture").with_wire_mode(mode);
+        config.defaults.max_output_tokens = Some(512);
+        let mut capability = config.capability("fixture");
+        capability.tool_protocol = Some(crate::ToolProtocol {
+            native_search: true,
+            namespaces: true,
+            max_description_chars: Some(8),
+            ..Default::default()
+        });
+        config.capabilities.push(capability);
+        let request = ResponseRequest::new(
+            "fixture",
+            vec![deepagent_core::message::Message::user("demo")],
+        )
+        .with_tools(
+            ["tool_search", "mcp__docs__get", "mcp__docs__find"]
+                .map(|name| {
+                    crate::ToolSchema::function(
+                        name,
+                        "synthetic description",
+                        serde_json::json!({"type":"object"}),
+                    )
+                })
+                .to_vec(),
+        );
+        let client = ModelClient::new(capture.clone(), config.clone());
+        let expected = client.project_request_tools(&request).unwrap().1;
+        // The fixture sends an empty stream after capturing the SDK request.
+        let result = client.stream_response(request.clone()).await;
+        {
+            let requests = capture.0.lock().unwrap();
+            assert_eq!(requests.len(), 1, "{mode:?} {:?}", result.err());
+            assert_eq!(requests[0]["tools"], serde_json::json!(expected.tools));
+        }
+        config.capabilities[0]
+            .tool_protocol
+            .as_mut()
+            .unwrap()
+            .max_total_bytes = Some(1);
+        let client = ModelClient::new(capture.clone(), config);
+        let err = client.stream_response(request).await.unwrap_err();
+        assert!(
+            err.to_string().contains("max_total_bytes"),
+            "{mode:?} {err}"
+        );
+        assert_eq!(capture.0.lock().unwrap().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn h219_tool_projection_matches_actual_adapter_for_both_protocols_and_defaults() {
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         for cancelled in [false, true] {

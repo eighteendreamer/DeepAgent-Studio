@@ -60,6 +60,7 @@ impl WireCodec for MessagesCodec {
         &self,
         _client: &ModelClient,
         tools: &[ToolSchema],
+        _policy: crate::ToolProtocol,
     ) -> Result<Vec<serde_json::Value>> {
         crate::messages::project_tools(tools)?
             .into_iter()
@@ -98,6 +99,9 @@ impl MessagesCodec {
         request: ResponseRequest,
     ) -> Result<anthropic_sdk::MessageCreateParams> {
         let mut request = client.prepare_response_request(request);
+        if request.tool_protocol.has_budget() {
+            client.project_tool_schemas(&request.model, &request.tools)?;
+        }
         let auto_thinking = request.reasoning_effort.is_none();
         request.reasoning_effort =
             client.effective_reasoning_effort(&request.model, request.reasoning_effort)?;

@@ -224,6 +224,7 @@ mod tests {
             supports_thinking: true,
             supports_json_output: true,
             inline_thinking_tags: false,
+            tool_protocol: None,
             capability_source: CapabilitySource::BundledOfficialSnapshot,
             fallback_reason: None,
         }

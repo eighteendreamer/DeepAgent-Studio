@@ -454,6 +454,7 @@ impl ModelClient {
     /// Final dispatch validates the retained raw capability before any HTTP.
     pub fn prepare_response_request(&self, mut request: ResponseRequest) -> ResponseRequest {
         self.apply_defaults(&mut request);
+        self.prepare_tools(&mut request);
         if let Some(sampling) = self.response_sampling(&request) {
             request.top_p = sampling.wire_top_p;
         }
@@ -651,12 +652,33 @@ impl ModelClient {
     /// This never resolves credentials, creates history, or sends a request.
     pub fn project_tool_schemas(
         &self,
-        _model: &str,
+        model: &str,
         tools: &[crate::ToolSchema],
     ) -> Result<ProviderToolSchemas> {
-        let tools = crate::protocol::codec_for(self.config.wire_mode).project_tools(self, tools)?;
+        self.project_with_policy(model, tools, self.tool_policy(model, None))
+    }
+
+    pub(crate) fn project_with_policy(
+        &self,
+        model: &str,
+        tools: &[crate::ToolSchema],
+        policy: crate::ToolProtocol,
+    ) -> Result<ProviderToolSchemas> {
+        let mut adapted;
+        let tools = if !self.capability(model).supports_tools {
+            &[][..]
+        } else if policy.max_description_chars.is_some() {
+            adapted = tools.to_vec();
+            policy.adapt(&mut adapted);
+            &adapted
+        } else {
+            tools
+        };
+        let tools =
+            crate::protocol::codec_for(self.config.wire_mode).project_tools(self, tools, policy)?;
+        policy.check_budget(&[&tools])?;
         Ok(ProviderToolSchemas {
-            model: _model.to_owned(),
+            model: model.to_owned(),
             wire_mode: self.config.wire_mode,
             tools,
         })
@@ -714,6 +736,16 @@ impl ModelClient {
     }
 
     pub(crate) fn apply_chat_defaults(&self, request: &mut ChatCompletionRequest) -> Result<()> {
+        let policy = self.tool_policy(&request.model, None);
+        if !self.capability(&request.model).supports_tools {
+            request.tools.clear();
+        }
+        policy.adapt(&mut request.tools);
+        if policy.has_budget() {
+            policy.check_budget(&[&crate::chat_completions::chat_tools_to_wire(
+                &request.tools,
+            )?])?;
+        }
         if request.top_logprobs.is_none() {
             request.top_logprobs = self.config.defaults.top_logprobs;
         }
@@ -1762,6 +1794,7 @@ mod tests {
     #[test]
     fn request_budget_capability_prefers_provider_catalog_metadata() {
         let catalog = vec![crate::discovery::ModelInfo {
+            tool_protocol: None,
             input_modalities: None,
             effort: None,
             id: "deepseek-flash".into(),

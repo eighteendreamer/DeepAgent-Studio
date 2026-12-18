@@ -648,6 +648,17 @@ impl HarnessModelService {
         )?;
 
         if let Some(info) = discovered {
+            if !overrides.contains("tool_protocol") {
+                if let Some(policy) = info.tool_protocol {
+                    fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);
+                    fields.insert("tool_protocol_source".into(), "provider".into());
+                } else if fields.get("tool_protocol_source").and_then(|v| v.as_str())
+                    == Some("provider")
+                {
+                    fields.remove("tool_protocol");
+                    fields.remove("tool_protocol_source");
+                }
+            }
             if let Some(context_window) = info.context_window {
                 let source = fields
                     .get("context_window_source")
@@ -852,6 +863,41 @@ impl HarnessModelService {
         let view = HarnessModelView::from_model(&self.db, &provider, model.clone())?;
         self.db.save_harness_models(&input.provider_id, &[model])?;
         Ok(view)
+    }
+
+    /// Configure one route without changing its activation or credentials.
+    /// Clearing an override allows the next catalog refresh to supply metadata.
+    pub fn set_tool_protocol(
+        &self,
+        provider_id: &str,
+        model_name: &str,
+        policy: Option<deepagent_models::ToolProtocol>,
+    ) -> Result<()> {
+        let (_, mut row) = self
+            .db
+            .harness_model_route(provider_id, model_name)?
+            .ok_or_else(|| CoreError::invalid("unknown harness model"))?;
+        let mut fields: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&row.capabilities)?;
+        let mut overrides = capability_override_set(&fields);
+        if let Some(policy) = policy {
+            overrides.insert("tool_protocol".into());
+            fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);
+            fields.insert("tool_protocol_source".into(), "user".into());
+        } else {
+            overrides.remove("tool_protocol");
+            fields.remove("tool_protocol");
+            fields.remove("tool_protocol_source");
+        }
+        let mut overrides = overrides.into_iter().collect::<Vec<_>>();
+        overrides.sort();
+        fields.insert(
+            "capability_overrides".into(),
+            serde_json::to_value(overrides)?,
+        );
+        row.capabilities = serde_json::to_string(&fields)?;
+        self.db.save_harness_models(provider_id, &[row])?;
+        Ok(())
     }
 
     pub fn set_model_active(

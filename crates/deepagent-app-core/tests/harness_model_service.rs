@@ -553,6 +553,75 @@ fn invalid_discovery_metadata_cannot_partially_replace_saved_models() {
 }
 
 #[test]
+fn p2_provider_catalog_scopes_same_model_and_retracts_stale_policy() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let catalog = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let native = catalog(
+        r#"{"data":[{"id":"shared","tool_protocol":{"native_search":true,"max_total_bytes":8192}}]}"#,
+    );
+    let plain = catalog(r#"{"data":[{"id":"shared"}]}"#);
+    for (id, service) in [("alpha", &native), ("beta", &plain)] {
+        service.save_provider(input(id, Some("fixture"))).unwrap();
+        futures_block_on(service.fetch_models(id)).unwrap();
+        service.set_model_active(id, "shared", true).unwrap();
+    }
+    let resolve = |id| {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(&db, id, "shared")
+            .unwrap()
+            .capability
+            .tool_protocol
+    };
+    let policy = resolve("alpha").unwrap();
+    assert!(policy.native_search);
+    assert_eq!(policy.max_total_bytes, Some(8192));
+    assert_eq!(resolve("beta"), None);
+    futures_block_on(plain.fetch_models("alpha")).unwrap();
+    assert_eq!(resolve("alpha"), None);
+}
+
+#[test]
+fn p2_model_tool_override_survives_refresh_and_can_be_cleared() {
+    let (service, _, db) = legacy_provider_service();
+    futures_block_on(service.fetch_models("deepseek")).unwrap();
+    service
+        .set_model_active("deepseek", "deepseek-flash", true)
+        .unwrap();
+    let resolve = || {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(
+            &db,
+            "deepseek",
+            "deepseek-flash",
+        )
+        .unwrap()
+        .capability
+        .tool_protocol
+    };
+    let policy = deepagent_models::ToolProtocol {
+        native_search: true,
+        namespaces: true,
+        max_schema_bytes: Some(4096),
+        ..Default::default()
+    };
+    assert_eq!(resolve(), None);
+    service
+        .set_tool_protocol("deepseek", "deepseek-flash", Some(policy))
+        .unwrap();
+    futures_block_on(service.fetch_models("deepseek")).unwrap();
+    assert_eq!(resolve(), Some(policy));
+    service
+        .set_tool_protocol("deepseek", "deepseek-flash", None)
+        .unwrap();
+    assert_eq!(resolve(), None);
+}
+
+#[test]
 fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other_metadata() {
     let (service, _, db) = legacy_provider_service();
     futures_block_on(service.fetch_models("deepseek")).unwrap();

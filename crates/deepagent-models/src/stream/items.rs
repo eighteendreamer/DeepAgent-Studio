@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 pub(super) struct Items {
     slots: BTreeMap<u32, Slot>,
     tool_count: usize,
+    pub(super) namespaced: HashSet<String>,
 }
 #[derive(Debug, Default)]
 struct Slot {
@@ -211,10 +212,30 @@ impl Items {
     pub fn item(
         &mut self,
         index: u32,
-        item: sdk::OutputItem,
+        mut item: sdk::OutputItem,
         done: bool,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
+        match &mut item {
+            sdk::OutputItem::FunctionCall(call) => {
+                if let Some(ns) = call.namespace.take() {
+                    let host = format!("{ns}__{}", call.name);
+                    if !self.namespaced.contains(&host)
+                        || crate::tool_protocol::split_name(&host)
+                            != Some((ns.as_str(), call.name.as_str()))
+                    {
+                        return Err(invalid("unknown function namespace or member"));
+                    }
+                    call.name = host;
+                } else if self.namespaced.contains(&call.name) {
+                    return Err(invalid("missing function namespace"));
+                }
+            }
+            sdk::OutputItem::CustomToolCall(call) if call.namespace.is_some() => {
+                return Err(invalid("custom tool namespaces are unsupported"));
+            }
+            _ => {}
+        }
         let (id, kind) = identity(&item)?;
         if let Some((call_id, _)) = call_identity(&item) {
             if self.slots.iter().any(|(i, s)| {

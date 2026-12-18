@@ -29,6 +29,61 @@ fn client(f: &fixture::Fixture) -> ModelClient {
     )
 }
 #[tokio::test]
+async fn p2_messages_replays_search_as_a_pair_and_checks_budget_before_http() {
+    let f = serve().await;
+    let mut config = ModelConfig::deepseek("fixture-key").with_wire_mode(WireMode::Messages);
+    config.base_url = format!("{}/v1/", f.url);
+    let mut cap = config.capability("fixture-model");
+    cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+        native_search: true,
+        namespaces: true,
+        max_description_chars: Some(4),
+        ..Default::default()
+    });
+    config.capabilities.push(cap);
+    let make_client = |config| {
+        ModelClient::new(Arc::new(MockTransport::default()), config).with_sdk_runtime(
+            deepagent_models::sdk::SdkRuntime::new(
+                reqwest_sdk::Client::builder().no_proxy(),
+                Default::default(),
+            )
+            .unwrap(),
+        )
+    };
+    let request = ResponseRequest::from_response_items("fixture-model",None,
+        serde_json::from_value(json!([
+            {"type":"message","role":"user","content":"example"},
+            {"type":"tool_search_call","id":"ts","call_id":"call1","execution":"client",
+                "status":"completed","arguments":{"query":"find"}},
+            {"type":"tool_search_output","execution":"client","call_id":"call1","status":"completed",
+                "tools":[{"type":"function","name":"mcp__docs__find","description":"stale"}]}
+        ])).unwrap())
+        .with_max_output_tokens(128)
+        .with_tools(["tool_search","mcp__docs__find"].map(|name| deepagent_models::ToolSchema::function(
+            name,"find documents",json!({"type":"object"}))).to_vec());
+    let c = make_client(config.clone());
+    let expected = c.project_request_tools(&request).unwrap().1;
+    c.stream_response(request.clone()).await.unwrap();
+    let body: Value = serde_json::from_slice(&f.requests()[0].body).unwrap();
+    assert_eq!(body["tools"], json!(expected.tools));
+    assert_eq!(body["tools"][1]["description"], "find");
+    assert_eq!(body["messages"][1]["content"][0]["id"], "call1");
+    assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "call1");
+    assert!(!body.to_string().contains("stale"));
+    config.capabilities[0]
+        .tool_protocol
+        .as_mut()
+        .unwrap()
+        .max_total_bytes = Some(1);
+    let error = make_client(config)
+        .stream_response(request)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("max_total_bytes"));
+    assert_eq!(f.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn messages_sdk_preserves_signed_history_tools_and_system_without_cache_injection() {
     let f = serve().await;
     let client = client(&f);

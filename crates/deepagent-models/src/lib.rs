@@ -55,7 +55,8 @@ pub use balance::{
     fetch_balance, fetch_balance_by_kind, BalanceAmount, BalanceInfo, BalanceKind, BalanceResponse,
     BalanceSnapshot, BALANCE_PATH,
 };
-pub use capability::{CapabilitySource, ModelCapability, ModelCapabilityResolver};
+pub use capability::{CapabilitySource, ModelCapability, ModelCapabilityResolver, ToolProtocol};
+mod tool_protocol;
 pub use chat::{
     FinishReason, FunctionSchema, ReasoningEffort, Response, ResponseRequest, ThinkingToggle,
     ToolSchema, Usage,

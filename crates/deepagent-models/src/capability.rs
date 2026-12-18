@@ -27,6 +27,17 @@ pub enum CapabilitySource {
     Mixed,
 }
 
+/// Optional, route-local tool contract. Absent flags retain function calling.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ToolProtocol {
+    pub native_search: bool,
+    pub namespaces: bool,
+    pub max_schema_bytes: Option<usize>,
+    pub max_total_bytes: Option<usize>,
+    pub max_description_chars: Option<usize>,
+}
+
 /// Resolved model capability used by context budgeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelCapability {
@@ -39,6 +50,8 @@ pub struct ModelCapability {
     pub effective_context_window: Option<usize>,
     pub max_output_tokens: usize,
     pub supports_tools: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_protocol: Option<ToolProtocol>,
     pub supports_thinking: bool,
     pub supports_json_output: bool,
     /// Chat Completions content contains explicit
@@ -211,6 +224,7 @@ impl ModelCapabilityResolver {
             .clone()
             .or_else(|| official_input_modalities(&model.id));
         capability.effort = model.effort.clone();
+        capability.tool_protocol = model.tool_protocol;
         if let Some(effort) = &model.effort {
             capability.supports_thinking = !effort.supported_levels.is_empty();
         }
@@ -227,6 +241,7 @@ impl ModelCapabilityResolver {
             effective_context_window: None,
             max_output_tokens: self.fallback_max_output_tokens,
             supports_tools: true,
+            tool_protocol: None,
             supports_thinking: false,
             supports_json_output: true,
             inline_thinking_tags: false,
@@ -268,6 +283,7 @@ mod tests {
     #[test]
     fn provider_metadata_wins_when_present() {
         let model = ModelInfo {
+            tool_protocol: None,
             input_modalities: None,
             effort: None,
             id: "future-model".into(),
@@ -356,6 +372,7 @@ mod tests {
     #[test]
     fn reasoning_metadata_preserves_unknown_levels_and_distinct_supported_efforts() {
         let model = ModelInfo {
+            tool_protocol: None,
             id: "limited".into(),
             object: "model".into(),
             owned_by: "deepseek".into(),

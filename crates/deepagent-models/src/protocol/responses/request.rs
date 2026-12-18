@@ -32,6 +32,21 @@ pub(crate) fn project(
     request.validate_wire_parameters()?;
     request.validate_image_roles(crate::WireMode::Responses)?;
     request.validate_message_roles()?;
+    let policy = request.tool_protocol;
+    let top = planned_tools(&request.top_level_tools(), policy, false)?;
+    let input = input_items(
+        &request.input,
+        &request.attachment_data_urls,
+        &request.image_file_ids,
+        policy,
+    )?;
+    if policy.has_budget() {
+        let top = top
+            .iter()
+            .map(serde_json::to_value)
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        check_projected_budget(policy, &top, &input)?;
+    }
     let reasoning = effort
         .map(|value| {
             let effort = match value {
@@ -56,11 +71,7 @@ pub(crate) fn project(
         .transpose()?;
     Ok(sdk::CreateResponse {
         model: Some(request.model.clone()),
-        input: sdk::InputParam::Items(input_items(
-            &request.input,
-            &request.attachment_data_urls,
-            &request.image_file_ids,
-        )?),
+        input: sdk::InputParam::Items(input),
         instructions: request.instructions.clone(),
         stream: Some(request.stream),
         user: request.user.clone(),
@@ -85,11 +96,118 @@ pub(crate) fn project(
             .as_ref()
             .is_some_and(Value::is_object)
             .then_some(false),
-        tools: (!request.tools.is_empty())
-            .then(|| request.tools.iter().map(tool).collect::<Result<Vec<_>>>())
-            .transpose()?,
+        tools: (!top.is_empty()).then_some(top),
         ..Default::default()
     })
+}
+
+pub(crate) fn check_search_budget(
+    policy: crate::ToolProtocol,
+    top: &[Value],
+    items: &[ResponseInputItem],
+) -> Result<()> {
+    let mut projected = Vec::new();
+    for item in items
+        .iter()
+        .filter(|item| matches!(item, ResponseInputItem::ToolSearchOutput { .. }))
+    {
+        projected.extend(input_items(
+            std::slice::from_ref(item),
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            policy,
+        )?);
+    }
+    if projected.is_empty() {
+        return Ok(());
+    }
+    check_projected_budget(policy, top, &projected)
+}
+
+fn check_projected_budget(
+    policy: crate::ToolProtocol,
+    top: &[Value],
+    items: &[sdk::InputItem],
+) -> Result<()> {
+    let mut results = Vec::new();
+    for item in items {
+        if let sdk::InputItem::Item(sdk::Item::ToolSearchOutput(result)) = item {
+            results.push(
+                result
+                    .tools
+                    .iter()
+                    .map(serde_json::to_value)
+                    .collect::<std::result::Result<Vec<_>, _>>()?,
+            );
+        }
+    }
+    let mut groups = vec![top];
+    groups.extend(results.iter().map(Vec::as_slice));
+    policy.check_budget(&groups)
+}
+
+pub(super) fn planned_tools(
+    tools: &[ToolSchema],
+    policy: crate::ToolProtocol,
+    loaded: bool,
+) -> Result<Vec<sdk::Tool>> {
+    let mut direct = Vec::new();
+    let mut groups = BTreeMap::<&str, Vec<sdk::NamespaceToolParamTool>>::new();
+    for schema in tools {
+        let f = &schema.function;
+        if schema.kind == "tool_search"
+            || (schema.kind == "function" && f.name == "tool_search" && policy.native_search)
+        {
+            direct.push(sdk::Tool::ToolSearch(sdk::ToolSearchToolParam {
+                execution: Some(sdk::ToolSearchExecutionType::Client),
+                description: Some(f.description.clone()),
+                parameters: Some(f.parameters.clone()),
+            }));
+            continue;
+        }
+        if policy.namespaces && schema.kind == "function" {
+            if let Some((namespace, local)) = crate::tool_protocol::split_name(&f.name) {
+                groups
+                    .entry(namespace)
+                    .or_default()
+                    .push(sdk::NamespaceToolParamTool::Function(
+                        sdk::FunctionToolParam {
+                            name: local.to_owned(),
+                            description: Some(f.description.clone()),
+                            parameters: Some(f.parameters.clone()),
+                            strict: Some(false),
+                            defer_loading: loaded.then_some(true),
+                            ..Default::default()
+                        },
+                    ));
+                continue;
+            }
+        }
+        let mut projected = tool(schema)?;
+        if loaded {
+            if let sdk::Tool::Function(f) = &mut projected {
+                f.defer_loading = Some(true);
+                f.strict = Some(false);
+            }
+        }
+        direct.push(projected);
+    }
+    for (name, mut tools) in groups {
+        tools.sort_by(|a, b| member_name(a).cmp(member_name(b)));
+        direct.push(sdk::Tool::Namespace(sdk::NamespaceToolParam {
+            name: name.to_owned(),
+            description: format!("Tools from {name}"),
+            tools,
+        }));
+    }
+    Ok(direct)
+}
+
+fn member_name(item: &sdk::NamespaceToolParamTool) -> &str {
+    match item {
+        sdk::NamespaceToolParamTool::Function(f) => &f.name,
+        sdk::NamespaceToolParamTool::Custom(f) => &f.name,
+    }
 }
 
 fn tool(value: &ToolSchema) -> Result<sdk::Tool> {
@@ -106,11 +224,6 @@ fn tool(value: &ToolSchema) -> Result<sdk::Tool> {
             ..Default::default()
         }),
         "web_search" => sdk::Tool::WebSearch(Default::default()),
-        "tool_search" => sdk::Tool::ToolSearch(sdk::ToolSearchToolParam {
-            execution: Some(sdk::ToolSearchExecutionType::Client),
-            description: Some(value.function.description.clone()),
-            parameters: Some(value.function.parameters.clone()),
-        }),
         _ => {
             return Err(CoreError::invalid(
                 "tool requires a supported, explicitly configured Responses SDK definition",
@@ -119,10 +232,11 @@ fn tool(value: &ToolSchema) -> Result<sdk::Tool> {
     })
 }
 
+#[cfg(test)]
 pub(crate) fn response_tools_to_wire(tools: &[ToolSchema]) -> Result<Vec<Value>> {
-    tools
+    planned_tools(tools, Default::default(), false)?
         .iter()
-        .map(|value| Ok(serde_json::to_value(tool(value)?)?))
+        .map(|value| Ok(serde_json::to_value(value)?))
         .collect()
 }
 
@@ -132,7 +246,7 @@ pub(crate) fn response_input_items_to_wire(
     data_urls: &BTreeMap<String, String>,
     file_ids: &BTreeMap<String, String>,
 ) -> Result<Vec<Value>> {
-    input_items(items, data_urls, file_ids)?
+    input_items(items, data_urls, file_ids, Default::default())?
         .into_iter()
         .map(|v| Ok(serde_json::to_value(v)?))
         .collect()
@@ -142,6 +256,7 @@ fn input_items(
     items: &[ResponseInputItem],
     data_urls: &BTreeMap<String, String>,
     file_ids: &BTreeMap<String, String>,
+    policy: crate::ToolProtocol,
 ) -> Result<Vec<sdk::InputItem>> {
     items
         .iter()
@@ -178,12 +293,17 @@ fn input_items(
                     call_id,
                     name,
                     arguments,
-                } => sdk::Item::FunctionCall(sdk::FunctionToolCall {
-                    call_id: call_id.clone(),
-                    name: name.clone(),
-                    arguments: arguments.clone(),
-                    ..Default::default()
-                }),
+                } => {
+                    let member =
+                        crate::tool_protocol::split_name(name).filter(|_| policy.namespaces);
+                    sdk::Item::FunctionCall(sdk::FunctionToolCall {
+                        call_id: call_id.clone(),
+                        namespace: member.map(|(ns, _)| ns.into()),
+                        name: member.map_or_else(|| name.clone(), |(_, local)| local.into()),
+                        arguments: arguments.clone(),
+                        ..Default::default()
+                    })
+                }
                 ResponseInputItem::FunctionCallOutput { call_id, output } => {
                     sdk::Item::FunctionCallOutput(sdk::FunctionCallOutputItemParam {
                         call_id: Some(call_id.clone()),
@@ -297,11 +417,44 @@ fn input_items(
                     call_id: call_id.clone(),
                     status: Some(serde_json::from_value(Value::String(state.clone()))?),
                     execution: Some(execution_type(*execution)),
-                    tools: tools
-                        .iter()
-                        .cloned()
-                        .map(serde_json::from_value)
-                        .collect::<std::result::Result<_, _>>()?,
+                    tools: if policy.native_search
+                        && *execution == deepagent_core::response_item::ToolSearchExecution::Client
+                    {
+                        let definitions = tools
+                            .iter()
+                            .map(|t| {
+                                ToolSchema::function(
+                                    t["name"].as_str().unwrap_or_default(),
+                                    t["description"].as_str().unwrap_or_default(),
+                                    t["parameters"].clone(),
+                                )
+                            })
+                            .collect::<Vec<_>>();
+                        planned_tools(&definitions, policy, true)?
+                            .into_iter()
+                            .map(|t| match t {
+                                sdk::Tool::Function(f) => {
+                                    Ok(sdk::ToolSearchOutputTool::Function(f))
+                                }
+                                sdk::Tool::Namespace(ns) => {
+                                    Ok(sdk::ToolSearchOutputTool::Namespace(
+                                        sdk::ToolSearchOutputNamespaceToolParam {
+                                            name: ns.name,
+                                            description: ns.description,
+                                            tools: ns.tools,
+                                        },
+                                    ))
+                                }
+                                _ => Err(CoreError::invalid("unsupported client search result")),
+                            })
+                            .collect::<Result<_>>()?
+                    } else {
+                        tools
+                            .iter()
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .collect::<std::result::Result<_, _>>()?
+                    },
                 }),
             };
             Ok(sdk::InputItem::Item(structured))

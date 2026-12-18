@@ -98,6 +98,7 @@ fn audit_offline_text_pressure_reaches_the_shared_context_threshold() {
         supports_thinking: true,
         supports_json_output: true,
         inline_thinking_tags: false,
+        tool_protocol: None,
         capability_source: CapabilitySource::ProviderMetadata,
         fallback_reason: None,
     };

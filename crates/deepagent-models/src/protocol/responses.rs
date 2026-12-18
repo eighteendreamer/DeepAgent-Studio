@@ -15,6 +15,7 @@ impl WireCodec for ResponsesCodec {
     ) -> Result<Response> {
         request.stream = true;
         client.prepare_response_sampling(&mut request)?;
+        client.prepare_tools(&mut request);
         request.validate()?;
         client.validate_output_tokens(request.max_output_tokens)?;
         client.validate_response_image_contract(&request)?;
@@ -27,6 +28,7 @@ impl WireCodec for ResponsesCodec {
             .await?;
         let mut accumulator =
             crate::ResponseAccumulator::new().with_secret(&client.config().api_key);
+        accumulator.bind_namespaces(&request);
         while let Some(event) = stream.next().await? {
             let crate::sdk::SdkEvent::Responses(event) = event else {
                 return Err(deepagent_core::error::CoreError::invalid(
@@ -81,8 +83,13 @@ impl WireCodec for ResponsesCodec {
         &self,
         _client: &ModelClient,
         tools: &[ToolSchema],
+        policy: crate::ToolProtocol,
     ) -> Result<Vec<serde_json::Value>> {
-        crate::chat::response_tools_to_wire(tools)
+        crate::chat::validate_function_tool_schemas(tools)?;
+        request::planned_tools(tools, policy, false)?
+            .iter()
+            .map(|t| Ok(serde_json::to_value(t)?))
+            .collect()
     }
 
     fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {

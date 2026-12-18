@@ -36,6 +36,20 @@ impl ResponseAccumulator {
         self.secret = secret.into();
         self
     }
+    pub(crate) fn bind_namespaces(&mut self, request: &crate::ResponseRequest) {
+        if request.tool_protocol.namespaces {
+            self.items.namespaced.extend(
+                request
+                    .tools
+                    .iter()
+                    .filter(|tool| {
+                        tool.kind == "function"
+                            && crate::tool_protocol::split_name(&tool.function.name).is_some()
+                    })
+                    .map(|tool| tool.function.name.clone()),
+            );
+        }
+    }
     /// Compatibility for callers already holding decoded SSE data. Production passes SDK events.
     /// The SDK enum is the only schema decoder; malformed/unknown events fail closed.
     pub fn push_sse_data_observed(

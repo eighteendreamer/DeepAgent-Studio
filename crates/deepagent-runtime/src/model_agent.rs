@@ -3033,10 +3033,8 @@ impl ModelAgent {
             }
             let tool_schema_observer_started = self.start_preparation_timer();
             if let Some(observer) = &self.tool_schema_observer {
-                let schemas = self
-                    .client
-                    .project_tool_schemas(&request.model, &request.tools)?;
-                observer(&request.tools, &schemas)?;
+                let (source, schemas) = self.client.project_request_tools(&request)?;
+                observer(&source, &schemas)?;
             }
             self.report_preparation(
                 "model_agent_tool_schema_observed",
@@ -5214,6 +5212,7 @@ mod tests {
             supports_thinking: true,
             supports_json_output: true,
             inline_thinking_tags: false,
+            tool_protocol: None,
             capability_source: deepagent_models::CapabilitySource::BundledOfficialSnapshot,
             fallback_reason: None,
         };
@@ -6788,6 +6787,74 @@ mod tests {
         assert!(!input
             .iter()
             .any(|item| item["type"] == "function_call_output"));
+    }
+
+    #[tokio::test]
+    async fn p2_native_search_then_namespaced_invocation_keeps_the_prefix() {
+        use serde_json::json;
+        let reply = |item: serde_json::Value| {
+            vec![
+                json!({"type":"response.output_item.done","output_index":0,"item":item})
+                    .to_string(),
+                response_completed(json!([item])),
+            ]
+        };
+        let transport = Arc::new(AttemptTransport {
+            attempts: Mutex::new(VecDeque::from([
+                reply(
+                    json!({"type":"tool_search_call","id":"tsc-1","call_id":"search-1",
+                    "execution":"client","status":"completed","arguments":{"query":"inspect"}}),
+                ),
+                reply(
+                    json!({"type":"function_call","id":"fc-1","call_id":"inspect-1",
+                    "namespace":"mcp__rea","name":"inspect","arguments":"{}","status":"completed"}),
+                ),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
+        });
+        let mut config = ModelConfig::deepseek("fixture");
+        let mut capability = config.capability("model");
+        capability.tool_protocol = Some(deepagent_models::ToolProtocol {
+            native_search: true,
+            namespaces: true,
+            ..Default::default()
+        });
+        config.capabilities.push(capability);
+        let client = Arc::new(ModelClient::new(transport.clone(), config));
+        let schema =
+            |name| ToolSchema::function(name, "fixture", json!({"type":"object","properties":{}}));
+        let visible = Arc::new(Mutex::new(vec![schema("tool_search")]));
+        let source = visible.clone();
+        let mut agent = ModelAgent::new(client, "model", "system", "discover", vec![])
+            .with_tool_schema_source(Arc::new(move || source.lock().unwrap().clone()));
+        assert!(matches!(agent.think(0, &[]).await.unwrap(),
+            AgentDecision::CallTool(call) if call.name == "tool_search"));
+        visible.lock().unwrap().push(schema("mcp__rea__inspect"));
+        let observation = Observation {
+            content: Vec::new(),
+            tool: "tool_search".into(),
+            ok: true,
+            output: json!({"matches":[{"name":"mcp__rea__inspect"}]}),
+            raw_output: None,
+            call_id: Some("search-1".into()),
+        };
+        assert!(matches!(agent.think(1, &[observation]).await.unwrap(),
+            AgentDecision::CallTool(call) if call.name == "mcp__rea__inspect"));
+        let requests = transport.requests.lock().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[0]["tools"][0]["type"], "tool_search");
+        assert_eq!(requests[0]["tools"], requests[1]["tools"]);
+        let input = requests[1]["input"].as_array().unwrap();
+        let output = input
+            .iter()
+            .find(|item| item["type"] == "tool_search_output")
+            .unwrap();
+        assert_eq!(output["call_id"], "search-1");
+        assert_eq!(output["tools"].as_array().unwrap().len(), 1);
+        assert_eq!(output["tools"][0]["name"], "mcp__rea");
+        assert_eq!(output["tools"][0]["tools"][0]["name"], "inspect");
+        assert_eq!(output["tools"][0]["tools"][0]["defer_loading"], true);
     }
 
     #[tokio::test]

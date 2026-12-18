@@ -193,6 +193,7 @@ pub struct ResponseRequest {
     pub reasoning_effort: Option<ReasoningEffort>,
     /// Advertised tools.
     pub tools: Vec<ToolSchema>,
+    pub(crate) tool_protocol: crate::ToolProtocol,
     /// Responses API tool choice. Omitted means provider default (`auto`).
     pub tool_choice: Option<serde_json::Value>,
     /// Responses API nucleus sampling.
@@ -250,6 +251,7 @@ impl ResponseRequest {
 
 #[cfg(test)]
 use crate::protocol::response_input_items_to_wire;
+#[cfg(test)]
 pub(crate) use crate::protocol::response_tools_to_wire;
 
 impl ResponseRequest {
@@ -295,6 +297,7 @@ impl ResponseRequest {
             max_output_tokens: None,
             reasoning_effort: None,
             tools: Vec::new(),
+            tool_protocol: Default::default(),
             tool_choice: None,
             top_p: None,
             top_logprobs: None,

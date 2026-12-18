@@ -437,38 +437,63 @@ fn wire_schema_projection(
     source: &SchemaProjection,
     wire: &deepagent_models::ProviderToolSchemas,
 ) -> Result<Value> {
-    if source.tools.len() != wire.tools.len() {
-        return Err(CoreError::invalid(
-            "wire schema does not match source tool count",
-        ));
-    }
     let source_by_name = source
         .tools
         .iter()
         .map(|tool| (tool.name.as_str(), tool))
         .collect::<BTreeMap<_, _>>();
     let mut seen = BTreeSet::new();
-    let tools = wire
-        .tools
-        .iter()
-        .enumerate()
-        .map(|(index, schema)| {
-            let source = match wire.tool_name(schema) {
-                Some(name) => *source_by_name.get(name).ok_or_else(|| {
-                    CoreError::invalid("wire schema names an unknown source tool")
-                })?,
-                None => &source.tools[index],
+    let mut tools = Vec::new();
+    for schema in &wire.tools {
+        let namespace = wire.tool_kind(schema)? == "namespace";
+        let members = if namespace {
+            schema["tools"]
+                .as_array()
+                .filter(|v| !v.is_empty())
+                .ok_or_else(|| CoreError::invalid("invalid wire namespace"))?
+                .as_slice()
+        } else {
+            std::slice::from_ref(schema)
+        };
+        for member in members {
+            let name = if namespace {
+                let ns = schema["name"]
+                    .as_str()
+                    .ok_or_else(|| CoreError::invalid("unnamed namespace"))?;
+                let local = member["name"]
+                    .as_str()
+                    .ok_or_else(|| CoreError::invalid("unnamed namespace member"))?;
+                format!("{ns}__{local}")
+            } else if wire.tool_kind(schema)? == "tool_search" {
+                "tool_search".into()
+            } else if let Some(name) = wire.tool_name(schema) {
+                name.to_owned()
+            } else {
+                source
+                    .tools
+                    .get(tools.len())
+                    .ok_or_else(|| CoreError::invalid("unexpected unnamed tool"))?
+                    .name
+                    .clone()
             };
+            let source = source_by_name
+                .get(name.as_str())
+                .ok_or_else(|| CoreError::invalid("wire schema names an unknown source tool"))?;
             if !seen.insert(&source.name) {
                 return Err(CoreError::invalid("wire schema repeats a source tool"));
             }
-            Ok(json!({
+            tools.push(json!({
                 "name": source.name,
                 "kind": wire.tool_kind(schema)?,
-                "schemaHash": capability_hash(schema)?,
-            }))
-        })
-        .collect::<Result<Vec<_>>>()?;
+                "schemaHash": capability_hash(member)?,
+            }));
+        }
+    }
+    if source.tools.len() != tools.len() {
+        return Err(CoreError::invalid(
+            "wire schema does not match source tool count",
+        ));
+    }
     Ok(json!({
         "wireMode": match wire.wire_mode {
             deepagent_models::WireMode::Responses => "responses",
@@ -598,6 +623,45 @@ mod tests {
         for (index, schema) in wire.tools.iter().enumerate() {
             assert_eq!(saved[index]["schemaHash"], capability_hash(schema).unwrap());
         }
+    }
+
+    #[test]
+    fn p2_wire_namespaces_preserve_host_identity_and_reject_duplicates() {
+        let (db, mut registry, _) = fixture();
+        for name in ["mcp__docs__find", "mcp__docs__get", "tool_search"] {
+            registry.register(Arc::new(CatalogTool(name))).unwrap();
+        }
+        let tools: Vec<_> = registry
+            .visible_to(&PermissionSet::developer())
+            .into_iter()
+            .map(|d| ToolSchema::function(d.name, d.description, d.parameters))
+            .collect();
+        let recorder = recorder(&db, &registry, &tools);
+        let mut config = deepagent_models::ModelConfig::deepseek("synthetic");
+        let mut cap = config.capability("fixture");
+        cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+            native_search: true,
+            namespaces: true,
+            ..Default::default()
+        });
+        config.capabilities.push(cap);
+        let client = deepagent_models::ModelClient::new(
+            Arc::new(deepagent_models::MockTransport::default()),
+            config,
+        );
+        let mut wire = client.project_tool_schemas("fixture", &tools).unwrap();
+        assert_eq!(wire.tools.len(), 4);
+        recorder.record_wire_tools(&tools, &wire).unwrap();
+        let history = RunStore::new(&db).events_after("h219-unit", None).unwrap();
+        let saved = &history.last().unwrap().data["wireSchema"]["tools"];
+        assert_eq!(saved.as_array().unwrap().len(), 5);
+        assert!(saved
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["name"] == "mcp__docs__find"));
+        wire.tools.last_mut().unwrap()["tools"][1]["name"] = json!("find");
+        assert!(recorder.record_wire_tools(&tools, &wire).is_err());
     }
 
     #[test]

@@ -67,7 +67,7 @@ impl ModelClient {
             .unwrap_or((instructions, ""));
         let stable_prefix_fingerprint = digest(&stable)?;
         let dynamic_suffix_fingerprint = digest(&(dynamic, &request.input))?;
-        let tools = self.project_tool_schemas(&request.model, &request.tools)?;
+        let tools = self.project_prepared_tools(&request, &request.top_level_tools())?;
         let tool_schema_hash = digest(&tools.tools)?;
         let cache_scope_fingerprint = self.cache_scope_fingerprint(&request)?;
         let effort = self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
