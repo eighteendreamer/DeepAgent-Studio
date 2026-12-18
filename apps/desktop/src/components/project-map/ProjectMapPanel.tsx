@@ -2,6 +2,7 @@ import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Box, ChevronRight, Code2, FileText, Maximize, Network, RotateCw, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "../shadcn/button";
+import { NotFound } from "../arc/empty-states/not-found";
 import {
   projectMapGraph,
   projectMapNeighbors,
@@ -58,6 +59,11 @@ function statusLabel(status: string): string {
     case "failed": return "失败";
     default: return status;
   }
+}
+
+async function loadProjectGraph(status: string, projectPath?: string | null) {
+  if (status === "missing" || status === "failed") return null;
+  return projectMapGraph(0, projectPath).catch(() => null);
 }
 
 function complexityClass(complexity: string): string {
@@ -149,7 +155,8 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
   const [neighbors, setNeighbors] = useState<ProjectMapNeighbors | null>(null);
   const [graph, setGraph] = useState<ProjectMapGraph | null>(null);
   const [mode, setMode] = useState<PanelMode>("graph");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [debugEnabled, setDebugEnabled] = useState(() => readProjectMapDebugEnabled());
   const [debugButtonVisible, setDebugButtonVisible] = useState(() => readProjectMapDebugButtonVisible());
@@ -159,13 +166,14 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
     writeProjectMapDebugEnabled(enabled);
   };
   const stats = overview?.status;
-  const status = stats?.status ?? "missing";
+  const status = loadFailed ? "failed" : stats?.status ?? "missing";
 
   useEffect(() => {
     let cancelled = false;
 
     setSelected(null);
     setNeighbors(null);
+    setLoadFailed(false);
 
     const cached = readProjectMapPanelCache(projectPath);
     if (cached) {
@@ -188,13 +196,16 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
         onStatusChange?.(next.status);
         setHits(next.complex_nodes);
 
-        let graphNext: ProjectMapGraph | null = null;
-        if (next.status.status !== "missing" && next.status.status !== "failed") {
-          graphNext = await projectMapGraph(0, projectPath).catch(() => null);
-          if (cancelled) return;
-        }
+        const graphNext = await loadProjectGraph(next.status.status, projectPath);
+        if (cancelled) return;
         setGraph(graphNext);
         writeProjectMapPanelCache(projectPath, next, graphNext);
+      } catch (err) {
+        if (cancelled) return;
+        console.error("Project map overview failed:", err);
+        setOverview(null);
+        setGraph(null);
+        setLoadFailed(true);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -277,7 +288,8 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
     try {
       await projectMapRefreshDeep(projectPath);
       const next = await projectMapOverview(projectPath);
-      const graphNext = await projectMapGraph(0, projectPath).catch(() => null);
+      const graphNext = await loadProjectGraph(next.status.status, projectPath);
+      setLoadFailed(false);
       setOverview(next);
       setGraph(graphNext);
       writeProjectMapPanelCache(projectPath, next, graphNext);
@@ -286,6 +298,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
       setSelected(null);
     } catch (err) {
       console.error('Project map refresh failed:', err);
+      if (status === "missing") setLoadFailed(true);
     } finally {
       setRefreshing(false);
     }
@@ -326,7 +339,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
               type="button"
               className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border-theme bg-elevated-bg px-2.5 text-text-base shadow-sm transition-colors hover:bg-hover-bg disabled:opacity-50"
               onClick={handleRefresh}
-              disabled={refreshing}
+              disabled={loading || refreshing}
 
             >
               <RotateCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : "text-text-secondary"}`} aria-hidden="true" />
@@ -354,12 +367,23 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
         <div className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-4">
           <ProjectMapDebugView projectPath={projectPath} compact />
         </div>
-      ) : status === "missing" || status === "failed" ? (
+      ) : status === "missing" ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!loading && (
+            <div className="flex min-h-full items-center px-5 pb-12 pt-4">
+              <NotFound
+                title={refreshing ? "正在生成项目地图" : "未找到项目地图"}
+                action={refreshing ? "生成中…" : "生成项目地图"}
+                busy={refreshing}
+                onAction={handleRefresh}
+              />
+            </div>
+          )}
+        </div>
+      ) : status === "failed" ? (
         <div className="flex-1 min-h-0 overflow-y-auto p-5 text-[13px] text-text-secondary leading-6">
           <div className="rounded-xl border border-border-theme bg-sidebar-bg p-4">
-            {status === "missing"
-              ? "当前项目还没有项目地图。点击右上角刷新按钮可生成 Understand-Anything 完整项目地图。"
-              : stats?.last_error ?? "项目地图加载失败。"}
+            {stats?.last_error ?? "项目地图加载失败。"}
           </div>
         </div>
       ) : (
