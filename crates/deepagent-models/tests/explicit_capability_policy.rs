@@ -1,7 +1,7 @@
 //! Model reasoning capabilities come from declarations, independent of model ids.
 use deepagent_models::{
-    CapabilitySource, ModelCapabilityResolver, ModelInfo, WireMode,
     thinking::{ThinkingCapabilities, ThinkingFormat, ThinkingLevel},
+    CapabilitySource, ModelCapabilityResolver, ModelInfo, WireMode,
 };
 use serde_json::json;
 
@@ -131,7 +131,7 @@ fn messages_transport_format_must_be_declared_for_each_model() {
 }
 
 #[test]
-fn capacities_are_not_guessed_and_explicit_modalities_win_over_legacy_snapshots() {
+fn capacities_and_modalities_are_not_guessed_from_names() {
     let resolver = ModelCapabilityResolver::new();
     for model in MODELS {
         let fallback = resolver.resolve_model_id(model);
@@ -162,6 +162,6 @@ fn capacities_are_not_guessed_and_explicit_modalities_win_over_legacy_snapshots(
     }
     assert_eq!(
         resolver.resolve_model_id("deepseek-flash").input_modalities,
-        Some(vec!["text".into(), "image".into()])
+        None
     );
 }

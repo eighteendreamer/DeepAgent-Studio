@@ -2,6 +2,17 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P2 变更记录
+
+以下为本地设计。保留现有连接、协议选择和密钥管理。无需重新添加模型。下方 P0 表格是改动前的记录。
+
+- [模型解析](../../crates/deepagent-app-core/src/harness_model_resolver.rs) 对每个容量字段依次采用手动覆盖、当前连接声明、可确定的目录记录和本地回退。上下文与输出上限分别记录来源。更新模型列表时撤回本次未返回的旧声明。地址或协议变化后，带路由标识的旧声明不会用于新请求。标识只包含连接 ID、地址、模型名和协议的散列，不含密钥。
+- 显式目录绑定优先。自动匹配使用模型列表的 `owned_by`、可核对的模型命名空间或唯一的完整模型 ID。展示名称、连接 ID、域名和候选顺序不参与消歧。有歧义时保留本地预算，不自动声明支持图片或强制发送默认推理档位。旧版本没有标明自动或手动的目录绑定会保留，用户可在模型编辑页切回自动。没有路由标识的历史声明无法还原原地址，首次读取沿用已有数据，刷新模型列表后按当前连接重新绑定。
+- [运行时预算](../../crates/deepagent-app-core/src/model_runtime.rs) 保留注册表原有容量回退值。未知总窗口为 1,000,000，常规工作窗口最多为 272,000，开启完整上下文后使用总窗口。未声明输出容量时，Messages 注册表回退为 128,000，其余为 131,072。单次请求未指定输出预算时使用 32,000，最终受模型输出和总窗口双重约束。以上均为本地预算值，不能当作服务端承诺。
+- [工具协议](../../crates/deepagent-models/src/tool_protocol.rs) 按当前连接的显式覆盖或模型列表声明启用扩展，再由目标协议过滤。旧的 `ToolProtocol::official_route` 为源码兼容保留，返回 `None`。此前仅凭域名自动开启的工具搜索、命名空间及 Messages 工具引用，在没有能力声明时改用普通函数调用与本地发现。P1 的具体端点参数限制继续生效。
+
+可用 `cargo test --offline -p deepagent-app-core --test harness_model_service --test harness_model_resolver --test model_capability_partial_audit` 验证目录、设置和三协议请求，用 `cargo test --offline -p deepagent-models --lib native_tool_search_tests` 验证协议切换、工具降级及权限撤回。
+
 ## P1 变更记录
 
 下文保留 P0 观测结果。可用 `git show e0101e53:crates/deepagent-app-core/src/model_calibration.rs` 查看已删除的提示词与对照测试。当前行为以以下回归为准。

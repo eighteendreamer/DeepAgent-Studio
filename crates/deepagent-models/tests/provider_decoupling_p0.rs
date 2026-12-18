@@ -321,7 +321,7 @@ fn image_count_is_scoped_to_the_configured_provider_and_wire() {
 }
 
 #[test]
-fn observed_tokenizer_and_modalities_follow_the_alias_across_hosts() {
+fn observed_tokenizer_still_follows_the_alias_but_modalities_do_not() {
     let req = ResponseRequest::new("deepseek-flash", vec![Message::user("fixture")]);
     let official = client(ModelConfig::deepseek("synthetic"));
     let gateway = client(config(WireMode::Responses, "https://gateway.invalid/v1"));
@@ -329,10 +329,7 @@ fn observed_tokenizer_and_modalities_follow_the_alias_across_hosts() {
     assert!(count > 0);
     assert_eq!(gateway.count_response_prompt(&req).unwrap(), Some(count));
     assert_eq!(gateway.count_response_prompt(&request()).unwrap(), None);
-    assert_eq!(
-        gateway.capability("deepseek-flash").input_modalities,
-        Some(vec!["text".into(), "image".into()])
-    );
+    assert_eq!(gateway.capability("deepseek-flash").input_modalities, None);
     assert_eq!(gateway.capability(UNKNOWN).input_modalities, None);
     assert_ne!(
         official.cache_scope_fingerprint(&req).unwrap(),

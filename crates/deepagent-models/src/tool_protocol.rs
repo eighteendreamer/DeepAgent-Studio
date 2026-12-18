@@ -18,34 +18,10 @@ pub(crate) fn split_name(name: &str) -> Option<(&str, &str)> {
 }
 
 impl ToolProtocol {
-    /// Exact first-party deployments only. Never infer a contract from a
-    /// model prefix, a provider display name, or a compatible gateway.
-    pub fn official_route(base_url: &str, mode: WireMode, model: &str) -> Option<Self> {
-        match (base_url.trim_end_matches('/'), mode, model) {
-            // https://developers.openai.com/api/docs/guides/tools-tool-search
-            (
-                "https://api.openai.com/v1",
-                WireMode::Responses,
-                "gpt-5.4" | "gpt-5.5" | "gpt-6.3-astra",
-            ) => Some(Self {
-                native_search: true,
-                namespaces: true,
-                tool_update: Some(crate::ToolUpdate::AdditionOnly),
-                ..Self::default()
-            }),
-            // https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool
-            (
-                "https://api.anthropic.com" | "https://api.anthropic.com/v1",
-                WireMode::Messages,
-                "claude-opus-4-6" | "claude-opus-4-7" | "claude-opus-4-8" | "claude-sonnet-4-6"
-                | "claude-sonnet-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-opus-5-5",
-            ) => Some(Self {
-                messages_tool_reference: true,
-                tool_update: Some(crate::ToolUpdate::AdditionOnly),
-                ..Self::default()
-            }),
-            _ => None,
-        }
+    /// Kept for source compatibility. An address alone supplies no tool declaration.
+    #[deprecated(note = "use ModelCapability::tool_protocol for the selected route")]
+    pub fn official_route(_base_url: &str, _mode: WireMode, _model: &str) -> Option<Self> {
+        None
     }
 
     pub(crate) fn has_budget(&self) -> bool {
@@ -146,11 +122,8 @@ impl ModelClient {
     pub(crate) fn tool_policy(&self, model: &str, choice: Option<&Value>) -> ToolProtocol {
         let capability = self.capability(model);
         let config = self.config();
-        let declared = capability
-            .tool_protocol
-            .or_else(|| ToolProtocol::official_route(&config.base_url, config.wire_mode, model));
         let mut policy = crate::protocol::codec_for(config.wire_mode)
-            .tool_contract(declared.unwrap_or_default());
+            .tool_contract(capability.tool_protocol.unwrap_or_default());
         if !capability.supports_tools
             || choice
                 .or(self.config().defaults.tool_choice.as_ref())

@@ -7,10 +7,10 @@
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::{CapabilitySource, ModelCapability, WireMode};
-use deepagent_persistence::Database;
 use deepagent_persistence::harness_registry::{HarnessModel, HarnessProvider};
 use deepagent_persistence::model_catalog::ModelCatalogModel;
-use serde_json::{Map, Value, json};
+use deepagent_persistence::Database;
+use serde_json::{json, Map, Value};
 
 /// Maps a registry protocol onto a wire the runtime can speak.
 pub fn wire_mode_for_protocol(protocol: &str) -> Result<WireMode> {
@@ -99,7 +99,7 @@ fn route(db: &Database, provider: HarnessProvider, model: HarnessModel) -> Resul
     })
 }
 
-pub(crate) fn tool_route_key(
+pub(crate) fn capability_route_key(
     provider: &HarnessProvider,
     model: &HarnessModel,
     protocol: &str,
@@ -123,19 +123,19 @@ pub(crate) fn registry_capability(
             .filter(|value| *value > 0)
             .ok_or_else(|| CoreError::invalid("registry model capacities must be positive"))
     };
-    let stored: serde_json::Value = serde_json::from_str(&model.capabilities)
-        .map_err(|_| CoreError::invalid("invalid registry model capabilities JSON"))?;
-    let resolved = resolve_catalog_fields(db, provider, model, &stored)?;
-    let context_window =
-        resolved_catalog_capacity(db, provider, model, &resolved, "context_window")?
-            .unwrap_or(model.context_window);
-    let output_limit = resolved_catalog_capacity(db, provider, model, &resolved, "output_limit")?
-        .unwrap_or(model.output_limit);
+    let mut model = model.clone();
+    let stored = resolve_metadata(db, provider, &mut model, None)?;
+    let (capability_source, fallback_reason) = capacity_source(
+        stored["context_window_source"]
+            .as_str()
+            .unwrap_or("fallback"),
+        stored["output_limit_source"].as_str().unwrap_or("fallback"),
+    );
     let defaults = ModelCapability {
         model_id: model.model_name.clone(),
-        context_window: capacity(context_window)?,
+        context_window: capacity(model.context_window)?,
         effective_context_window: None,
-        max_output_tokens: capacity(output_limit)?,
+        max_output_tokens: capacity(model.output_limit)?,
         supports_tools: true,
         supports_thinking: true,
         supports_json_output: true,
@@ -144,22 +144,22 @@ pub(crate) fn registry_capability(
         input_modalities: None,
         effort: None,
         thinking: None,
-        capability_source: CapabilitySource::UserOverride,
-        fallback_reason: None,
+        capability_source,
+        fallback_reason,
     };
     // Existing seeds store the full capability; fetched models may store a
     // partial object. Never infer another provider's features from its model id.
     let mut value = serde_json::to_value(&defaults)?;
-    let stored = resolved;
     let fields = stored
         .as_object()
         .ok_or_else(|| CoreError::invalid("registry model capabilities must be an object"))?;
     value.as_object_mut().unwrap().extend(fields.clone());
-    let protocol = model.protocol.as_deref().unwrap_or(&provider.protocol);
-    let key = tool_route_key(provider, model, protocol)?;
+    let key = stored["metadata_route"]
+        .as_str()
+        .ok_or_else(|| CoreError::invalid("invalid metadata route"))?;
     // Legacy unscoped declarations cannot prove which endpoint supplied them.
-    let policy = stored["tool_route_overrides"].get(&key).or_else(|| {
-        (stored["tool_protocol_route"].as_str() == Some(key.as_str()))
+    let policy = stored["tool_route_overrides"].get(key).or_else(|| {
+        (stored["tool_protocol_route"].as_str() == Some(key))
             .then(|| stored.get("tool_protocol"))
             .flatten()
     });
@@ -168,16 +168,17 @@ pub(crate) fn registry_capability(
     value["model_id"] = defaults.model_id.into();
     value["context_window"] = defaults.context_window.into();
     value["max_output_tokens"] = defaults.max_output_tokens.into();
-    let thinking = registry_thinking(db, provider, model, &stored)?;
+    value["capability_source"] = serde_json::to_value(defaults.capability_source)?;
+    value["fallback_reason"] = serde_json::to_value(defaults.fallback_reason)?;
+    let thinking = registry_thinking(provider, &model, &stored)?;
     let mut capability: ModelCapability = serde_json::from_value(value)
         .map_err(|_| CoreError::invalid("invalid registry model capability fields"))?;
     let full_context = stored
         .get("use_full_context")
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false);
-    if !full_context {
-        capability.effective_context_window = Some(capability.context_window.min(272_000));
-    }
+    capability.effective_context_window =
+        (!full_context).then(|| working_window(model.context_window, false) as usize);
     capability.supports_thinking = thinking
         .levels()
         .iter()
@@ -188,18 +189,17 @@ pub(crate) fn registry_capability(
 
 /// Shared by settings projections and the immutable runtime route snapshot.
 pub(crate) fn registry_thinking(
-    db: &Database,
     provider: &HarnessProvider,
     model: &HarnessModel,
     stored: &serde_json::Value,
 ) -> Result<deepagent_models::thinking::ThinkingCapabilities> {
-    let mut capabilities = resolve_catalog_fields(db, provider, model, stored)?;
+    let mut capabilities = stored.clone();
     if !capabilities.is_object() {
         return Err(CoreError::invalid(
             "registry model capabilities must be an object",
         ));
     }
-    capabilities["max_output_tokens"] = model.output_limit.into();
+    capabilities["max_output_tokens"] = model.output_limit.min(model.context_window).into();
     deepagent_models::thinking::ThinkingCapabilities::for_route(
         &provider.model_url,
         &model.model_name,
@@ -208,40 +208,208 @@ pub(crate) fn registry_thinking(
     )
 }
 
-/// Resolve provider, catalog, and fallback metadata without changing the stored
-/// row. Explicit user overrides remain in `capability_overrides`.
-pub(crate) fn resolve_catalog_fields(
+// Registry capacities are editable ceilings. A request's default is a separate budget.
+pub(crate) const DEFAULT_CONTEXT_WINDOW: i64 =
+    deepagent_models::capability::FALLBACK_CONTEXT_WINDOW as i64;
+const DEFAULT_OUTPUT_LIMIT: i64 = 131_072;
+const DEFAULT_MESSAGES_OUTPUT_LIMIT: i64 = 128_000;
+pub(crate) fn output_fallback(wire: WireMode) -> i64 {
+    match wire {
+        WireMode::Messages => DEFAULT_MESSAGES_OUTPUT_LIMIT,
+        _ => DEFAULT_OUTPUT_LIMIT,
+    }
+}
+
+pub(crate) fn working_window(context: i64, full: bool) -> i64 {
+    if full {
+        context
+    } else {
+        context.min(272_000)
+    }
+}
+
+fn capacity_source(context: &str, output: &str) -> (CapabilitySource, Option<String>) {
+    let source = match (context, output) {
+        ("provider", "provider") => CapabilitySource::ProviderMetadata,
+        ("user", "user") => CapabilitySource::UserOverride,
+        ("catalog", "catalog") => CapabilitySource::BundledOfficialSnapshot,
+        ("fallback", "fallback") => CapabilitySource::ConservativeFallback,
+        _ => CapabilitySource::Mixed,
+    };
+    let reason = matches!(
+        source,
+        CapabilitySource::ConservativeFallback | CapabilitySource::Mixed
+    )
+    .then(|| format!("context_window={context}; max_output_tokens={output}"));
+    (source, reason)
+}
+
+fn resolve_limit(
+    fields: &mut Map<String, Value>,
+    field: &str,
+    current: i64,
+    pinned: bool,
+    declared: Option<u64>,
+    catalog: Option<u64>,
+    fallback: i64,
+) -> Result<i64> {
+    let key = format!("{field}_source");
+    let source = fields.get(&key).and_then(Value::as_str);
+    let legacy_custom = source.is_none()
+        && match field {
+            "context_window" => current != DEFAULT_CONTEXT_WINDOW,
+            _ => !matches!(
+                current,
+                DEFAULT_OUTPUT_LIMIT | DEFAULT_MESSAGES_OUTPUT_LIMIT
+            ),
+        };
+    let (value, source) = if pinned || legacy_custom || source == Some("user") {
+        (current, "user")
+    } else if let Some(value) = declared {
+        (
+            i64::try_from(value).map_err(|_| CoreError::invalid("invalid discovered capacity"))?,
+            "provider",
+        )
+    } else if source == Some("provider") {
+        (current, "provider")
+    } else if let Some(value) = catalog {
+        (
+            i64::try_from(value).map_err(|_| CoreError::invalid("invalid catalog capacity"))?,
+            "catalog",
+        )
+    } else {
+        (fallback, "fallback")
+    };
+    if value <= 0 || (field == "output_limit" && u32::try_from(value).is_err()) {
+        return Err(CoreError::invalid("invalid registry model capacity"));
+    }
+    fields.insert(key, source.into());
+    Ok(value)
+}
+
+/// Use one resolution path for settings refresh and read-only runtime admission.
+/// Only the settings service persists the normalized copy.
+pub(crate) fn resolve_metadata(
     db: &Database,
     provider: &HarnessProvider,
-    model: &HarnessModel,
-    stored: &Value,
+    model: &mut HarnessModel,
+    discovered: Option<&deepagent_models::ModelInfo>,
 ) -> Result<Value> {
-    let mut fields = stored
-        .as_object()
-        .cloned()
-        .ok_or_else(|| CoreError::invalid("registry model capabilities must be an object"))?;
-    let overrides = override_fields(&fields);
-    if !fields.contains_key("reasoning_source") && fields.contains_key("thinking_levels") {
-        fields.insert("reasoning_source".into(), "user".into());
+    let mut fields: Map<String, Value> = serde_json::from_str(&model.capabilities)
+        .map_err(|_| CoreError::invalid("invalid registry model capabilities JSON"))?;
+    let protocol = model.protocol.as_deref().unwrap_or(&provider.protocol);
+    let wire = wire_mode_for_protocol(protocol)?;
+    let key = capability_route_key(provider, model, protocol)?;
+    let mut overrides = override_fields(&fields);
+    // Preserve explicit fields from legacy rows that predate source tracking.
+    if !fields.contains_key("reasoning_source") {
+        for field in ["thinking_format", "reasoning_default"] {
+            if fields.contains_key(field) {
+                overrides.insert(field.to_owned());
+            }
+        }
+        if fields.contains_key("thinking_levels") || fields.contains_key("reasoning_efforts") {
+            fields.insert("reasoning_source".into(), "user".into());
+        }
+        if !overrides.is_empty() {
+            fields.insert(
+                "capability_overrides".into(),
+                serde_json::to_value(&overrides)?,
+            );
+        }
     }
-    if !fields.contains_key("reasoning_source")
-        && fields.contains_key("reasoning_efforts")
-        && !fields.contains_key("effort")
-    {
-        fields.insert("reasoning_source".into(), "user".into());
+    let changed = fields
+        .get("metadata_route")
+        .and_then(Value::as_str)
+        .is_some_and(|old| old != key);
+    // A fresh listing is a snapshot, not a patch. Do not carry a missing field
+    // from an older response or an unrelated endpoint into the next request.
+    if changed || discovered.is_some() {
+        for field in [
+            "context_window",
+            "output_limit",
+            "input_modalities",
+            "reasoning",
+        ] {
+            let source = format!("{field}_source");
+            if fields.get(&source).and_then(Value::as_str) == Some("provider") {
+                fields.insert(source, "fallback".into());
+                if field == "input_modalities" && !overrides.contains(field) {
+                    fields.remove(field);
+                }
+            }
+        }
+        fields.remove("effort");
+        fields.remove("catalog_owner");
+    }
+    fields.insert("metadata_route".into(), key.clone().into());
+    // A listing refers to the protocol used for discovery. An override
+    // pointing at another codec must not inherit that listing's declarations.
+    let discovered = discovered.filter(|_| protocol == provider.protocol);
+    if let Some(info) = discovered {
+        if let Some(owner) = normalize_vendor_hint(&info.owned_by) {
+            fields.insert("catalog_owner".into(), owner.into());
+        }
+        if let Some(policy) = info.tool_protocol {
+            fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);
+            fields.insert("tool_protocol_source".into(), "provider".into());
+            fields.insert("tool_protocol_route".into(), key.into());
+        } else if fields.get("tool_protocol_source").and_then(Value::as_str) == Some("provider") {
+            fields.remove("tool_protocol");
+            fields.remove("tool_protocol_source");
+            fields.remove("tool_protocol_route");
+        }
+        if let Some(modalities) = &info.input_modalities {
+            if !overrides.contains("input_modalities")
+                && fields
+                    .get("input_modalities_source")
+                    .and_then(Value::as_str)
+                    != Some("user")
+            {
+                fields.insert("input_modalities".into(), serde_json::to_value(modalities)?);
+                fields.insert("input_modalities_source".into(), "provider".into());
+            }
+        }
+        if let Some(effort) = &info.effort {
+            fields.insert("effort".into(), serde_json::to_value(effort)?);
+        }
+    }
+
+    let catalog = selected_catalog_model(db, model, &fields)?;
+    model.context_window = resolve_limit(
+        &mut fields,
+        "context_window",
+        model.context_window,
+        overrides.contains("context_window"),
+        discovered.and_then(|i| i.context_window),
+        catalog.as_ref().and_then(|c| c.context_window),
+        DEFAULT_CONTEXT_WINDOW,
+    )?;
+    model.output_limit = resolve_limit(
+        &mut fields,
+        "output_limit",
+        model.output_limit,
+        overrides.contains("output_limit"),
+        discovered.and_then(|i| i.max_output_tokens),
+        catalog.as_ref().and_then(|c| c.output_limit),
+        output_fallback(wire),
+    )?;
+    if fields.get("catalog_source").and_then(Value::as_str) == Some("auto") {
+        fields.remove("catalog_model_id");
+        fields.remove("catalog_source");
+    }
+    if let Some(row) = &catalog {
+        if !fields.contains_key("catalog_model_id") {
+            fields.insert(
+                "catalog_model_id".into(),
+                format!("{}/{}", row.vendor_id, row.model_id).into(),
+            );
+            fields.insert("catalog_source".into(), "auto".into());
+        }
     }
     if !fields.contains_key("input_modalities_source") && fields.contains_key("input_modalities") {
         fields.insert("input_modalities_source".into(), "provider".into());
     }
-    let catalog = selected_catalog_model(db, provider, model, &fields)?;
-
-    if let Some(catalog) = &catalog {
-        fields.insert(
-            "catalog_model_id".into(),
-            format!("{}/{}", catalog.vendor_id, catalog.model_id).into(),
-        );
-    }
-
     let modalities_source = fields
         .get("input_modalities_source")
         .and_then(Value::as_str)
@@ -251,23 +419,31 @@ pub(crate) fn resolve_catalog_fields(
             || modalities_source == "catalog"
             || modalities_source == "fallback")
     {
-        let modalities = catalog
+        if let Some(entry) = catalog
             .as_ref()
-            .map(|entry| entry.input_modalities.clone())
-            .filter(|modalities| !modalities.is_empty())
-            .unwrap_or_else(|| vec!["text".into(), "image".into()]);
-        let source = if catalog
-            .as_ref()
-            .is_some_and(|entry| !entry.input_modalities.is_empty())
+            .filter(|entry| !entry.input_modalities.is_empty())
         {
-            "catalog"
+            fields.insert(
+                "input_modalities".into(),
+                serde_json::to_value(&entry.input_modalities)?,
+            );
+            fields.insert("input_modalities_source".into(), "catalog".into());
         } else {
-            "fallback"
-        };
-        fields.insert("input_modalities".into(), serde_json::to_value(modalities)?);
-        fields.insert("input_modalities_source".into(), source.into());
+            fields.remove("input_modalities");
+            fields.insert("input_modalities_source".into(), "fallback".into());
+        }
     }
 
+    resolve_reasoning(&mut fields, &overrides, catalog.as_ref(), wire);
+    Ok(Value::Object(fields))
+}
+
+fn resolve_reasoning(
+    fields: &mut Map<String, Value>,
+    overrides: &std::collections::BTreeSet<String>,
+    catalog: Option<&ModelCatalogModel>,
+    wire: WireMode,
+) {
     let reasoning_source = fields
         .get("reasoning_source")
         .and_then(Value::as_str)
@@ -280,21 +456,18 @@ pub(crate) fn resolve_catalog_fields(
         if fields.get("effort").is_some_and(|effort| !effort.is_null()) {
             // A live provider declaration outranks the shared catalog.
             fields.remove("reasoning_efforts");
-            fields.remove("reasoning_default");
+            if !overrides.contains("reasoning_default") {
+                fields.remove("reasoning_default");
+            }
             fields.insert("reasoning_source".into(), "provider".into());
-        } else if let Some(catalog) = &catalog {
-            let messages_wire =
-                wire_mode_for_protocol(model.protocol.as_deref().unwrap_or(&provider.protocol))?
-                    == WireMode::Messages;
+        } else if let Some(catalog) = catalog {
+            let messages_wire = wire == WireMode::Messages;
             let mut efforts = catalog_efforts(catalog, messages_wire);
             if catalog.reasoning {
-                let anthropic_messages = catalog.vendor_id == "anthropic"
-                    && wire_mode_for_protocol(
-                        model.protocol.as_deref().unwrap_or(&provider.protocol),
-                    )? == WireMode::Messages;
+                let anthropic_messages = catalog.vendor_id == "anthropic" && messages_wire;
                 if anthropic_messages
                     && !catalog_has_effort_levels(catalog)
-                    && anthropic_can_disable_thinking(&model.model_name)
+                    && anthropic_can_disable_thinking(&catalog.model_id)
                 {
                     if let Some(levels) = efforts.as_object_mut() {
                         levels.insert("off".into(), Value::Null);
@@ -320,31 +493,16 @@ pub(crate) fn resolve_catalog_fields(
         .and_then(Value::as_str)
         .unwrap_or("");
     if !overrides.contains("reasoning_default") {
-        if reasoning_source == "user" {
-            if let Some(levels) = fields.get("reasoning_efforts").and_then(Value::as_object) {
-                let level = if levels.contains_key("medium") {
-                    Some("medium")
-                } else {
-                    ["low", "high", "max"]
-                        .into_iter()
-                        .find(|level| levels.get(*level).is_some_and(|wire| !wire.is_null()))
-                };
-                if let Some(level) = level {
-                    fields.insert("reasoning_default".into(), level.into());
-                }
-            }
-        } else if reasoning_source == "fallback" {
-            fields.insert("reasoning_default".into(), "medium".into());
-        } else if let Some(catalog) = &catalog {
+        if matches!(reasoning_source, "fallback" | "provider" | "user") {
+            fields.remove("reasoning_default");
+        } else if let Some(catalog) = catalog {
             let adaptive_messages = catalog.vendor_id == "anthropic"
-                && wire_mode_for_protocol(model.protocol.as_deref().unwrap_or(&provider.protocol))?
-                    == WireMode::Messages
-                && is_claude_adaptive_model(&model.model_name);
+                && wire == WireMode::Messages
+                && is_claude_adaptive_model(&catalog.model_id);
             if adaptive_messages {
                 fields.remove("reasoning_default");
             } else if catalog.vendor_id == "anthropic"
-                && wire_mode_for_protocol(model.protocol.as_deref().unwrap_or(&provider.protocol))?
-                    == WireMode::Messages
+                && wire == WireMode::Messages
                 && !catalog_has_effort_levels(catalog)
             {
                 fields.insert("reasoning_default".into(), "off".into());
@@ -360,33 +518,21 @@ pub(crate) fn resolve_catalog_fields(
     }
 
     if !overrides.contains("thinking_format") {
-        if let Some(catalog) = &catalog {
-            if catalog.vendor_id == "anthropic"
-                && wire_mode_for_protocol(model.protocol.as_deref().unwrap_or(&provider.protocol))?
-                    == WireMode::Messages
-                && catalog.reasoning
-            {
-                fields.insert(
-                    "thinking_format".into(),
-                    if is_claude_adaptive_model(&model.model_name) {
-                        "adaptive"
-                    } else {
-                        "budget"
-                    }
-                    .into(),
-                );
-            } else if fields.get("reasoning_source").and_then(Value::as_str) == Some("fallback") {
-                fields.insert("thinking_format".into(), "effort_only".into());
-            }
-        } else if fields.get("reasoning_source").and_then(Value::as_str) == Some("fallback") {
-            fields.insert("thinking_format".into(), "effort_only".into());
+        fields.remove("thinking_format");
+        if let Some(entry) = catalog.filter(|entry| {
+            entry.vendor_id == "anthropic" && wire == WireMode::Messages && entry.reasoning
+        }) {
+            let format = if is_claude_adaptive_model(&entry.model_id) {
+                "adaptive"
+            } else {
+                "budget"
+            };
+            fields.insert("thinking_format".into(), format.into());
         }
     }
-
-    Ok(Value::Object(fields))
 }
 
-fn override_fields(fields: &Map<String, Value>) -> std::collections::HashSet<String> {
+pub(crate) fn override_fields(fields: &Map<String, Value>) -> std::collections::BTreeSet<String> {
     fields
         .get("capability_overrides")
         .and_then(Value::as_array)
@@ -397,86 +543,47 @@ fn override_fields(fields: &Map<String, Value>) -> std::collections::HashSet<Str
         .collect()
 }
 
-pub(crate) fn selected_catalog_model(
+fn selected_catalog_model(
     db: &Database,
-    provider: &HarnessProvider,
     model: &HarnessModel,
     fields: &Map<String, Value>,
 ) -> Result<Option<ModelCatalogModel>> {
-    if let Some(id) = fields.get("catalog_model_id").and_then(Value::as_str) {
-        if let Some((vendor, model_id)) = id.split_once('/') {
-            if let Some(found) = db.find_model_catalog_model(vendor, model_id)? {
-                return Ok(Some(found));
+    // Old rows did not distinguish manual pins from automatic choices. Preserve
+    // their saved selection until edited instead of silently remapping a user pin.
+    if fields.get("catalog_source").and_then(Value::as_str) != Some("auto") {
+        if let Some(id) = fields.get("catalog_model_id").and_then(Value::as_str) {
+            let Some((vendor, name)) = id.split_once('/') else {
+                return Ok(None);
+            };
+            return db.find_model_catalog_model(vendor, name);
+        }
+    }
+    let name = &model.model_name;
+    let owner = fields.get("catalog_owner").and_then(Value::as_str);
+    if let Some(owner) = owner {
+        if let Some(entry) = db.find_model_catalog_model(owner, name)? {
+            return Ok(Some(entry));
+        }
+    }
+    if let Some((namespace, local)) = name.split_once('/') {
+        if let Some(vendor) = normalize_vendor_hint(namespace) {
+            if owner.is_some_and(|owner| owner != vendor) {
+                return Ok(None);
+            }
+            if let Some(entry) = db.find_model_catalog_model(&vendor, local)? {
+                return Ok(Some(entry));
             }
         }
     }
-
-    let vendor_hint =
-        normalize_vendor_hint(&provider.channel).or_else(|| normalize_vendor_hint(&provider.id));
-    let mut candidate = model.model_name.as_str();
-    loop {
-        let candidates = db.find_model_catalog_candidates(candidate)?;
-        if !candidates.is_empty() {
-            if let Some(vendor) = vendor_hint.as_deref() {
-                if let Some(found) = candidates.iter().find(|entry| entry.vendor_id == vendor) {
-                    return Ok(Some(found.clone()));
-                }
-            }
-            return Ok(candidates.into_iter().next());
-        }
-        let Some((_, rest)) = candidate.split_once('/') else {
-            return Ok(None);
-        };
-        candidate = rest;
-    }
-}
-
-pub(crate) fn catalog_context_window(catalog: &ModelCatalogModel) -> Option<i64> {
-    catalog
-        .context_window
-        .and_then(|value| i64::try_from(value).ok())
-}
-
-pub(crate) fn catalog_output_limit(catalog: &ModelCatalogModel) -> Option<i64> {
-    catalog
-        .output_limit
-        .and_then(|value| i64::try_from(value).ok())
-}
-
-fn resolved_catalog_capacity(
-    db: &Database,
-    provider: &HarnessProvider,
-    model: &HarnessModel,
-    resolved: &Value,
-    field: &str,
-) -> Result<Option<i64>> {
-    let source_key = format!("{field}_source");
-    let source = resolved.get(&source_key).and_then(Value::as_str);
-    if matches!(source, Some("provider" | "user")) {
+    // Display names, provider IDs, hostnames and SQL ordering are not evidence.
+    if owner.is_some() {
         return Ok(None);
     }
-    let overrides = override_fields(
-        resolved
-            .as_object()
-            .ok_or_else(|| CoreError::invalid("registry model capabilities must be an object"))?,
-    );
-    if overrides.contains(field) {
-        return Ok(None);
+    let candidates = db.find_model_catalog_candidates(name)?;
+    if candidates.len() == 1 {
+        return Ok(candidates.into_iter().next());
     }
-    let Some(catalog) = selected_catalog_model(
-        db,
-        provider,
-        model,
-        resolved.as_object().expect("object checked above"),
-    )?
-    else {
-        return Ok(None);
-    };
-    Ok(match field {
-        "context_window" => catalog_context_window(&catalog),
-        "output_limit" => catalog_output_limit(&catalog),
-        _ => None,
-    })
+    Ok(None)
 }
 
 fn normalize_vendor_hint(value: &str) -> Option<String> {

@@ -70,7 +70,7 @@ fn search_history() -> ResponseRequest {
 }
 
 #[test]
-fn tool_route_official_defaults_are_exact_and_overridable() {
+fn tool_extensions_depend_on_declaration_and_wire_not_host() {
     let policy = |url: &str, mode, model: &str, explicit| {
         let mut config = ModelConfig::deepseek("fixture").with_wire_mode(mode);
         config.base_url = url.into();
@@ -79,42 +79,35 @@ fn tool_route_official_defaults_are_exact_and_overridable() {
         config.capabilities.push(cap);
         ModelClient::new(Arc::new(crate::MockTransport::default()), config).tool_policy(model, None)
     };
-    let official = "https://api.openai.com/v1";
-    let model = "gpt-5.4";
-    assert!(policy(official, WireMode::Responses, model, None).native_search);
-    for (url, mode, id) in [
-        (official, WireMode::ChatCompletions, model),
-        (official, WireMode::Responses, "gpt-5.4-proxy"),
-        (
-            "https://api.openai.com.example/v1",
-            WireMode::Responses,
-            model,
-        ),
-        (
-            "https://api.openai.com/v1/deployment",
-            WireMode::Responses,
-            model,
-        ),
-    ] {
-        assert!(!policy(url, mode, id, None).native_search);
-    }
-    assert!(
-        !policy(
-            official,
-            WireMode::Responses,
-            model,
-            Some(Default::default())
-        )
-        .native_search
-    );
-    let messages = policy(
+    let declared = crate::ToolProtocol {
+        native_search: true,
+        namespaces: true,
+        messages_tool_reference: true,
+        ..Default::default()
+    };
+    for url in [
+        "https://api.openai.com/v1",
         "https://api.anthropic.com/v1/",
-        WireMode::Messages,
-        "claude-sonnet-4-6",
-        None,
-    );
-    assert!(messages.messages_tool_reference);
-    assert!(!messages.native_search && !messages.namespaces);
+        "https://fixture.test/v1",
+    ] {
+        for model in ["gpt-5.4", "claude-sonnet-4-6", "custom"] {
+            for wire in [
+                WireMode::Responses,
+                WireMode::Messages,
+                WireMode::ChatCompletions,
+            ] {
+                let plain = policy(url, wire, model, None);
+                assert!(
+                    !plain.native_search && !plain.namespaces && !plain.messages_tool_reference
+                );
+                let enabled = policy(url, wire, model, Some(declared));
+                assert_eq!(enabled.native_search, wire == WireMode::Responses);
+                assert_eq!(enabled.namespaces, wire == WireMode::Responses);
+                assert_eq!(enabled.messages_tool_reference, wire == WireMode::Messages);
+                assert_eq!(plain, policy(url, wire, model, Some(Default::default())));
+            }
+        }
+    }
 }
 
 #[test]

@@ -236,14 +236,8 @@ async fn registry_thinking_contract_controls_dispatch_on_every_protocol() {
 
     for protocol in ["responses", "chat_completions", "messages"] {
         for (mut capabilities, allowed) in [
-            (
-                json!({}),
-                if protocol == "messages" {
-                    vec![]
-                } else {
-                    vec!["low", "medium", "high", "max"]
-                },
-            ),
+            // Unknown models offer the same opt-in tiers as the settings view.
+            (json!({}), vec!["low", "medium", "high"]),
             (
                 json!({"effort":{"supported_levels":["low"],"default_level":"low"}}),
                 vec!["low"],

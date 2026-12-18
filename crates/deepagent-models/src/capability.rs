@@ -165,6 +165,10 @@ impl ModelCapability {
     }
 }
 
+/// Local budgeting defaults, not capacities advertised by a model.
+pub const FALLBACK_CONTEXT_WINDOW: usize = 1_000_000;
+pub const DEFAULT_REQUEST_OUTPUT_TOKENS: u32 = 32_000;
+
 /// Resolves provider model ids into budgeting capabilities.
 #[derive(Debug, Clone)]
 pub struct ModelCapabilityResolver {
@@ -175,8 +179,8 @@ pub struct ModelCapabilityResolver {
 impl Default for ModelCapabilityResolver {
     fn default() -> Self {
         Self {
-            fallback_context_window: 1_000_000,
-            fallback_max_output_tokens: 32_000,
+            fallback_context_window: FALLBACK_CONTEXT_WINDOW,
+            fallback_max_output_tokens: DEFAULT_REQUEST_OUTPUT_TOKENS as usize,
         }
     }
 }
@@ -188,10 +192,7 @@ impl ModelCapabilityResolver {
 
     /// Resolve by id when only the selected model name is available.
     pub fn resolve_model_id(&self, model_id: impl AsRef<str>) -> ModelCapability {
-        let model_id = model_id.as_ref();
-        let mut capability = self.fallback(model_id);
-        capability.input_modalities = official_input_modalities(model_id);
-        capability
+        self.fallback(model_id.as_ref())
     }
 
     /// Resolve from a provider model entry. Future `/models` extensions can
@@ -232,10 +233,7 @@ impl ModelCapabilityResolver {
             }
             (None, None) => {}
         }
-        capability.input_modalities = model
-            .input_modalities
-            .clone()
-            .or_else(|| official_input_modalities(&model.id));
+        capability.input_modalities = model.input_modalities.clone();
         capability.effort = model.effort.clone();
         capability.tool_protocol = model.tool_protocol;
         if let Some(effort) = &model.effort {
@@ -265,17 +263,6 @@ impl ModelCapabilityResolver {
             ),
         }
     }
-}
-
-/// Exact official declarations, checked 2026-11-06 against /api/list-models/
-/// and /guides/vision/. Do not extend capacity-name heuristics to modalities.
-fn official_input_modalities(model_id: &str) -> Option<Vec<String>> {
-    let values: &[&str] = match model_id {
-        "deepseek-flash" | "deepseek-v4-flash-vision-exp" => &["text", "image"],
-        "deepseek-v4-pro" => &["text"],
-        _ => return None,
-    };
-    Some(values.iter().map(|value| (*value).to_owned()).collect())
 }
 
 #[cfg(test)]

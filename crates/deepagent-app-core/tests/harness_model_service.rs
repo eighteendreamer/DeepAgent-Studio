@@ -499,12 +499,9 @@ fn fetching_models_preserves_saved_model_configuration() {
     let refreshed = db.list_harness_models("deepseek").unwrap().remove(0);
     assert_eq!(refreshed.context_window, saved.context_window);
     assert_eq!(refreshed.output_limit, saved.output_limit);
-    assert!(
-        serde_json::from_str::<serde_json::Value>(&refreshed.capabilities)
-            .unwrap()
-            .get("input_modalities")
-            .is_some()
-    );
+    let metadata: serde_json::Value = serde_json::from_str(&refreshed.capabilities).unwrap();
+    assert_eq!(metadata["input_modalities_source"], "fallback");
+    assert!(metadata.get("input_modalities").is_none());
     assert_eq!(
         service.active_models().unwrap()[0].thinking_levels,
         ["off", "medium"]
@@ -887,9 +884,11 @@ fn unknown_models_receive_the_configured_capability_defaults() {
     assert_eq!(view.effective_context_window, 272_000);
     assert!(!view.thinking_disable);
     assert_eq!(view.reasoning_effort, None);
-    assert_eq!(view.default_reasoning_effort.as_deref(), Some("medium"));
+    assert_eq!(view.default_reasoning_effort, None);
     let listed = service.list_models("alpha").unwrap().remove(0);
-    assert_eq!(listed.input_modalities, ["text", "image"]);
+    assert!(listed.input_modalities.is_empty());
+    assert!(listed.reasoning_efforts.is_none());
+    assert!(listed.thinking_format.is_none());
     assert_eq!(listed.effective_context_window, 272_000);
 }
 
@@ -905,12 +904,12 @@ fn claude_catalog_metadata_selects_adaptive_thinking_for_messages() {
             protocol: Some("messages".into()),
             context_window: 1_000_000,
             output_limit: 8192,
-            capabilities: "{}".into(),
+            capabilities: r#"{"catalog_model_id":"anthropic/claude-opus-5-5"}"#.into(),
             active: true,
         }],
     )
     .unwrap();
-    // Use the actual configured route, not a DeepSeek endpoint's Claude alias.
+    // An explicit catalog binding is independent of the URL and display name.
     let mut provider = input("deepseek", Some("synthetic"));
     provider.model_url = "https://gateway.test/v1".into();
     service.save_provider(provider).unwrap();
@@ -1160,4 +1159,197 @@ fn futures_block_on<F: std::future::Future>(future: F) -> F::Output {
         .build()
         .unwrap()
         .block_on(future)
+}
+
+#[test]
+fn p2_discovery_is_scoped_and_partial_refresh_retracts_stale_fields() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let full = service(
+        r#"{"data":[{"id":"fixture-opaque","context_window":8000,"max_output_tokens":4096,"input_modalities":["text"],"effort":{"supported_levels":["low"],"default_level":"low"}}]}"#,
+    );
+    let partial = service(r#"{"data":[{"id":"fixture-opaque","context_window":12000}]}"#);
+    full.save_provider(input("alpha", Some("fixture"))).unwrap();
+    futures_block_on(full.fetch_models("alpha")).unwrap();
+    full.set_model_active("alpha", "fixture-opaque", true)
+        .unwrap();
+    let resolve = || {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(
+            &db,
+            "alpha",
+            "fixture-opaque",
+        )
+        .unwrap()
+        .capability
+    };
+    assert_eq!(
+        resolve().capability_source,
+        deepagent_models::CapabilitySource::ProviderMetadata
+    );
+    futures_block_on(partial.fetch_models("alpha")).unwrap();
+    let cap = resolve();
+    assert_eq!(cap.context_window, 12000);
+    assert_ne!(cap.max_output_tokens, 4096);
+    assert_eq!(
+        cap.capability_source,
+        deepagent_models::CapabilitySource::Mixed
+    );
+    assert!(cap.effort.is_none());
+    assert!(cap.input_modalities.is_none());
+    assert!(cap.resolve_reasoning_effort(None).unwrap().is_none());
+    futures_block_on(full.fetch_models("alpha")).unwrap();
+    let mut provider = input("alpha", Some("fixture"));
+    provider.model_url = "https://changed.test/v1".into();
+    full.save_provider(provider).unwrap();
+    let changed = resolve();
+    assert_eq!(
+        changed.capability_source,
+        deepagent_models::CapabilitySource::ConservativeFallback
+    );
+    assert_ne!(changed.context_window, 8000);
+    assert!(changed.effort.is_none());
+    assert!(changed.input_modalities.is_none());
+    let listed = full.list_models("alpha").unwrap().remove(0);
+    assert_eq!(listed.context_window as usize, changed.context_window);
+    assert_eq!(listed.output_limit as usize, changed.max_output_tokens);
+}
+
+#[test]
+fn p2_catalog_needs_unambiguous_identity_and_does_not_depend_on_channel_or_host() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let service = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let plain = service(r#"{"data":[{"id":"deepseek-flash"}]}"#);
+    let declared = service(
+        r#"{"data":[{"id":"deepseek-flash","owned_by":"deepseek","max_output_tokens":2048}]}"#,
+    );
+    for (id, url) in [
+        ("deepseek", "https://api.deepseek.com"),
+        ("neutral", "https://fixture.test/v1"),
+    ] {
+        let mut provider = input(id, Some("fixture"));
+        provider.model_url = url.into();
+        plain.save_provider(provider).unwrap();
+        let view = futures_block_on(plain.fetch_models(id)).unwrap().remove(0);
+        assert!(view.catalog_model_id.is_none());
+        let view = futures_block_on(declared.fetch_models(id))
+            .unwrap()
+            .remove(0);
+        assert!(
+            view.catalog_model_id.is_none(),
+            "automatic match must stay editable as Auto"
+        );
+        let row = db.list_harness_models(id).unwrap().remove(0);
+        let fields: serde_json::Value = serde_json::from_str(&row.capabilities).unwrap();
+        assert_eq!(fields["catalog_model_id"], "deepseek/deepseek-flash");
+        assert_eq!(fields["catalog_source"], "auto");
+        assert_eq!(view.context_window, 1_048_576);
+        assert_eq!(view.output_limit, 2048);
+        let refreshed = futures_block_on(plain.fetch_models(id)).unwrap().remove(0);
+        assert!(refreshed.catalog_model_id.is_none());
+        assert_ne!(refreshed.output_limit, 2048);
+    }
+}
+
+#[test]
+fn p2_protocol_switch_preserves_explicit_limits_without_reusing_old_metadata() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let service = HarnessModelService::new(
+        db.clone(),
+        Arc::new(MemorySecretStore::new()),
+        Arc::new(MockTransport::with_get_json(
+            r#"{"data":[{"id":"fixture","max_output_tokens":4096,"input_modalities":["image"],"tool_protocol":{"native_search":true}}]}"#,
+        )),
+    );
+    service
+        .save_provider(input("alpha", Some("fixture")))
+        .unwrap();
+    futures_block_on(service.fetch_models("alpha")).unwrap();
+    service.set_model_active("alpha", "fixture", true).unwrap();
+    let saved = service
+        .save_model(HarnessModelInput {
+            provider_id: "alpha".into(),
+            model_name: "fixture".into(),
+            display_name: "renamed".into(),
+            protocol: Some("messages".into()),
+            context_window: 512000,
+            output_limit: 4096,
+            use_full_context: true,
+            catalog_model_id: None,
+            inline_thinking_tags: false,
+            reasoning_efforts: None,
+            default_reasoning_effort: None,
+            thinking_format: None,
+        })
+        .unwrap();
+    assert_eq!(saved.effective_context_window, 512000);
+    assert_eq!(saved.output_limit, 128000);
+    assert!(saved.input_modalities.is_empty());
+    assert_eq!(
+        futures_block_on(service.fetch_models("alpha")).unwrap()[0],
+        saved
+    );
+    let route =
+        deepagent_app_core::harness_model_resolver::resolve_active_model(&db, "alpha", "fixture")
+            .unwrap();
+    assert_eq!(route.context_window, 512000);
+    assert_eq!(route.capability.effective_context_window, None);
+    assert_eq!(route.output_limit, saved.output_limit);
+    assert!(route.capability.tool_protocol.is_none());
+    assert!(route.capability.input_modalities.is_none());
+}
+
+#[test]
+fn p2_qualified_model_and_manual_catalog_pin_can_return_to_auto() {
+    let (service, _) = service_with_models_response(
+        r#"{"data":[{"id":"deepseek/deepseek-flash"},{"id":"unknown/deepseek-flash"}]}"#,
+    );
+    service
+        .save_provider(input("alpha", Some("fixture")))
+        .unwrap();
+    let views = futures_block_on(service.fetch_models("alpha")).unwrap();
+    let get = |name: &str| views.iter().find(|v| v.model_name == name).unwrap();
+    let matched = get("deepseek/deepseek-flash");
+    assert_eq!(matched.context_window, 1_048_576);
+    assert_eq!(matched.output_limit, 393_216);
+    let unmatched = get("unknown/deepseek-flash");
+    assert_eq!(unmatched.context_window, 1_000_000);
+    let save = |view: &HarnessModelView, binding| {
+        service
+            .save_model(HarnessModelInput {
+                provider_id: view.provider_id.clone(),
+                model_name: view.model_name.clone(),
+                display_name: "fixture".into(),
+                protocol: None,
+                context_window: view.context_window,
+                output_limit: view.output_limit,
+                catalog_model_id: binding,
+                use_full_context: false,
+                inline_thinking_tags: false,
+                reasoning_efforts: None,
+                default_reasoning_effort: None,
+                thinking_format: None,
+            })
+            .unwrap()
+    };
+    let pinned = save(unmatched, Some("deepseek/deepseek-flash".into()));
+    assert_eq!(pinned.output_limit, 393_216);
+    assert!(pinned.catalog_model_id.is_some());
+    let reset = save(&pinned, None);
+    assert_eq!(reset.output_limit, unmatched.output_limit);
+    assert!(reset.catalog_model_id.is_none());
+    assert!(reset.effective_default_reasoning_effort.is_none());
 }

@@ -7,27 +7,23 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
-use deepagent_models::balance::{BalanceAmount, BalanceKind, fetch_balance_by_kind};
+use deepagent_models::balance::{fetch_balance_by_kind, BalanceAmount, BalanceKind};
 use deepagent_models::discovery::ModelDiscovery;
 use deepagent_models::thinking::{
     ReasoningEfforts, ThinkingCapabilities, ThinkingFormat, ThinkingLevel,
 };
 use deepagent_models::transport::HttpTransport;
-use deepagent_persistence::Database;
-use deepagent_persistence::harness_registry::{HARNESS_PROTOCOLS, HarnessModel, HarnessProvider};
+use deepagent_persistence::harness_registry::{HarnessModel, HarnessProvider, HARNESS_PROTOCOLS};
 use deepagent_persistence::model_catalog::ModelCatalogModel;
+use deepagent_persistence::Database;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 
 use crate::SecretStore;
 
-/// Placeholder limits for a freshly fetched model whose capacity is unknown.
-/// The user edits them on the model page; no capability guessing happens here.
-const DEFAULT_CONTEXT_WINDOW: i64 = 1_000_000;
-const DEFAULT_OUTPUT_LIMIT: i64 = 131_072;
-// The plan's 128K Messages fallback is decimal. Some compatible providers
-// reject larger requests when their catalog omits the output ceiling.
-const DEFAULT_MESSAGES_OUTPUT_LIMIT: i64 = 128_000;
+use crate::harness_model_resolver::{
+    capability_route_key, output_fallback, override_fields, registry_thinking, resolve_metadata,
+    working_window, DEFAULT_CONTEXT_WINDOW,
+};
 
 /// Provider as shown to the UI. Carries presence of a key, never the key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,26 +173,6 @@ fn deserialize_reasoning_declaration<'de, D: serde::Deserializer<'de>>(
     ReasoningEfforts::deserialize(deserializer).map(Some)
 }
 
-fn positive_capacity(value: u64) -> Result<i64> {
-    i64::try_from(value)
-        .ok()
-        .filter(|value| *value > 0)
-        .ok_or_else(|| {
-            CoreError::invalid("discovered model capacities must be positive i64 values")
-        })
-}
-
-fn capability_override_set(fields: &serde_json::Map<String, serde_json::Value>) -> HashSet<String> {
-    fields
-        .get("capability_overrides")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(serde_json::Value::as_str)
-        .map(str::to_owned)
-        .collect()
-}
-
 /// Normalized balance for one registered harness provider. The API key never
 /// crosses this DTO boundary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -209,13 +185,11 @@ pub struct HarnessBalanceView {
 }
 
 impl HarnessModelView {
-    fn from_model(db: &Database, provider: &HarnessProvider, model: HarnessModel) -> Result<Self> {
-        let value = serde_json::from_str(&model.capabilities)
+    fn from_model(provider: &HarnessProvider, model: HarnessModel) -> Result<Self> {
+        let value: serde_json::Value = serde_json::from_str(&model.capabilities)
             .map_err(|_| CoreError::invalid("invalid registry model capabilities JSON"))?;
-        let resolved =
-            crate::harness_model_resolver::resolve_catalog_fields(db, provider, &model, &value)?;
-        let thinking =
-            crate::harness_model_resolver::registry_thinking(db, provider, &model, &resolved)?;
+        let resolved = &value;
+        let thinking = registry_thinking(provider, &model, resolved)?;
         let use_full_context = resolved
             .get("use_full_context")
             .and_then(serde_json::Value::as_bool)
@@ -228,20 +202,26 @@ impl HarnessModelView {
             .filter_map(serde_json::Value::as_str)
             .map(str::to_owned)
             .collect();
+        let overrides = override_fields(
+            value
+                .as_object()
+                .ok_or_else(|| CoreError::invalid("invalid registry metadata"))?,
+        );
         let catalog_model_id = resolved
             .get("catalog_model_id")
+            .filter(|_| resolved["catalog_source"] != "auto")
             .and_then(serde_json::Value::as_str)
             .map(str::to_owned);
-        let effective_context_window = if use_full_context {
-            model.context_window
+        let effective_context_window = working_window(model.context_window, use_full_context);
+        let reasoning_efforts = if resolved["reasoning_source"] == "user" {
+            ThinkingCapabilities::declaration(&value)?.or_else(|| {
+                value
+                    .get("thinking_levels")
+                    .map(|_| thinking.reasoning_efforts.clone())
+            })
         } else {
-            model.context_window.min(272_000)
+            None
         };
-        let reasoning_efforts = ThinkingCapabilities::declaration(&value)?.or_else(|| {
-            value
-                .get("thinking_levels")
-                .map(|_| thinking.reasoning_efforts.clone())
-        });
         Ok(Self {
             inline_thinking_tags: resolved
                 .get("inline_thinking_tags")
@@ -250,6 +230,7 @@ impl HarnessModelView {
             reasoning_efforts,
             thinking_format: value
                 .get("thinking_format")
+                .filter(|_| overrides.contains("thinking_format"))
                 .map(|v| serde_json::from_value(v.clone()))
                 .transpose()
                 .map_err(|_| CoreError::invalid("invalid reasoning transport format"))?,
@@ -257,6 +238,7 @@ impl HarnessModelView {
             effective_reasoning_efforts: thinking.reasoning_efforts.clone(),
             default_reasoning_effort: value
                 .get("reasoning_default")
+                .filter(|_| overrides.contains("reasoning_default"))
                 .map(|value| serde_json::from_value(value.clone()))
                 .transpose()
                 .map_err(|_| CoreError::invalid("invalid reasoning default level"))?,
@@ -523,11 +505,7 @@ impl HarnessModelService {
             CoreError::Persistence(format!("provider `{provider_id}` has no API key"))
         })?;
         let wire_mode = crate::harness_model_resolver::wire_mode_for_protocol(&provider.protocol)?;
-        let output_limit_fallback = if wire_mode == deepagent_models::WireMode::Messages {
-            DEFAULT_MESSAGES_OUTPUT_LIMIT
-        } else {
-            DEFAULT_OUTPUT_LIMIT
-        };
+        let output_limit_fallback = output_fallback(wire_mode);
         let discovered = self
             .discover_models(&provider.model_url, &provider.protocol, &key)
             .await?;
@@ -587,7 +565,7 @@ impl HarnessModelService {
         }
         models
             .into_iter()
-            .map(|model| HarnessModelView::from_model(&self.db, &provider, model))
+            .map(|model| HarnessModelView::from_model(&provider, model))
             .collect()
     }
 
@@ -608,152 +586,11 @@ impl HarnessModelService {
         model: &mut HarnessModel,
         discovered: Option<&deepagent_models::discovery::ModelInfo>,
     ) -> Result<()> {
-        let mut fields: serde_json::Map<String, serde_json::Value> = serde_json::from_str::<
-            serde_json::Value,
-        >(&model.capabilities)?
-        .as_object()
-        .cloned()
-        .ok_or_else(|| CoreError::invalid("registry model capabilities must be an object"))?;
-        fields.entry("use_full_context").or_insert(false.into());
-        fields
-            .entry("capability_overrides")
-            .or_insert_with(|| json!([]));
-        if !fields.contains_key("reasoning_source") && fields.contains_key("thinking_levels") {
-            fields.insert("reasoning_source".into(), "user".into());
-        }
-        if !fields.contains_key("context_window_source")
-            && model.context_window != DEFAULT_CONTEXT_WINDOW
-        {
-            fields.insert("context_window_source".into(), "user".into());
-        }
-        if !fields.contains_key("output_limit_source")
-            && model.output_limit != DEFAULT_OUTPUT_LIMIT
-            && model.output_limit != DEFAULT_MESSAGES_OUTPUT_LIMIT
-        {
-            fields.insert("output_limit_source".into(), "user".into());
-        }
-        let overrides = capability_override_set(&fields);
-        let protocol_output_fallback = if discovered.is_some_and(|_| {
-            crate::harness_model_resolver::wire_mode_for_protocol(
-                model.protocol.as_deref().unwrap_or(&provider.protocol),
-            )
-            .is_ok_and(|mode| mode == deepagent_models::WireMode::Messages)
-        }) {
-            DEFAULT_MESSAGES_OUTPUT_LIMIT
-        } else {
-            DEFAULT_OUTPUT_LIMIT
-        };
-        let catalog = crate::harness_model_resolver::selected_catalog_model(
-            &self.db, provider, model, &fields,
-        )?;
-
-        if let Some(info) = discovered {
-            if let Some(policy) = info.tool_protocol {
-                fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);
-                fields.insert("tool_protocol_source".into(), "provider".into());
-                let key = crate::harness_model_resolver::tool_route_key(
-                    provider,
-                    model,
-                    &provider.protocol,
-                )?;
-                fields.insert("tool_protocol_route".into(), key.into());
-            } else if fields.get("tool_protocol_source").and_then(|v| v.as_str())
-                == Some("provider")
-            {
-                fields.remove("tool_protocol");
-                fields.remove("tool_protocol_source");
-                fields.remove("tool_protocol_route");
-            }
-            if let Some(context_window) = info.context_window {
-                let source = fields
-                    .get("context_window_source")
-                    .and_then(serde_json::Value::as_str);
-                if !overrides.contains("context_window") && source != Some("user") {
-                    model.context_window = positive_capacity(context_window)?;
-                    fields.insert("context_window_source".into(), "provider".into());
-                }
-            }
-            if let Some(output_limit) = info.max_output_tokens {
-                let source = fields
-                    .get("output_limit_source")
-                    .and_then(serde_json::Value::as_str);
-                if !overrides.contains("output_limit") && source != Some("user") {
-                    model.output_limit = positive_capacity(output_limit)?;
-                    fields.insert("output_limit_source".into(), "provider".into());
-                }
-            }
-            if let Some(modalities) = &info.input_modalities {
-                let source = fields
-                    .get("input_modalities_source")
-                    .and_then(serde_json::Value::as_str);
-                if !overrides.contains("input_modalities") && source != Some("user") {
-                    fields.insert("input_modalities".into(), serde_json::to_value(modalities)?);
-                    fields.insert("input_modalities_source".into(), "provider".into());
-                }
-            }
-            if let Some(effort) = &info.effort {
-                let source = fields
-                    .get("reasoning_source")
-                    .and_then(serde_json::Value::as_str);
-                if !overrides.contains("reasoning_efforts") && source != Some("user") {
-                    fields.insert("effort".into(), serde_json::to_value(effort)?);
-                    fields.insert("reasoning_source".into(), "provider".into());
-                }
-            }
-        }
-
-        if !overrides.contains("context_window") {
-            let source = fields
-                .get("context_window_source")
-                .and_then(serde_json::Value::as_str);
-            if source.is_none() && model.context_window != DEFAULT_CONTEXT_WINDOW {
-                fields.insert("context_window_source".into(), "user".into());
-            } else if !matches!(source, Some("provider" | "user")) {
-                if let Some(context_window) = catalog
-                    .as_ref()
-                    .and_then(crate::harness_model_resolver::catalog_context_window)
-                {
-                    model.context_window = context_window;
-                    fields.insert("context_window_source".into(), "catalog".into());
-                } else if source.is_none() {
-                    fields.insert("context_window_source".into(), "fallback".into());
-                }
-            }
-        }
-        if !overrides.contains("output_limit") {
-            let source = fields
-                .get("output_limit_source")
-                .and_then(serde_json::Value::as_str);
-            if source.is_none()
-                && model.output_limit != DEFAULT_OUTPUT_LIMIT
-                && model.output_limit != DEFAULT_MESSAGES_OUTPUT_LIMIT
-            {
-                fields.insert("output_limit_source".into(), "user".into());
-            } else if !matches!(source, Some("provider" | "user")) {
-                if let Some(output_limit) = catalog
-                    .as_ref()
-                    .and_then(crate::harness_model_resolver::catalog_output_limit)
-                {
-                    model.output_limit = output_limit;
-                    fields.insert("output_limit_source".into(), "catalog".into());
-                } else if source.is_none() {
-                    if model.output_limit <= 0 {
-                        model.output_limit = protocol_output_fallback;
-                    }
-                    fields.insert("output_limit_source".into(), "fallback".into());
-                }
-            }
-        }
-
-        model.capabilities =
-            serde_json::to_string(&crate::harness_model_resolver::resolve_catalog_fields(
-                &self.db,
-                provider,
-                model,
-                &serde_json::Value::Object(fields),
-            )?)?;
-        let validated: serde_json::Value = serde_json::from_str(&model.capabilities)?;
-        crate::harness_model_resolver::registry_thinking(&self.db, provider, model, &validated)?;
+        let mut resolved = resolve_metadata(&self.db, provider, model, discovered)?;
+        registry_thinking(provider, model, &resolved)?;
+        // Reordering the same keys must not rewrite a registry row on every refresh.
+        resolved.sort_all_objects();
+        model.capabilities = serde_json::to_string(&resolved)?;
         Ok(())
     }
 
@@ -786,23 +623,26 @@ impl HarnessModelService {
         for legacy in ["thinking_levels", "thinking_distinct", "thinking_disable"] {
             fields.remove(legacy);
         }
-        let mut overrides = capability_override_set(fields);
-        if let Some(catalog_model_id) = input.catalog_model_id.as_deref() {
-            if catalog_model_id.trim().is_empty() {
-                fields.remove("catalog_model_id");
-            } else {
-                let (vendor, catalog_model) = catalog_model_id
-                    .split_once('/')
-                    .ok_or_else(|| CoreError::invalid("invalid catalog model id"))?;
-                if self
-                    .db
-                    .find_model_catalog_model(vendor, catalog_model)?
-                    .is_none()
-                {
-                    return Err(CoreError::invalid("catalog model selection does not exist"));
-                }
-                fields.insert("catalog_model_id".into(), catalog_model_id.into());
+        let mut overrides = override_fields(fields);
+        fields.remove("catalog_model_id");
+        fields.remove("catalog_source");
+        if let Some(catalog_model_id) = input
+            .catalog_model_id
+            .as_deref()
+            .filter(|id| !id.trim().is_empty())
+        {
+            let (vendor, catalog_model) = catalog_model_id
+                .split_once('/')
+                .ok_or_else(|| CoreError::invalid("invalid catalog model id"))?;
+            if self
+                .db
+                .find_model_catalog_model(vendor, catalog_model)?
+                .is_none()
+            {
+                return Err(CoreError::invalid("catalog model selection does not exist"));
             }
+            fields.insert("catalog_model_id".into(), catalog_model_id.into());
+            fields.insert("catalog_source".into(), "user".into());
         }
         if let Some(efforts) = input.reasoning_efforts {
             fields.insert("reasoning_efforts".into(), serde_json::to_value(efforts)?);
@@ -851,21 +691,13 @@ impl HarnessModelService {
         if overrides.contains("output_limit") {
             fields.insert("output_limit_source".into(), "user".into());
         }
-        model.protocol = input.protocol.clone();
         model.context_window = input.context_window;
         model.output_limit = input.output_limit;
-        let resolved = crate::harness_model_resolver::resolve_catalog_fields(
-            &self.db,
-            &provider,
-            &model,
-            &capabilities,
-        )?;
-        crate::harness_model_resolver::registry_thinking(&self.db, &provider, &model, &resolved)?;
         model.display_name = input.display_name.trim().into();
         model.protocol = input.protocol;
-        model.capabilities = serde_json::to_string(&resolved)?;
+        model.capabilities = serde_json::to_string(&capabilities)?;
         self.refresh_model_metadata(&provider, &mut model, None)?;
-        let view = HarnessModelView::from_model(&self.db, &provider, model.clone())?;
+        let view = HarnessModelView::from_model(&provider, model.clone())?;
         self.db.save_harness_models(&input.provider_id, &[model])?;
         Ok(view)
     }
@@ -884,7 +716,7 @@ impl HarnessModelService {
             .ok_or_else(|| CoreError::invalid("unknown harness model"))?;
         let mut fields: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(&row.capabilities)?;
-        let key = crate::harness_model_resolver::tool_route_key(
+        let key = capability_route_key(
             &provider,
             &row,
             row.protocol.as_deref().unwrap_or(&provider.protocol),
@@ -941,7 +773,6 @@ impl HarnessModelService {
     /// Activated models under enabled providers, for the chat model list.
     pub fn active_models(&self) -> Result<Vec<ActiveModelView>> {
         self.db.ensure_bundled_model_catalog()?;
-        self.refresh_enabled_models_from_catalog()?;
         self.db
             .active_harness_models()?
             .into_iter()
@@ -961,6 +792,7 @@ impl HarnessModelService {
         model_name: &str,
         effort: Option<&str>,
     ) -> Result<ActiveModelView> {
+        self.db.ensure_bundled_model_catalog()?;
         let (provider, model) = self
             .db
             .harness_model_route(provider_id, model_name)?
@@ -1036,7 +868,6 @@ impl HarnessModelService {
 
     pub fn selected_model(&self) -> Result<Option<ActiveModelView>> {
         self.db.ensure_bundled_model_catalog()?;
-        self.refresh_enabled_models_from_catalog()?;
         let Some(selection) = self.db.harness_chat_model_selection()? else {
             return Ok(None);
         };
@@ -1079,27 +910,6 @@ impl HarnessModelService {
         Ok(Some(view))
     }
 
-    fn refresh_enabled_models_from_catalog(&self) -> Result<()> {
-        for provider in self.db.list_harness_providers()? {
-            if !provider.enabled {
-                continue;
-            }
-            let mut models = self.db.list_harness_models(&provider.id)?;
-            let mut changed = Vec::new();
-            for model in &mut models {
-                let before = model.clone();
-                self.refresh_model_metadata(&provider, model, None)?;
-                if *model != before {
-                    changed.push(model.clone());
-                }
-            }
-            if !changed.is_empty() {
-                self.db.save_harness_models(&provider.id, &changed)?;
-            }
-        }
-        Ok(())
-    }
-
     fn provider(&self, provider_id: &str) -> Result<Option<HarnessProvider>> {
         Ok(self
             .db
@@ -1129,26 +939,16 @@ impl HarnessModelService {
         provider: HarnessProvider,
         model: HarnessModel,
     ) -> Result<ActiveModelView> {
-        let capabilities: serde_json::Value = serde_json::from_str(&model.capabilities)
-            .map_err(|_| CoreError::invalid("invalid registry model capabilities JSON"))?;
-        let capabilities = crate::harness_model_resolver::resolve_catalog_fields(
-            &self.db,
-            &provider,
-            &model,
-            &capabilities,
-        )?;
-        let thinking = crate::harness_model_resolver::registry_thinking(
-            &self.db,
-            &provider,
-            &model,
-            &capabilities,
-        )?;
+        let capability =
+            crate::harness_model_resolver::registry_capability(&self.db, &provider, &model)?;
+        let thinking = capability
+            .thinking
+            .as_ref()
+            .ok_or_else(|| CoreError::invalid("missing registry thinking policy"))?;
         let default_reasoning_effort = thinking
             .default_effort
             .map(deepagent_models::ReasoningEffort::from)
             .map(|effort| effort.label().to_owned());
-        let capability =
-            crate::harness_model_resolver::registry_capability(&self.db, &provider, &model)?;
         let effective_context_window = capability
             .effective_context_window
             .unwrap_or(capability.context_window);

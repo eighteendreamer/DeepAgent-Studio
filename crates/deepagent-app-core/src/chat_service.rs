@@ -3754,7 +3754,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reasoning_tiers_keep_selected_model_and_registry_output_limit() {
+    async fn reasoning_tiers_keep_selected_model_and_default_request_budget() {
         let (db, settings, dir) = seeded().await;
         let registered_limit = db
             .harness_model_route("deepseek", "deepseek-v4-flash")
@@ -3786,8 +3786,11 @@ mod tests {
             assert!(json.get("thinking").is_none());
             assert!(json.get("reasoning_effort").is_none());
             assert_eq!(
-                json["max_output_tokens"], registered_limit,
-                "reasoning effort must not change the registered output ceiling"
+                json["max_output_tokens"],
+                registered_limit.min(i64::from(
+                    deepagent_models::capability::DEFAULT_REQUEST_OUTPUT_TOKENS
+                )),
+                "reasoning effort must not change the per-request budget"
             );
         }
     }

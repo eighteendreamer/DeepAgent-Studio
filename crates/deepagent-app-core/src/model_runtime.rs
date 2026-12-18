@@ -4,9 +4,9 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_models::transport::HttpTransport;
 use deepagent_models::{ModelClient, ModelConfig, ReasoningEffort, ResponseDefaults};
 
-use crate::settings::SettingsService;
+use deepagent_models::capability::DEFAULT_REQUEST_OUTPUT_TOKENS;
 
-const DEFAULT_MODEL_OUTPUT_TOKENS: u32 = 32_000;
+use crate::settings::SettingsService;
 
 pub(crate) struct RunModelSelection {
     pub(crate) client: Arc<ModelClient>,
@@ -187,13 +187,13 @@ pub(crate) fn resolve_run_model(
         None
     };
     let mut defaults = response_defaults(loaded, requested);
-    let model_output_limit = u32::try_from(route.output_limit)
-        .map_err(|_| CoreError::invalid("registry output limit exceeds request capacity"))?;
+    let requested_output = defaults
+        .max_output_tokens
+        .unwrap_or(DEFAULT_REQUEST_OUTPUT_TOKENS);
     defaults.max_output_tokens = Some(
-        defaults
-            .max_output_tokens
-            .unwrap_or(DEFAULT_MODEL_OUTPUT_TOKENS)
-            .min(model_output_limit),
+        route
+            .capability
+            .bound_output_tokens(requested_output as usize) as u32,
     );
     let config_hash = crate::run_capabilities::capability_hash(&serde_json::json!({
         "provider":route.provider_id, "revision":route.provider_revision,
@@ -305,6 +305,31 @@ mod tests {
         assert!(
             resolve_run_model(&db, &settings.load().unwrap().unwrap(), None, None, None).is_err()
         );
+    }
+
+    #[tokio::test]
+    async fn request_budget_respects_context_limit_without_rewriting_model_capacity() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let settings = SettingsService::new(
+            db.clone(),
+            Arc::new(MockTransport::with_get_json(
+                r#"{"data":[{"id":"fixture","context_window":8192,"max_output_tokens":65536}]}"#,
+            )),
+            Arc::new(MemorySecretStore::new()),
+        );
+        crate::registry_fixture::configure(&settings, "synthetic")
+            .await
+            .unwrap();
+        let mut general = settings.load().unwrap().unwrap();
+        for (requested, expected) in [(None, 8192), (Some(512), 512), (Some(100_000), 8192)] {
+            general.responses.max_output_tokens = requested;
+            let plan = resolve_run_model(&db, &general, None, None, None).unwrap();
+            let cap = plan.config.capability(&plan.model);
+            assert_eq!(cap.max_output_tokens, 65536);
+            assert_eq!(cap.context_window, 8192);
+            assert_eq!(plan.config.defaults.max_output_tokens, Some(expected));
+            assert_eq!(plan.reasoning_effort, None);
+        }
     }
 
     #[tokio::test]
