@@ -112,7 +112,7 @@ test("section new-chat keeps the current project and ordinary navigation clears 
   assert.equal(ref.current, "section-a");
   assert.equal(starts, 1);
   const navigate = appFunction("navigateTo", { useCallback: fn => fn, pendingNewChatSectionRef: ref,
-    activeId: "old", view: "start", navigationIntentRef: { current: 0 } });
+    activeId: "old", view: "start", navigationIntentRef: { current: 0 }, sessionPrefetch: {}, sessions: [] });
   navigate("old", "start");
   assert.equal(ref.current, null, "even navigation to the same frame discards the section draft");
 });

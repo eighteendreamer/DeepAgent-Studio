@@ -326,6 +326,8 @@
     "noProjects": "No projects",
     "noChats": "No chats",
     "archiveAll": "Archive all chats",
+    "projectOptions": "Project list options",
+    "recentOptions": "Recent chat options",
     "organizeSidebar": "Organize sidebar",
     "sortCriteria": "Sort criteria",
     "organizeByProject": "By project",

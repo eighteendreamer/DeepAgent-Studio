@@ -1,8 +1,9 @@
 import { HoverInfo } from "./ui/HoverInfo";
+import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDown, Check, ChevronDown, Clock, Ellipsis, Folder, FolderPlus, PanelLeft, SquarePen } from "lucide-react";
+import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderPlus, ListOrdered, PanelLeft, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -21,10 +22,10 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 import type { Project, SessionSummary } from "../types";
@@ -83,6 +84,77 @@ const SIDEBAR_SORT_CRITERIA = ["updated", "created"] as const;
 const SIDEBAR_EXPANDED_PROJECTS_KEY = "deepagent:sidebar-expanded-projects";
 const SIDEBAR_PROJECTS_COLLAPSED_KEY = "deepagent:sidebar-projects-collapsed";
 const SIDEBAR_RECENT_COLLAPSED_KEY = "deepagent:sidebar-recent-collapsed";
+
+const organizeOptions = [
+  { id: "project", icon: Folder, label: "organizeByProject" },
+  { id: "recent", icon: FolderClock, label: "organizeRecentProjects" },
+  { id: "time", icon: ListOrdered, label: "organizeByTime" },
+  { id: "down", icon: ArrowDownToLine, label: "organizeMoveDown" },
+] as const;
+const sortOptions = [
+  { id: "created", icon: CalendarPlus, label: "sortByCreated" },
+  { id: "updated", icon: Clock, label: "sortByUpdated" },
+] as const;
+const optionClass = "min-h-8 gap-2.5 rounded-md px-2.5 py-1.5 text-[13px] leading-5 data-[highlighted]:bg-hover-bg";
+
+function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  sort: SidebarSortCriterion;
+  onSort: (value: SidebarSortCriterion) => void;
+  project?: { mode: SidebarOrganizeMode; onOrganize: (value: SidebarOrganizeMode) => void; onArchive: () => void };
+}) {
+  const { t } = useTranslation();
+  const title = t(project ? "sidebar.projectOptions" : "sidebar.recentOptions");
+  return <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
+    <MenuTriggerOpenContext.Provider value={open}>
+      <HoverInfo content={title} side="top">
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={title}
+            className="sidebar-action-button hover:bg-sidebar-highlight data-[state=open]:bg-sidebar-highlight data-[state=open]:text-text-base">
+            <Ellipsis className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+      </HoverInfo>
+    </MenuTriggerOpenContext.Provider>
+    <DropdownMenuContent aria-label={title} motionTone="compact" side="bottom" align="end" sideOffset={6}
+      collisionPadding={8} hideWhenDetached
+      className={cn("custom-scrollbar max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl p-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.16)]",
+        project ? "w-52" : "w-44")}
+      style={{ maxHeight: "var(--radix-dropdown-menu-content-available-height)" }}>
+      {project && <>
+        <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.organizeSidebar")}</DropdownMenuLabel>
+        <DropdownMenuRadioGroup value={project.mode} aria-label={t("sidebar.organizeSidebar")}>
+          {organizeOptions.map(({ id, icon: Icon, label }) => (
+            <DropdownMenuRadioItem key={id} value={id} className={optionClass} onSelect={() => project.onOrganize(id)}>
+              <Icon className="size-4 shrink-0 text-text-secondary" />
+              {t(`sidebar.${label}`)}
+              {project.mode === id && <Check className="ml-auto size-3.5 shrink-0" />}
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+        <DropdownMenuSeparator className="mx-1.5" />
+      </>}
+      <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.sortCriteria")}</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={sort} aria-label={t("sidebar.sortCriteria")}>
+        {sortOptions.map(({ id, icon: Icon, label }) => (
+          <DropdownMenuRadioItem key={id} value={id} className={optionClass} onSelect={() => onSort(id)}>
+            <Icon className="size-4 shrink-0 text-text-secondary" />
+            {t(`sidebar.${label}`)}
+            {sort === id && <Check className="ml-auto size-3.5 shrink-0" />}
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      {project && <>
+        <DropdownMenuSeparator className="mx-1.5" />
+        <DropdownMenuItem className={optionClass} onSelect={project.onArchive}>
+          <Archive className="size-4 shrink-0 text-text-secondary" />
+          {t("sidebar.archiveAll")}
+        </DropdownMenuItem>
+      </>}
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
 
 function readSidebarPreference<T extends string>(key: string, fallback: T, allowed: readonly T[]): T {
   if (typeof window === "undefined") return fallback;
@@ -551,78 +623,12 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
               />
             </CollapsibleTrigger>
             <div
-              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isMoreMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isMoreMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}
               onClick={(e) => e.stopPropagation()}
             >
-              <DropdownMenu
-                open={isMoreMenuOpen}
-                onOpenChange={(next) => {
-                  setIsMoreMenuOpen(next);
-                }}
-              >
-                <HoverInfo content={t("sidebar.more")}><DropdownMenuTrigger asChild >
-                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.more")}>
-                    <Ellipsis className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger></HoverInfo>
-                <DropdownMenuContent align="end" className="min-w-[12rem]">
-                  <DropdownMenuItem className="gap-2" onSelect={() => onArchiveAllSessions()}>
-                    <Archive className="h-4 w-4 shrink-0 text-text-secondary" />
-                    {t("sidebar.archiveAll")}
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <span className="flex items-center gap-2">
-                        <Folder className="h-4 w-4 shrink-0 text-text-secondary" />
-                        {t("sidebar.organizeSidebar")}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="min-w-[12rem]">
-                      {[
-                        { id: "project" as const, icon: Folder, label: t("sidebar.organizeByProject") },
-                        { id: "recent" as const, icon: Folder, label: t("sidebar.organizeRecentProjects") },
-                        { id: "time" as const, icon: Clock, label: t("sidebar.organizeByTime") },
-                        { id: "down" as const, icon: ArrowDown, label: t("sidebar.organizeMoveDown") },
-                      ].map((item) => (
-                        <DropdownMenuItem
-                          key={item.id}
-                          className="gap-2"
-                          onSelect={() => setOrganizeMode(item.id)}
-                        >
-                          <item.icon className="h-4 w-4 shrink-0 text-text-secondary" />
-                          {item.label}
-                          {organizeMode === item.id && <Check className="ml-auto h-3.5 w-3.5 text-text-secondary" />}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <span className="flex items-center gap-2">
-                        <Clock className="h-4 w-4 shrink-0 text-text-secondary" />
-                        {t("sidebar.sortCriteria")}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="min-w-[11rem]">
-                      {[
-                        { id: "created" as const, icon: Clock, label: t("sidebar.sortByCreated") },
-                        { id: "updated" as const, icon: Clock, label: t("sidebar.sortByUpdated") },
-                      ].map((item) => (
-                        <DropdownMenuItem
-                          key={item.id}
-                          className="gap-2"
-                          onSelect={() => setSortCriterion(item.id)}
-                        >
-                          <item.icon className="h-4 w-4 shrink-0 text-text-secondary" />
-                          {item.label}
-                          {sortCriterion === item.id && <Check className="ml-auto h-3.5 w-3.5 text-text-secondary" />}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <SidebarMoreMenu open={isMoreMenuOpen} onOpenChange={setIsMoreMenuOpen}
+                sort={sortCriterion} onSort={setSortCriterion}
+                project={{ mode: organizeMode, onOrganize: setOrganizeMode, onArchive: onArchiveAllSessions }} />
 
               <HoverInfo content={t("sidebar.newProject")}><Button
                 variant="ghost"
@@ -664,42 +670,11 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
               />
             </CollapsibleTrigger>
             <div
-              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isRecentMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+              className={cn("flex shrink-0 items-center space-x-1 transition-opacity", isRecentMenuOpen ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-within:opacity-100")}
               onClick={(e) => e.stopPropagation()}
             >
-              <DropdownMenu open={isRecentMenuOpen} onOpenChange={setIsRecentMenuOpen}>
-                <HoverInfo content={t("sidebar.more")}><DropdownMenuTrigger asChild >
-                  <Button variant="ghost" size="icon" className="sidebar-action-button hover:bg-sidebar-highlight" aria-label={t("sidebar.more")}>
-                    <Ellipsis className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger></HoverInfo>
-                <DropdownMenuContent align="end" className="min-w-[11rem]">
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger>
-                      <span className="flex items-center gap-2">
-                        <Clock className="h-4 w-4 shrink-0 text-text-secondary" />
-                        {t("sidebar.sortCriteria")}
-                      </span>
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent className="min-w-[11rem]">
-                      {[
-                        { id: "created" as const, icon: Clock, label: t("sidebar.sortByCreated") },
-                        { id: "updated" as const, icon: Clock, label: t("sidebar.sortByUpdated") },
-                      ].map((item) => (
-                        <DropdownMenuItem
-                          key={item.id}
-                          className="gap-2"
-                          onSelect={() => setSortCriterion(item.id)}
-                        >
-                          <item.icon className="h-4 w-4 shrink-0 text-text-secondary" />
-                          {item.label}
-                          {sortCriterion === item.id && <Check className="ml-auto h-3.5 w-3.5 text-text-secondary" />}
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                </DropdownMenuContent>
-              </DropdownMenu>
+              <SidebarMoreMenu open={isRecentMenuOpen} onOpenChange={setIsRecentMenuOpen}
+                sort={sortCriterion} onSort={setSortCriterion} />
               <HoverInfo content={t("sidebar.newChat")}><Button variant="ghost" size="icon" aria-label={t("sidebar.newChat")}
                 type="button"
                 className="sidebar-action-button hover:bg-sidebar-highlight"

@@ -76,7 +76,42 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.reload();
     await rows('Alpha').first().waitFor();
     assert.equal(await rows('Alpha').count(),5,'fresh mounts default to five');
+    const menu = page.getByRole('menu');
+    const more = page.locator('.sidebar-section-heading button[aria-haspopup="menu"]');
+    async function openMore(index, side) {
+      const trigger = more.nth(index);
+      await trigger.hover();
+      const anchor = await trigger.boundingBox();
+      await trigger.click();
+      await menu.waitFor();
+      await page.waitForTimeout(450);
+      const box = await menu.locator('[data-spring-shell]').boundingBox();
+      const gap = side === 'bottom' ? box.y - (anchor.y + anchor.height) : anchor.y - (box.y + box.height);
+      assert.ok(gap >= 4 && gap <= 14, `menu should clear its button, gap=${gap}`);
+      assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) <= 8, 'right edge follows button');
+      assert.ok(box.x >= 0 && box.y >= 0 && box.y + box.height <= page.viewportSize().height);
+      assert.equal(await trigger.evaluate(el => getComputedStyle(el).opacity), '1');
+      assert.equal(await page.locator('[data-slot="hover-card-content"]:visible').count(), 0);
+    }
+    await page.evaluate(() => {
+      localStorage.setItem('deepagent:sidebar-projects-collapsed', '1');
+      localStorage.setItem('deepagent:sidebar-recent-collapsed', '1');
+    });
+    await page.reload();
+    await openMore(0, 'bottom');
+    assert.equal(await menu.getByRole('menuitemradio').count(), 6);
+    await menu.getByRole('menuitemradio', {name:'近期项目'}).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('deepagent:sidebar-organize-mode')), 'recent');
+    await openMore(1, 'bottom');
+    assert.equal(await menu.getByRole('menuitemradio').count(), 2);
+    await menu.getByRole('menuitemradio', {name:'创建时间'}).click();
+    await page.setViewportSize({width:520, height:410});
+    await openMore(0, 'top');
+    assert.equal(await menu.getByRole('menuitemradio', {checked:true, name:'创建时间'}).count(), 1);
+    await page.keyboard.press('Escape');
+    await menu.waitFor({state:'hidden'});
+    assert.ok(await more.first().evaluate(el => document.activeElement === el));
     assert.deepEqual(errors,[]);
-    console.log('PASS: five-chat limit, boundaries, ordering, independent expansion, selection, keyboard, folder collapse, virtualization and remount');
+    console.log('PASS: project chats, virtualization, menu placement and flip, shared sorting, keyboard and focus return');
   } finally {await browser?.close();await server.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});
