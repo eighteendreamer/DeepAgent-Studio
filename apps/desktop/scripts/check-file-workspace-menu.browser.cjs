@@ -23,7 +23,10 @@ async function main() {
       {name:'beta.txt',path:'/home/fixture/beta.txt',isDir:false,isSymlink:false,sizeBytes:'42'},
       {name:'folder',path:'/home/fixture/folder',isDir:true,isSymlink:false,sizeBytes:null},
       {name:'link',path:'/home/fixture/link',isDir:true,isSymlink:true,sizeBytes:null}]};
-    export const sshListConnections = async () => [{id:'fixture',name:'测试服务器',host:'127.0.0.1',port:22,status:'connected'}];
+    export const sshListConnections = async () => {
+      if (location.search) await new Promise(resolve => state.releaseConnections = resolve);
+      return [{id:'fixture',name:'测试服务器',username:'fixture',host:'127.0.0.1',port:22,status:'connected'}];
+    };
     export const terminalCwd = async () => 'D:/fixture';
     export const getInvoke = () => async (command,args) => {
       state.calls.push({name:command,args});
@@ -43,7 +46,10 @@ async function main() {
         const task=state.tasks.find(t=>t.id===args.id);
         return Object.assign(task,{revision:task.revision+1,state:command==='remote_transfer_cancel'?'cancelled':'queued',pendingFileConflict:null,pendingDirectoryConflict:null,error:null});
       }
-      if(command==='file_panel_list') return {endpoint:args.endpoint,path:args.path==='.'?'/home/fixture':args.path,parent:'/',entries:args.endpoint.kind==='local'?state.local:state.remote};
+      if(command==='file_panel_list') {
+        if (location.search && args.endpoint.kind === 'ssh') await new Promise(resolve => state.releaseDirectory = resolve);
+        return {endpoint:args.endpoint,path:args.path==='.'?'/home/fixture':args.path,parent:'/',entries:args.endpoint.kind==='local'?state.local:state.remote};
+      }
       if(command==='ssh_file_metadata') return {connection_id:args.connectionId,path:args.path,kind:'file',followed_symlinks:false};
       throw Error('unexpected command '+command);
     };
@@ -69,9 +75,26 @@ async function main() {
     browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});
     const page=await browser.newPage({viewport:{width:1140,height:700}});page.on('pageerror',e=>errors.push(e.message));
     await page.addInitScript(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{window.__copied=text;}}}));
-    await page.goto(server.resolvedUrls.local[0]+'target/file-workspace-menu/index.html');
+    const url=server.resolvedUrls.local[0]+'target/file-workspace-menu/index.html';
+    await page.goto(url+'?delayed');
     const left=page.getByRole('region',{name:'文件面板 left'}),right=page.getByRole('region',{name:'文件面板 right'});
     const row=name=>right.getByRole('button',{name,exact:true});
+    await page.waitForFunction(()=>!!window.__files?.releaseDirectory && !!window.__files.releaseConnections);
+    const endpoints=page.getByRole('button',{name:'端点',exact:true});
+    const labels=['本地','测试服务器 · fixture@127.0.0.1:22'];
+    assert.deepEqual(await endpoints.allTextContents(),labels,'show endpoint labels before opening the menu or receiving SSH results');
+    assert.deepEqual(await page.getByRole('button',{name:'排序',exact:true}).allTextContents(),['名称','名称']);
+    await right.getByRole('status').waitFor();
+    await page.screenshot({path:path.join(output,'initial-endpoints.png')});
+    await page.evaluate(()=>window.__files.releaseConnections());
+    await endpoints.last().click();
+    await page.keyboard.press('Escape');
+    assert.deepEqual(await endpoints.allTextContents(),labels);
+    assert.equal(await page.evaluate(()=>window.__files.calls.filter(c=>c.name==='file_panel_list' && c.args.endpoint.kind==='ssh').length),1);
+    await page.evaluate(()=>window.__files.releaseDirectory());
+    await row('alpha.txt 42 B').waitFor();
+    await right.getByRole('status').waitFor({state:'hidden'});
+    await page.goto(url);
     await row('alpha.txt 42 B').waitFor();
     const localRow=left.getByRole('button',{name:'local.txt 42 B',exact:true});
     await localRow.click({button:'right'});

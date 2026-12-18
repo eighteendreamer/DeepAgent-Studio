@@ -10,7 +10,7 @@ import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
 import { Checkbox } from "../shadcn/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../shadcn/select";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../shadcn/select";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuLabel, ContextMenuSeparator, ContextMenuTrigger } from "../shadcn/context-menu";
 import { RemoteFileProperties } from "./RemoteFileProperties";
 import { RemoteFileActionDialog, type RemoteFileAction } from "./RemoteFileActionDialog";
@@ -36,12 +36,14 @@ export function FileWorkspace(props: Props) {
   const transfers = useRef<TransferHandle>(null);
   const onCopy = (source: PanelSelection, destination: PanelSelection) => transfers.current?.start(source, destination);
   const [connectionsError, setConnectionsError] = useState("");
-  const [connections, setConnections] = useState<SshConnection[]>([props.connection]);
+  const [savedConnections, setSavedConnections] = useState<SshConnection[]>([]);
+  const connections = savedConnections.some(item => item.id === props.connection.id)
+    ? savedConnections : [props.connection, ...savedConnections];
   const [leftEndpoint, setLeftEndpoint] = useState<FileEndpoint>({ kind: "local" });
   const [rightEndpoint, setRightEndpoint] = useState<FileEndpoint>({ kind: "ssh", connectionId: props.connection.id });
   const [left, setLeft] = useState<PanelSelection | null>(null);
   const [right, setRight] = useState<PanelSelection | null>(null);
-  useEffect(() => { let active = true; void sshListConnections().then(list => { if (active) setConnections(list); }).catch(error => { if (active) setConnectionsError(String(error)); }); return () => { active = false; }; }, []);
+  useEffect(() => { let active = true; void sshListConnections().then(list => { if (active) setSavedConnections(list); }).catch(error => { if (active) setConnectionsError(String(error)); }); return () => { active = false; }; }, []);
   const panel = (side: "left" | "right", endpoint: FileEndpoint, setEndpoint: (endpoint: FileEndpoint) => void, onSelection: (selection: PanelSelection | null) => void) =>
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <EndpointPicker endpoint={endpoint} connections={connections} onChange={next => { setEndpoint(next); if (side === "left") setLeft(null); else setRight(null); }} />
@@ -102,14 +104,24 @@ function EndpointPicker({ endpoint, connections, onChange }: {
   const { t } = useTranslation();
   const [search, setSearch] = useState("");
   const current = endpointKey(endpoint);
-  const matches = connections.filter(connection => connection.id === (endpoint.kind === "ssh" ? endpoint.connectionId : "") ||
-    `${connection.name} ${connection.username}@${connection.host}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const query = search.trim().toLocaleLowerCase();
+  const options = [
+    { value: "local", label: t("remote.files.local") },
+    ...connections.map(connection => ({
+      value: `ssh:${connection.id}`,
+      label: `${connection.name} · ${connection.username}@${connection.host}:${connection.port}${connection.status === "connected" ? "" : ` · ${t("remote.notConnected")}`}`,
+    })),
+  ];
+  const label = options.find(option => option.value === current)?.label ?? t("remote.notConnected");
   return <div className="flex flex-wrap gap-1 pb-2">
     <Input className="h-8 min-w-0 flex-1" aria-label={t("remote.files.endpointSearch")} placeholder={t("remote.files.endpointSearch")} value={search} onChange={event => setSearch(event.target.value)} />
     <Select value={current} onValueChange={value => onChange(value === "local" ? { kind: "local" } : { kind: "ssh", connectionId: value.slice(4) })}>
-      <SelectTrigger className="h-8 min-w-0 flex-1" aria-label={t("remote.files.endpoint")}><SelectValue /></SelectTrigger>
-      <SelectContent><SelectItem value="local">{t("remote.files.local")}</SelectItem>
-        {matches.map(connection => <SelectItem key={connection.id} value={`ssh:${connection.id}`}>{connection.name} · {connection.username}@{connection.host}:{connection.port}{connection.status === "connected" ? "" : ` · ${t("remote.notConnected")}`}</SelectItem>)}
+      <SelectTrigger className="h-8 min-w-0 flex-1" aria-label={t("remote.files.endpoint")} title={label}>
+        <span className="min-w-0 truncate text-left">{label}</span>
+      </SelectTrigger>
+      <SelectContent>
+        {options.filter(option => option.value === "local" || option.value === current || option.label.toLocaleLowerCase().includes(query))
+          .map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
       </SelectContent>
     </Select>
   </div>;
@@ -249,7 +261,10 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
     </div>
     <div className="flex flex-wrap items-center gap-1 border-b border-border-theme px-2 pb-2">
       <Input className="h-7 min-w-[90px] flex-1" value={search} onChange={event => setSearch(event.target.value)} aria-label={t("remote.searchFiles")} placeholder={t("remote.searchFiles")} />
-      <Select value={sort} onValueChange={value => setSort(value as typeof sort)}><SelectTrigger className="h-7 w-24" aria-label={t("remote.files.sort")}><SelectValue /></SelectTrigger><SelectContent>{["name", "size", "modified"].map(value => <SelectItem key={value} value={value}>{t(`remote.files.${value}`)}</SelectItem>)}</SelectContent></Select>
+      <Select value={sort} onValueChange={value => setSort(value as typeof sort)}>
+        <SelectTrigger className="h-7 w-24" aria-label={t("remote.files.sort")}><span>{t(`remote.files.${sort}`)}</span></SelectTrigger>
+        <SelectContent>{["name", "size", "modified"].map(value => <SelectItem key={value} value={value}>{t(`remote.files.${value}`)}</SelectItem>)}</SelectContent>
+      </Select>
       <Button variant="ghost" size="sm" disabled={!terminalPath} onClick={() => terminalPath && onOpenTerminal(endpoint, terminalPath)}><Terminal className="mr-1 h-3 w-3" />{t("remote.files.openTerminal")}</Button>
       {terminalDirectory && endpointKey(terminalDirectory.endpoint) === endpointKey(endpoint) && <Button variant="ghost" size="sm" onClick={() => void load(terminalDirectory.path)}>{t("remote.files.followTerminal")}</Button>}
     </div>
@@ -270,7 +285,8 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
           {!entry.isDir && <span className="shrink-0 text-[10px] text-text-secondary">{entry.sizeBytes ?? "?"} B</span>}
         </Button>
       </div>)}
-      {!busy && !entries.length && <p className="p-3 text-[12px] text-text-secondary">{t("remote.noMatch")}</p>}
+      {busy && !listing && <p role="status" className="p-3 text-[12px] text-text-secondary">{t("remote.files.loading")}</p>}
+      {!busy && listing && !entries.length && <p className="p-3 text-[12px] text-text-secondary">{t("remote.noMatch")}</p>}
     </div>
     </ContextMenuTrigger>
     <ContextMenuContent className="max-h-[var(--radix-context-menu-content-available-height)] overflow-y-auto" onCloseAutoFocus={event => event.preventDefault()}>

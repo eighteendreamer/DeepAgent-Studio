@@ -26,6 +26,9 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 import type { Project, SessionSummary } from "../types";
@@ -106,6 +109,18 @@ function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
 }) {
   const { t } = useTranslation();
   const title = t(project ? "sidebar.projectOptions" : "sidebar.recentOptions");
+  const sortItems = <DropdownMenuRadioGroup value={sort} aria-label={t("sidebar.sortCriteria")}>
+    {sortOptions.map(({ id, icon: Icon, label }) => (
+      <DropdownMenuRadioItem key={id} value={id} className={optionClass} onSelect={() => {
+        project?.onOrganize("time");
+        onSort(id);
+      }}>
+        <Icon className="size-4 shrink-0 text-text-secondary" />
+        {t(`sidebar.${label}`)}
+        {sort === id && <Check className="ml-auto size-3.5 shrink-0" />}
+      </DropdownMenuRadioItem>
+    ))}
+  </DropdownMenuRadioGroup>;
   return <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
     <MenuTriggerOpenContext.Provider value={open}>
       <HoverInfo content={title} side="top">
@@ -122,10 +137,23 @@ function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
       className={cn("custom-scrollbar max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl p-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.16)]",
         project ? "w-52" : "w-44")}
       style={{ maxHeight: "var(--radix-dropdown-menu-content-available-height)" }}>
-      {project && <>
+      {project ? <>
         <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.organizeSidebar")}</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={project.mode} aria-label={t("sidebar.organizeSidebar")}>
-          {organizeOptions.map(({ id, icon: Icon, label }) => (
+          {organizeOptions.map(({ id, icon: Icon, label }) => id === "time" ? (
+            <DropdownMenuSub key={id}>
+              <DropdownMenuSubTrigger className={cn(optionClass, "data-[state=open]:bg-hover-bg")}>
+                <Icon className="size-4 shrink-0 text-text-secondary" />
+                <span className="flex-1">{t(`sidebar.${label}`)}</span>
+                {project.mode === id && <Check className="size-3.5 shrink-0" />}
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent aria-label={t("sidebar.sortCriteria")} sideOffset={12} collisionPadding={8}
+                className="z-[20001] w-44 rounded-xl p-1.5">
+                <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.sortCriteria")}</DropdownMenuLabel>
+                {sortItems}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          ) : (
             <DropdownMenuRadioItem key={id} value={id} className={optionClass} onSelect={() => project.onOrganize(id)}>
               <Icon className="size-4 shrink-0 text-text-secondary" />
               {t(`sidebar.${label}`)}
@@ -134,23 +162,13 @@ function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator className="mx-1.5" />
-      </>}
-      <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.sortCriteria")}</DropdownMenuLabel>
-      <DropdownMenuRadioGroup value={sort} aria-label={t("sidebar.sortCriteria")}>
-        {sortOptions.map(({ id, icon: Icon, label }) => (
-          <DropdownMenuRadioItem key={id} value={id} className={optionClass} onSelect={() => onSort(id)}>
-            <Icon className="size-4 shrink-0 text-text-secondary" />
-            {t(`sidebar.${label}`)}
-            {sort === id && <Check className="ml-auto size-3.5 shrink-0" />}
-          </DropdownMenuRadioItem>
-        ))}
-      </DropdownMenuRadioGroup>
-      {project && <>
-        <DropdownMenuSeparator className="mx-1.5" />
         <DropdownMenuItem className={optionClass} onSelect={project.onArchive}>
           <Archive className="size-4 shrink-0 text-text-secondary" />
           {t("sidebar.archiveAll")}
         </DropdownMenuItem>
+      </> : <>
+        <DropdownMenuLabel className="px-2.5 py-1 font-medium">{t("sidebar.organizeByTime")}</DropdownMenuLabel>
+        {sortItems}
       </>}
     </DropdownMenuContent>
   </DropdownMenu>;
