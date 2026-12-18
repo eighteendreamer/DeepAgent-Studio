@@ -209,6 +209,11 @@ impl ToolRegistry {
         self.tools.get(name)
     }
 
+    /// Drop an inherited binding before rebuilding a restricted registry.
+    pub fn unregister(&mut self, name: &str) {
+        self.tools.remove(name);
+    }
+
     /// Iterate over every registered [`ToolSpec`]. Used by the lazy-tool-
     /// loading layer (`tool_search`) to discover deferred tools by reading
     /// their descriptor + invoking trait methods like `should_defer`.

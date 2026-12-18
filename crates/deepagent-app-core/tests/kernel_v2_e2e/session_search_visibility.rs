@@ -113,19 +113,33 @@ fn audit_app_search_fills_limit_after_visibility_filter() {
     assert!(counts.iter().all(|count| *count == 1));
 }
 
+#[derive(Clone)]
 struct SearchModel {
     query: &'static str,
     limit: usize,
     cross_project: bool,
-    calls: AtomicUsize,
-    output: Mutex<Option<String>>,
+    calls: Arc<AtomicUsize>,
+    output: Arc<Mutex<Option<String>>>,
 }
 
 #[async_trait]
 impl HttpTransport for SearchModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        let events = match self.calls.fetch_add(1, Ordering::SeqCst) {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.clone();
+        sdk_fixture::routed(
+            move |request| sequence_fixture::numbered(model.events(sdk_fixture::body(request))),
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("search tests must use SDK HTTP")
+    }
+}
+
+impl SearchModel {
+    fn events(&self, body: serde_json::Value) -> Vec<String> {
+        match self.calls.fetch_add(1, Ordering::SeqCst) {
             0 => {
                 assert!(body["tools"]
                     .as_array()
@@ -158,8 +172,7 @@ impl HttpTransport for SearchModel {
                 response_text("Offline lookup finished.")
             }
             _ => panic!("unexpected additional model request"),
-        };
-        emit_responses_events(sink, &events)
+        }
     }
 }
 
@@ -213,8 +226,8 @@ async fn observe_tool_visibility(
         query,
         limit,
         cross_project,
-        calls: AtomicUsize::new(0),
-        output: Mutex::new(None),
+        calls: Arc::default(),
+        output: Arc::default(),
     });
     let chat =
         ChatService::new(db, settings, model.clone(), workspace.path()).with_projects(projects);

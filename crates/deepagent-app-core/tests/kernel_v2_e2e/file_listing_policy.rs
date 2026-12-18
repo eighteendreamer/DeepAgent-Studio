@@ -3,10 +3,11 @@
 use super::*;
 use deepagent_app_core::SandboxMode;
 
+#[derive(Clone)]
 struct ListingModel {
     operation: &'static str,
-    calls: AtomicUsize,
-    observed: Mutex<Option<(bool, bool)>>,
+    calls: Arc<AtomicUsize>,
+    observed: Arc<Mutex<Option<(bool, bool)>>>,
 }
 
 fn paired_output(body: &serde_json::Value, call_id: &str) -> serde_json::Value {
@@ -69,9 +70,22 @@ fn listing_observer_counts_only_result_names() {
 
 #[async_trait]
 impl HttpTransport for ListingModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        let events = match self.calls.fetch_add(1, Ordering::SeqCst) {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.clone();
+        sdk_fixture::routed(
+            move |request| sequence_fixture::numbered(model.events(sdk_fixture::body(request))),
+            |_| {},
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("listing tests must use SDK HTTP")
+    }
+}
+
+impl ListingModel {
+    fn events(&self, body: serde_json::Value) -> Vec<String> {
+        match self.calls.fetch_add(1, Ordering::SeqCst) {
             0 => response_function_call(
                 "audit-listing-direct-read",
                 "read_file",
@@ -110,8 +124,7 @@ impl HttpTransport for ListingModel {
                 response_text("Offline file-listing audit completed.")
             }
             _ => panic!("unexpected extra model request in file-listing audit"),
-        };
-        emit_responses_events(sink, &events)
+        }
     }
 }
 
@@ -148,8 +161,8 @@ async fn observe_listing(operation: &'static str, mode: Option<SandboxMode>) -> 
         .unwrap();
     let model = Arc::new(ListingModel {
         operation,
-        calls: AtomicUsize::new(0),
-        observed: Mutex::new(None),
+        calls: Arc::default(),
+        observed: Arc::default(),
     });
     let chat = ChatService::new(db, settings, model.clone(), workspace.path());
     chat.run_in_session(

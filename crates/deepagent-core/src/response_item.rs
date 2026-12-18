@@ -208,6 +208,13 @@ impl ResponseItem {
             .into_iter()
             .flatten()
             .filter_map(|item| item.get("name").and_then(serde_json::Value::as_str))
+            .filter(|name| {
+                output.get("loaded").is_none_or(|loaded| {
+                    loaded
+                        .as_array()
+                        .is_some_and(|names| names.iter().any(|v| v.as_str() == Some(*name)))
+                })
+            })
             .filter_map(&mut schema)
             .collect();
         Self::ToolSearchOutput {
@@ -297,6 +304,21 @@ impl ResponseItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn discovery_replay_limits_new_results_and_accepts_legacy_matches() {
+        let mut output = serde_json::json!({"matches":[{"name":"a"},{"name":"b"}]});
+        for expected in [2, 1] {
+            let item = ResponseItem::native_tool_search_output("pair".into(), true, &output, |n| {
+                Some(n.into())
+            });
+            let ResponseItem::ToolSearchOutput { tools, .. } = item else {
+                panic!()
+            };
+            assert_eq!(tools.len(), expected);
+            output["loaded"] = serde_json::json!(["a"]);
+        }
+    }
 
     #[test]
     fn h156_ordinary_calls_and_legacy_custom_mirrors_have_explicit_boundaries() {

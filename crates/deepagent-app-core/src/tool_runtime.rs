@@ -562,7 +562,9 @@ pub(crate) fn register_skill_tool(
                 })
         });
     }
-    registry.register(Arc::new(tool))?;
+    let tool = Arc::new(tool);
+    registry.register(Arc::new(tool.search_tool()))?;
+    registry.register(tool)?;
     Ok(Some(registry_snapshot))
 }
 

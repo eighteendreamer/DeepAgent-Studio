@@ -28,6 +28,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
+use crate::discovery_index::{Index, IndexCache};
 use deepagent_core::error::Result;
 use deepagent_skills::{BodyForInvokeError, Skill, SkillRegistry};
 use deepagent_tools::permission::{PermissionSet, RiskLevel};
@@ -72,6 +73,97 @@ impl SkillTool {
     /// Number of skills the registry exposes (for diagnostics / wiring code).
     pub fn skill_count(&self) -> usize {
         self.registry.len()
+    }
+
+    /// Index model-invocable metadata and recheck plugin access on every search.
+    pub fn search_tool(self: &Arc<Self>) -> SkillSearch {
+        static CACHE: IndexCache = IndexCache::new();
+        let visible: Vec<_> = self
+            .registry
+            .catalog()
+            .into_iter()
+            .filter(|m| !m.disable_model_invocation)
+            .collect();
+        let index = CACHE.get(
+            visible
+                .iter()
+                .map(|m| format!("{} {} {}", m.id, m.name, m.description))
+                .collect(),
+        );
+        SkillSearch {
+            owner: self.clone(),
+            index,
+            ids: visible.into_iter().map(|m| m.id.clone()).collect(),
+        }
+    }
+}
+
+/// Paginated skill metadata discovery. Only `skill` discloses the body.
+pub struct SkillSearch {
+    owner: Arc<SkillTool>,
+    index: Arc<Index>,
+    ids: Vec<String>,
+}
+
+#[async_trait]
+impl Tool for SkillSearch {
+    fn descriptor(&self) -> ToolDescriptor {
+        ToolDescriptor {
+            name: "skill_search".into(),
+            description: "Find available skills by task or list them with an empty query. Repeat the query with next_offset as offset for more. Call skill with the selected id to read its instructions.".into(),
+            parameters: serde_json::json!({"type":"object","properties":{
+                "query":{"type":"string","maxLength":512},
+                "offset":{"type":"integer","minimum":0},
+                "limit":{"type":"integer","minimum":1,"maximum":20}
+            },"additionalProperties":false}),
+            risk: RiskLevel::Safe,
+            required_permissions: PermissionSet::read_only(),
+        }
+    }
+
+    fn always_load(&self) -> bool {
+        true
+    }
+
+    async fn invoke(&self, args: serde_json::Value) -> Result<ToolOutput> {
+        let query = args["query"].as_str().unwrap_or("").trim();
+        let offset = args["offset"]
+            .as_u64()
+            .unwrap_or(0)
+            .min(self.ids.len() as u64) as usize;
+        let limit = args["limit"].as_u64().unwrap_or(5).clamp(1, 20) as usize;
+        let allowed = |i: usize| {
+            self.owner.registry.get(&self.ids[i]).is_some_and(|s| {
+                !s.meta.disable_model_invocation
+                    && self
+                        .owner
+                        .access_check
+                        .as_ref()
+                        .is_none_or(|check| check(s))
+            })
+        };
+        let ids: Vec<_> = if query.is_empty() {
+            (0..self.ids.len())
+                .filter(|i| allowed(*i))
+                .take(offset + limit + 1)
+                .collect()
+        } else {
+            self.index.search(query, offset + limit + 1, allowed)
+        };
+        let next = (ids.len() > offset + limit).then_some(offset + limit);
+        let matches: Vec<_> = ids
+            .into_iter()
+            .skip(offset)
+            .take(limit)
+            .filter_map(|i| self.owner.registry.get(&self.ids[i]))
+            .map(|s| {
+                serde_json::json!({"id":s.meta.id,"name":s.meta.name,
+                "description":s.meta.description.chars().take(240).collect::<String>()})
+            })
+            .collect();
+        Ok(ToolOutput::success(
+            serde_json::json!({"matches":matches,"next_offset":next}),
+        ))
     }
 }
 
@@ -246,6 +338,32 @@ mod tests {
         assert_eq!(props["args"]["type"], "string");
         // Risk classification is Safe — the tool only reads registered metadata.
         assert_eq!(desc.risk, RiskLevel::Safe);
+    }
+
+    #[tokio::test]
+    async fn discovery_pages_only_permitted_metadata() {
+        let owner = Arc::new(
+            build_tool(vec![
+                make_skill("alpha", "Alpha", "database query", "private"),
+                make_skill("beta", "Beta", "database query", "private"),
+                make_skill("hidden", "Hidden", "database", "private"),
+                make_user_only_skill("manual", "Manual", "database", "private"),
+            ])
+            .with_access_check(|s| s.meta.id != "hidden"),
+        );
+        let search = owner.search_tool();
+        for offset in 0..2 {
+            let result = search
+                .invoke(serde_json::json!({"query":"数据库查询","limit":1,"offset":offset}))
+                .await
+                .unwrap();
+            assert_eq!(result.value["matches"][0]["id"], ["alpha", "beta"][offset]);
+            assert_eq!(
+                result.value["next_offset"].as_u64(),
+                (offset == 0).then_some(1)
+            );
+            assert!(!result.value.to_string().contains("private"));
+        }
     }
 
     #[test]

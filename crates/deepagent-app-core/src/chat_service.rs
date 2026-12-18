@@ -16,7 +16,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
-#[cfg(test)]
 use deepagent_core::event::EventPayload;
 #[cfg(test)]
 use deepagent_core::message::{Message, ToolCall};
@@ -1697,10 +1696,45 @@ impl ChatService {
         &self,
         prior_events: &[deepagent_core::event::Event],
     ) -> (std::collections::HashSet<String>, DiscoveredToolSet) {
-        let baseline = collect_discovered_tools_from_events(prior_events)
+        let names = collect_discovered_tools_from_events(prior_events);
+        let mut active = std::collections::HashSet::new();
+        // Discovery deltas are unique per session. Successful re-selections
+        // therefore need the original paired result to recover their recency.
+        let mut searches = std::collections::HashSet::new();
+        let recent = prior_events
+            .iter()
+            .filter_map(|event| match &event.payload {
+                EventPayload::ToolCallRequested { call } => {
+                    if call.name == deepagent_builtins::TOOL_SEARCH_TOOL_NAME {
+                        searches.insert(call.id.as_str());
+                    } else {
+                        searches.remove(call.id.as_str());
+                    }
+                    None
+                }
+                EventPayload::ToolCallCompleted {
+                    call_id,
+                    ok,
+                    output,
+                    ..
+                } if searches.remove(call_id.as_str()) && *ok => output.get("loaded")?.as_array(),
+                _ => None,
+            })
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<Vec<_>>();
+        for name in recent
             .into_iter()
-            .collect::<std::collections::HashSet<_>>();
-        let set = Arc::new(std::sync::Mutex::new(baseline.clone()));
+            .rev()
+            .chain(names.iter().rev().map(String::as_str))
+        {
+            active.insert(name.to_owned());
+            if active.len() == deepagent_builtins::TOOL_SEARCH_MAX_RESULTS_CAP {
+                break;
+            }
+        }
+        let baseline = names.into_iter().collect::<std::collections::HashSet<_>>();
+        let set = Arc::new(std::sync::Mutex::new(active));
         (baseline, set)
     }
 
@@ -6400,6 +6434,50 @@ mod tests {
         assert!(fresh_baseline.is_empty());
         assert!(fresh.lock().unwrap().is_empty());
         assert!(!Arc::ptr_eq(&first, &fresh));
+
+        let events = vec![
+            ev(
+                0,
+                EventPayload::ToolsDiscovered {
+                    names: (0..30).map(|n| format!("t{n}")).collect(),
+                },
+            ),
+            ev(
+                1,
+                EventPayload::ToolCallRequested {
+                    call: deepagent_core::message::ToolCall {
+                        id: "search".into(),
+                        name: "tool_search".into(),
+                        arguments: serde_json::json!({"query":"select:t0"}),
+                    },
+                },
+            ),
+            ev(
+                2,
+                EventPayload::ToolCallCompleted {
+                    call_id: "search".into(),
+                    ok: true,
+                    output: serde_json::json!({"loaded":["t0"]}),
+                    content: vec![],
+                    duration_ms: 1,
+                },
+            ),
+            ev(
+                3,
+                EventPayload::ToolCallCompleted {
+                    call_id: "unrelated".into(),
+                    ok: true,
+                    output: serde_json::json!({"loaded":["t1"]}),
+                    content: vec![],
+                    duration_ms: 1,
+                },
+            ),
+        ];
+        let (historical, active) = chat.discovered_tools_for_run(&events);
+        assert_eq!(historical.len(), 30);
+        let active = active.lock().unwrap();
+        assert_eq!(active.len(), 20);
+        assert!(active.contains("t0") && active.contains("t29") && !active.contains("t1"));
     }
 
     #[tokio::test]

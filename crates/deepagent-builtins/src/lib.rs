@@ -48,6 +48,7 @@ pub mod bash_tool;
 pub mod classifier;
 pub mod codegraph_tools;
 pub mod cron_tools;
+mod discovery_index;
 pub mod file_cache;
 mod file_move;
 mod file_mutation;

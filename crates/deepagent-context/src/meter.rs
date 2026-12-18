@@ -22,6 +22,15 @@ pub struct SurfaceTokenBreakdown {
     pub tool_calls: usize,
     pub tool_outputs: usize,
     pub tools: usize,
+    /// Subtotals of dynamic_runtime, never added to total() a second time.
+    pub skill_catalog: usize,
+    pub mcp_instructions: usize,
+    pub tool_catalog: usize,
+    /// Subtotals of tools, tool_calls and tool_outputs.
+    pub mcp_schemas: usize,
+    pub skill_schemas: usize,
+    pub mcp_interactions: usize,
+    pub skill_interactions: usize,
     pub attachments: usize,
 }
 
@@ -205,14 +214,39 @@ pub fn measure_response_surface_with<C: TokenCounter + ?Sized>(
         ..SurfaceTokenBreakdown::default()
     };
 
+    let mut calls = std::collections::HashMap::new();
+    for tool in tools {
+        let field = match tool.function.name.as_str() {
+            "skill" | "skill_search" => &mut out.skill_schemas,
+            name if name.starts_with("mcp__") => &mut out.mcp_schemas,
+            _ => continue,
+        };
+        *field += counter.count(&serde_json::to_string(tool).unwrap_or_default());
+    }
     for item in items {
+        let before = out.tool_calls + out.tool_outputs;
         match item {
-            ResponseInputItem::Message { content, .. }
-                if deepagent_core::runtime_snapshot::RuntimeSnapshot::from_item(item).is_some() =>
-            {
-                out.dynamic_runtime += counter.count(content) + 8;
-            }
             ResponseInputItem::Message { content, .. } => {
+                if let Some(snapshot) =
+                    deepagent_core::runtime_snapshot::RuntimeSnapshot::from_item(item)
+                {
+                    out.dynamic_runtime += counter.count(content) + 8;
+                    for (key, value) in snapshot.section_contents() {
+                        match key.as_str() {
+                            "deepagent.mcp_instructions" => {
+                                out.mcp_instructions += counter.count(&value)
+                            }
+                            "deepagent.deferred_tool_catalog" => {
+                                out.tool_catalog += counter.count(&value)
+                            }
+                            key if key.starts_with("deepagent.skill_catalog.") => {
+                                out.skill_catalog += counter.count(&value)
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
                 out.messages += counter.count(content) + 8;
             }
             ResponseInputItem::InputMessage {
@@ -266,6 +300,22 @@ pub fn measure_response_surface_with<C: TokenCounter + ?Sized>(
                 out.tool_outputs +=
                     4 + counter.count(&serde_json::to_string(item).unwrap_or_default());
             }
+        }
+        let name = match item {
+            ResponseInputItem::FunctionCall { call_id, name, .. }
+            | ResponseInputItem::CustomToolCall { call_id, name, .. } => {
+                calls.insert(call_id, name.as_str());
+                Some(name.as_str())
+            }
+            ResponseInputItem::FunctionCallOutput { call_id, .. }
+            | ResponseInputItem::CustomToolCallOutput { call_id, .. } => calls.remove(call_id),
+            _ => None,
+        };
+        let cost = out.tool_calls + out.tool_outputs - before;
+        match name {
+            Some("skill" | "skill_search") => out.skill_interactions += cost,
+            Some(name) if name.starts_with("mcp__") => out.mcp_interactions += cost,
+            _ => {}
         }
     }
     out
@@ -326,6 +376,17 @@ impl SurfaceTokenBreakdown {
 
     fn apportion_text_tokens(&mut self, tokens: usize) {
         let total = self.total().saturating_sub(self.attachments);
+        for field in [
+            &mut self.skill_catalog,
+            &mut self.mcp_instructions,
+            &mut self.tool_catalog,
+            &mut self.mcp_schemas,
+            &mut self.skill_schemas,
+            &mut self.mcp_interactions,
+            &mut self.skill_interactions,
+        ] {
+            *field = ((*field as u128 * tokens as u128) / total.max(1) as u128) as usize;
+        }
         let fields = [
             &mut self.instructions,
             &mut self.dynamic_runtime,
@@ -414,6 +475,59 @@ impl SurfaceTokenBreakdown {
 mod tests {
     use super::*;
     use deepagent_core::response_item::ResponseInputItem;
+
+    #[test]
+    fn catalog_subtotals_track_only_host_sections_without_double_counting() {
+        let snapshot = deepagent_core::runtime_snapshot::RuntimeSnapshot {
+            version: 2,
+            series: 1,
+            revision: 1,
+            stable_rules_sha256: "a".repeat(64),
+            context: String::new(),
+        }
+        .with_sections(
+            true,
+            std::collections::BTreeMap::from([
+                ("deepagent.skill_catalog.0".into(), Some("skill".into())),
+                ("deepagent.mcp_instructions".into(), Some("server".into())),
+                (
+                    "deepagent.deferred_tool_catalog".into(),
+                    Some("tools".into()),
+                ),
+            ]),
+        );
+        let surface = measure_response_surface(None, &[snapshot.to_item()], &[]);
+        assert!(
+            surface.skill_catalog > 0 && surface.mcp_instructions > 0 && surface.tool_catalog > 0
+        );
+        assert_eq!(surface.total(), surface.dynamic_runtime);
+        let mut items = Vec::new();
+        let mut tools = Vec::new();
+        for name in ["skill", "mcp__test__lookup"] {
+            tools.push(ToolSchema::function(
+                name,
+                "test",
+                serde_json::json!({"type":"object"}),
+            ));
+            items.push(ResponseInputItem::FunctionCall {
+                call_id: name.into(),
+                name: name.into(),
+                arguments: "{}".into(),
+            });
+        }
+        for name in ["mcp__test__lookup", "skill"] {
+            items.push(ResponseInputItem::FunctionCallOutput {
+                call_id: name.into(),
+                output: "test".into(),
+            });
+        }
+        let costs = measure_response_surface(None, &items, &tools);
+        assert!(costs.skill_schemas > 0 && costs.mcp_schemas > 0);
+        assert_eq!(
+            costs.skill_interactions + costs.mcp_interactions,
+            costs.tool_calls + costs.tool_outputs
+        );
+    }
 
     #[test]
     fn provider_anchor_tracks_appends_replacements_and_header_changes() {

@@ -28,7 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::chat_service::ChatService;
 use crate::system_context::SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
 use crate::tool_manifest::{
-    effective_tool_search_mode, live_tool_schema_source, register_tool_search_into,
+    effective_tool_search_mode, live_tool_schema_source, register_permitted_search,
     DiscoveredToolSet,
 };
 
@@ -901,22 +901,31 @@ impl ChatSubagentRunner {
         if !request.fork {
             retain_runtime_agent_tools(&mut sub_registry, agent_profile, &request.allowed_tools)?;
         }
-        let mode = effective_tool_search_mode(
-            &sub_registry,
-            self.tool_search_mode,
-            self.tool_search_auto_threshold,
-        );
-        register_tool_search_into(
-            &mut sub_registry,
-            mode,
-            sub_discovered.clone(),
-            self.tool_search_auto_threshold,
-        )?;
         let granted = if self.access == deepagent_builtins::FsAccess::ReadOnly {
             PermissionSet::read_only()
         } else {
             permission_set_for_agent(agent_profile)
         };
+        let search_name = deepagent_builtins::TOOL_SEARCH_TOOL_NAME;
+        let allowlist = runtime_agent_tool_allowlist(&request.allowed_tools);
+        let search_allowed = request.fork
+            || (allowlist
+                .as_ref()
+                .is_none_or(|set| set.contains(search_name))
+                && agent_profile.is_none_or(|agent| {
+                    runtime_agent_tool_is_allowed(search_name, agent, allowlist.as_ref())
+                }));
+        let mode = effective_tool_search_mode(
+            &sub_registry,
+            if search_allowed {
+                self.tool_search_mode
+            } else {
+                deepagent_builtins::ToolSearchMode::Disabled
+            },
+            self.tool_search_auto_threshold,
+            &granted,
+        );
+        register_permitted_search(&mut sub_registry, mode, sub_discovered.clone(), &granted)?;
         // Fork (Claude Code full-context fork, `tools:['*']`): the child gets
         // the parent's FULL tool pool — skip the agent-profile / allowlist
         // restrictions. A normal sub-agent stays restricted to its profile.
@@ -2855,11 +2864,11 @@ mod tests {
         retain_runtime_agent_tools(&mut registry, profile.as_ref(), &[]).unwrap();
         assert!(registry.get("write_file").is_none());
         let discovered: DiscoveredToolSet = Arc::default();
-        assert!(register_tool_search_into(
+        assert!(register_permitted_search(
             &mut registry,
             deepagent_builtins::ToolSearchMode::Enabled,
             discovered,
-            0,
+            &PermissionSet::read_only(),
         )
         .unwrap()
         .is_empty());
@@ -3438,6 +3447,8 @@ fn normalize_runtime_agent_tool_name(raw: &str) -> Vec<String> {
         "webfetch" => Some("web_fetch"),
         "websearch" => Some("web_search"),
         "skill" => Some("skill"),
+        "skillsearch" => Some("skill_search"),
+        "toolsearch" => Some("tool_search"),
         "askuserquestion" => Some("ask_user_question"),
         "task" => None,
         _ => None,

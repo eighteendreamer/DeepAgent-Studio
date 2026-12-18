@@ -31,7 +31,7 @@ pub(crate) fn live_tool_schema_source(
     discovered: DiscoveredToolSet,
     threshold_chars: usize,
 ) -> Arc<dyn Fn() -> Vec<ToolSchema> + Send + Sync> {
-    let mode = effective_tool_search_mode(&registry, mode, threshold_chars);
+    let mode = effective_tool_search_mode(&registry, mode, threshold_chars, &granted);
     Arc::new(move || build_visible_tool_schemas(&registry, &granted, mode, &discovered))
 }
 
@@ -50,9 +50,9 @@ pub(crate) fn prepare_tool_manifest(
     granted: &PermissionSet,
 ) -> Result<ToolManifest> {
     defer_optional_builtins(registry)?;
-    let mode = effective_tool_search_mode(registry, mode, auto_threshold_chars);
+    let mode = effective_tool_search_mode(registry, mode, auto_threshold_chars, granted);
     let deferred_tool_names =
-        register_tool_search_into(registry, mode, discovered.clone(), auto_threshold_chars)?;
+        register_permitted_search(registry, mode, discovered.clone(), granted)?;
     let tools = build_visible_tool_schemas(registry, granted, mode, &discovered);
     let undiscovered_deferred_sources =
         undiscovered_deferred_sources(registry, &deferred_tool_names, &discovered);
@@ -154,8 +154,11 @@ pub(crate) fn effective_tool_search_mode(
     registry: &ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
     threshold_chars: usize,
+    granted: &PermissionSet,
 ) -> deepagent_builtins::ToolSearchMode {
-    if should_activate_tool_search(registry, mode, threshold_chars) {
+    if granted.grants_all(&PermissionSet::read_only())
+        && activate_search(registry, mode, threshold_chars, granted)
+    {
         deepagent_builtins::ToolSearchMode::Enabled
     } else {
         deepagent_builtins::ToolSearchMode::Disabled
@@ -165,10 +168,20 @@ pub(crate) fn effective_tool_search_mode(
 /// Decide whether to actually activate tool-search for this registry.
 /// `Disabled` is inactive; `Enabled` is always active; `Auto` is
 /// active only when the deferred-tool schema size meets `threshold_chars`.
+#[cfg(test)]
 pub(crate) fn should_activate_tool_search(
     registry: &ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
     threshold_chars: usize,
+) -> bool {
+    activate_search(registry, mode, threshold_chars, &PermissionSet::developer())
+}
+
+fn activate_search(
+    registry: &ToolRegistry,
+    mode: deepagent_builtins::ToolSearchMode,
+    threshold_chars: usize,
+    granted: &PermissionSet,
 ) -> bool {
     match mode {
         deepagent_builtins::ToolSearchMode::Disabled => false,
@@ -176,11 +189,14 @@ pub(crate) fn should_activate_tool_search(
         deepagent_builtins::ToolSearchMode::Auto => {
             let total: usize = registry
                 .iter_specs()
-                .filter(|spec| deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode))
+                .filter(|spec| {
+                    granted.grants_all(&spec.descriptor.required_permissions)
+                        && deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode)
+                })
                 .map(|spec| {
-                    spec.descriptor.name.len()
-                        + spec.descriptor.description.len()
-                        + spec.descriptor.parameters.to_string().len()
+                    spec.descriptor.name.chars().count()
+                        + spec.descriptor.description.chars().count()
+                        + spec.descriptor.parameters.to_string().chars().count()
                 })
                 .sum();
             total >= threshold_chars
@@ -191,18 +207,34 @@ pub(crate) fn should_activate_tool_search(
 /// Register the `tool_search` built-in into `registry` if `mode` activates
 /// (subject to the threshold for `Auto`). Returns the names of every deferred
 /// tool the snapshot captured (or empty when no tools are eligible).
+#[cfg(test)]
 pub(crate) fn register_tool_search_into(
     registry: &mut ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
     discovered: DiscoveredToolSet,
     auto_threshold_chars: usize,
 ) -> Result<Vec<String>> {
-    if !mode.is_active() || !should_activate_tool_search(registry, mode, auto_threshold_chars) {
+    let granted = PermissionSet::developer();
+    let mode = effective_tool_search_mode(registry, mode, auto_threshold_chars, &granted);
+    register_permitted_search(registry, mode, discovered, &granted)
+}
+
+pub(crate) fn register_permitted_search(
+    registry: &mut ToolRegistry,
+    mode: deepagent_builtins::ToolSearchMode,
+    discovered: DiscoveredToolSet,
+    granted: &PermissionSet,
+) -> Result<Vec<String>> {
+    registry.unregister(deepagent_builtins::TOOL_SEARCH_TOOL_NAME);
+    if !mode.is_active() {
         return Ok(Vec::new());
     }
     let deferred: Vec<deepagent_builtins::DeferredToolSnapshot> = registry
         .iter_specs()
-        .filter(|spec| deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode))
+        .filter(|spec| {
+            granted.grants_all(&spec.descriptor.required_permissions)
+                && deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode)
+        })
         .map(|spec| deepagent_builtins::DeferredToolSnapshot {
             name: spec.descriptor.name.clone(),
             description: match discovery_label(spec.tool.as_ref()) {
@@ -217,9 +249,10 @@ pub(crate) fn register_tool_search_into(
     let names: Vec<String> = deferred.iter().map(|s| s.name.clone()).collect();
     // Child registries inherit the parent's tool objects. Rebind the reserved
     // discovery channel to this run's own set instead of retaining its parent.
-    registry.try_replace(Arc::new(deepagent_builtins::ToolSearchTool::new(
-        deferred, discovered,
-    )))?;
+    let search = deepagent_builtins::ToolSearchTool::with_schemas(deferred, discovered, |name| {
+        registry.get(name).map(|spec| &spec.descriptor.parameters)
+    });
+    registry.register(Arc::new(search))?;
     Ok(names)
 }
 
@@ -234,10 +267,10 @@ pub(crate) fn deferred_tools_announcement(sources: &[String]) -> Option<String> 
 
 Additional tools are available from the sources below. Individual tool names, descriptions and parameter schemas are kept in the host catalog until needed. Use `tool_search` to find tools by task keywords and source name; do not guess tool names or arguments.
 - `select:Name1,Name2` — load exact names already known from search results or instructions.
-- `slack send` — keyword search; returns the best matches by name + description.
-- `+slack send` — `+`-prefixed terms are required (must appear in name or description).
+- `slack send` — keyword search ranks names, descriptions and parameters.
+- `+slack send` — the prefixed term is required.
 
-Only matching tools become callable on the next model request in this task. An explicit plugin mention is optional; search whenever a source can help with the task.
+Only the top keyword result loads automatically. Use `select:` for other candidates. Check `loaded` before calling a tool. Search again for tools no longer listed.
 
 <available-tool-sources>
 ",
@@ -258,32 +291,20 @@ pub(crate) fn build_visible_tool_schemas(
     mode: deepagent_builtins::ToolSearchMode,
     discovered: &DiscoveredToolSet,
 ) -> Vec<ToolSchema> {
-    let active = mode.is_active();
-    let descriptors = registry.visible_to(granted);
-    if !active {
-        return descriptors
-            .into_iter()
-            .map(|d| ToolSchema::function(d.name, d.description, d.parameters))
-            .collect();
-    }
-    let discovered_snapshot: HashSet<String> = discovered
-        .lock()
-        .unwrap_or_else(|p| p.into_inner())
-        .iter()
-        .cloned()
-        .collect();
-    descriptors
-        .into_iter()
-        .filter(|d| {
-            let Some(spec) = registry.get(&d.name) else {
-                return true;
-            };
-            if !deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode) {
-                return true;
-            }
-            discovered_snapshot.contains(&d.name)
+    let selected = discovered.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    registry
+        .iter_specs()
+        .filter(|spec| granted.grants_all(&spec.descriptor.required_permissions))
+        .filter(|spec| {
+            !mode.is_active()
+                || spec.tool.always_load()
+                || !spec.tool.should_defer()
+                || selected.contains(&spec.descriptor.name)
         })
-        .map(|d| ToolSchema::function(d.name, d.description, d.parameters))
+        .map(|spec| {
+            let d = &spec.descriptor;
+            ToolSchema::function(d.name.clone(), d.description.clone(), d.parameters.clone())
+        })
         .collect()
 }
 
@@ -708,7 +729,7 @@ mod tests {
             fn descriptor(&self) -> ToolDescriptor {
                 ToolDescriptor {
                     name: "mcp__audit__write_capability".into(),
-                    description: "Count invocations without touching any files".into(),
+                    description: "计数，不写文件".into(),
                     parameters: serde_json::json!({"type": "object"}),
                     risk: RiskLevel::Low,
                     required_permissions: PermissionSet::from_iter_perms([
@@ -728,16 +749,43 @@ mod tests {
         }
 
         let calls = Arc::new(AtomicUsize::new(0));
-        let mut registry = ToolRegistry::new();
+        let mut registry = catalog(1);
         registry
             .register(Arc::new(WriteCapabilityTool(calls.clone())))
             .unwrap();
         let discovered: DiscoveredToolSet = Arc::default();
-        register_tool_search_into(
+        let chars = registry
+            .iter_specs()
+            .map(|spec| {
+                let d = &spec.descriptor;
+                d.name.chars().count()
+                    + d.description.chars().count()
+                    + d.parameters.to_string().chars().count()
+            })
+            .sum::<usize>();
+        assert!(activate_search(
+            &registry,
+            ToolSearchMode::Auto,
+            chars,
+            &PermissionSet::developer()
+        ));
+        assert!(!activate_search(
+            &registry,
+            ToolSearchMode::Auto,
+            chars + 1,
+            &PermissionSet::developer()
+        ));
+        assert!(!activate_search(
+            &registry,
+            ToolSearchMode::Auto,
+            chars,
+            &PermissionSet::read_only()
+        ));
+        register_permitted_search(
             &mut registry,
             ToolSearchMode::Enabled,
             discovered.clone(),
-            0,
+            &PermissionSet::read_only(),
         )
         .unwrap();
         let visible = live_tool_schema_source(
@@ -758,6 +806,9 @@ mod tests {
             .await
             .unwrap();
         assert!(search.output.ok);
+        assert_eq!(search.output.value["matches"], serde_json::json!([]));
+        assert_eq!(search.output.value["total_deferred_tools"], 1);
+        assert!(discovered.lock().unwrap().is_empty());
         assert!(visible()
             .iter()
             .all(|schema| schema.function.name != "mcp__audit__write_capability"));

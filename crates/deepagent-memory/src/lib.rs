@@ -32,11 +32,9 @@ pub mod embedding;
 pub mod observation;
 pub mod ranking;
 
-// Internal machinery of the contextual retriever: nothing outside this crate
-// names these types (measured: zero references by symbol and by module path), so
-// they are not part of the crate's surface. Keeping them public only invites a
-// second retrieval implementation somewhere else.
+// Tool and skill discovery share the same lexical ranking implementation.
 mod bm25;
+pub use bm25::Bm25Index;
 mod chunking;
 pub mod fusion;
 mod hybrid;

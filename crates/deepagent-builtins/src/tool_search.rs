@@ -22,6 +22,7 @@
 //!                                                 actually treating it as deferred)
 //! ```
 
+use crate::discovery_index::{schema_terms, Index, IndexCache};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
@@ -120,6 +121,8 @@ pub struct DeferredToolSnapshot {
 /// The `tool_search` built-in. Lets the model discover deferred tools by
 /// either explicit selection (`select:Name1,Name2`) or keyword search.
 pub struct ToolSearchTool {
+    index: Arc<Index>,
+    recent: Mutex<Vec<String>>,
     /// Snapshot of every deferrable tool's name + description, captured at
     /// construction.
     deferred: Vec<DeferredToolSnapshot>,
@@ -136,7 +139,39 @@ impl ToolSearchTool {
         deferred: Vec<DeferredToolSnapshot>,
         discovered: Arc<Mutex<HashSet<String>>>,
     ) -> Self {
+        Self::with_schemas(deferred, discovered, |_| None)
+    }
+
+    /// Index the permitted catalog, including parameter names and descriptions.
+    pub fn with_schemas<'a>(
+        mut deferred: Vec<DeferredToolSnapshot>,
+        discovered: Arc<Mutex<HashSet<String>>>,
+        schema: impl Fn(&str) -> Option<&'a serde_json::Value>,
+    ) -> Self {
+        static CACHE: IndexCache = IndexCache::new();
+        deferred.sort_by(|a, b| a.name.cmp(&b.name));
+        let documents = deferred
+            .iter()
+            .map(|snap| {
+                let mut doc = format!("{} {} {}", snap.name, snap.name, snap.description);
+                if let Some(params) = schema(&snap.name) {
+                    schema_terms(params, &mut doc);
+                }
+                doc
+            })
+            .collect();
+        let mut set = discovered.lock().unwrap_or_else(|p| p.into_inner());
+        let recent: Vec<_> = deferred
+            .iter()
+            .filter(|s| set.contains(&s.name))
+            .take(TOOL_SEARCH_MAX_RESULTS_CAP)
+            .map(|s| s.name.clone())
+            .collect();
+        set.retain(|name| recent.contains(name));
+        drop(set);
         Self {
+            index: CACHE.get(documents),
+            recent: Mutex::new(recent),
             deferred,
             discovered,
         }
@@ -153,7 +188,7 @@ impl Tool for ToolSearchTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: TOOL_SEARCH_TOOL_NAME.to_string(),
-            description: "Discover and load tools from <available-tool-sources>. Search by task keywords and source name; do not guess arguments. Matching schemas become callable on the next model request in this task. Query forms: select:Name1,Name2 loads exact names; free-text keywords rank names and descriptions; +required terms filter candidates. max_results defaults to 5 (max 20) for keyword search, ignored by select:. Returns matches [{name,description}], query, total_deferred_tools and optional missing names. Empty matches is a successful no-match result. Discovery grants no additional permissions.".into(),
+            description: "Discover tools from <available-tool-sources> by source, task or parameter keywords. +terms are required. Only the best match is loaded automatically. Use select:Name1,Name2 to load specific candidates. Check loaded for active names. Up to 20 recently selected tools stay active. Discovery grants no additional permissions.".into(),
             parameters: serde_json::json!({
                 "type": "object",
                 "properties": {
@@ -166,7 +201,7 @@ impl Tool for ToolSearchTool {
                         "minimum": 1,
                         "maximum": TOOL_SEARCH_MAX_RESULTS_CAP,
                         "default": TOOL_SEARCH_DEFAULT_MAX_RESULTS,
-                        "description": "Cap on results for keyword search; ignored by select: queries."
+                        "description": "Maximum results for both search and select."
                     }
                 },
                 "required": ["query"]
@@ -195,10 +230,13 @@ impl Tool for ToolSearchTool {
         // case-sensitively against the deferred snapshot. Missing names go
         // into `missing` so the model knows which ones to reconsider.
         if let Some(rest) = query.strip_prefix("select:") {
+            let mut seen = HashSet::new();
             let names: Vec<&str> = rest
                 .split(',')
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
+                .filter(|s| seen.insert(*s))
+                .take(max_results)
                 .collect();
             let mut matches: Vec<&DeferredToolSnapshot> = Vec::new();
             let mut missing: Vec<String> = Vec::new();
@@ -212,7 +250,7 @@ impl Tool for ToolSearchTool {
                 }
             }
             self.add_to_discovered(matches.iter().map(|m| m.name.clone()));
-            return Ok(ToolOutput::success(build_result_value(
+            let mut result = build_result_value(
                 matches.iter().map(|m| (*m).clone()).collect(),
                 query_raw,
                 self.deferred.len(),
@@ -221,30 +259,31 @@ impl Tool for ToolSearchTool {
                 } else {
                     Some(missing)
                 },
-            )));
+            );
+            result["loaded"] =
+                serde_json::json!(matches.iter().map(|s| &s.name).collect::<Vec<_>>());
+            return Ok(ToolOutput::success(result));
         }
 
         // Keyword search.
-        let (required, optional) = split_required_terms(query);
-        let mut scored: Vec<(u32, &DeferredToolSnapshot)> = self
-            .deferred
-            .iter()
-            .filter_map(|snap| score_tool(snap, &required, &optional).map(|score| (score, snap)))
-            .collect();
-        // Higher score first; break ties by alphabetical name for determinism.
-        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.name.cmp(&b.1.name)));
-        let matches: Vec<DeferredToolSnapshot> = scored
+        let (required, _) = split_required_terms(query);
+        let matches: Vec<_> = self
+            .index
+            .search(query, max_results, |i| {
+                required.iter().all(|term| self.index.contains(i, term))
+            })
             .into_iter()
-            .take(max_results)
-            .map(|(_, s)| s.clone())
+            .map(|i| self.deferred[i].clone())
             .collect();
-        self.add_to_discovered(matches.iter().map(|m| m.name.clone()));
-        Ok(ToolOutput::success(build_result_value(
-            matches,
-            query_raw,
-            self.deferred.len(),
-            None,
-        )))
+        let loaded: Vec<_> = matches
+            .first()
+            .map(|m| m.name.clone())
+            .into_iter()
+            .collect();
+        self.add_to_discovered(loaded.iter().cloned());
+        let mut result = build_result_value(matches, query_raw, self.deferred.len(), None);
+        result["loaded"] = serde_json::json!(loaded);
+        Ok(ToolOutput::success(result))
     }
 
     fn always_load(&self) -> bool {
@@ -256,8 +295,14 @@ impl Tool for ToolSearchTool {
 
 impl ToolSearchTool {
     fn add_to_discovered<I: IntoIterator<Item = String>>(&self, names: I) {
+        let mut recent = self.recent.lock().unwrap_or_else(|p| p.into_inner());
         let mut set = self.discovered.lock().unwrap_or_else(|p| p.into_inner());
         for name in names {
+            recent.retain(|old| old != &name);
+            recent.push(name.clone());
+            if recent.len() > TOOL_SEARCH_MAX_RESULTS_CAP {
+                set.remove(&recent.remove(0));
+            }
             set.insert(name);
         }
     }
@@ -741,6 +786,98 @@ mod tests {
         let discovered = Arc::new(Mutex::new(HashSet::new()));
         let tool = ToolSearchTool::new(deferred, discovered.clone());
         (tool, discovered)
+    }
+
+    #[tokio::test]
+    async fn discovery_ranks_distinct_parameters_in_a_thousand_similar_tools() {
+        let shared = serde_json::json!({"properties":{"connection_id":{"type":"string"}}});
+        let unique = serde_json::json!({"properties":{"connection_id":{"type":"string"},
+            "options":{"properties":{"database_name":{"description":"database query"}}}}});
+        let tools = (0..1_000)
+            .map(|i| snap(&format!("execute_{i}"), "Execute operation"))
+            .collect();
+        let discovered = Arc::default();
+        let search = ToolSearchTool::with_schemas(tools, Arc::clone(&discovered), |name| {
+            Some(if name == "execute_749" {
+                &unique
+            } else {
+                &shared
+            })
+        });
+        for query in [
+            "数据库查询",
+            "database query",
+            "connection_id database_name",
+        ] {
+            let result = search
+                .invoke(serde_json::json!({"query":query}))
+                .await
+                .unwrap();
+            assert_eq!(result.value["loaded"], serde_json::json!(["execute_749"]));
+        }
+        assert_eq!(discovered.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn multilingual_schema_retrieval_and_bounded_working_set() {
+        let params = serde_json::json!({"properties":{"payload":{"items":{"anyOf":[
+            {"properties":{"sqlStatement":{"description":"database query","default":"ignoredvalue"}}}
+        ]}}}});
+        let discovered = Arc::new(Mutex::new(HashSet::new()));
+        let mut catalog = vec![
+            snap("execute_operation", "run"),
+            snap("read_file", "read file"),
+            snap("calendar_create", "创建日历"),
+            snap("send_email", "send email"),
+        ];
+        catalog.extend((0..30).map(|i| snap(&format!("other_{i}"), "misc")));
+        let tool = ToolSearchTool::with_schemas(catalog, discovered.clone(), |name| {
+            (name == "execute_operation").then_some(&params)
+        });
+        for (query, expected) in [
+            ("数据库查询", "execute_operation"),
+            ("+sql statement", "execute_operation"),
+            ("读取文件", "read_file"),
+            ("创建日历", "calendar_create"),
+            ("发送邮件", "send_email"),
+            ("calendar", "calendar_create"),
+        ] {
+            let result = tool
+                .invoke(serde_json::json!({"query":query}))
+                .await
+                .unwrap();
+            assert_eq!(result.value["loaded"][0], expected, "{query}");
+        }
+        let ignored = tool
+            .invoke(serde_json::json!({"query":"ignoredvalue"}))
+            .await
+            .unwrap();
+        assert_eq!(ignored.value["matches"], serde_json::json!([]));
+        for i in 0..30 {
+            tool.invoke(serde_json::json!({"query":format!("select:other_{i}")}))
+                .await
+                .unwrap();
+        }
+        let set = discovered.lock().unwrap();
+        assert_eq!(set.len(), TOOL_SEARCH_MAX_RESULTS_CAP);
+        assert!(set.contains("other_29") && !set.contains("other_0"));
+    }
+
+    #[tokio::test]
+    async fn discovery_separates_candidates_and_limits_explicit_selection() {
+        let (tool, discovered) =
+            build_tool(vec![snap("sql_read", "query"), snap("sql_write", "query")]);
+        let out = tool
+            .invoke(serde_json::json!({"query":"sql"}))
+            .await
+            .unwrap();
+        assert_eq!(out.value["matches"].as_array().unwrap().len(), 2);
+        assert_eq!(discovered.lock().unwrap().len(), 1);
+        let out = tool
+            .invoke(serde_json::json!({"query":"select:sql_write,sql_read","max_results":1}))
+            .await
+            .unwrap();
+        assert_eq!(out.value["matches"].as_array().unwrap().len(), 1);
     }
 
     #[tokio::test]

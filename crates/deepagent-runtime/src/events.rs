@@ -76,6 +76,20 @@ pub struct ModelAttemptReceipt {
     pub cache_hit_tokens: u32,
     pub cache_miss_tokens: u32,
     pub tool_schema_tokens: usize,
+    #[serde(default)]
+    pub skill_catalog_tokens: usize,
+    #[serde(default)]
+    pub mcp_instruction_tokens: usize,
+    #[serde(default)]
+    pub tool_catalog_tokens: usize,
+    #[serde(default)]
+    pub mcp_schema_tokens: usize,
+    #[serde(default)]
+    pub skill_schema_tokens: usize,
+    #[serde(default)]
+    pub mcp_interaction_tokens: usize,
+    #[serde(default)]
+    pub skill_interaction_tokens: usize,
     pub tool_result_tokens: usize,
     pub context_fingerprint: u64,
     pub retryable: bool,
@@ -604,7 +618,9 @@ pub fn tool_ui_metadata(
     let primary = match lower.as_str() {
         "bash" | "shell" => command.clone(),
         "glob" | "grep" => pattern.clone().or_else(|| path.clone()),
-        "web_search" | "knowledge_search" | "tool_search" | "code_map_search" => query.clone(),
+        "web_search" | "knowledge_search" | "tool_search" | "skill_search" | "code_map_search" => {
+            query.clone()
+        }
         "web_fetch" => path.clone(),
         "task" => prompt.clone(),
         _ => path
@@ -689,8 +705,8 @@ fn classify_tool(name: &str) -> &'static str {
         "write_file" | "edit_file" | "multi_edit" | "apply_patch" | "delete_path" | "move_path"
         | "git_commit" | "remote_push_file" | "remote_push_bundle" | "office_docx_create"
         | "office_xlsx_create" => "file_change",
-        "glob" | "grep" | "web_search" | "knowledge_search" | "tool_search" | "code_map_search"
-        | "codegraph_locate" | "codegraph_search" => "search",
+        "glob" | "grep" | "web_search" | "knowledge_search" | "tool_search" | "skill_search"
+        | "code_map_search" | "codegraph_locate" | "codegraph_search" => "search",
         "bash" | "shell" | "remote_install" | "remote_require" | "remote_probe" => {
             "command_execution"
         }
@@ -878,6 +894,13 @@ mod tests {
                 cache_hit_tokens: 24,
                 cache_miss_tokens: 8,
                 tool_schema_tokens: 5,
+                skill_catalog_tokens: 2,
+                mcp_instruction_tokens: 3,
+                tool_catalog_tokens: 1,
+                mcp_schema_tokens: 2,
+                skill_schema_tokens: 1,
+                mcp_interaction_tokens: 3,
+                skill_interaction_tokens: 4,
                 tool_result_tokens: 3,
                 context_fingerprint: 99,
                 retryable: false,

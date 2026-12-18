@@ -2718,23 +2718,35 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         .all(|status| status["status"] == "connected"));
 }
 
+#[derive(Default)]
+struct CatalogModel(Arc<Mutex<Vec<String>>>);
+
+#[async_trait]
+impl HttpTransport for CatalogModel {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        sdk_fixture::runtime(
+            sequence_fixture::numbered(response_text("ordinary reply")),
+            move |request| {
+                requests
+                    .lock()
+                    .unwrap()
+                    .push(sdk_fixture::body(request).to_string())
+            },
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("catalog tests must capture SDK HTTP requests")
+    }
+}
+
 #[tokio::test]
 async fn audit_mcp_instructions_survive_continuation_on_wire() {
     use deepagent_app_core::{McpServerDto, McpService};
     use std::time::Duration;
 
     const MARKER: &str = "AUDIT_MCP_REQUIRED_USAGE_CONTRACT";
-    struct ObservedModel(Mutex<Vec<String>>);
-
-    #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0.lock().unwrap().push(request.body);
-            emit_responses_events(sink, &response_text("ordinary reply"))
-        }
-    }
 
     let root = tempfile::tempdir().unwrap();
     let script = root.path().join("instructions-mcp.cjs");
@@ -2785,7 +2797,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
         panic!("the real MCP must publish instructions before chat");
     }
     assert!(ready.server_instructions()[0].1.contains(MARKER));
-    let model = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+    let model = Arc::new(CatalogModel::default());
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     let mut session = None;
     for continue_previous in [false, true, false] {
@@ -2917,17 +2929,6 @@ async fn audit_skill_catalog_survives_continuation_on_wire() {
     use deepagent_skills::{frontmatter, Skill, SkillManager, SkillOrigin};
 
     const MARKER: &str = "AUDIT_SKILL_UNIQUE_DISCOVERY_PURPOSE";
-    struct ObservedModel(Mutex<Vec<String>>);
-
-    #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0.lock().unwrap().push(request.body);
-            emit_responses_events(sink, &response_text("ordinary reply"))
-        }
-    }
 
     let root = tempfile::tempdir().unwrap();
     let mut manager = SkillManager::new(None, root.path().join("installed"));
@@ -2948,7 +2949,7 @@ async fn audit_skill_catalog_survives_continuation_on_wire() {
         .await
         .unwrap();
     settings.set_skill_catalog_enabled(true).unwrap();
-    let model = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+    let model = Arc::new(CatalogModel::default());
     let chat = ChatService::new(db, settings, model.clone(), root.path()).with_skills(skills);
     let mut session = None;
     for (continued, reset) in [(false, false), (true, false), (true, true), (false, false)] {
@@ -2981,6 +2982,11 @@ async fn audit_skill_catalog_survives_continuation_on_wire() {
             .unwrap()
             .iter()
             .any(|tool| tool["name"] == "skill"));
+        assert!(wire["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "skill_search"));
         assert_eq!(body.contains("audit-helper"), body.contains(MARKER));
     }
     let present: Vec<_> = requests.iter().map(|body| body.contains(MARKER)).collect();

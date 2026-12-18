@@ -90,6 +90,14 @@ impl RuntimeSnapshot {
         serde_json::from_str(&self.context).ok()
     }
 
+    /// Named sections carried by this individual update, without merging history.
+    pub fn section_contents(&self) -> impl Iterator<Item = (String, String)> {
+        self.section_update()
+            .into_iter()
+            .flat_map(|update| update.sections)
+            .filter_map(|(key, value)| value.map(|text| (key, text)))
+    }
+
     pub fn with_sections(mut self, full: bool, sections: BTreeMap<String, Option<String>>) -> Self {
         self.version = 2;
         self.context = serde_json::to_string(&SectionUpdate { full, sections })
