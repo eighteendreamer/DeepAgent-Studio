@@ -23,6 +23,7 @@ import { Dialog, DialogContent, DialogTitle } from "../shadcn/dialog";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
 import { message } from "../message";
 import { DiagnosticPreview } from "./DiagnosticPreview";
+import { prepareScreenshot } from "./screenshot";
 import { TransferChannel, type Transfer } from "./TransferChannel";
 import {
   emptyDraft,
@@ -354,17 +355,21 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
       )
     )
       return setError("image");
+    for (const file of files) void prepareScreenshot(file);
     change({ images });
   }
   async function upload(url: string) {
     try {
       const log = approved && report ? report : undefined;
       const last = lastAttempt.current;
-      const bytes = log && await crypto.subtle.digest("SHA-256", new TextEncoder().encode(log));
+      const [bytes, images] = await Promise.all([
+        log && crypto.subtle.digest("SHA-256", new TextEncoder().encode(log)),
+        Promise.all(draft.images.map(prepareScreenshot)),
+      ]);
       const signature = revision.current + ":" + (bytes ? Array.from(new Uint8Array(bytes)).join(",") : "");
       const id = last?.signature === signature ? last.id : crypto.randomUUID();
       lastAttempt.current = { id, signature };
-      return await submitFeedback(url, feedbackBody(id, draft, log));
+      return await submitFeedback(url, feedbackBody(id, { ...draft, images }, log));
     } catch {
       return { error: "prepare" };
     }
