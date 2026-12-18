@@ -1,9 +1,28 @@
 use super::*;
+use crate::sdk::SdkRequest;
+use anthropic_sdk::resources::beta::messages as beta;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) struct MessagesCodec;
 
 #[async_trait::async_trait]
 impl WireCodec for MessagesCodec {
+    fn tool_contract(&self, mut policy: crate::ToolProtocol) -> crate::ToolProtocol {
+        policy.native_search = false;
+        policy.namespaces = false;
+        policy.messages_tool_reference &=
+            policy.tool_update != Some(crate::ToolUpdate::LeadingOnly);
+        policy.tool_update = Some(if policy.messages_tool_reference {
+            policy
+                .tool_update
+                .unwrap_or(crate::ToolUpdate::AdditionOnly)
+        } else {
+            crate::ToolUpdate::LeadingOnly
+        });
+        policy
+    }
+
     async fn stream(
         &self,
         client: &ModelClient,
@@ -20,7 +39,7 @@ impl WireCodec for MessagesCodec {
         let typed = self.project(client, request)?;
         let mut stream = client
             .stream_sdk_request(
-                crate::sdk::SdkRequest::Messages(typed),
+                typed,
                 cancel.unwrap_or_else(|| Arc::new(AtomicBool::new(false))),
             )
             .await?;
@@ -88,19 +107,19 @@ impl WireCodec for MessagesCodec {
     }
 
     fn encode_body(&self, client: &ModelClient, request: ResponseRequest) -> Result<String> {
-        crate::client::request_body::encode(&self.project(client, request)?)
+        match self.project(client, request)? {
+            SdkRequest::Messages(body) => crate::client::request_body::encode(&body),
+            SdkRequest::MessagesWithReferences(body) => crate::client::request_body::encode(&body),
+            _ => unreachable!(),
+        }
     }
 }
 
 impl MessagesCodec {
-    fn project(
-        &self,
-        client: &ModelClient,
-        request: ResponseRequest,
-    ) -> Result<anthropic_sdk::MessageCreateParams> {
+    fn project(&self, client: &ModelClient, request: ResponseRequest) -> Result<SdkRequest> {
         let mut request = client.prepare_response_request(request);
         if request.tool_protocol.has_budget() {
-            client.project_tool_schemas(&request.model, &request.tools)?;
+            client.project_prepared_tools(&request, &request.tools)?;
         }
         let auto_thinking = request.reasoning_effort.is_none();
         request.reasoning_effort =
@@ -116,12 +135,142 @@ impl MessagesCodec {
             .thinking
             .map(|thinking| thinking.thinking_format)
             .unwrap_or_default();
-        crate::messages::project_request_with_auto(
+        let body = crate::messages::project_request_with_auto(
             &request,
             max_tokens,
             effort.as_deref(),
             format,
             auto_thinking,
-        )
+        )?;
+        if request.tool_protocol.messages_tool_reference {
+            let refs = loaded_references(&request);
+            if !refs.is_empty() {
+                return with_references(body, &refs);
+            }
+        }
+        Ok(SdkRequest::Messages(body))
     }
+}
+
+// Recompute from the current permission-filtered catalog on every attempt.
+// A prior search result is never itself authority to advertise a tool.
+fn loaded_references(request: &ResponseRequest) -> BTreeMap<&str, Vec<String>> {
+    use deepagent_core::response_item::ResponseItem::*;
+    let names: BTreeSet<_> = request
+        .tools
+        .iter()
+        .filter(|t| t.kind == "function")
+        .map(|t| t.function.name.as_str())
+        .collect();
+    if !names.contains("tool_search") {
+        return BTreeMap::new();
+    }
+    let mut searches = BTreeSet::new();
+    let mut refs = BTreeMap::new();
+    for item in &request.input {
+        match item {
+            FunctionCall { name, call_id, .. } if name == "tool_search" => {
+                searches.insert(call_id);
+            }
+            FunctionCallOutput { call_id, output } if searches.remove(call_id) => {
+                let Ok(result) = serde_json::from_str::<Value>(&output.text()) else {
+                    continue;
+                };
+                if result["status"]
+                    .as_str()
+                    .is_some_and(|s| !matches!(s, "completed" | "ok" | "success"))
+                {
+                    continue;
+                }
+                let candidates = result["loaded"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .filter(|n| *n != "tool_search");
+                // Addition-only routes cannot express revocation. Rebuild
+                // the leading catalog instead of replaying a partial update.
+                if request.tool_protocol.tool_update == Some(crate::ToolUpdate::AdditionOnly)
+                    && candidates.clone().any(|name| !names.contains(name))
+                {
+                    return BTreeMap::new();
+                }
+                let loaded: Vec<_> = candidates
+                    .filter(|n| names.contains(n))
+                    .map(str::to_owned)
+                    .collect();
+                if !loaded.is_empty() {
+                    refs.insert(call_id.as_str(), loaded);
+                }
+            }
+            _ => {}
+        }
+    }
+    refs
+}
+
+pub(crate) fn has_messages_references(request: &ResponseRequest) -> bool {
+    !loaded_references(request).is_empty()
+}
+
+pub(crate) fn project_messages_references(request: &ResponseRequest, tools: &mut [Value]) {
+    let refs = loaded_references(request);
+    for tool in tools {
+        if refs.values().flatten().any(|name| tool["name"] == *name) {
+            tool["defer_loading"] = true.into();
+        }
+    }
+}
+
+fn with_references(
+    body: anthropic_sdk::MessageCreateParams,
+    refs: &BTreeMap<&str, Vec<String>>,
+) -> Result<SdkRequest> {
+    use beta::{
+        BetaContentBlockParam, BetaMessageContent, BetaToolReferenceBlockParam,
+        BetaToolResultContent, BetaToolResultContentBlockParam, BetaToolUnion,
+    };
+    // Only use the SDK's optional typed request when conversion is lossless.
+    let stable = serde_json::to_value(&body)?;
+    let mut typed: beta::BetaMessageCreateParams = serde_json::from_value(stable.clone())?;
+    if serde_json::to_value(&typed)? != stable {
+        return Err(deepagent_core::CoreError::invalid(
+            "incompatible Messages tool reference schema",
+        ));
+    }
+    for tool in typed.tools.iter_mut().flatten() {
+        if let BetaToolUnion::Custom(tool) = tool {
+            if refs.values().flatten().any(|name| *name == tool.name) {
+                tool.defer_loading = Some(true);
+            }
+        }
+    }
+    for message in &mut typed.messages {
+        let BetaMessageContent::Blocks(blocks) = &mut message.content else {
+            continue;
+        };
+        for block in blocks {
+            let BetaContentBlockParam::ToolResult(result) = block else {
+                continue;
+            };
+            let Some(names) = refs.get(result.tool_use_id.as_str()) else {
+                continue;
+            };
+            let mut content = match result.content.take() {
+                Some(BetaToolResultContent::Blocks(blocks)) => blocks,
+                Some(BetaToolResultContent::Text(text)) => vec![serde_json::from_value(
+                    serde_json::json!({"type":"text","text":text}),
+                )?],
+                None => vec![],
+            };
+            content.extend(names.iter().map(|name| {
+                BetaToolResultContentBlockParam::ToolReference(BetaToolReferenceBlockParam {
+                    tool_name: name.clone(),
+                    cache_control: None,
+                })
+            }));
+            result.content = Some(BetaToolResultContent::Blocks(content));
+        }
+    }
+    Ok(SdkRequest::MessagesWithReferences(typed))
 }

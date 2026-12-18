@@ -6,6 +6,20 @@ pub(super) struct ResponsesCodec;
 
 #[async_trait::async_trait]
 impl WireCodec for ResponsesCodec {
+    fn tool_contract(&self, mut policy: crate::ToolProtocol) -> crate::ToolProtocol {
+        use crate::ToolUpdate;
+        policy.messages_tool_reference = false;
+        // Responses can add definitions via client search. There is no
+        // corresponding removal item, so rebuild on revocation.
+        policy.native_search &= policy.tool_update != Some(ToolUpdate::LeadingOnly);
+        policy.tool_update = Some(if policy.native_search {
+            ToolUpdate::AdditionOnly
+        } else {
+            ToolUpdate::LeadingOnly
+        });
+        policy
+    }
+
     async fn stream(
         &self,
         client: &ModelClient,

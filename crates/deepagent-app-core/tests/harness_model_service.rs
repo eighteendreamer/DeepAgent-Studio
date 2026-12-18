@@ -553,6 +553,47 @@ fn invalid_discovery_metadata_cannot_partially_replace_saved_models() {
 }
 
 #[test]
+fn tool_protocol_does_not_follow_endpoint_or_protocol_changes() {
+    let (service, _, db) = legacy_provider_service();
+    futures_block_on(service.fetch_models("deepseek")).unwrap();
+    service
+        .set_model_active("deepseek", "deepseek-flash", true)
+        .unwrap();
+    let policy = deepagent_models::ToolProtocol {
+        native_search: true,
+        max_total_bytes: Some(128),
+        ..Default::default()
+    };
+    service
+        .set_tool_protocol("deepseek", "deepseek-flash", Some(policy))
+        .unwrap();
+    let resolve = || {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(
+            &db,
+            "deepseek",
+            "deepseek-flash",
+        )
+        .unwrap()
+        .capability
+        .tool_protocol
+    };
+    let (mut provider, mut model) = db
+        .harness_model_route("deepseek", "deepseek-flash")
+        .unwrap()
+        .unwrap();
+    model.protocol = Some("messages".into());
+    db.save_harness_models("deepseek", std::slice::from_ref(&model))
+        .unwrap();
+    assert_eq!(resolve(), None);
+    model.protocol = None;
+    db.save_harness_models("deepseek", &[model]).unwrap();
+    assert_eq!(resolve(), Some(policy));
+    provider.model_url = "https://gateway.test/v1".into();
+    db.save_harness_provider(&provider).unwrap();
+    assert_eq!(resolve(), None);
+}
+
+#[test]
 fn p2_provider_catalog_scopes_same_model_and_retracts_stale_policy() {
     let db = Arc::new(Database::open_in_memory().unwrap());
     let secrets = Arc::new(MemorySecretStore::new());

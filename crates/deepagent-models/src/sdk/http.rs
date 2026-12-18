@@ -226,6 +226,26 @@ impl SdkRuntime {
                         .map_err(|e| errors::openai(e, &context))
                 })))
             }
+            SdkRequest::MessagesWithReferences(request) => {
+                let client = self.anthropic(config, context.clone())?;
+                let stream = client
+                    .beta()
+                    .messages()
+                    .create_stream(&request)
+                    .await
+                    .map_err(|e| errors::anthropic(e, &context))?;
+                Ok(Box::pin(stream.map(move |event| {
+                    let event = event.map_err(|e| errors::anthropic(e, &context))?;
+                    // Only the request uses beta tool references. Keep the
+                    // existing accumulator and reject unknown server actions.
+                    let event = serde_json::to_value(event)
+                        .and_then(serde_json::from_value)
+                        .map_err(|_| {
+                            CoreError::invalid("unsupported Messages reference stream event")
+                        })?;
+                    Ok(SdkEvent::Messages(event))
+                })))
+            }
             SdkRequest::Messages(request) => {
                 if self.executor.is_some() {
                     return Err(CoreError::invalid("OpenAI HTTP executor cannot send Messages; inject a Messages SDK HTTP runtime"));

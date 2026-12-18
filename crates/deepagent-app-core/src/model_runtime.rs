@@ -28,6 +28,11 @@ pub(crate) struct RunModelPlan {
 }
 
 impl RunModelPlan {
+    pub(crate) fn tool_search_threshold(&self) -> usize {
+        let cap = self.config.capability(&self.model);
+        automatic_tool_threshold(cap.effective_context_window.unwrap_or(cap.context_window))
+    }
+
     pub(crate) fn supports_tools(&self) -> bool {
         self.config
             .capabilities
@@ -67,6 +72,18 @@ impl RunModelPlan {
             reasoning_effort: self.reasoning_effort.unwrap_or_default(),
         })
     }
+}
+
+// A discovery hint in characters, never an admission limit. Use a conservative
+// one character per token when no provider tokenizer is available at assembly.
+fn automatic_tool_threshold(context: usize) -> usize {
+    (context / 10).clamp(1, SettingsService::DEFAULT_TOOL_SEARCH_AUTO_THRESHOLD_CHARS)
+}
+
+#[test]
+fn tool_route_soft_limit_only_lowers_small_window_thresholds() {
+    assert_eq!(automatic_tool_threshold(8192), 819);
+    assert_eq!(automatic_tool_threshold(1_000_000), 8000);
 }
 
 pub(crate) fn build_model_client(

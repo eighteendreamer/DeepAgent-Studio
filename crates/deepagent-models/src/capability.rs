@@ -27,10 +27,23 @@ pub enum CapabilitySource {
     Mixed,
 }
 
+/// Maximum tool catalog mutation supported by the selected route.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ToolUpdate {
+    LeadingOnly,
+    AdditionOnly,
+    InHistory,
+}
+
 /// Optional, route-local tool contract. Absent flags retain function calling.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ToolProtocol {
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub messages_tool_reference: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_update: Option<ToolUpdate>,
     pub native_search: bool,
     pub namespaces: bool,
     pub max_schema_bytes: Option<usize>,

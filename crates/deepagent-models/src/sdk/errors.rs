@@ -233,6 +233,9 @@ fn normalized_http_error(
         ModelFailureKind::Authentication => "model provider authentication failed",
         ModelFailureKind::Permission => "model provider permission denied",
         ModelFailureKind::RateLimited => "model provider rate limit exceeded",
+        _ if matches!(status, Some(400 | 422)) && rejected_tool_extension(raw_message) => {
+            "unsupported tool protocol extension"
+        }
         _ => "model provider rejected the request",
     };
     CoreError::provider_with_metadata(
@@ -242,4 +245,50 @@ fn normalized_http_error(
         metadata.retry_after_ms,
         metadata.request_id.clone(),
     )
+}
+
+fn rejected_tool_extension(message: &str) -> bool {
+    let message = message.to_ascii_lowercase();
+    [
+        "unsupported",
+        "not supported",
+        "unknown parameter",
+        "extra inputs are not permitted",
+        "unrecognized",
+        "not permitted",
+        "does not support",
+    ]
+    .iter()
+    .any(|s| message.contains(s))
+        && message
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|token| {
+                matches!(
+                    token,
+                    "tool_search"
+                        | "namespace"
+                        | "defer_loading"
+                        | "tool_reference"
+                        | "tool_search_call"
+                        | "tool_search_output"
+                )
+            })
+}
+
+#[test]
+fn tool_route_rejection_must_name_an_unsupported_extension() {
+    for text in [
+        "unknown parameter defer_loading",
+        "tool_reference not supported",
+        "extra inputs are not permitted: tools.1.namespace",
+    ] {
+        assert!(rejected_tool_extension(text));
+    }
+    for text in [
+        "invalid tool_search arguments",
+        "unknown parameter other",
+        "unsupported tool_search_query",
+    ] {
+        assert!(!rejected_tool_extension(text));
+    }
 }

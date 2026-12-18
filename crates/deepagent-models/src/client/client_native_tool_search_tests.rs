@@ -70,6 +70,181 @@ fn search_history() -> ResponseRequest {
 }
 
 #[test]
+fn tool_route_official_defaults_are_exact_and_overridable() {
+    let policy = |url: &str, mode, model: &str, explicit| {
+        let mut config = ModelConfig::deepseek("fixture").with_wire_mode(mode);
+        config.base_url = url.into();
+        let mut cap = config.capability(model);
+        cap.tool_protocol = explicit;
+        config.capabilities.push(cap);
+        ModelClient::new(Arc::new(crate::MockTransport::default()), config).tool_policy(model, None)
+    };
+    let official = "https://api.openai.com/v1";
+    let model = "gpt-5.4";
+    assert!(policy(official, WireMode::Responses, model, None).native_search);
+    for (url, mode, id) in [
+        (official, WireMode::ChatCompletions, model),
+        (official, WireMode::Responses, "gpt-5.4-proxy"),
+        (
+            "https://api.openai.com.example/v1",
+            WireMode::Responses,
+            model,
+        ),
+        (
+            "https://api.openai.com/v1/deployment",
+            WireMode::Responses,
+            model,
+        ),
+    ] {
+        assert!(!policy(url, mode, id, None).native_search);
+    }
+    assert!(
+        !policy(
+            official,
+            WireMode::Responses,
+            model,
+            Some(Default::default())
+        )
+        .native_search
+    );
+    let messages = policy(
+        "https://api.anthropic.com/v1/",
+        WireMode::Messages,
+        "claude-sonnet-4-6",
+        None,
+    );
+    assert!(messages.messages_tool_reference);
+    assert!(!messages.native_search && !messages.namespaces);
+}
+
+#[test]
+fn tool_route_fallback_is_local_and_preserves_hard_limits() {
+    let client = declared(
+        WireMode::Responses,
+        json!({"native_search":true, "namespaces":true, "max_total_bytes":1}),
+    );
+    let original = search_history();
+    let mut retry = original.clone();
+    let rejection = CoreError::provider(Some(422), None, "unsupported tool protocol extension");
+    assert!(!client.retry_with_compatible_tools(
+        &mut retry,
+        &CoreError::provider(Some(400), None, "invalid argument"),
+    ));
+    assert!(client.retry_with_compatible_tools(&mut retry, &rejection));
+    assert!(!client.retry_with_compatible_tools(&mut retry, &rejection));
+    assert!(client.project_request_tools(&retry).is_err());
+    assert!(
+        !client
+            .prepare_response_request(retry)
+            .tool_protocol
+            .native_search
+    );
+    assert!(
+        client
+            .prepare_response_request(original)
+            .tool_protocol
+            .native_search
+    );
+}
+
+#[test]
+fn tool_route_revocation_rebuilds_addition_only_and_filters_history_references() {
+    let input = serde_json::from_value(json!([
+        {"type":"message","role":"user","content":"fixture"},
+        {"type":"function_call","call_id":"s","name":"tool_search","arguments":"{}"},
+        {"type":"function_call_output","call_id":"s","output":"{\"loaded\":[\"find\",\"revoked\"]}"}
+    ]))
+    .unwrap();
+    let request = ResponseRequest::from_response_items("fixture", None, input)
+        .with_max_output_tokens(1024)
+        .with_tools(vec![function("tool_search"), function("find")]);
+    for (mode, deferred) in [("addition-only", false), ("in-history", true)] {
+        let client = declared(
+            WireMode::Messages,
+            json!({
+                "messages_tool_reference":true,"tool_update":mode
+            }),
+        );
+        let projected = client.project_request_tools(&request).unwrap().1;
+        let body = crate::protocol::codec_for(WireMode::Messages)
+            .encode_body(&client, request.clone())
+            .unwrap();
+        let wire: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(wire["tools"], json!(projected.tools));
+        assert_eq!(wire["tools"][1]["defer_loading"] == true, deferred);
+        assert_eq!(body.contains("\"tool_reference\""), deferred);
+        assert!(!body.contains("\"tool_name\":\"revoked\""));
+    }
+}
+
+#[test]
+fn tool_route_leading_only_prevents_dynamic_catalogs_on_every_wire() {
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        let client = declared(
+            mode,
+            json!({"native_search":true,
+            "messages_tool_reference":true, "tool_update":"leading-only"}),
+        );
+        let prepared = client.prepare_response_request(search_history());
+        assert!(!prepared.tool_protocol.native_search);
+        assert!(!prepared.tool_protocol.messages_tool_reference);
+        assert_eq!(prepared.top_level_tools().len(), 2);
+        assert!(matches!(
+            &prepared.input[1],
+            ResponseItem::FunctionCall { .. }
+        ));
+    }
+}
+
+#[test]
+fn route_switch_matrix_preserves_pairs_without_exporting_hosted_discovery() {
+    let modes = [
+        WireMode::Responses,
+        WireMode::Messages,
+        WireMode::ChatCompletions,
+    ];
+    for from in modes {
+        let mut history = search_history().with_max_output_tokens(2048);
+        if from == WireMode::Responses {
+            history.input.splice(1..1, serde_json::from_value::<Vec<ResponseItem>>(json!([
+                call("server",Value::Null),
+                {"type":"tool_search_output","execution":"server","id":"server-result",
+                 "call_id":null,"status":"completed","tools":[{"type":"function","name":"private_catalog_entry","parameters":{"type":"object"}}]}
+            ])).unwrap());
+        } else {
+            history = declared(from, json!({})).prepare_response_request(history);
+        }
+        let original = history.clone();
+        for to in modes.into_iter().filter(|to| *to != from) {
+            let client = declared(to, json!({"native_search":true,"namespaces":true}));
+            let body = crate::protocol::codec_for(to)
+                .encode_body(&client, history.clone())
+                .unwrap_or_else(|e| panic!("{from:?} -> {to:?}: {e}"));
+            assert!(!body.contains("private_catalog_entry"));
+            let wire: Value = serde_json::from_str(&body).unwrap();
+            let items = wire.get("input").unwrap_or(&wire["messages"]).to_string();
+            assert_eq!(items.matches("\"lookup\"").count(), 2);
+            assert_eq!(body.matches("\"f1\"").count(), 2);
+            if to != WireMode::Responses {
+                for field in [
+                    "tool_search_output",
+                    "tool_search_call",
+                    "defer_loading",
+                    "\"namespace\"",
+                ] {
+                    assert!(!body.contains(field), "{from:?} -> {to:?} leaked {field}");
+                }
+            }
+            assert_eq!(history, original);
+        }
+    }
+}
+
+#[test]
 fn p2_native_history_has_one_definition_and_a_stable_tool_prefix() {
     let client = declared(
         WireMode::Responses,

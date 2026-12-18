@@ -43,6 +43,7 @@ pub mod stream;
 pub mod thinking;
 pub mod tokenizer;
 mod tool_choice;
+mod tool_protocol;
 pub mod transport;
 pub mod usage;
 
@@ -55,8 +56,9 @@ pub use balance::{
     fetch_balance, fetch_balance_by_kind, BalanceAmount, BalanceInfo, BalanceKind, BalanceResponse,
     BalanceSnapshot, BALANCE_PATH,
 };
-pub use capability::{CapabilitySource, ModelCapability, ModelCapabilityResolver, ToolProtocol};
-mod tool_protocol;
+pub use capability::{
+    CapabilitySource, ModelCapability, ModelCapabilityResolver, ToolProtocol, ToolUpdate,
+};
 pub use chat::{
     FinishReason, FunctionSchema, ReasoningEffort, Response, ResponseRequest, ThinkingToggle,
     ToolSchema, Usage,

@@ -194,6 +194,7 @@ pub struct ResponseRequest {
     /// Advertised tools.
     pub tools: Vec<ToolSchema>,
     pub(crate) tool_protocol: crate::ToolProtocol,
+    pub(crate) compatible_tools: bool,
     /// Responses API tool choice. Omitted means provider default (`auto`).
     pub tool_choice: Option<serde_json::Value>,
     /// Responses API nucleus sampling.
@@ -298,6 +299,7 @@ impl ResponseRequest {
             reasoning_effort: None,
             tools: Vec::new(),
             tool_protocol: Default::default(),
+            compatible_tools: false,
             tool_choice: None,
             top_p: None,
             top_logprobs: None,

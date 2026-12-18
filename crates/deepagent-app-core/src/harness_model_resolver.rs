@@ -99,6 +99,19 @@ fn route(db: &Database, provider: HarnessProvider, model: HarnessModel) -> Resul
     })
 }
 
+pub(crate) fn tool_route_key(
+    provider: &HarnessProvider,
+    model: &HarnessModel,
+    protocol: &str,
+) -> Result<String> {
+    crate::run_capabilities::capability_hash(&(
+        &provider.id,
+        provider.model_url.trim_end_matches('/'),
+        &model.model_name,
+        protocol,
+    ))
+}
+
 pub(crate) fn registry_capability(
     db: &Database,
     provider: &HarnessProvider,
@@ -142,6 +155,15 @@ pub(crate) fn registry_capability(
         .as_object()
         .ok_or_else(|| CoreError::invalid("registry model capabilities must be an object"))?;
     value.as_object_mut().unwrap().extend(fields.clone());
+    let protocol = model.protocol.as_deref().unwrap_or(&provider.protocol);
+    let key = tool_route_key(provider, model, protocol)?;
+    // Legacy unscoped declarations cannot prove which endpoint supplied them.
+    let policy = stored["tool_route_overrides"].get(&key).or_else(|| {
+        (stored["tool_protocol_route"].as_str() == Some(key.as_str()))
+            .then(|| stored.get("tool_protocol"))
+            .flatten()
+    });
+    value["tool_protocol"] = policy.cloned().unwrap_or(Value::Null);
     // Registry columns own identity and limits; embedded legacy metadata may be stale.
     value["model_id"] = defaults.model_id.into();
     value["context_window"] = defaults.context_window.into();

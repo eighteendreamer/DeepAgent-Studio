@@ -16,6 +16,15 @@ use crate::ToolSchema;
 /// Protocol-specific behaviour behind one `WireMode`.
 #[async_trait::async_trait]
 pub(crate) trait WireCodec: Send + Sync {
+    // Stable Chat and Messages SDKs accept a leading function catalog.
+    fn tool_contract(&self, mut policy: crate::ToolProtocol) -> crate::ToolProtocol {
+        policy.native_search = false;
+        policy.namespaces = false;
+        policy.messages_tool_reference = false;
+        policy.tool_update = Some(crate::ToolUpdate::LeadingOnly);
+        policy
+    }
+
     /// Stable protocol name for logs and diagnostics.
     fn name(&self) -> &'static str;
 
@@ -92,6 +101,7 @@ mod messages;
 mod responses;
 use chat::ChatCompletionsCodec;
 use messages::MessagesCodec;
+pub(crate) use messages::{has_messages_references, project_messages_references};
 #[cfg(test)]
 pub(crate) use responses::request::response_input_items_to_wire;
 #[cfg(test)]

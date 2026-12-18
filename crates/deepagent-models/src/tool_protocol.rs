@@ -18,6 +18,36 @@ pub(crate) fn split_name(name: &str) -> Option<(&str, &str)> {
 }
 
 impl ToolProtocol {
+    /// Exact first-party deployments only. Never infer a contract from a
+    /// model prefix, a provider display name, or a compatible gateway.
+    pub fn official_route(base_url: &str, mode: WireMode, model: &str) -> Option<Self> {
+        match (base_url.trim_end_matches('/'), mode, model) {
+            // https://developers.openai.com/api/docs/guides/tools-tool-search
+            (
+                "https://api.openai.com/v1",
+                WireMode::Responses,
+                "gpt-5.4" | "gpt-5.5" | "gpt-6.3-astra",
+            ) => Some(Self {
+                native_search: true,
+                namespaces: true,
+                tool_update: Some(crate::ToolUpdate::AdditionOnly),
+                ..Self::default()
+            }),
+            // https://platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool
+            (
+                "https://api.anthropic.com" | "https://api.anthropic.com/v1",
+                WireMode::Messages,
+                "claude-opus-4-6" | "claude-opus-4-7" | "claude-opus-4-8" | "claude-sonnet-4-6"
+                | "claude-sonnet-5" | "claude-sonnet-5-5" | "claude-haiku-5-5" | "claude-opus-5-5",
+            ) => Some(Self {
+                messages_tool_reference: true,
+                tool_update: Some(crate::ToolUpdate::AdditionOnly),
+                ..Self::default()
+            }),
+            _ => None,
+        }
+    }
+
     pub(crate) fn has_budget(&self) -> bool {
         self.max_schema_bytes.is_some() || self.max_total_bytes.is_some()
     }
@@ -69,29 +99,95 @@ impl ToolProtocol {
 }
 
 impl ModelClient {
+    fn request_policy(&self, request: &ResponseRequest) -> ToolProtocol {
+        let mut policy = self.tool_policy(&request.model, request.tool_choice.as_ref());
+        if request.compatible_tools {
+            policy.native_search = false;
+            policy.namespaces = false;
+            policy.messages_tool_reference = false;
+            policy.tool_update = Some(crate::ToolUpdate::LeadingOnly);
+        }
+        policy
+    }
+
+    /// The runtime still owns cancellation, attempt admission, usage and retry limits.
+    pub fn retry_with_compatible_tools(
+        &self,
+        request: &mut ResponseRequest,
+        error: &CoreError,
+    ) -> bool {
+        if request.compatible_tools
+            || !matches!(error, CoreError::Provider {
+            status:Some(400 | 422),message,..} if message == "unsupported tool protocol extension")
+        {
+            return false;
+        }
+        let policy = self.request_policy(request);
+        let supported = (policy.native_search
+            && request
+                .tools
+                .iter()
+                .any(|t| t.kind == "function" && t.function.name == "tool_search"))
+            || (policy.namespaces
+                && request
+                    .tools
+                    .iter()
+                    .any(|t| split_name(&t.function.name).is_some()))
+            || (policy.messages_tool_reference
+                && crate::protocol::has_messages_references(request));
+        if !supported || request.tools.iter().any(|t| t.kind == "tool_search") {
+            return false;
+        }
+        request.compatible_tools = true;
+        tracing::warn!(wire_mode=?self.config().wire_mode, "provider rejected tool extension; retrying with function tools");
+        true
+    }
+
     pub(crate) fn tool_policy(&self, model: &str, choice: Option<&Value>) -> ToolProtocol {
         let capability = self.capability(model);
-        let mut policy = capability.tool_protocol.unwrap_or_default();
+        let config = self.config();
+        let declared = capability
+            .tool_protocol
+            .or_else(|| ToolProtocol::official_route(&config.base_url, config.wire_mode, model));
+        let mut policy = crate::protocol::codec_for(config.wire_mode)
+            .tool_contract(declared.unwrap_or_default());
         if !capability.supports_tools
-            || self.config().wire_mode != WireMode::Responses
             || choice
                 .or(self.config().defaults.tool_choice.as_ref())
                 .is_some_and(Value::is_object)
         {
             policy.native_search = false;
             policy.namespaces = false;
+            policy.messages_tool_reference = false;
+            policy.tool_update = Some(crate::ToolUpdate::LeadingOnly);
         }
         policy
     }
 
     /// Build an attempt-local view. Never edit the stored conversation or tool registry.
     pub(crate) fn prepare_tools(&self, request: &mut ResponseRequest) {
-        let policy = self.tool_policy(&request.model, request.tool_choice.as_ref());
+        let policy = self.request_policy(request);
         request.tool_protocol = policy;
         policy.adapt(&mut request.tools);
         let capability = self.capability(&request.model);
         if !capability.supports_tools {
             request.tools.clear();
+        }
+        if self.config().wire_mode != WireMode::Responses || request.compatible_tools {
+            // Hosted discovery has no host call id. Replaying it as a local
+            // invocation would invent an action and export a foreign catalog.
+            request.input.retain(|item| {
+                !matches!(
+                    item,
+                    ResponseInputItem::ToolSearchCall {
+                        execution: ToolSearchExecution::Server,
+                        ..
+                    } | ResponseInputItem::ToolSearchOutput {
+                        execution: ToolSearchExecution::Server,
+                        ..
+                    } | ResponseInputItem::WebSearchCall { .. }
+                )
+            });
         }
         if !policy.native_search {
             // Keep legacy native Responses history when there is no route
@@ -180,18 +276,19 @@ impl ModelClient {
         std::borrow::Cow<'a, [ToolSchema]>,
         crate::ProviderToolSchemas,
     )> {
-        let policy = self.tool_policy(&request.model, request.tool_choice.as_ref());
+        let policy = self.request_policy(request);
         if !self.capability(&request.model).supports_tools {
             return Ok((
                 std::borrow::Cow::Borrowed(&[]),
                 self.project_with_policy(&request.model, &[], policy)?,
             ));
         }
-        if !policy.native_search
+        if (!policy.native_search && !policy.messages_tool_reference && !policy.has_budget())
             || !request
                 .input
                 .iter()
-                .any(|v| matches!(v, ResponseInputItem::ToolSearchOutput { .. }))
+                .any(|v| matches!(v, ResponseInputItem::ToolSearchOutput { .. }) ||
+                    (policy.messages_tool_reference && matches!(v, ResponseInputItem::FunctionCall {name,..} if name=="tool_search")))
         {
             return Ok((
                 std::borrow::Cow::Borrowed(&request.tools),
@@ -202,10 +299,23 @@ impl ModelClient {
         let mut prepared = ResponseRequest::from_response_items(&request.model, None, vec![]);
         prepared.tools = request.tools.clone();
         prepared.tool_choice = request.tool_choice.clone();
+        prepared.compatible_tools = request.compatible_tools;
+        let mut searches = BTreeSet::new();
         prepared.input = request
             .input
             .iter()
-            .filter(|item| matches!(item, ResponseInputItem::ToolSearchOutput { .. }))
+            .filter(|item| match item {
+                ResponseInputItem::ToolSearchOutput { .. }
+                | ResponseInputItem::ToolSearchCall { .. } => true,
+                ResponseInputItem::FunctionCall { name, call_id, .. }
+                    if policy.messages_tool_reference && name == "tool_search" =>
+                {
+                    searches.insert(call_id);
+                    true
+                }
+                ResponseInputItem::FunctionCallOutput { call_id, .. } => searches.contains(call_id),
+                _ => false,
+            })
             .cloned()
             .collect();
         self.prepare_tools(&mut prepared);
@@ -230,7 +340,11 @@ impl ModelClient {
         top: &[ToolSchema],
     ) -> Result<crate::ProviderToolSchemas> {
         let policy = request.tool_protocol;
-        let wire = self.project_with_policy(&request.model, top, policy)?;
+        let mut wire = self.project_with_policy(&request.model, top, policy)?;
+        if policy.messages_tool_reference {
+            crate::protocol::project_messages_references(request, &mut wire.tools);
+            policy.check_budget(&[&wire.tools])?;
+        }
         if policy.has_budget() && self.config().wire_mode == WireMode::Responses {
             crate::protocol::check_search_budget(policy, &wire.tools, &request.input)?;
         }

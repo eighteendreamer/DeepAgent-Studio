@@ -29,6 +29,49 @@ fn client(f: &fixture::Fixture) -> ModelClient {
     )
 }
 #[tokio::test]
+async fn tool_route_messages_references_only_current_search_results() {
+    let f = serve().await;
+    let mut config = ModelConfig::deepseek("fixture-key").with_wire_mode(WireMode::Messages);
+    config.base_url = format!("{}/v1/", f.url);
+    let mut cap = config.capability("fixture-model");
+    cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+        messages_tool_reference: true,
+        tool_update: Some(deepagent_models::ToolUpdate::InHistory),
+        ..Default::default()
+    });
+    config.capabilities.push(cap);
+    let client = ModelClient::new(Arc::new(MockTransport::default()), config).with_sdk_runtime(
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap(),
+    );
+    let request = ResponseRequest::from_response_items("fixture-model", None,
+        serde_json::from_value(json!([
+            {"type":"message","role":"user","content":"example"},
+            {"type":"function_call","call_id":"s1","name":"tool_search","arguments":"{}"},
+            {"type":"function_call_output","call_id":"s1","output":"{\"loaded\":[\"find\",\"revoked\"]}"}
+        ])).unwrap()).with_max_output_tokens(128)
+        .with_tools(["tool_search","find"].map(|name|deepagent_models::ToolSchema::function(
+            name,"desc",json!({"type":"object","properties":{},"additionalProperties":false}))).to_vec());
+    let expected = client.project_request_tools(&request).unwrap().1;
+    client.stream_response(request).await.unwrap();
+    let body: Value = serde_json::from_slice(&f.requests()[0].body).unwrap();
+    assert_eq!(body["tools"], json!(expected.tools));
+    assert_eq!(body["tools"][1]["defer_loading"], true);
+    assert!(body["tools"][0].get("defer_loading").is_none());
+    let parts = body["messages"][2]["content"][0]["content"]
+        .as_array()
+        .unwrap();
+    assert_eq!(parts.len(), 2);
+    assert_eq!(
+        parts[1],
+        json!({"type":"tool_reference","tool_name":"find"})
+    );
+}
+
+#[tokio::test]
 async fn p2_messages_replays_search_as_a_pair_and_checks_budget_before_http() {
     let f = serve().await;
     let mut config = ModelConfig::deepseek("fixture-key").with_wire_mode(WireMode::Messages);

@@ -117,6 +117,7 @@ impl RunAssembler<'_> {
         let search_threshold = settings
             .as_ref()
             .and_then(|s| s.tool_search_auto_threshold_chars)
+            .or_else(|| model.map(RunModelPlan::tool_search_threshold))
             .unwrap_or(SettingsService::DEFAULT_TOOL_SEARCH_AUTO_THRESHOLD_CHARS);
         let root = std::fs::canonicalize(root)
             .map_err(|_| CoreError::invalid("configuration workspace is unavailable"))?;

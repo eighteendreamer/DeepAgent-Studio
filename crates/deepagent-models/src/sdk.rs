@@ -20,6 +20,7 @@ pub enum SdkRequest {
     Responses(async_openai::types::responses::CreateResponse),
     Chat(async_openai::types::chat::CreateChatCompletionRequest),
     Messages(anthropic_sdk::MessageCreateParams),
+    MessagesWithReferences(anthropic_sdk::resources::beta::messages::BetaMessageCreateParams),
 }
 
 impl SdkRequest {
@@ -27,7 +28,7 @@ impl SdkRequest {
         match self {
             Self::Responses(_) => WireMode::Responses,
             Self::Chat(_) => WireMode::ChatCompletions,
-            Self::Messages(_) => WireMode::Messages,
+            Self::Messages(_) | Self::MessagesWithReferences(_) => WireMode::Messages,
         }
     }
 }

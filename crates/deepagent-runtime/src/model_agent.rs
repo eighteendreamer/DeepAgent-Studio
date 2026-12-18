@@ -3079,7 +3079,16 @@ impl ModelAgent {
                 result.as_ref().ok().and_then(|r| r.raw_usage.as_ref()),
             );
             self.cache_diagnostics = Some(cache_diagnostics.clone());
-            let retryable = failure_kind.is_some_and(ModelFailureKind::retryable);
+            let tool_fallback = !stream_activity_seen
+                && attempt < self.max_model_attempts
+                && sdk_receipt
+                    .as_ref()
+                    .is_some_and(|r| matches!(r.http_status, Some(400 | 422)))
+                && result
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| self.client.retry_with_compatible_tools(&mut request, e));
+            let retryable = tool_fallback || failure_kind.is_some_and(ModelFailureKind::retryable);
             let (prompt_tokens, cache_hit_tokens, cache_miss_tokens) = result
                 .as_ref()
                 .ok()
@@ -3129,7 +3138,11 @@ impl ModelAgent {
                             .as_ref()
                             .is_some_and(|snapshot| snapshot.compacted),
                         pruned_chars: std::mem::take(&mut self.pruned_chars_since_request),
-                        error_kind: sdk_receipt.error_kind,
+                        error_kind: if tool_fallback {
+                            Some("unsupported_tool_extension".into())
+                        } else {
+                            sdk_receipt.error_kind
+                        },
                         cache_diagnostics: Some(cache_diagnostics),
                     },
                 });
@@ -3242,6 +3255,17 @@ impl ModelAgent {
                         .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire));
                     if cancelled || failure == ModelFailureKind::Cancelled {
                         return Err(error);
+                    }
+                    if tool_fallback {
+                        emit_attempt_reset(
+                            self.events.as_ref(),
+                            step,
+                            attempt,
+                            self.max_model_attempts,
+                            true,
+                            "provider rejected tool extension; switching to function tools".into(),
+                        );
+                        continue;
                     }
                     // A missing first byte means the provider never accepted a
                     // usable attempt. Do not resend the complete context
@@ -4152,6 +4176,11 @@ mod tests {
                                 Some((429, "rate_limit_exceeded", "too many requests"))
                             }
                             "__ERROR_503__" => Some((503, "server_error", "upstream unavailable")),
+                            "__ERROR_TOOL_EXTENSION__" => Some((
+                                400,
+                                "invalid_request_error",
+                                "unsupported value tool_search",
+                            )),
                             "__ERROR_BUDGET_CONTEXT__" => Some((
                                 400,
                                 "context_length_exceeded",
@@ -6855,6 +6884,59 @@ mod tests {
         assert_eq!(output["tools"][0]["name"], "mcp__rea");
         assert_eq!(output["tools"][0]["tools"][0]["name"], "inspect");
         assert_eq!(output["tools"][0]["tools"][0]["defer_loading"], true);
+    }
+
+    #[tokio::test]
+    async fn tool_route_extension_rejection_retries_only_once_and_respects_attempt_limit() {
+        for (limit, twice, expected) in [(1, false, 1), (3, false, 2), (3, true, 2)] {
+            let rejection = vec!["__ERROR_TOOL_EXTENSION__".to_string()];
+            let transport = Arc::new(AttemptTransport {
+                attempts: Mutex::new(VecDeque::from([
+                    rejection.clone(),
+                    if twice {
+                        rejection
+                    } else {
+                        response_text_completed("ok")
+                    },
+                ]))
+                .into(),
+                requests: Mutex::new(Vec::new()).into(),
+            });
+            let mut config = ModelConfig::deepseek("fixture");
+            let mut cap = config.capability("model");
+            cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+                native_search: true,
+                namespaces: true,
+                ..Default::default()
+            });
+            config.capabilities.push(cap);
+            let tools = ["tool_search", "mcp__docs__read"].map(|name| {
+                ToolSchema::function(name, "example", serde_json::json!({"type":"object"}))
+            });
+            let mut agent = ModelAgent::new(
+                Arc::new(ModelClient::new(transport.clone(), config)),
+                "model",
+                "system",
+                "test",
+                tools.to_vec(),
+            )
+            .with_max_model_attempts(limit);
+            let result = agent.think(0, &[]).await;
+            let requests = transport.requests.lock().unwrap();
+            assert_eq!(requests.len(), expected, "{result:?}");
+            assert_eq!(result.is_ok(), limit > 1 && !twice);
+            assert_eq!(requests[0]["tools"][0]["type"], "tool_search");
+            if expected == 2 {
+                let functions = requests[1]["tools"].as_array().unwrap();
+                assert_eq!(functions.len(), 2);
+                for name in ["mcp__docs__read", "tool_search"] {
+                    assert!(functions
+                        .iter()
+                        .any(|schema| { schema["type"] == "function" && schema["name"] == name }));
+                }
+                assert_eq!(requests[0]["input"], requests[1]["input"]);
+            }
+        }
     }
 
     #[tokio::test]
