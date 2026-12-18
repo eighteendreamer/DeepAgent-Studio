@@ -79,6 +79,54 @@ mod tests {
     use super::*;
 
     #[test]
+    fn p0_observed_family_guidance_changes_only_the_static_system_prefix() {
+        use crate::settings::SandboxMode;
+        use crate::system_context::{
+            build_system_manifest_with_instruction_sources, SYSTEM_PROMPT_DYNAMIC_BOUNDARY,
+        };
+
+        let root = tempfile::tempdir().unwrap();
+        let render = |model: &str| {
+            let (manifest, _) = build_system_manifest_with_instruction_sources(
+                root.path(),
+                SandboxMode::WorkspaceWrite,
+                None,
+                None,
+                None,
+                None,
+                vec![],
+                usize::MAX,
+                None,
+                None,
+                "",
+                calibration_block(model),
+                false,
+                &mut |_| {},
+                false,
+            );
+            manifest.render()
+        };
+        let base = render("neutral-model");
+        let (prefix, tail) = base.split_once(SYSTEM_PROMPT_DYNAMIC_BOUNDARY).unwrap();
+        assert!(!prefix.contains("<calibration"));
+        for (id, family) in [
+            ("proxy/DeepSeek-fixture", "deepseek"),
+            ("fixture-mimo", "mimo"),
+            ("fixture-glm", "glm"),
+        ] {
+            let rendered = render(id);
+            let (head, dynamic) = rendered.split_once(SYSTEM_PROMPT_DYNAMIC_BOUNDARY).unwrap();
+            assert!(dynamic == tail);
+            let block = calibration_block(id).unwrap();
+            assert!(block.starts_with(&format!("<calibration family=\"{family}\">")));
+            assert!(head.matches(&block).count() == 1);
+            assert!(head.replace(&format!("\n\n{block}"), "") == prefix);
+            let extra = head.chars().count() - prefix.chars().count();
+            eprintln!("family={family} extra_chars={extra}");
+        }
+    }
+
+    #[test]
     fn grounded_families_resolve_and_unknown_families_stay_none() {
         assert!(matches!(
             detect_model_family("deepseek-chat"),

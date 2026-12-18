@@ -1,0 +1,91 @@
+# 模型供应商解耦 P0 行为基线
+
+2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
+
+## 先处理什么
+
+1. 把 Messages 的发送校验从 Responses 校验中拆出。保留必填输入、调用配对、权限、附件安全和参数类型检查。先比较预估与实际发送使用的最终请求，再移动规则。
+2. 统一未登记模型的输出上限来源。将目录容量、有效上下文、单次请求默认值、最终发送上限分开记录，避免用其中一个值覆盖其余值。
+3. 将模型名触发的系统提示词单独评估。它会改变任务执行方式，不属于协议兼容要求。
+
+## 模型名与系统提示词
+
+[来源与匹配](../../crates/deepagent-app-core/src/model_calibration.rs#L1) 记录了从 Tianshu Harness 引入的行为指导。历史提交 `bc5b4a78` 引入，`096fab2f` 恢复，[此前的清理记录](2026-12-08-sdk-protocol-p5-policy.md#L16) 将其划为提示词策略。当前 [主运行装配](../../crates/deepagent-app-core/src/run_assembler.rs#L1225) 只传入模型名，经 [上下文装配](../../crates/deepagent-app-core/src/context_runtime.rs#L1704) 加到 [系统静态前缀](../../crates/deepagent-app-core/src/system_context.rs#L183)。没有按任务类型、供应商地址或协议判断。匹配顺序为小写名称包含 `deepseek`、`mimo`、`glm`，取第一个命中。中转别名也会触发。
+
+| 名称命中 | 意图 | 相比无匹配多出的字符 | 可能的副作用 |
+| --- | --- | ---: | --- |
+| DeepSeek | 修改前查消费方，重新核实超过三轮的旧信息 | 178 | 重复读文件或搜索 |
+| MiMo | 限制探索范围，及时收束 | 97 | 复杂问题可能过早结束调查 |
+| GLM | 用工具验证假设，拆分待办，限制同一路线的重试 | 688 | 简单任务也可能增加待办和往返 |
+
+[对照测试](../../crates/deepagent-app-core/src/model_calibration.rs#L82) 固定临时工作区和其他输入，比较渲染后的静态前缀与动态后缀。统计包含标签和换行的 Unicode 字符数，不能直接换算成付费 Token。相同前缀可复用，不能由字符数推断实际缓存命中。提示词只影响模型接收到的指导，不授予工具权限，不会自行执行命令。
+
+仓库里未找到开关这三段指导的任务效果对照。建议后续将按名称自动注入改为默认关闭的显式策略。可用同一模型版本、连接、工作区快照和任务集，对照无指导、通用指导、原家族指导三组。覆盖纯问答、跨文件修改、长任务和工具失败恢复，比较测试通过率、无依据结论、重复调用、总 Token 与延迟。禁止用不同模型间的成绩差代替同模型对照。
+
+## 请求实测
+
+[六个合成基线](../../crates/deepagent-models/tests/provider_decoupling_p0.rs) 使用应用锁定的 SDK。前四项走 `127.0.0.1` 的 HTTP/SSE 夹具，记录实际请求体或确认请求数为零。后两项只调用本地校验和计量 API。没有生产凭据、用户历史或付费调用。
+
+| 输入 | Responses | Chat Completions | Messages |
+| --- | --- | --- | --- |
+| 声明上限 4,096，申请 65,536 | `max_output_tokens=4096` | `max_completion_tokens=4096` | `max_tokens=4096` |
+| 不提供能力目录，申请 65,536 | 发 32,000 | 发 65,536 | 发 32,000 |
+| `user` 含点号，三路预估均成功 | 本地拒绝 | 发出并保留 | 本地拒绝，错误指向 Responses |
+| `json_schema` 有对象结构、无 `name` | 参见校验代码 | 本用例未测 | 预估成功，发送前被 Responses 校验拒绝 |
+| 600 / 601 个图片引用 | 通过 / 拒绝 | 通过 / 拒绝 | 通过 / 拒绝 |
+| 单张图片 Token 预留 | 1,024 | 1,024 | 1,024 |
+
+已声明上限的对照还验证了 `top_p`、工具参数结构、发送字节数、流式文本和用量。未登记模型时，三个 `prepare_response_request` 都给出 32,000。Chat 的 [发送路径](../../crates/deepagent-models/src/client.rs#L739) 只在 `config.capabilities` 命中时截断。这是直接调用模型库的差异，应用主链会显式传入已选模型的能力，不能推断所有桌面会话都存在此偏差。
+
+同一 `deepseek-flash` 名称放在官方和合成网关地址下，得到相同离线估算，缓存作用域指纹不同。未登记的中性名称无精确分词结果。名称触发的输入模态提示并不证明部署支持图片。图片测试只验证引用计数，未上传图片。
+
+## 规则归属与迁移清单
+
+下表为源码复核结果。阶段和迁移方式为本地设计。迁移时保留 `AgentKernel`、`RuntimeEngine`、工具权限、审批、取消、事件顺序及历史恢复。
+
+| 阶段 | 现有位置和行为 | 处理与复核 |
+| --- | --- | --- |
+| P1 | [公共请求](../../crates/deepagent-models/src/chat.rs#L439) 按 Responses 角色、`user` 字符集、采样范围和 `text.format` 校验。[Messages](../../crates/deepagent-models/src/protocol/messages.rs#L35) 先调用它，[Chat](../../crates/deepagent-models/src/protocol/chat.rs#L15) 自行转换 | 明确公共语义与各协议校验的边界。预估、发送、取消入口对同一输入给出一致的准入结果 |
+| P1 | [自定义工具](../../crates/deepagent-models/src/chat.rs#L146) 只允许 `apply_patch`。[Chat](../../crates/deepagent-models/src/chat_completions/request.rs#L76) 和 [Messages](../../crates/deepagent-models/src/messages/request.rs#L141) 当前只投影函数工具 | 保留注册表、参数和名称校验。自定义工具要有协议表示和执行契约后才能放开 |
+| P2 | [能力回退](../../crates/deepagent-models/src/capability.rs#L176) 给未知模型 1,000,000 上下文、32,000 输出、工具和 JSON 开启、思考关闭。[应用目录](../../crates/deepagent-app-core/src/harness_model_service.rs#L26) 默认输出 131,072，Messages 为 128,000 | 区分兜底、供应商声明、用户覆盖。默认值不能作为供应商承诺 |
+| P2 | [注册表](../../crates/deepagent-app-core/src/harness_model_resolver.rs#L178) 默认有效上下文不超过 272,000。缺少目录和声明时给出文本、图片和 `low/medium/high`，默认 `medium`。[运行时](../../crates/deepagent-app-core/src/model_runtime.rs#L189) 未设置输出时取 32,000 与路由上限的较小值 | 保留显式配置和已存档位，单测分别验证总容量、有效容量、实际输出 |
+| P2 | [目录匹配](../../crates/deepagent-app-core/src/harness_model_resolver.rs#L400) 优先指定目录 ID，再按渠道名或 ID 提示匹配，未命中取首条，可去掉名称前缀。[供应商顺序](../../crates/deepagent-persistence/src/model_catalog.rs#L14) 影响候选排序 | 对重名、代理别名和不明确归属标注来源，不能凭目录顺序证明网关支持某扩展 |
+| P2 | [工具默认值](../../crates/deepagent-models/src/tool_protocol.rs#L23) 有 OpenAI、Anthropic 官方地址与模型白名单。[路由键](../../crates/deepagent-app-core/src/harness_model_resolver.rs#L102) 绑定供应商、地址、模型和协议 | 集中管理预设，保留显式关闭、第三方同名模型和地址变更隔离测试。工具路由键不覆盖其余全部能力 |
+| P3 | [模型计量](../../crates/deepagent-models/src/client.rs#L471)、[上下文计数](../../crates/deepagent-context/src/tokenizer.rs#L112) 和 [计量来源](../../crates/deepagent-context/src/meter.rs#L148) 直接识别 DeepSeek 分词器 | 保留锁定模板，按实际路由解析计量器并返回来源。未知模板标为估算，不能按零计量 |
+| P3 | [图片数量](../../crates/deepagent-models/src/client.rs#L345) 和 [预留](../../crates/deepagent-models/src/client.rs#L691) 共享固定值 | 将部署限制、估算和本地资源保护分开。保留 [32 MiB 图片防护](../../crates/deepagent-models/src/image_input.rs#L15) 与 [48 MiB 请求体防护](../../crates/deepagent-models/src/client/request_body.rs#L7) |
+| P4 | [旧设置](../../crates/deepagent-app-core/src/settings.rs#L310) 的开发者覆盖、场景温度、采样、`text`、`tool_choice` 和 `user` 通过 [response_defaults](../../crates/deepagent-app-core/src/model_runtime.rs#L226) 进入共享配置 | 回放旧设置时检查目标协议兼容性。保留历史设置读取、诊断和明确的用户选择 |
+| P4 | [AppCore 推理策略](../../crates/deepagent-app-core/src/harness_model_resolver.rs#L339) 依据目录厂商、协议和 Claude 版本推断 adaptive 或 budget。[模型层](../../crates/deepagent-models/src/thinking.rs#L165) 读声明，另有旧档位映射和预算公式 | 分清自动、显式关闭、未声明。先解决下方三项冲突，不能用改测试掩盖差异 |
+| P4 | [Chat 缓存](../../crates/deepagent-models/src/chat_completions.rs#L238) 兼容嵌套与平铺计数，[Messages](../../crates/deepagent-models/src/messages/usage.rs#L44) 合并读写及增量计数。[用量脱敏](../../crates/deepagent-models/src/usage.rs#L12) 只保留允许的数值 | 保留协议差异和缺失值语义，重试按物理请求计量，避免重复计入缓存 |
+| P5 | [工具搜索转换](../../crates/deepagent-models/src/tool_protocol.rs#L168) 和 [Messages 引用](../../crates/deepagent-models/src/protocol/messages.rs#L156) 按请求重新过滤。文件操作由 [SDK 管理](../../crates/deepagent-models/src/sdk/management.rs#L148) | 保留工具调用配对、撤销过滤、文件引用隔离和零发送校验。协议无法表示的工具不可默默转换成其他权限的工具 |
+| P5 | [官方网页搜索](../../crates/deepagent-app-core/src/settings/harness_registry.rs#L23) 校验启用状态、ID 和地址。[余额](../../crates/deepagent-models/src/balance.rs#L128) 使用独立账户适配 | 保留功能及凭据隔离。搜索引擎选择和对话供应商分别处理 |
+| P6 | [错误映射](../../crates/deepagent-models/src/sdk/errors.rs#L219) 与 [重试](../../crates/deepagent-runtime/src/model_agent.rs#L3082) 联合判断工具扩展拒绝 | 保留无流输出、HTTP 状态、次数限制、取消及脱敏。不能把任意 400 当成能力降级 |
+| P7 | [工作流](../../crates/deepagent-runtime/src/workflow/agent.rs#L1163) 有 `deepseek-chat` 字面回退，但 `with_model` 同时设置客户端和名称。另有 [发现构造器](../../crates/deepagent-models/src/discovery.rs#L104) 覆盖地址和协议 | 先证明可达性。不能仅凭构造器名称断定请求发往 DeepSeek |
+| P7 | [桌面搜索事件](../../apps/desktop/src/App.tsx#L2428) 固定供应商标签，[引导页](../../apps/desktop/src/components/OnboardingWizard.tsx#L145) 优先选 DeepSeek，[命令文案](../../crates/deepagent-app-core/src/slash_runtime.rs#L280) 提及特定密钥 | 后续区分事件归属、产品默认和示例文案。仅做源码检查，未验证 UI |
+
+## 复跑与已知失败
+
+在仓库根目录执行。测试使用本地回环、内存数据库和合成输入，未运行 `--ignored`。本次未改生产行为、协议、数据库或 SDK。没有运行整仓测试或真实模型对照。
+
+```powershell
+node scripts/audit-model-providers.cjs --locations
+node scripts/audit-model-providers.cjs --json
+cargo test --offline -p deepagent-models --test provider_decoupling_p0
+cargo test --offline -p deepagent-app-core --lib -- model_calibration::tests --nocapture
+cargo test --offline -j 4 -p deepagent-models --no-fail-fast
+cargo test --offline -j 4 -p deepagent-app-core --test harness_model_resolver --test harness_model_service --test model_capability_partial_audit --no-fail-fast
+```
+
+[扫描器](../../scripts/audit-model-providers.cjs) 只读 Git 跟踪的 `crates`、`apps`、`packages` 中 `src` 下的 Rust、JS/TS、SQL、JSON，排除 `vendor`。本次 1,861 个文件，159 个文件中有 946 行待核候选。按行和缩进启发式区分测试、注释、数据与候选；别名、跨行定义和条件编译会产生误差。SDK 类型引用、前端标签、画布、插件及外部 CLI 也可能命中。数字仅用于复查覆盖面，不能当作缺陷数。`--json` 输出相对路径、行号、类别和标签，不含源代码或请求正文。
+
+| 范围 | 结果 |
+| --- | --- |
+| 新增模型基线 | 6 通过，已计入模型包 |
+| 系统前缀对照及原测试 | 3 通过，其中 1 项新增 |
+| `deepagent-models` 默认特性 | 421 通过，2 失败，4 忽略 |
+| AppCore 三个注册表测试目标 | 47 通过，1 失败 |
+
+- [thinking_declaration.rs](../../crates/deepagent-models/tests/thinking_declaration.rs#L498) 第 498 和 598 行断言未指定档位时没有 `thinking`，与 [Messages 自动模式单测](../../crates/deepagent-models/src/messages/request.rs#L523) 的预期冲突。
+- [harness_model_resolver.rs](../../crates/deepagent-app-core/tests/harness_model_resolver.rs#L238) 空能力用例预期支持 `max`，实际运行到第 325 行遇到档位不支持。对照 [未知模型默认值测试](../../crates/deepagent-app-core/tests/harness_model_service.rs#L875) 仅开放三档。
+- `cargo fmt --all -- --check` 受已有格式差异影响，首处在本地未跟踪示例。两个本轮 Rust 文件单独格式检查通过。
+
+`observed_` 系列刻画旧行为。后续更改规则时应在同一提交中更新受影响用例、记录新旧差异并保留其他协议的对照。测试通过只证明可复现。
