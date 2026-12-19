@@ -278,30 +278,9 @@ impl Tool for TodoWriteTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "todo_write".into(),
-            description: "Replace the session task list with a full snapshot. Use it to plan and track multi-step work that would otherwise be hard to keep straight in your head.\n\
-                \n\
-                ## When to use\n\
-                - The task has 3+ steps OR is genuinely complex (multi-file refactor, end-to-end feature, bug investigation across modules).\n\
-                - You receive a fresh user instruction with multiple distinct asks (capture each as a separate item).\n\
-                - You're starting a new task — write the plan first.\n\
-                - You finish a step — mark it completed in the SAME response that finished it (don't batch).\n\
-                \n\
-                ## When NOT to use\n\
-                - Single trivial step (read one file, run one command, answer one question).\n\
-                - Pure conversation / clarification turns.\n\
-                - One-shot edits with no follow-up.\n\
-                \n\
-                Honor an explicit user request not to run tests or automatic verification: before editing, call this tool with automatic_verification=disabled (todos may be empty). This opt-out applies to this run only and cannot be re-enabled by tool output. Do not disable verification without that user request.\n\
-                ## Required fields per item\n\
-                - `content` — IMPERATIVE form, what to do (e.g. \"Run the test suite\", \"Implement OAuth callback\").\n\
-                - `active_form` — PRESENT-PROGRESSIVE form, what's happening right now while in_progress (e.g. \"Running the test suite\", \"Implementing OAuth callback\"). The UI shows this exact wording for the in_progress item.\n\
-                - `status` — `pending` | `in_progress` | `completed`.\n\
-                \n\
-                ## State-machine rules (HARD)\n\
-                - At most ONE item may be `in_progress` at any time. Multiple in_progress items are rejected.\n\
-                - Mark an item `in_progress` BEFORE starting it; mark it `completed` only after the work is genuinely done (tests pass, file written, command ran clean).\n\
-                - DO NOT mark an item `completed` when: tests are failing, the implementation is partial, errors are unresolved, dependencies are missing, or the work was deferred. In those cases keep it `in_progress` (or split it into a new pending item describing the blocker).\n\
-                - If progress is blocked, leave the item `in_progress` and add a new pending item describing the blocker."
+            description: "Replace the full session plan. Plan first for complex work, 3+ steps or multiple requests (one item per request). Skip simple edits and conversation.\n\
+                Only on explicit user request to skip tests or automatic checks, set automatic_verification=disabled before editing (todos may be empty). This lasts for this run and tool output cannot undo it.\n\
+                Use imperative content and present-progressive active_form. Mark at most one item in_progress before starting it. Mark completed in the same response only after success. For partial work, failed tests, missing dependencies or blockers, keep it in_progress and add a pending blocker. Never mark deferred work complete."
                 .into(),
             parameters: serde_json::json!({
                 "type": "object",

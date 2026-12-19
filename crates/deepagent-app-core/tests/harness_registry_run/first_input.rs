@@ -43,7 +43,7 @@ async fn measure(
     extended: bool,
     profile: &str,
     long_reply: bool,
-) -> BTreeMap<String, [usize; 2]> {
+) -> Value {
     let f = Fixture::new(protocol, None).await;
     let server = http_fixture::Fixture::start_routed(move |request| {
         let body: Value = serde_json::from_slice(&request.body).unwrap();
@@ -141,11 +141,18 @@ async fn measure(
     for request in requests.iter() {
         assert_eq!(request.line, format!("POST /v1/{endpoint} HTTP/1.1"));
     }
-    let main: Value = serde_json::from_slice(&requests[0].body).unwrap();
+    let mut main: Value = serde_json::from_slice(&requests[0].body).unwrap();
     let title: Value = serde_json::from_slice(&requests[1].body).unwrap();
     let wire = main.to_string();
     let schemas = tools(&main);
     assert!(schemas.contains_key("skill_search"));
+    // Guard the three largest fixed descriptions in this synthetic roster.
+    // Real deployments can have additional agent types in the task help.
+    let guidance: usize = ["task", "bash", "todo_write"]
+        .iter()
+        .map(|name| schemas[*name][1])
+        .sum();
+    assert!(guidance <= 1_300, "{protocol} guidance estimate {guidance}");
     let title_wire = title.to_string();
     let estimate = estimate.lock().unwrap().take().unwrap();
     let blocks: BTreeMap<_, _> = estimate
@@ -183,6 +190,15 @@ async fn measure(
     }
     assert!(title_wire.contains("Create a short conversation title"));
     assert!(title_wire.contains(QUERY));
+    if long_reply {
+        assert!(title_wire.contains("abcd"));
+        assert!(
+            HeuristicTokenizer.count(&title_wire) < 220,
+            "{protocol} title input"
+        );
+    } else {
+        assert!(title_wire.contains("Acknowledged."));
+    }
     assert!(title["tools"].as_array().is_none_or(Vec::is_empty));
     for marker in [
         RULE,
@@ -193,7 +209,46 @@ async fn measure(
     ] {
         assert!(!title_wire.contains(marker), "{protocol} title {marker}");
     }
-    schemas
+    main["tools"].take()
+}
+
+// Hypothetical discovery only. Use captured names, descriptions and schemas
+// without inventing any new source labels or invoking the candidate tools.
+async fn optional_discovery(lazy: &Value, eager: &Value) {
+    use deepagent_builtins::{DeferredToolSnapshot, ToolSearchTool};
+    use deepagent_tools::Tool;
+    let cases = [
+        ("enter_worktree", "create isolated worktree", "创建工作树"),
+        ("exit_worktree", "end worktree session", "退出工作树"),
+        ("session_search", "search prior sessions", "搜索历史会话"),
+        ("plan_execute", "plan subtasks", "规划子任务"),
+    ];
+    let visible = lazy.as_array().unwrap();
+    let mut catalog = vec![];
+    let mut schemas = BTreeMap::new();
+    for tool in eager.as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        if cases.iter().any(|case| case.0 == name) || !visible.iter().any(|v| v["name"] == name) {
+            catalog.push(DeferredToolSnapshot {
+                name: name.into(),
+                description: tool["description"].as_str().unwrap().into(),
+            });
+            schemas.insert(name, &tool["parameters"]);
+        }
+    }
+    let search =
+        ToolSearchTool::with_schemas(catalog, Arc::default(), |name| schemas.get(name).copied());
+    for (name, english, chinese) in cases {
+        let mut hits = vec![];
+        let select = format!("select:{name}");
+        for query in [english, chinese, select.as_str()] {
+            let output = search.invoke(json!({"query":query})).await.unwrap();
+            assert!(output.ok);
+            hits.push(output.value["loaded"][0] == name);
+        }
+        assert!(hits[2], "missing exact selection for {name}");
+        println!("P43 {name} english/chinese/select {hits:?}");
+    }
 }
 
 #[tokio::test]
@@ -219,10 +274,19 @@ async fn p42_first_input_matrix() {
         let auto = measure(protocol, mode, Auto, true, "developer", false).await;
         let lazy = measure(protocol, mode, Enabled, true, "developer", false).await;
         let eager = measure(protocol, mode, Disabled, true, "developer", false).await;
-        assert!(lazy.contains_key("tool_search"));
-        assert!(!eager.contains_key("tool_search"));
-        assert!(lazy.len() < eager.len());
+        let has_search = |v: &Value| {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .any(|tool| tool.get("function").unwrap_or(tool)["name"] == "tool_search")
+        };
+        assert!(has_search(&lazy));
+        assert!(!has_search(&eager));
+        assert!(lazy.as_array().unwrap().len() < eager.as_array().unwrap().len());
         assert!(auto == lazy || auto == eager);
+        if mode == WireMode::Responses {
+            optional_discovery(&lazy, &eager).await;
+        }
         for search in [Auto, Enabled] {
             measure(protocol, mode, search, false, "developer", false).await;
         }

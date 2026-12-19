@@ -1447,48 +1447,12 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
             description: if self.executor.is_interactive_session() {
                 "Send a command once to the bound persistent remote terminal and read a bounded snapshot of its output. The existing cwd, environment, aliases and functions persist. No initialization scripts or end markers are sent. session_id is visible; use read_process to continue reading and write_stdin for explicit interactive input. An unknown exit_code is not failure or proof of completion: examine actual output, do not resubmit a running command. Wait/read before sending a new command if the foreground program is still running. Existing permission and approval rules apply.".into()
             } else {
-                "Run an allow-listed shell command in the workspace. Args: { command }.\n\
-                \n\
-                ## Tool priority — prefer dedicated tools when one fits\n\
-                - read a file → use `read_file` (NOT `cat` / `head` / `tail`)\n\
-                - edit a file → use `edit_file` / `multi_edit` (NOT `sed` / `awk`)\n\
-                - create a file → use `write_file` (NOT echo redirection / heredoc)\n\
-                - find files → use `glob` (NOT `find` / `ls`)\n\
-                - search file contents → use `grep` (NOT `grep` / `rg` on the shell)\n\
-                - explore project structure → use `code_map_*` tools (NOT recursive shell walks)\n\
-                Reserve `bash` for build / test / install / git / system inspection that no dedicated tool covers.\n\
-                \n\
-                ## Multi-command guidance\n\
-                - Independent commands → emit them as PARALLEL tool_calls in one assistant message; each becomes its own `bash` invocation. Do NOT pack independent commands into one shell line.\n\
-                - Genuinely sequential dependent commands → join with `&&` so a failure short-circuits (e.g. `cd repo && git pull && cargo build`). Do NOT use newline-separated multi-line commands; they're harder to parse and less portable.\n\
-                - Avoid sleep / poll loops (`while true; sleep`) — write a single targeted check and let the agent loop drive retries.\n\
-                \n\
-                ## Git safety protocol\n\
-                - Never modify `git config` settings.\n\
-                - Never `--no-verify` or `--no-gpg-sign` to skip hooks; fix the actual issue instead.\n\
-                - Never force-push to `main` / `master` (force-push to a feature branch is OK after explicit approval).\n\
-                - Prefer NEW commits over `git commit --amend` (amend rewrites history; new commits are reversible).\n\
-                - Stage with `git add <specific files>` rather than `git add -A` so you commit only the intended changes.\n\
-                \n\
-                ## Windows shell selection\n\
-                - On Windows, prefer `shell: \"powershell\"` for file operations and PowerShell cmdlets.\n\
-                - Delete files/directories with `Remove-Item -LiteralPath \"<absolute path>\" -Force` and add `-Recurse` for directories.\n\
-                - Do NOT try several shell dialects (`rm`, `del`, `ls -la`, Python `os.remove`) before using the native command. Use the OS shown in the environment block.\n\
-                - Use `shell: \"cmd\"` only for true Command Prompt syntax such as `dir`, `copy`, or batch scripts.\n\
-                \n\
-                ## Path quoting & navigation\n\
-                - Quote paths containing spaces or non-ASCII characters: `\"C:\\\\Program Files\\\\...\"`, `\"a path/with spaces\"`.\n\
-                - Prefer absolute paths over `cd <dir> && ...` when the dedicated tools won't do; the working directory is reset every invocation.\n\
-                - Before creating a new directory with `mkdir`, run `ls <parent>` first so you don't overwrite an existing non-directory or write outside the workspace.\n\
-                \n\
-                ## Silent success\n\
-                - A command that exits 0 with empty stdout/stderr is success. The runtime substitutes a stub payload so the model doesn't mistake an empty body for a stop signal — do NOT retry just because the output was empty.\n\
-                \n\
-                ## Long-running processes (dev servers, watchers)\n\
-                - The call returns as soon as the shell exits. Anything you left running KEEPS running, but its later output is not captured by the tool — redirect it to a file you can read afterwards.\n\
-                - PowerShell: `$p = Start-Process cargo -ArgumentList 'run','-p','api' -NoNewWindow -PassThru -RedirectStandardOutput server.log -RedirectStandardError server.err; $p.Id | Out-File server.pid`\n\
-                - POSIX: `nohup <command> >server.log 2>&1 & echo $! > server.pid`\n\
-                - Then read `server.log` with `read_file`, probe the port it listens on, and stop it when you are done (`Stop-Process -Id (Get-Content server.pid)`, or `kill $(cat server.pid)`). Never leave a server running unannounced in your final answer.".into()
+                "Run an allow-listed workspace command for builds, tests, installs, Git or inspection. Prefer read_file, edit_file, multi_edit, write_file, glob, grep and code_map_* over shell equivalents.\n\
+                Issue independent commands as PARALLEL tool_calls in one message. Chain dependent commands with && where supported to stop on failure. Avoid multiline commands, sleeps and polling loops.\n\
+                Never modify `git config`, skip hooks or signing (--no-verify, --no-gpg-sign), or force-push main/master. Other force-pushes require explicit approval. Stage specific files and prefer new commits over amend.\n\
+                Follow the host OS. On Windows prefer shell=powershell, reserve cmd for Command Prompt syntax and never retry deletion across shells. For authorized deletion verify the absolute target and use Remove-Item -LiteralPath (-Recurse for directories).\n\
+                Quote paths with spaces or non-ASCII characters. Prefer absolute paths because cwd resets. Before creating a new directory inspect its parent and workspace boundary.\n\
+                Silent success (exit 0, empty output) needs no retry. For persistent servers redirect logs, record the PID, check logs and port, then stop the process or report it left running.".into()
             },
             parameters: serde_json::json!({
                 "type": "object",

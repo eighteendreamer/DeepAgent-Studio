@@ -642,8 +642,8 @@ fn events_for_model_view(events: &[Event]) -> (Vec<Event>, Option<String>) {
 /// session's event log, ignoring any compaction boundary.
 ///
 /// For the history the model actually gets, use [`model_history_from_events`].
-/// This one is for consumers that must see everything: transcript export and
-/// session titling.
+/// Transcript export needs the whole history. Titles use the same text
+/// projection lazily, stopping once they have enough turns.
 ///
 /// Only [`EventPayload::MessageAppended`] user/assistant turns are taken, and
 /// any `tool_calls` are stripped: tool *requests* live as separate
@@ -652,18 +652,21 @@ fn events_for_model_view(events: &[Event]) -> (Vec<Event>, Option<String>) {
 /// `tool` results and the API would reject the request. Plain text turns are
 /// enough context for a follow-up question.
 pub(crate) fn full_history_from_events(events: &[Event]) -> Vec<Message> {
-    let mut out = Vec::new();
-    for ev in events {
-        if let EventPayload::MessageAppended { message } = &ev.payload {
-            match message.role {
-                Role::User | Role::Assistant if !message.content.trim().is_empty() => {
-                    out.push(Message::text(message.role, message.content.clone()));
-                }
-                _ => {}
-            }
+    history_text_turns(events)
+        .map(|(role, text)| Message::text(role, text))
+        .collect()
+}
+
+pub(crate) fn history_text_turns(events: &[Event]) -> impl Iterator<Item = (Role, &str)> {
+    events.iter().filter_map(|ev| match &ev.payload {
+        EventPayload::MessageAppended { message }
+            if matches!(message.role, Role::User | Role::Assistant)
+                && !message.content.trim().is_empty() =>
+        {
+            Some((message.role, message.content.as_str()))
         }
-    }
-    out
+        _ => None,
+    })
 }
 
 /// Per-tool-result character cap when replaying tool trajectories into a

@@ -283,32 +283,11 @@ impl<R: SubagentRunner> Tool for TaskTool<R> {
         ToolDescriptor {
             name: TASK_TOOL_NAME.into(),
             description: format!(
-                "Delegate a self-contained task to a sub-agent that runs autonomously and returns a single result. Brief the sub-agent like a colleague who just walked into the room: include all context they need (files, prior decisions, expected output shape) — they have NONE of your conversation history.\n\
-                \n\
-                ## When to use\n\
-                - Broad exploration where intermediate output would flood your context (audit a whole subsystem, survey many files, gather background on an unfamiliar area).\n\
-                - Multiple independent investigation threads that can run concurrently — issue several `task` calls in a SINGLE assistant message and they execute in parallel.\n\
-                - Long-output tasks where only the final summary matters (test runs, large diffs, exhaustive searches).\n\
-                \n\
-                ## When NOT to use\n\
-                - You already know the specific file path → call `read_file` directly.\n\
-                - A single `grep` / `glob` / `code_map_search` would answer the question.\n\
-                - You're modifying a known small set of files → drive the edits yourself.\n\
-                - The next step is one tool call away — sub-agent overhead is wasted there.\n\
-                \n\
-                ## Hard rule: never delegate understanding\n\
-                Do NOT phrase prompts like \"based on your findings, fix the bug\" / \"based on your research, implement the feature\". Synthesizing across multiple sources is YOUR job; the sub-agent should return raw observations, summaries, or single-step results that you can then reason over. Delegating the comprehension step robs you of the context needed to make good decisions on the next turn.\n\
-                \n\
-                ## Concurrency example\n\
-                User: \"check the auth, billing, and notifications modules in parallel.\"\n\
-                Correct: emit THREE `task` tool_calls in one assistant message — one per module — each with its own focused prompt and expected return shape. The runtime drives them concurrently; you receive three separate summaries on the next turn.\n\
-                \n\
-                ## Sub-agent statelessness\n\
-                The sub-agent has no memory of your conversation, no access to your todo list, and no view of files you've read. The `prompt` field MUST be self-contained: name the file paths, restate the goal, and specify EXACTLY what the sub-agent should return (a JSON shape, a list of file paths, a written summary in 5 bullets, etc.). Vague prompts produce vague answers.\n\
-                \n\
-                Use `background=true` for independent long-running work. Poll it with `operation=status` and `subagent_id`; cancel only that child with `operation=cancel`.\n\
-                \n\
-                For an enabled CLI discovered by subagent_discover, pass cli_id instead of subagent_type. Agent CLIs use their own configured account and default model. For protocol=command utilities (modeling, email, documents, media), prompt must be a JSON string containing args (string array) and optional stdin; omit model. Inspect --help first. Every utility command uses the existing approval route; sending email requires user authorization. Never substitute an internal role when CLI preflight fails.\n\n{types_note}"
+                "Delegate broad exploration or long-output work to a STATELESS colleague. Give a self-contained prompt with goal, paths, decisions and expected result. The child sees no chat, files already read or todo list.\n\
+                When NOT to use this tool — use read_file, grep, glob or code_map_search for a single lookup. Handle small known edits directly.\n\
+                Ask for evidence or a bounded result and synthesize it yourself. Hard rule — never delegate understanding with vague instructions like 'based on your findings, fix it'.\n\
+                Run independent tasks in parallel. For three independent audits, issue THREE `task` tool_calls in one message. For long work use background=true, then operation=status or operation=cancel with that child's subagent_id.\n\
+                Use cli_id from subagent_discover instead of subagent_type for enabled CLIs with their own account and model. For protocol=command inspect --help first, pass JSON with string-array args and optional stdin in prompt, and omit model. Utility commands require approval routing. Email requires user authorization. Never substitute a native role after CLI preflight failure.\n\n{types_note}"
             ),
             parameters: serde_json::json!({
                 "type": "object",

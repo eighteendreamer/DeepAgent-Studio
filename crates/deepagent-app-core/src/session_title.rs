@@ -18,7 +18,7 @@ use deepagent_persistence::Database;
 
 use crate::call_usage::{RunCallUsageOwner, SideModelCall};
 use crate::cost_service::CostService;
-use crate::input_runtime::full_history_from_events;
+use crate::input_runtime::history_text_turns;
 use crate::settings::SettingsService;
 
 const SESSION_TITLE_SYSTEM_PROMPT: &str = concat!(
@@ -32,6 +32,51 @@ const SESSION_TITLE_SYSTEM_PROMPT: &str = concat!(
 
 // Local policy for optional post-run work, not a provider capability.
 const TITLE_TIMEOUT: Duration = Duration::from_secs(20);
+
+// Local Unicode character limits on the transcript only. Keep a separate
+// allowance for each user goal so an earlier answer cannot crowd it out.
+const TITLE_USER_TURNS: usize = 3;
+const TITLE_USER_CHARS: usize = 240;
+const TITLE_ASSISTANT_CHARS: usize = 128;
+
+fn title_transcript<'a>(turns: impl Iterator<Item = (Role, &'a str)>) -> String {
+    const ASSISTANT: &str = "\nAssistant: ";
+    let mut transcript = String::new();
+    let mut users = 0;
+    let mut remaining = TITLE_ASSISTANT_CHARS;
+    for (role, text) in turns {
+        let limit = match role {
+            Role::User => {
+                if users > 0 {
+                    transcript.push('\n');
+                }
+                transcript.push_str("User: ");
+                users += 1;
+                TITLE_USER_CHARS
+            }
+            Role::Assistant if users > 0 && remaining > ASSISTANT.len() => {
+                transcript.push_str(ASSISTANT);
+                remaining -= ASSISTANT.len();
+                remaining
+            }
+            _ => continue,
+        };
+        let mut chars = text.trim().chars();
+        let start = transcript.len();
+        transcript.extend(chars.by_ref().take(limit));
+        if chars.next().is_some() {
+            transcript.pop();
+            transcript.push('…');
+        }
+        if role == Role::Assistant {
+            remaining -= transcript[start..].chars().count();
+        }
+        if users == TITLE_USER_TURNS {
+            break;
+        }
+    }
+    transcript
+}
 
 /// Generate and persist an AI title for a session when it is still
 /// untitled. Intended for post-run refinement: if the user renames the
@@ -68,33 +113,8 @@ pub async fn generate_session_title(
         return Ok(None);
     }
 
-    let events = store.load_session(id)?;
-    let history = full_history_from_events(&events);
-    let mut lines = Vec::new();
-    let mut user_messages = 0usize;
-    for message in &history {
-        let text = message.content.trim();
-        if text.is_empty() {
-            continue;
-        }
-        match message.role {
-            Role::User => {
-                user_messages += 1;
-                lines.push(format!("User: {text}"));
-                if user_messages >= 3 {
-                    break;
-                }
-            }
-            Role::Assistant => {
-                if user_messages == 0 {
-                    continue;
-                }
-                lines.push(format!("Assistant: {text}"));
-            }
-            _ => {}
-        }
-    }
-    if lines.is_empty() {
+    let transcript = title_transcript(history_text_turns(&store.load_session(id)?));
+    if transcript.is_empty() {
         return Ok(None);
     }
 
@@ -150,10 +170,7 @@ pub async fn generate_session_title(
     let mut request = deepagent_models::chat::ResponseRequest::with_instructions_and_user_input(
         model.clone(),
         SESSION_TITLE_SYSTEM_PROMPT,
-        format!(
-            "Create a short conversation title from this transcript:\n\n{}",
-            lines.join("\n")
-        ),
+        format!("Create a short conversation title from this transcript:\n\n{transcript}"),
     )
     .streaming()
     .with_max_output_tokens(48);
@@ -232,5 +249,58 @@ fn normalize_generated_session_title(raw: &str) -> Option<String> {
         None
     } else {
         Some(normalized)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Role::{Assistant, User};
+
+    #[test]
+    fn p43_title_preserves_short_history_and_stops_at_third_user() {
+        let text = title_transcript(
+            [
+                (Assistant, "before"),
+                (User, " 你好 "),
+                (Assistant, "Hi"),
+                (User, "修复构建"),
+                (Assistant, "OK"),
+                (User, "再测试"),
+                (Assistant, "after"),
+                (User, "fourth"),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            text,
+            "User: 你好\nAssistant: Hi\nUser: 修复构建\nAssistant: OK\nUser: 再测试"
+        );
+        assert!(title_transcript([(Assistant, "orphan")].into_iter()).is_empty());
+    }
+
+    #[test]
+    fn p43_title_bounds_unicode_and_reserves_later_goals() {
+        let long = "文🦀".repeat(2000);
+        let text = title_transcript(
+            [
+                (User, long.as_str()),
+                (Assistant, "one"),
+                (Assistant, long.as_str()),
+                (Assistant, "overflow"),
+                (User, "second"),
+                (User, "third"),
+            ]
+            .into_iter(),
+        );
+        assert_eq!(
+            text.lines().next().unwrap().chars().count(),
+            "User: ".len() + TITLE_USER_CHARS
+        );
+        assert!(text.ends_with("…\nUser: second\nUser: third"));
+        assert_eq!(
+            text.chars().count(),
+            "User: \nUser: second\nUser: third".len() + TITLE_USER_CHARS + TITLE_ASSISTANT_CHARS
+        );
     }
 }
