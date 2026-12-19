@@ -2996,7 +2996,12 @@ impl ModelAgent {
             .unwrap_or_default();
         // Tool execution has already updated the host's discovery set. Read
         // its committed schema generation before producing native catalogs.
-        if let Some(source) = &self.tool_schema_source {
+        let tools_enabled = self.client.capability(&self.model).supports_tools;
+        if !tools_enabled {
+            // Do not start speculative execution from unsolicited stream events.
+            tools = None;
+            self.tools.clear();
+        } else if let Some(source) = &self.tool_schema_source {
             self.tools = source()?;
         }
         // The registry is ordered, but child agents and dynamic schema sources
@@ -3251,7 +3256,13 @@ impl ModelAgent {
                     request_fingerprint,
                     request_surface,
                 );
-                response.into_generation_result()
+                let response = response.into_generation_result()?;
+                if !tools_enabled && !response.tool_invocations_from_items().is_empty() {
+                    return Err(CoreError::invalid(
+                        "model returned a call with tools disabled",
+                    ));
+                }
+                Ok(response)
             });
             match result {
                 Ok(response) => {
@@ -7374,6 +7385,45 @@ mod tests {
             let observed = agent.take_pending_raw_usage();
             assert_eq!(observed.as_slice(), std::slice::from_ref(&raw));
         }
+    }
+
+    #[tokio::test]
+    async fn p5_disabled_tools_cannot_start_speculative_or_committed_calls() {
+        let name = "mcp__local__lookup";
+        let mut config = ModelConfig::deepseek("synthetic");
+        config.base_url = "https://fixture.test/v1".into();
+        let mut cap = config.capability("opaque");
+        cap.supports_tools = false;
+        config.capabilities.push(cap);
+        let transport = Arc::new(crate::test_sequence::mock(response_function_call_done(
+            "denied", name, "{}",
+        )));
+        let client = Arc::new(ModelClient::new(transport, config));
+        let mut agent = ModelAgent::new(
+            client,
+            "opaque",
+            "system",
+            "lookup",
+            vec![ToolSchema::function(
+                name,
+                "synthetic",
+                serde_json::json!({"type":"object"}),
+            )],
+        );
+        let mut attempt = RecordingToolAttempt::default();
+        let result = agent
+            .think_streaming_cancelled(0, &[], None, Some(&mut attempt))
+            .await;
+        assert!(
+            !attempt
+                .events
+                .iter()
+                .any(|event| event.starts_with("prepare:") || event.starts_with("commit:")),
+            "{:?}",
+            attempt.events
+        );
+        assert!(result.unwrap_err().to_string().contains("tools disabled"));
+        assert!(agent.take_pending_response_items().is_empty());
     }
 
     #[tokio::test]

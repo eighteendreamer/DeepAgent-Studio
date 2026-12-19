@@ -47,9 +47,14 @@ pub enum WireMode {
 }
 
 impl WireMode {
-    /// DeepSeek's Responses and Chat endpoints have different image-role
-    /// contracts. Validate before projection/materialization, never erase an
-    /// unsupported image or silently relabel its author.
+    /// Whether this protocol can encode images within tool results.
+    pub fn accepts_tool_images(self) -> bool {
+        crate::protocol::codec_for(self)
+            .media_contract()
+            .tool_images
+    }
+
+    /// Validate before materialization. Never relabel an image author.
     pub(crate) fn validate_image_role(self, role: &str) -> Result<()> {
         crate::protocol::codec_for(self).validate_image_role(role)
     }
@@ -313,8 +318,9 @@ impl ModelClient {
                     .map(|item| item.image_attachments().len())
                     .sum(),
             )?;
-        crate::protocol::codec_for(self.config.wire_mode).validate_tool_images(request)?;
-        Ok(())
+        crate::protocol::codec_for(self.config.wire_mode)
+            .media_contract()
+            .validate(request)
     }
 
     pub(crate) fn validate_chat_image_contract(
@@ -335,7 +341,7 @@ impl ModelClient {
             message.role == deepagent_core::message::Role::Tool && !message.attachments.is_empty()
         }) {
             return Err(deepagent_core::error::CoreError::invalid(
-                "image_input_tool_output_unsupported: Chat Completions tool images require Responses",
+                "image_input_tool_output_unsupported: Chat Completions cannot encode images in tool results",
             ));
         }
         request.validate_image_roles()?;
@@ -609,6 +615,9 @@ impl ModelClient {
 
     pub(crate) fn prepare_response_sampling(&self, request: &mut ResponseRequest) -> Result<()> {
         self.apply_defaults(request);
+        if !self.capability(&request.model).supports_tools {
+            crate::tool_choice::disable_choice(&mut request.tool_choice)?;
+        }
         request.reasoning_effort =
             self.effective_reasoning_effort(&request.model, request.reasoning_effort)?;
         Ok(())
@@ -796,6 +805,9 @@ impl ModelClient {
                 .as_ref()
                 .map(crate::tool_choice::responses_tool_choice_to_chat)
                 .transpose()?;
+        }
+        if !self.capability(&request.model).supports_tools {
+            crate::tool_choice::disable_choice(&mut request.tool_choice)?;
         }
         if request.response_format.is_none() {
             if let Some(text) = &self.config.defaults.text {
@@ -1794,6 +1806,7 @@ mod tests {
     #[test]
     fn request_budget_capability_prefers_provider_catalog_metadata() {
         let catalog = vec![crate::discovery::ModelInfo {
+            supports_tools: None,
             deepagent_metering: Default::default(),
             tool_protocol: None,
             input_modalities: None,

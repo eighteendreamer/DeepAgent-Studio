@@ -75,6 +75,21 @@ pub(crate) fn responses_tool_choice_to_chat(value: &Value) -> Result<Value> {
     })
 }
 
+/// A disabled catalog cannot satisfy a mandatory or named choice. Omit
+/// optional controls so the deployment sees no tool fields at all.
+pub(crate) fn disable_choice(value: &mut Option<Value>) -> Result<()> {
+    if value
+        .as_ref()
+        .is_some_and(|v| !matches!(v.as_str(), Some("auto" | "none")))
+    {
+        return Err(CoreError::invalid(
+            "tool_choice cannot be satisfied with tools disabled",
+        ));
+    }
+    *value = None;
+    Ok(())
+}
+
 pub(crate) fn validate_chat_tool_choice(value: Option<&Value>, tools: &[ToolSchema]) -> Result<()> {
     validate_final_choice(value, tools, ChoiceFormat::Chat)
 }

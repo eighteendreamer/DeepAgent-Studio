@@ -24,6 +24,9 @@ pub struct ModelInfo {
         skip_serializing_if = "crate::tokenizer::TokenMetering::is_empty"
     )]
     pub deepagent_metering: crate::tokenizer::TokenMetering,
+    /// Explicit tool availability for this deployment. Absence keeps legacy defaults.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_tools: Option<bool>,
     /// Optional DeepAgent catalog extension, scoped to this provider and model.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_protocol: Option<crate::ToolProtocol>,

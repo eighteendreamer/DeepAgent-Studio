@@ -41,10 +41,7 @@ impl RunModelPlan {
     }
 
     pub(crate) fn accepts_tool_images(&self) -> bool {
-        matches!(
-            self.config.wire_mode,
-            deepagent_models::WireMode::Responses | deepagent_models::WireMode::Messages
-        )
+        self.supports_tools() && self.config.wire_mode.accepts_tool_images()
     }
 
     pub(crate) fn bind(
@@ -282,6 +279,7 @@ mod tests {
         assert!(first.supports_tools());
         first.config.capabilities[0].supports_tools = false;
         assert!(!first.supports_tools());
+        assert!(!first.accepts_tool_images());
         settings
             .harness_models()
             .select_model("deepseek", "deepseek-v4-pro")

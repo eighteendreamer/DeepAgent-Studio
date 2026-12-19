@@ -155,11 +155,9 @@ impl ChatCompletionRequest {
             .filter(|attachment| attachment.kind == "image")
             .map(|attachment| attachment.id.as_str())
             .collect();
-        if self
-            .image_file_ids
-            .iter()
-            .any(|(id, file_id)| !image_ids.contains(id.as_str()) || file_id.trim().is_empty())
-        {
+        if self.image_file_ids.iter().any(|(id, file_id)| {
+            !image_ids.contains(id.as_str()) || !crate::file_references::valid_file_id(file_id)
+        }) {
             return Err(CoreError::invalid(
                 "image_file_reference_invalid: file reference must identify a valid provider image and attachment",
             ));

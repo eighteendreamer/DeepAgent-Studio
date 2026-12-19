@@ -45,6 +45,29 @@ pub struct ModelInfo {
     /// Optional compatible deployment extension. Never inferred from model ID.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deepagent_metering: Option<ModelMetering>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_tools: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_protocol: Option<ModelToolProtocol>,
+}
+
+/// Only the Messages-compatible part of a deployment's tool declaration.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ModelToolProtocol {
+    pub messages_tool_reference: bool,
+    pub tool_update: Option<ModelToolUpdate>,
+    pub max_schema_bytes: Option<usize>,
+    pub max_total_bytes: Option<usize>,
+    pub max_description_chars: Option<usize>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelToolUpdate {
+    LeadingOnly,
+    AdditionOnly,
+    InHistory,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -73,6 +96,8 @@ impl Default for ModelInfo {
             input_modalities: None,
             effort: None,
             deepagent_metering: None,
+            supports_tools: None,
+            tool_protocol: None,
         }
     }
 }

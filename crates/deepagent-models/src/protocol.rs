@@ -100,6 +100,52 @@ fn validate_json_schema(format: &FormatObject) -> Result<()> {
     Ok(())
 }
 
+/// Wire representations supported by the locked SDKs. A usable upload
+/// endpoint does not imply that an inference request accepts its file IDs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FilesApi {
+    OpenAi,
+    MessagesBeta,
+}
+
+pub(crate) struct MediaContract {
+    pub files: FilesApi,
+    pub image_file_ids: bool,
+    pub tool_images: bool,
+}
+
+impl MediaContract {
+    pub fn validate(&self, request: &ResponseRequest) -> Result<()> {
+        if !self.image_file_ids && !request.image_file_ids.is_empty() {
+            return Err(CoreError::invalid(
+                "image file IDs are unsupported on this route",
+            ));
+        }
+        if request
+            .image_file_ids
+            .values()
+            .any(|id| !crate::file_references::valid_file_id(id))
+        {
+            return Err(CoreError::invalid(
+                "image_file_reference_invalid: invalid provider file reference",
+            ));
+        }
+        if !self.tool_images
+            && request.input.iter().any(|item| {
+                matches!(item,
+                crate::ResponseInputItem::FunctionCallOutput { output, .. }
+                | crate::ResponseInputItem::CustomToolCallOutput { output, .. }
+                if output.attachments().next().is_some())
+            })
+        {
+            return Err(CoreError::invalid(
+                "image_input_tool_output_unsupported: this protocol cannot encode images in tool results",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Protocol-specific behaviour behind one `WireMode`.
 #[async_trait::async_trait]
 pub(crate) trait WireCodec: Send + Sync {
@@ -160,8 +206,10 @@ pub(crate) trait WireCodec: Send + Sync {
 
     fn validate_image_role(&self, role: &str) -> Result<()>;
 
-    fn validate_tool_images(&self, _request: &ResponseRequest) -> Result<()> {
-        Ok(())
+    fn media_contract(&self) -> MediaContract;
+
+    fn supports_search_history(&self) -> bool {
+        false
     }
 
     fn legacy_reasoning_default(

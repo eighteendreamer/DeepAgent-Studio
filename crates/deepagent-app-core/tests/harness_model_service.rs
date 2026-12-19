@@ -1617,3 +1617,50 @@ fn p35_remote_count_is_scoped_to_the_current_listing() {
     declared.save_provider(provider).unwrap();
     assert!(!enabled("counter-b"));
 }
+
+#[test]
+fn p5_tool_denial_is_scoped_and_override_cannot_reenable_it() {
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let secrets = Arc::new(MemorySecretStore::new());
+    let catalog = |body: &str| {
+        HarnessModelService::new(
+            db.clone(),
+            secrets.clone(),
+            Arc::new(MockTransport::with_get_json(body)),
+        )
+    };
+    let denied = catalog(r#"{"data":[{"id":"shared","supports_tools":false}]}"#);
+    let plain = catalog(r#"{"data":[{"id":"shared"}]}"#);
+    for (id, service) in [("alpha", &denied), ("beta", &plain)] {
+        service.save_provider(input(id, Some("fixture"))).unwrap();
+        futures_block_on(service.fetch_models(id)).unwrap();
+        service.set_model_active(id, "shared", true).unwrap();
+    }
+    let resolve = |id| {
+        deepagent_app_core::harness_model_resolver::resolve_active_model(&db, id, "shared")
+            .unwrap()
+            .capability
+    };
+    denied
+        .set_tool_protocol(
+            "alpha",
+            "shared",
+            Some(deepagent_models::ToolProtocol {
+                native_search: true,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+    assert!(!resolve("alpha").supports_tools);
+    assert!(resolve("beta").supports_tools);
+    futures_block_on(plain.fetch_models("alpha")).unwrap();
+    assert!(resolve("alpha").supports_tools);
+    assert!(resolve("alpha").tool_protocol.unwrap().native_search);
+    futures_block_on(denied.fetch_models("alpha")).unwrap();
+    assert!(!resolve("alpha").supports_tools);
+    let mut moved = input("alpha", None);
+    moved.protocol = "messages".into();
+    denied.save_provider(moved).unwrap();
+    assert!(resolve("alpha").supports_tools);
+    assert!(resolve("alpha").tool_protocol.is_none());
+}

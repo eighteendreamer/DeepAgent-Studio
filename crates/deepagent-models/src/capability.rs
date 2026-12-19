@@ -250,6 +250,9 @@ impl ModelCapabilityResolver {
             .deepagent_metering
             .with_catalog(&model.owned_by, &model.id);
         capability.effort = model.effort.clone();
+        if let Some(enabled) = model.supports_tools {
+            capability.supports_tools = enabled;
+        }
         capability.tool_protocol = model.tool_protocol;
         if let Some(effort) = &model.effort {
             capability.supports_thinking = !effort.supported_levels.is_empty();
@@ -299,6 +302,7 @@ mod tests {
     #[test]
     fn provider_metadata_wins_when_present() {
         let model = ModelInfo {
+            supports_tools: None,
             deepagent_metering: Default::default(),
             tool_protocol: None,
             input_modalities: None,
@@ -389,6 +393,7 @@ mod tests {
     #[test]
     fn reasoning_metadata_preserves_unknown_levels_and_distinct_supported_efforts() {
         let model = ModelInfo {
+            supports_tools: None,
             deepagent_metering: Default::default(),
             tool_protocol: None,
             id: "limited".into(),

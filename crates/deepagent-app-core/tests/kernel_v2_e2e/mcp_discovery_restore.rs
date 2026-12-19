@@ -118,6 +118,20 @@ fn settings(db: &Arc<Database>, secrets: &Arc<MemorySecretStore>) -> Arc<Setting
     ))
 }
 
+fn enable_native_search(settings: &SettingsService) {
+    settings
+        .harness_models()
+        .set_tool_protocol(
+            "deepseek",
+            "deepseek-flash",
+            Some(deepagent_models::ToolProtocol {
+                native_search: true,
+                ..Default::default()
+            }),
+        )
+        .unwrap();
+}
+
 async fn prepare(mcp: &Arc<McpService>) {
     mcp.start_preparation();
     let ready = tokio::time::timeout(Duration::from_secs(5), async {
@@ -460,7 +474,12 @@ async fn check_prepared_mcp_config_generation(environment_only: bool) {
     );
 }
 
-fn assert_capability_generations(chat: &ChatService, run: &str, requests: &[serde_json::Value]) {
+fn assert_capability_generations(
+    chat: &ChatService,
+    run: &str,
+    requests: &[serde_json::Value],
+    initial_prefix: Option<&serde_json::Value>,
+) -> serde_json::Value {
     let events = chat.run_events(run, None).unwrap();
     let initial = events
         .iter()
@@ -498,7 +517,23 @@ fn assert_capability_generations(chat: &ChatService, run: &str, requests: &[serd
         // Native provider tools need not carry a name. Correlate by the
         // adapter's preserved order, then verify each actual wire hash.
         let names = saved_names(&wire_schema);
-        if saved_names(&schema) != names {
+        // Only the leading catalog contributes to the wire hash. A native
+        // search result carries its own definition in the input history.
+        let mut visible = names.clone();
+        let loaded = request["input"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["type"] == "tool_search_output")
+            .flat_map(|item| item["tools"].as_array().unwrap());
+        for definition in loaded {
+            assert_eq!(definition["defer_loading"], true);
+            assert_eq!(definition["name"], INSPECT);
+            assert!(!visible.contains(&definition["name"]));
+            visible.push(definition["name"].clone());
+        }
+        visible.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        if saved_names(&schema) != visible {
             let change = changes
                 .next()
                 .expect("a new model-visible tool set needs durable evidence");
@@ -509,7 +544,7 @@ fn assert_capability_generations(chat: &ChatService, run: &str, requests: &[serd
             );
             schema = change.data["modelSchema"].clone();
         }
-        assert_eq!(saved_names(&schema), names);
+        assert_eq!(saved_names(&schema), visible);
         let actual = request["tools"].as_array().unwrap();
         let saved = wire_schema["tools"].as_array().unwrap();
         assert_eq!(actual.len(), saved.len());
@@ -522,7 +557,12 @@ fn assert_capability_generations(chat: &ChatService, run: &str, requests: &[serd
         }
         assert_eq!(wire_schema["schemaHash"], actual_hash);
         assert_eq!(wire_schema["model"], request["model"]);
-        assert_eq!(wire_schema["sourceSchemaHash"], schema["schemaHash"]);
+        let expected_source = if visible.len() == names.len() {
+            &schema["schemaHash"]
+        } else {
+            initial_prefix.unwrap_or(&initial.data["modelSchema"]["schemaHash"])
+        };
+        assert_eq!(&wire_schema["sourceSchemaHash"], expected_source);
         assert_eq!(saved_names(&wire_schema), names);
     }
     assert!(
@@ -541,6 +581,7 @@ fn assert_capability_generations(chat: &ChatService, run: &str, requests: &[serd
         .unwrap();
     assert_eq!(inspect["source"], "discovery_audit");
     assert_eq!(inspect["eligibleForDeferral"], true);
+    initial.data["modelSchema"]["schemaHash"].clone()
 }
 
 #[tokio::test]
@@ -602,6 +643,7 @@ async fn h152_native_discovery_respects_permission_denial_and_cancellation() {
         crate::registry_fixture::configure(&settings, "offline-h152-placeholder")
             .await
             .unwrap();
+        enable_native_search(&settings);
         settings
             .set_tool_search_mode(ToolSearchMode::Enabled)
             .unwrap();
@@ -739,7 +781,7 @@ async fn check_discovery_reopen(native: bool) {
     let (script, report_path) = fixture(root.path());
     let database_path = root.path().join("state.sqlite");
     let secrets = Arc::new(MemorySecretStore::new());
-    let (session, previous_tools, previous_discovery, previous_native) = {
+    let (session, previous_tools, previous_discovery, previous_native, prefix) = {
         let db = Arc::new(Database::open(&database_path).unwrap());
         let settings = settings(&db, &secrets);
         crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
@@ -756,6 +798,7 @@ async fn check_discovery_reopen(native: bool) {
         prepare(&mcp).await;
         let mut model = DiscoveryModel::discovering([DiscoveryStep::Finish]);
         if native {
+            enable_native_search(&settings);
             model.steps[0] = DiscoveryStep::NativeSearch("discovery-search");
         }
         let model = Arc::new(model);
@@ -776,16 +819,26 @@ async fn check_discovery_reopen(native: bool) {
         assert_terminal(&chat, "audit-discovery-next");
         let requests = model.requests.lock().unwrap();
         assert_eq!(requests.len(), 4);
-        assert_capability_generations(&chat, "audit-discovery-first", &requests[..3]);
-        assert_capability_generations(&chat, "audit-discovery-next", &requests[3..]);
+        let prefix =
+            assert_capability_generations(&chat, "audit-discovery-first", &requests[..3], None);
+        assert_capability_generations(&chat, "audit-discovery-next", &requests[3..], Some(&prefix));
         assert!(advertised(&requests[0]).is_empty());
         assert!(requests[0]["tools"]
             .as_array()
             .unwrap()
             .iter()
-            .any(|t| t["name"] == "tool_search"));
+            .any(|t| if native {
+                t["type"] == "tool_search" && t["execution"] == "client"
+            } else {
+                t["type"] == "function" && t["name"] == "tool_search"
+            }));
         for request in &requests[1..] {
-            assert_eq!(advertised(request), [INSPECT]);
+            if native {
+                assert!(advertised(request).is_empty());
+                assert_eq!(request["tools"], requests[0]["tools"]);
+            } else {
+                assert_eq!(advertised(request), [INSPECT]);
+            }
             assert_eq!(request["tools"], requests[1]["tools"]);
             if native {
                 assert_native_search_pair(request);
@@ -824,7 +877,15 @@ async fn check_discovery_reopen(native: bool) {
         assert_eq!(native_history.len(), if native { 2 } else { 0 });
         if native {
             for item in &native_history {
-                assert!(requests[1]["input"].as_array().unwrap().contains(item));
+                let mut expected = item.clone();
+                if expected["type"] == "tool_search_output" {
+                    // SDK-only flags for a dynamically loaded function must
+                    // not change the durable host schema.
+                    assert!(item["tools"][0].get("defer_loading").is_none());
+                    expected["tools"][0]["defer_loading"] = true.into();
+                    expected["tools"][0]["strict"] = false.into();
+                }
+                assert!(requests[1]["input"].as_array().unwrap().contains(&expected));
             }
         }
         (
@@ -832,6 +893,7 @@ async fn check_discovery_reopen(native: bool) {
             requests[1]["tools"].clone(),
             discovered,
             native_history,
+            prefix,
         )
     };
 
@@ -869,9 +931,18 @@ async fn check_discovery_reopen(native: bool) {
     assert_terminal(&chat, "audit-discovery-fresh");
     let requests = model.requests.lock().unwrap();
     assert_eq!(requests.len(), 2);
-    assert_capability_generations(&chat, "audit-discovery-reopened", &requests[..1]);
-    assert_capability_generations(&chat, "audit-discovery-fresh", &requests[1..]);
-    assert_eq!(advertised(&requests[0]), [INSPECT]);
+    assert_capability_generations(
+        &chat,
+        "audit-discovery-reopened",
+        &requests[..1],
+        Some(&prefix),
+    );
+    assert_capability_generations(&chat, "audit-discovery-fresh", &requests[1..], None);
+    if native {
+        assert!(advertised(&requests[0]).is_empty());
+    } else {
+        assert_eq!(advertised(&requests[0]), [INSPECT]);
+    }
     assert_eq!(requests[0]["tools"], previous_tools);
     assert_replayed_call(&requests[0], "discovery-inspect");
     if native {

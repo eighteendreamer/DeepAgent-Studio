@@ -38,3 +38,14 @@ fn inline_projection_does_not_invent_provider_file_ids() {
     assert_eq!(value["messages"][0]["content"][1]["type"], "image_url");
     assert!(!value.to_string().contains("file_id"));
 }
+
+#[test]
+fn p5_chat_rejects_malformed_provider_ids_without_inline_fallback() {
+    for id in ["bad/id", "file?param=value", " ", "a.b"] {
+        let mut request = image();
+        request.image_file_ids.insert("image".into(), id.into());
+        let error = request.validate().unwrap_err().to_string();
+        assert!(error.contains("image_file_reference_invalid"));
+        assert!(serde_json::to_value(request).is_err());
+    }
+}

@@ -146,7 +146,10 @@ impl ModelClient {
         if !capability.supports_tools {
             request.tools.clear();
         }
-        if self.config().wire_mode != WireMode::Responses || request.compatible_tools {
+        let native_history = capability.supports_tools
+            && !request.compatible_tools
+            && crate::protocol::codec_for(self.config().wire_mode).supports_search_history();
+        if !native_history {
             // Hosted discovery has no host call id. Replaying it as a local
             // invocation would invent an action and export a foreign catalog.
             request.input.retain(|item| {
@@ -166,8 +169,7 @@ impl ModelClient {
             // Keep legacy native Responses history when there is no route
             // declaration. Explicit native tools own their original protocol.
             let explicit = request.tools.iter().any(|t| t.kind == "tool_search");
-            if self.config().wire_mode != WireMode::Responses
-                || !capability.supports_tools
+            if !native_history
                 || (capability.tool_protocol.is_some() && !explicit)
                 || request
                     .tools
@@ -318,7 +320,9 @@ impl ModelClient {
             crate::protocol::project_messages_references(request, &mut wire.tools);
             policy.check_budget(&[&wire.tools])?;
         }
-        if policy.has_budget() && self.config().wire_mode == WireMode::Responses {
+        if policy.has_budget()
+            && crate::protocol::codec_for(self.config().wire_mode).supports_search_history()
+        {
             crate::protocol::check_search_budget(policy, &wire.tools, &request.input)?;
         }
         Ok(wire)

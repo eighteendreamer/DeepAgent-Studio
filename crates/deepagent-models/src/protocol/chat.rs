@@ -1,5 +1,4 @@
 use super::*;
-use crate::ResponseInputItem;
 
 pub(crate) struct ChatCompletionsCodec;
 
@@ -37,18 +36,12 @@ impl WireCodec for ChatCompletionsCodec {
         ))
     }
 
-    fn validate_tool_images(&self, request: &ResponseRequest) -> Result<()> {
-        if request.input.iter().any(|item| {
-            matches!(item,
-                ResponseInputItem::FunctionCallOutput { output, .. }
-                | ResponseInputItem::CustomToolCallOutput { output, .. }
-                if output.attachments().next().is_some())
-        }) {
-            return Err(deepagent_core::error::CoreError::invalid(
-                "image_input_tool_output_unsupported: Chat Completions tool output does not support the Responses image contract; select Responses",
-            ));
+    fn media_contract(&self) -> MediaContract {
+        MediaContract {
+            files: FilesApi::OpenAi,
+            image_file_ids: true,
+            tool_images: false,
         }
-        Ok(())
     }
 
     fn name(&self) -> &'static str {

@@ -165,6 +165,11 @@ pub(crate) fn registry_capability(
             .flatten()
     });
     value["tool_protocol"] = policy.cloned().unwrap_or(Value::Null);
+    // A deployment denial takes precedence over tool format overrides. A
+    // positive listing must not undo an existing local tools-off selection.
+    if stored["provider_supports_tools"] == false {
+        value["supports_tools"] = false.into();
+    }
     // Never reuse a prior effective template after a catalog change. Only the
     // declaration itself is stored. The catalog candidate is resolved on read.
     let mut metering: deepagent_models::tokenizer::TokenMetering = stored
@@ -367,6 +372,7 @@ pub(crate) fn resolve_metadata(
         }
         fields.remove("effort");
         fields.remove("deepagent_metering");
+        fields.remove("provider_supports_tools");
         fields.remove("catalog_owner");
         if fields.get("tool_protocol_source").and_then(Value::as_str) == Some("provider") {
             fields.remove("tool_protocol");
@@ -390,6 +396,9 @@ pub(crate) fn resolve_metadata(
         }
         if let Some(owner) = normalize_vendor_hint(&info.owned_by) {
             fields.insert("catalog_owner".into(), owner.into());
+        }
+        if let Some(enabled) = info.supports_tools {
+            fields.insert("provider_supports_tools".into(), enabled.into());
         }
         if let Some(policy) = info.tool_protocol {
             fields.insert("tool_protocol".into(), serde_json::to_value(policy)?);

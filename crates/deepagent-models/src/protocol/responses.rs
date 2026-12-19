@@ -78,6 +78,18 @@ fn prepare(client: &ModelClient, request: &mut ResponseRequest) -> Result<()> {
 
 #[async_trait::async_trait]
 impl WireCodec for ResponsesCodec {
+    fn media_contract(&self) -> MediaContract {
+        MediaContract {
+            files: FilesApi::OpenAi,
+            image_file_ids: true,
+            tool_images: true,
+        }
+    }
+
+    fn supports_search_history(&self) -> bool {
+        true
+    }
+
     fn tool_contract(&self, mut policy: crate::ToolProtocol) -> crate::ToolProtocol {
         use crate::ToolUpdate;
         policy.messages_tool_reference = false;

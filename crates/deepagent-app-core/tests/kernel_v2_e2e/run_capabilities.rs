@@ -2,30 +2,49 @@
 use super::*;
 use deepagent_app_core::{HarnessRunOverrides, SandboxMode};
 
+type RecordedRequests = Arc<Mutex<Vec<serde_json::Value>>>;
+
+fn capability_runtime(
+    recorded: RecordedRequests,
+    first: Vec<String>,
+    answer: &'static str,
+) -> Result<deepagent_models::sdk::SdkRuntime> {
+    sdk_fixture::routed(
+        move |request| {
+            let call = {
+                let mut requests = recorded.lock().unwrap();
+                requests.push(sdk_fixture::body(request));
+                requests.len()
+            };
+            sequence_fixture::numbered(if call == 1 {
+                first.clone()
+            } else {
+                response_text(answer)
+            })
+        },
+        |_| {},
+    )
+}
+
 #[derive(Default)]
-struct CapabilityModel(Mutex<Vec<serde_json::Value>>);
+struct CapabilityModel(RecordedRequests);
 
 #[async_trait]
 impl HttpTransport for CapabilityModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let request: serde_json::Value = serde_json::from_str(&request.body)?;
-        let count = {
-            let mut requests = self.0.lock().unwrap();
-            requests.push(request);
-            requests.len()
-        };
-        if count == 1 {
-            emit_responses_events(
-                sink,
-                &response_function_call(
-                    "h219-read",
-                    "read_file",
-                    serde_json::json!({"path":"evidence.txt"}),
-                ),
-            )
-        } else {
-            emit_responses_events(sink, &response_text("Capability evidence complete."))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        capability_runtime(
+            self.0.clone(),
+            response_function_call(
+                "h219-read",
+                "read_file",
+                serde_json::json!({"path":"evidence.txt"}),
+            ),
+            "Capability evidence complete.",
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("capability snapshot must exercise SDK HTTP")
     }
 }
 
@@ -185,6 +204,14 @@ async fn h219_prepared_model_input_control_replacement_keeps_the_existing_reject
 }
 
 #[tokio::test]
+async fn h219_prepared_model_input_rejects_trimming_bound_prose() {
+    check_prepared_input_replacement(Some(" \nRead the synthetic evidence file.\r\n"), |_| {
+        "Read the synthetic evidence file.".into()
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn h219_prepared_model_input_accepts_normalized_bound_and_unbound_model_text() {
     for bound in [false, true] {
         let root = tempfile::tempdir().unwrap();
@@ -203,14 +230,10 @@ async fn h219_prepared_model_input_accepts_normalized_bound_and_unbound_model_te
             sandbox_backend: Some("direct".into()),
             ..Default::default()
         };
-        let input = "Read the synthetic evidence file.";
+        // InputIngress preserves boundary whitespace for prose and pasted code.
+        let input = " \nRead the synthetic evidence file.\r\n";
         let prepared = if bound {
-            chat.admit_prepared_input(
-                "h219-valid-input",
-                &session,
-                &format!(" \n{input}\r\n"),
-                overrides,
-            )
+            chat.admit_prepared_input("h219-valid-input", &session, input, overrides)
         } else {
             chat.admit_prepared_run("h219-valid-input", &session, overrides)
         }
@@ -225,7 +248,10 @@ async fn h219_prepared_model_input_accepts_normalized_bound_and_unbound_model_te
         );
         let requests = model.0.lock().unwrap();
         assert_eq!(requests.len(), 2);
-        assert!(requests[0].to_string().contains(input));
+        let quoted = serde_json::to_string(input).unwrap();
+        assert!(requests[0]
+            .to_string()
+            .contains(&quoted[1..quoted.len() - 1]));
         assert!(requests[1]
             .to_string()
             .contains("H219_ACCEPTED_INPUT_OBSERVATION"));
@@ -248,29 +274,24 @@ async fn h219_prepared_model_input_accepts_normalized_bound_and_unbound_model_te
 }
 
 #[derive(Default)]
-struct SkillCapabilityModel(Mutex<Vec<serde_json::Value>>);
+struct SkillCapabilityModel(RecordedRequests);
 
 #[async_trait]
 impl HttpTransport for SkillCapabilityModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let request = serde_json::from_str(&request.body)?;
-        let count = {
-            let mut requests = self.0.lock().unwrap();
-            requests.push(request);
-            requests.len()
-        };
-        if count == 1 {
-            emit_responses_events(
-                sink,
-                &response_function_call(
-                    "h219-skill",
-                    "skill",
-                    serde_json::json!({"id":"snapshot-skill"}),
-                ),
-            )
-        } else {
-            emit_responses_events(sink, &response_text("Skill snapshot complete."))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        capability_runtime(
+            self.0.clone(),
+            response_function_call(
+                "h219-skill",
+                "skill",
+                serde_json::json!({"id":"snapshot-skill"}),
+            ),
+            "Skill snapshot complete.",
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("skill snapshot must exercise SDK HTTP")
     }
 }
 
@@ -372,7 +393,7 @@ async fn h219_skill_body_changes_advance_capability_identity_without_schema_chan
 }
 
 #[tokio::test]
-async fn h219_plugin_enablement_changes_future_capabilities_not_an_admitted_skill() {
+async fn h219_plugin_revocation_keeps_admission_evidence_but_blocks_skill_disclosure() {
     let root = tempfile::tempdir().unwrap();
     let roots = deepagent_app_core::PluginRoots {
         session: Vec::new(),
@@ -451,7 +472,14 @@ async fn h219_plugin_enablement_changes_future_capabilities_not_an_admitted_skil
         assert!(requests[0]
             .to_string()
             .contains("H219_FROZEN_PLUGIN_DESCRIPTION"));
-        assert!(requests[1].to_string().contains("H219_FROZEN_PLUGIN_BODY"));
+        // Admission freezes the catalog. SkillTool rechecks live access before
+        // disclosing plugin instructions, even for an already admitted run.
+        assert!(requests[1]
+            .to_string()
+            .contains("disabled or unavailable plugin"));
+        assert!(requests
+            .iter()
+            .all(|request| !request.to_string().contains("H219_FROZEN_PLUGIN_BODY")));
     }
     let next = chat
         .admit_prepared_run("h219-plugin-disabled", &session, overrides())

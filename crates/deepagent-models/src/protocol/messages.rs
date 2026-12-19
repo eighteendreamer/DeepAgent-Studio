@@ -117,13 +117,12 @@ impl WireCodec for MessagesCodec {
         "messages"
     }
 
-    fn validate_tool_images(&self, request: &ResponseRequest) -> Result<()> {
-        if !request.image_file_ids.is_empty() {
-            return Err(CoreError::invalid(
-                "Responses file IDs are unsupported by Messages",
-            ));
+    fn media_contract(&self) -> MediaContract {
+        MediaContract {
+            files: FilesApi::MessagesBeta,
+            image_file_ids: false,
+            tool_images: true,
         }
-        Ok(())
     }
 
     fn project_tools(

@@ -11,7 +11,15 @@ use super::{
     http::{validate_endpoint, Attempt, Context, Guard},
     SdkRuntime,
 };
+use crate::protocol::{codec_for, FilesApi};
 use crate::{discovery::ModelsResponse, ModelConfig, ModelInfo, WireMode};
+
+fn validate_file_reference(id: &str) -> Result<()> {
+    if !crate::file_references::valid_file_id(id) {
+        return Err(CoreError::invalid("invalid provider file reference"));
+    }
+    Ok(())
+}
 
 impl SdkRuntime {
     fn management_runtime(&self) -> Self {
@@ -150,7 +158,26 @@ impl SdkRuntime {
                                     .is_some_and(|m| m.remote_input_count),
                                 ..Default::default()
                             },
-                            tool_protocol: None,
+                            supports_tools: model.supports_tools,
+                            tool_protocol: model.tool_protocol.map(|policy| {
+                                use anthropic_sdk::resources::models::ModelToolUpdate;
+                                crate::ToolProtocol {
+                                    messages_tool_reference: policy.messages_tool_reference,
+                                    tool_update: policy.tool_update.map(|update| match update {
+                                        ModelToolUpdate::LeadingOnly => {
+                                            crate::ToolUpdate::LeadingOnly
+                                        }
+                                        ModelToolUpdate::AdditionOnly => {
+                                            crate::ToolUpdate::AdditionOnly
+                                        }
+                                        ModelToolUpdate::InHistory => crate::ToolUpdate::InHistory,
+                                    }),
+                                    max_schema_bytes: policy.max_schema_bytes,
+                                    max_total_bytes: policy.max_total_bytes,
+                                    max_description_chars: policy.max_description_chars,
+                                    ..Default::default()
+                                }
+                            }),
                             id: model.id,
                             object: model.type_name,
                             owned_by: String::new(),
@@ -189,21 +216,24 @@ impl SdkRuntime {
         request: async_openai::types::files::CreateFileRequest,
     ) -> Result<async_openai::types::files::OpenAIFile> {
         let runtime = self.management_runtime();
-        if config.wire_mode == WireMode::Messages {
+        if codec_for(config.wire_mode).media_contract().files == FilesApi::MessagesBeta {
             return Err(CoreError::invalid(
                 "OpenAI Files request requires an OpenAI protocol",
             ));
         }
         let context = self.management_context(config)?;
-        self.management_deadline(&context, async {
-            runtime
-                .openai(config, context.clone())
-                .files()
-                .create(request)
-                .await
-                .map_err(|e| errors::openai(e, &context))
-        })
-        .await
+        let file = self
+            .management_deadline(&context, async {
+                runtime
+                    .openai(config, context.clone())
+                    .files()
+                    .create(request)
+                    .await
+                    .map_err(|e| errors::openai(e, &context))
+            })
+            .await?;
+        validate_file_reference(&file.id)?;
+        Ok(file)
     }
 
     pub async fn upload_message_file(
@@ -212,32 +242,33 @@ impl SdkRuntime {
         request: anthropic_sdk::resources::beta::files::FileUploadParams,
     ) -> Result<anthropic_sdk::resources::beta::files::FileMetadata> {
         let runtime = self.management_runtime();
-        if config.wire_mode != WireMode::Messages {
+        if codec_for(config.wire_mode).media_contract().files != FilesApi::MessagesBeta {
             return Err(CoreError::invalid(
                 "Messages Files request requires the Messages protocol",
             ));
         }
         let context = self.management_context(config)?;
-        self.management_deadline(&context, async {
-            runtime
-                .anthropic(config, context.clone())?
-                .beta()
-                .files()
-                .upload(&request)
-                .await
-                .map_err(|e| errors::anthropic(e, &context))
-        })
-        .await
+        let file = self
+            .management_deadline(&context, async {
+                runtime
+                    .anthropic(config, context.clone())?
+                    .beta()
+                    .files()
+                    .upload(&request)
+                    .await
+                    .map_err(|e| errors::anthropic(e, &context))
+            })
+            .await?;
+        validate_file_reference(&file.id)?;
+        Ok(file)
     }
 
     pub async fn delete_file(&self, config: &ModelConfig, id: &str) -> Result<()> {
         let runtime = self.management_runtime();
-        if !crate::file_references::valid_file_id(id) {
-            return Err(CoreError::invalid("invalid provider file reference"));
-        }
+        validate_file_reference(id)?;
         let context = self.management_context(config)?;
         self.management_deadline(&context, async {
-            if config.wire_mode == WireMode::Messages {
+            if codec_for(config.wire_mode).media_contract().files == FilesApi::MessagesBeta {
                 let deleted = runtime
                     .anthropic(config, context.clone())?
                     .beta()

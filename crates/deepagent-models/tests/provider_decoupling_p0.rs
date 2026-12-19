@@ -549,3 +549,132 @@ async fn p35_stalled_input_counter_has_a_separate_short_deadline() {
     assert!(error.to_string().contains("input count timed out"));
     assert_eq!(server.requests().len(), 1);
 }
+
+#[tokio::test]
+async fn p5_tool_denial_removes_skill_mcp_and_discovery_on_every_wire() {
+    for mode in wire::MODES {
+        let events = wire::start(mode)
+            .into_iter()
+            .chain([wire::delta(mode, "ok", 0)])
+            .chain(wire::finish(mode, "ok", 1));
+        let server = fixture::Fixture::start(fixture::Reply::sse(wire::encode(events))).await;
+        let mut cfg = config(mode, &server.url);
+        let mut cap = cfg.capability(UNKNOWN);
+        cap.supports_tools = false;
+        cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+            native_search: true,
+            namespaces: true,
+            messages_tool_reference: true,
+            ..Default::default()
+        });
+        cfg.capabilities.push(cap);
+        let sdk = deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+        .unwrap();
+        let client = client(cfg).with_sdk_runtime(sdk);
+        let tools = ["skill", "mcp__local__lookup", "tool_search"]
+            .into_iter()
+            .map(|name| ToolSchema::function(name, "synthetic-tool", json!({"type":"object"})))
+            .collect();
+        let req = request().with_max_output_tokens(512).with_tools(tools);
+        let (source, schemas) = client.project_request_tools(&req).unwrap();
+        assert!(source.is_empty() && schemas.tools.is_empty());
+        let forced = req.clone().with_tool_choice(json!("required"));
+        for error in [
+            client.response_prompt_byte_estimate(&forced).unwrap_err(),
+            client.stream_response(forced).await.unwrap_err(),
+        ] {
+            assert!(
+                error.to_string().contains("tools disabled"),
+                "{mode:?}: {error}"
+            );
+        }
+        assert!(server.requests().is_empty());
+        let req = req.with_tool_choice(json!("auto"));
+        let bytes = client.response_prompt_byte_estimate(&req).unwrap();
+        let reply = client.stream_response(req).await.unwrap();
+        assert_eq!(reply.output_text_projection(), "ok");
+        let sent = server.requests();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(bytes, sent[0].body.len());
+        let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+        for key in [
+            "tools",
+            "tool_choice",
+            "parallel_tool_calls",
+            "supports_tools",
+            "tool_protocol",
+        ] {
+            assert!(body.get(key).is_none(), "{mode:?} leaked {key}");
+        }
+        assert!(!body.to_string().contains("synthetic-tool"));
+    }
+}
+
+#[tokio::test]
+async fn p5_enabled_catalog_preserves_skill_and_mcp_names_and_budget() {
+    for mode in wire::MODES {
+        let (server, client) = local(mode, true).await;
+        let tools = ["skill", "mcp__local__lookup", "tool_search"]
+            .into_iter()
+            .map(|name| ToolSchema::function(name, "synthetic-tool", json!({"type":"object"})))
+            .collect();
+        let req = request().with_max_output_tokens(512).with_tools(tools);
+        let (_, schemas) = client.project_request_tools(&req).unwrap();
+        let bytes = client.response_prompt_byte_estimate(&req).unwrap();
+        client.stream_response(req).await.unwrap();
+        let sent = server.requests();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].body.len(), bytes);
+        let body: Value = serde_json::from_slice(&sent[0].body).unwrap();
+        assert_eq!(body["tools"], json!(schemas.tools), "{mode:?}");
+        let names = schemas
+            .tools
+            .iter()
+            .map(|t| schemas.tool_name(t).unwrap())
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(
+            names,
+            ["skill", "mcp__local__lookup", "tool_search"]
+                .into_iter()
+                .collect()
+        );
+    }
+}
+
+#[test]
+fn p5_user_file_references_and_tool_images_are_independent() {
+    for mode in wire::MODES {
+        let client = client(config(mode, "https://fixture.invalid"));
+        let attachment = MessageAttachment {
+            id: "image".into(),
+            kind: "image".into(),
+            media_type: Some("image/png".into()),
+            path: None,
+            sha256: None,
+        };
+        let mut request = ResponseRequest::new(
+            UNKNOWN,
+            vec![Message::user("test").with_attachments(vec![attachment])],
+        );
+        client.validate_response_image_contract(&request).unwrap();
+        request
+            .image_file_ids
+            .insert("image".into(), "opaque-id".into());
+        assert_eq!(
+            client.validate_response_image_contract(&request).is_ok(),
+            mode != WireMode::Messages
+        );
+        request
+            .image_file_ids
+            .insert("image".into(), "bad/id".into());
+        assert!(client.validate_response_image_contract(&request).is_err());
+        assert!(client.response_prompt_byte_estimate(&request).is_err());
+        assert_eq!(
+            mode.accepts_tool_images(),
+            mode != WireMode::ChatCompletions
+        );
+    }
+}

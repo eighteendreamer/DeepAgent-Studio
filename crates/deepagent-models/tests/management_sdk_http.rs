@@ -341,3 +341,93 @@ async fn p35_discovery_keeps_declared_counter_for_each_count_protocol() {
         );
     }
 }
+
+#[tokio::test]
+async fn p5_catalog_honors_tool_denial_and_protocol_limits() {
+    for mode in [
+        WireMode::Messages,
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+    ] {
+        let fixture = wire::Fixture::start(wire::Reply::json(
+            200,
+            json!({
+                "data":[{"id":"opaque","type":"model","display_name":"Example",
+                "created_at":"2026-01-01T00:00:00Z","supports_tools":false,
+                "tool_protocol":{"messages_tool_reference":true,"max_total_bytes":8192}}],
+                "has_more":false
+            }),
+        ))
+        .await;
+        let models = sdk_runtime()
+            .list_models(&config(&fixture.url, mode))
+            .await
+            .unwrap();
+        let cap = deepagent_models::ModelCapabilityResolver::new().resolve_model(&models[0]);
+        assert_eq!(
+            cap.tool_protocol.and_then(|policy| policy.max_total_bytes),
+            Some(8192),
+            "{mode:?}"
+        );
+        assert!(!cap.supports_tools, "{mode:?}");
+    }
+}
+
+#[tokio::test]
+async fn p5_upload_rejects_unusable_reference_before_returning_it_to_caller() {
+    use async_openai::types::{
+        files::{CreateFileRequest, FileInput, FilePurpose},
+        InputSource,
+    };
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        let reply = if mode == WireMode::Messages {
+            json!({"id":"bad/id","type":"file","created_at":"2026-01-01T00:00:00Z","filename":"sample.txt","mime_type":"text/plain","size_bytes":7})
+        } else {
+            json!({"id":"bad/id","object":"file","bytes":7,"created_at":1,"filename":"sample.txt","purpose":"user_data"})
+        };
+        let fixture = wire::Fixture::start(wire::Reply::json(200, reply)).await;
+        let cfg = config(&fixture.url, mode);
+        let runtime = sdk_runtime();
+        let error = if mode == WireMode::Messages {
+            runtime
+                .upload_message_file(
+                    &cfg,
+                    anthropic_sdk::resources::beta::files::FileUploadParams::new(
+                        anthropic_sdk::Uploadable::from_bytes_with_mime(
+                            b"PAYLOAD".to_vec(),
+                            "sample.txt",
+                            "text/plain",
+                        ),
+                    ),
+                )
+                .await
+                .unwrap_err()
+        } else {
+            runtime
+                .create_file(
+                    &cfg,
+                    CreateFileRequest {
+                        file: FileInput {
+                            source: InputSource::VecU8 {
+                                filename: "sample.txt".into(),
+                                vec: b"PAYLOAD".to_vec(),
+                            },
+                        },
+                        purpose: FilePurpose::UserData,
+                        expires_after: None,
+                    },
+                )
+                .await
+                .unwrap_err()
+        };
+        assert!(error
+            .to_string()
+            .contains("invalid provider file reference"));
+        assert!(!error.to_string().contains("bad/id"));
+        assert_eq!(fixture.requests().len(), 1);
+    }
+}

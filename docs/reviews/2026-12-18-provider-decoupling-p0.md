@@ -2,6 +2,51 @@
 
 2026-12-18，生产代码基线 `be5e6961`。本次只新增审计脚本、测试和文档。结论描述本地实现，不推断远端供应商会接受哪些参数。
 
+## P5 工具、文件与多模态
+
+本地设计沿用现有注册表、工具发现、权限检查、审批、沙箱和 SDK。没有新增模型名或域名匹配。控制范围覆盖 Agent 对模型开放的工具、模型返回的本地调用及显式 Files 操作。Skill 内容加载、MCP 连接和工具授权仍由各自的宿主服务管理。
+
+### 目录、授权与执行
+
+[模型目录](../../crates/deepagent-models/src/discovery.rs) 支持可选 `supports_tools` 和已有的 `tool_protocol` 扩展。以下是本地测试使用的两条目录示例，实际部署可能不提供这些字段。
+
+```json
+{"data":[
+  {"id":"plain","supports_tools":false},
+  {"id":"tools","supports_tools":true,"tool_protocol":{"max_total_bytes":8192}}
+]}
+```
+
+- [连接解析](../../crates/deepagent-app-core/src/harness_model_resolver.rs) 单独记录当前部署的工具开关。明确禁用优先于工具格式覆盖。供应商声明支持工具仍受已有本地禁用配置与权限约束。刷新时撤回缺失声明，切换地址或协议后清除旧声明。旧目录没有开关时沿用兼容策略。
+- [工具投影](../../crates/deepagent-models/src/tool_protocol.rs) 复用当前准许的工具集合，按协议限制原生搜索、命名空间、工具引用和历史回放。工具关闭时不发送 Skill、MCP、搜索等定义和可选选择参数，强制指定工具在发送前失败。
+- [模型执行](../../crates/deepagent-runtime/src/model_agent.rs) 在工具关闭时跳过动态工具目录和推测执行。模型仍返回可执行调用时，保留推理用量，在工具提交和历史采纳前返回错误。模型开启工具时，既有注册、审批、执行和取消路径不变。
+
+### 协议矩阵
+
+表中列出[协议适配器](../../crates/deepagent-models/src/protocol.rs) 和锁定 SDK 的表示能力。实际可用性还取决于部署、工具注册和授权。
+
+| 协议 | 工具目录扩展 | 工具结果图片 | 显式上传接口 | 用户图片文件 ID |
+| --- | --- | --- | --- | --- |
+| Responses | 声明后可用原生搜索及 MCP 命名空间 | 支持 | OpenAI 兼容 Files | 支持 |
+| Chat Completions | 函数工具 | 不支持 | OpenAI 兼容 Files | 支持嵌套文件对象 |
+| Messages | 声明后可用工具引用 | 支持 | Messages Beta Files | 当前推理适配器不支持 |
+
+[AppCore](../../crates/deepagent-app-core/src/model_runtime.rs) 在工具开启时读取协议的工具图片能力。用户图片仍按各协议的角色、媒体和大小规则校验。`input_modalities` 保持原有提示语义。普通图片不自动上传，也不在失败后换接口重发。显式[上传和删除](../../crates/deepagent-models/src/sdk/management.rs) 沿用已配置的 SDK、地址、凭据与超时。
+
+上传返回值、图片引用和删除使用[统一的 ID 规则](../../crates/deepagent-models/src/file_references.rs)，仅接受 1 至 256 个 ASCII 字母、数字、下划线和连字符。旧 Chat 调用方传入其他格式时现在会失败。若上传后服务端给出不可用 ID，客户端会报错，远端可能已保存文件，客户端不会猜测删除路径。跨部署重用 ID 的语义和权限仍由调用者及所属服务确认。
+
+无需数据库迁移。直接用 Rust 字面量构造 `ModelInfo` 的调用方需补充 `supports_tools`，受控 Messages SDK 的同名结构还需补充 `tool_protocol`。见[SDK 补丁说明](../../vendor/model-sdks/README.md)。
+
+复跑使用合成输入、SDK 本地 HTTP 回环和临时数据库，无需真实服务密钥。
+
+```powershell
+cargo test --offline -p deepagent-models --test management_sdk_http --test provider_decoupling_p0 -- p5_
+cargo test --offline -p deepagent-models --lib -- native_tool_search_tests file_reference_tests
+cargo test --offline -p deepagent-runtime --lib -- p5_disabled_tools
+cargo test --offline -p deepagent-app-core --test harness_model_service --test kernel_v2_e2e -- p5_tool_denial image_preparation:: run_capabilities::
+cargo test --offline -p deepagent-app-core --test mcp_kernel_e2e -- mcp_image_output:: mcp_discovery_restore:: mcp_catalog_change::
+```
+
 ## P3.5 通用 Token 计量
 
 这是基于现有运行时的本地设计。对照本地 cc-switch 的用量解析和 Codex 的历史增量估算后，复用项目已有的 [ContextMeter](../../crates/deepagent-context/src/meter.rs)、[请求预算](../../crates/deepagent-context/src/policy.rs) 和[单次调用收据](../../crates/deepagent-app-core/src/call_usage.rs)。三种数值各有用途。
