@@ -30,6 +30,9 @@ mod sse_protocol_fixture;
 #[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
 mod sdk_capture;
 
+#[path = "harness_registry_run/first_input.rs"]
+mod first_input;
+
 /// The local HTTP fixture exercises both SDKs, including Messages.
 struct Loopback;
 #[async_trait]
