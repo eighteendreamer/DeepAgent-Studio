@@ -67,7 +67,7 @@ use crate::runtime_event_log::{
 use crate::settings::SettingsService;
 use crate::skill_catalog_reminder::SkillCatalogSendState;
 use crate::subagent_runner::ChatSubagentRunner;
-use crate::tool_manifest::DiscoveredToolSet;
+use crate::tool_manifest::ActiveTools;
 use crate::tool_runtime::{
     build_base_tool_registry, CommandExecutorFactory, RemoteOpsFactory, RuntimeCommandExecutor,
     ToolRegistryBuildRequest,
@@ -1419,7 +1419,7 @@ impl<'a> RunAssembler<'a> {
         agent = agent
             .with_cache_session(session.id())
             .with_call_usage_sink(main_usage.clone())
-            .with_fallible_tool_schema_source(capabilities.clone().schema_source(
+            .with_ordered_tool_schema_source(capabilities.clone().schema_source(
                 crate::tool_manifest::live_tool_schema_source(
                     registry.clone(),
                     granted.clone(),
@@ -1745,6 +1745,15 @@ impl<'a> RunAssembler<'a> {
         }
 
         let model_usage = agent.model_usage();
+        // The durable delta is still a set. Ordered activations are already
+        // recorded by the paired search and skill results in session history.
+        let discovered_names = tool_search_discovered
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .names()
+            .iter()
+            .cloned()
+            .collect();
         AppRunFinalizer::new(
             self.db.clone(),
             self.cost.clone(),
@@ -1758,7 +1767,7 @@ impl<'a> RunAssembler<'a> {
                 session_id: &session_id,
                 run_id: &run_id,
                 discovered_before_run: &discovered_before_run,
-                discovered_tools: &tool_search_discovered,
+                discovered_tools: &Arc::new(std::sync::Mutex::new(discovered_names)),
                 usage: agent.cumulative_usage(),
                 side_usage: agent.side_usage(),
                 model_name: &model_name_for_cost,

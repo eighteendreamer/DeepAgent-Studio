@@ -4,8 +4,7 @@ mod execution;
 mod requests;
 
 use crate::tool_manifest::{
-    build_visible_tool_schemas, deferred_tools_announcement, prepare_tool_manifest,
-    DiscoveredToolSet,
+    build_visible_tool_schemas, deferred_tools_announcement, prepare_tool_manifest, ActiveTools,
 };
 use catalog::Catalog;
 use deepagent_builtins::ToolSearchMode;
@@ -25,7 +24,7 @@ async fn catalog_case(kind: Catalog, n: usize) {
     }
     let setup_us = start.elapsed().as_micros();
     let granted = PermissionSet::developer();
-    let selected: DiscoveredToolSet = Default::default();
+    let selected: ActiveTools = Default::default();
     if matches!(kind, Catalog::Host) {
         let eager =
             build_visible_tool_schemas(&registry, &granted, ToolSearchMode::Disabled, &selected);
@@ -61,7 +60,7 @@ async fn catalog_case(kind: Catalog, n: usize) {
         build_visible_tool_schemas(&registry, &granted, ToolSearchMode::Enabled, &selected);
     assert_eq!(
         visible.len(),
-        manifest.tools.len() + selected.lock().unwrap().len()
+        manifest.tools.len() + selected.lock().unwrap().names().len()
     );
     assert!(visible.len() <= manifest.tools.len() + 20);
 }

@@ -176,11 +176,11 @@ pub(super) async fn cache_comparison() {
     Catalog::Host.register(50, &mut registry).await;
     let granted = PermissionSet::developer();
     let mode = ToolSearchMode::Enabled;
-    let selected: DiscoveredToolSet = Default::default();
+    let selected: ActiveTools = Default::default();
     let initial =
         prepare_tool_manifest(&mut registry, mode, selected.clone(), 0, &granted).unwrap();
     let mut sets = vec![initial.tools];
-    for name in initial.deferred_tool_names.iter().take(20) {
+    for name in initial.deferred_tool_names.iter().rev().take(20) {
         let result = registry
             .invoke(
                 "tool_search",
@@ -191,9 +191,10 @@ pub(super) async fn cache_comparison() {
             .await
             .unwrap();
         assert!(result.ok);
-        sets.push(build_visible_tool_schemas(
-            &registry, &granted, mode, &selected,
-        ));
+        let next = build_visible_tool_schemas(&registry, &granted, mode, &selected);
+        assert!(next.starts_with(sets.last().unwrap()));
+        assert_eq!(&next.last().unwrap().function.name, name);
+        sets.push(next);
     }
     for wire in MODES {
         let client = client(wire);

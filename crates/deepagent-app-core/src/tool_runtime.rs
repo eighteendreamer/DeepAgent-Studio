@@ -19,7 +19,7 @@ use crate::office_service::OfficeService;
 use crate::plugin_runtime::PluginRuntimeProjection;
 use crate::project_map_service::ProjectMapService;
 use crate::settings::{LocalExecutionMode, SettingsService};
-use crate::tool_manifest::{prepare_tool_manifest, DiscoveredToolSet, ToolManifest};
+use crate::tool_manifest::{prepare_tool_manifest, ActiveTools, ToolManifest};
 #[cfg(feature = "runtimes")]
 mod office_access;
 #[cfg(feature = "runtimes")]
@@ -856,7 +856,7 @@ where
     pub(crate) agent_cli_management_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) skills: Option<&'a Arc<Mutex<crate::skills_service::SkillsService>>>,
     pub(crate) tool_search_mode: deepagent_builtins::ToolSearchMode,
-    pub(crate) tool_search_discovered: DiscoveredToolSet,
+    pub(crate) tool_search_discovered: ActiveTools,
     pub(crate) tool_search_threshold: usize,
 }
 

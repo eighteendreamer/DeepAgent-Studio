@@ -118,18 +118,63 @@ pub struct DeferredToolSnapshot {
     pub description: String,
 }
 
+/// Active tools in wire order. Re-selecting a tool refreshes its eviction
+/// priority without moving its schema or its source's usage guide.
+#[derive(Clone, Debug, Default)]
+pub struct ToolSelection {
+    order: Vec<String>,
+    recent: Vec<String>,
+}
+
+impl ToolSelection {
+    /// Current schema order, oldest surviving activation first.
+    pub fn names(&self) -> &[String] {
+        &self.order
+    }
+
+    /// Record one successful activation, evicting the least recently selected
+    /// tool when full. Selection itself never grants invocation permissions.
+    pub fn select(&mut self, name: &str) {
+        self.select_and_evict(name);
+    }
+
+    fn select_and_evict(&mut self, name: &str) -> Option<String> {
+        if let Some(i) = self.recent.iter().position(|old| old == name) {
+            let existing = self.recent.remove(i);
+            self.recent.push(existing);
+            return None;
+        }
+        let evicted = (self.recent.len() == TOOL_SEARCH_MAX_RESULTS_CAP).then(|| {
+            let evicted = self.recent.remove(0);
+            self.order.retain(|old| old != &evicted);
+            evicted
+        });
+        self.order.push(name.to_owned());
+        self.recent.push(name.to_owned());
+        evicted
+    }
+
+    fn retain_permitted(&mut self, deferred: &[DeferredToolSnapshot]) {
+        let permitted = |name: &String| {
+            deferred
+                .binary_search_by(|item| item.name.cmp(name))
+                .is_ok()
+        };
+        self.order.retain(permitted);
+        self.recent.retain(permitted);
+    }
+}
+
 /// The `tool_search` built-in. Lets the model discover deferred tools by
 /// either explicit selection (`select:Name1,Name2`) or keyword search.
 pub struct ToolSearchTool {
     index: Arc<Index>,
-    recent: Mutex<Vec<String>>,
+    selection: Arc<Mutex<ToolSelection>>,
     /// Snapshot of every deferrable tool's name + description, captured at
     /// construction.
     deferred: Vec<DeferredToolSnapshot>,
-    /// Shared discovered-set handle for the owning session. Successful
-    /// matches are added here so the next chat turn can include the tool
-    /// schema in the model's `tools` array.
-    discovered: Arc<Mutex<HashSet<String>>>,
+    /// Compatibility for callers using the original unordered constructors.
+    discovered: Option<Arc<Mutex<HashSet<String>>>>,
 }
 
 impl ToolSearchTool {
@@ -144,8 +189,32 @@ impl ToolSearchTool {
 
     /// Index the permitted catalog, including parameter names and descriptions.
     pub fn with_schemas<'a>(
-        mut deferred: Vec<DeferredToolSnapshot>,
+        deferred: Vec<DeferredToolSnapshot>,
         discovered: Arc<Mutex<HashSet<String>>>,
+        schema: impl Fn(&str) -> Option<&'a serde_json::Value>,
+    ) -> Self {
+        let mut search = Self::with_selection(deferred, Arc::default(), schema);
+        {
+            let mut set = discovered.lock().unwrap_or_else(|p| p.into_inner());
+            let mut selection = search.selection.lock().unwrap_or_else(|p| p.into_inner());
+            for item in search
+                .deferred
+                .iter()
+                .filter(|item| set.contains(&item.name))
+                .take(TOOL_SEARCH_MAX_RESULTS_CAP)
+            {
+                selection.select(&item.name);
+            }
+            set.retain(|name| selection.names().contains(name));
+        }
+        search.discovered = Some(discovered);
+        search
+    }
+
+    /// Bind a run's ordered selection to its current permitted catalog.
+    pub fn with_selection<'a>(
+        mut deferred: Vec<DeferredToolSnapshot>,
+        selection: Arc<Mutex<ToolSelection>>,
         schema: impl Fn(&str) -> Option<&'a serde_json::Value>,
     ) -> Self {
         static CACHE: IndexCache = IndexCache::new();
@@ -160,20 +229,15 @@ impl ToolSearchTool {
                 doc
             })
             .collect();
-        let mut set = discovered.lock().unwrap_or_else(|p| p.into_inner());
-        let recent: Vec<_> = deferred
-            .iter()
-            .filter(|s| set.contains(&s.name))
-            .take(TOOL_SEARCH_MAX_RESULTS_CAP)
-            .map(|s| s.name.clone())
-            .collect();
-        set.retain(|name| recent.contains(name));
-        drop(set);
+        selection
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .retain_permitted(&deferred);
         Self {
             index: CACHE.get(documents),
-            recent: Mutex::new(recent),
+            selection,
             deferred,
-            discovered,
+            discovered: None,
         }
     }
 
@@ -308,15 +372,19 @@ impl Tool for ToolSearchTool {
 
 impl ToolSearchTool {
     fn add_to_discovered<I: IntoIterator<Item = String>>(&self, names: I) {
-        let mut recent = self.recent.lock().unwrap_or_else(|p| p.into_inner());
-        let mut set = self.discovered.lock().unwrap_or_else(|p| p.into_inner());
+        let mut selection = self.selection.lock().unwrap_or_else(|p| p.into_inner());
+        let mut shared = self
+            .discovered
+            .as_ref()
+            .map(|set| set.lock().unwrap_or_else(|p| p.into_inner()));
         for name in names {
-            recent.retain(|old| old != &name);
-            recent.push(name.clone());
-            if recent.len() > TOOL_SEARCH_MAX_RESULTS_CAP {
-                set.remove(&recent.remove(0));
+            let evicted = selection.select_and_evict(&name);
+            if let Some(set) = &mut shared {
+                if let Some(old) = evicted {
+                    set.remove(&old);
+                }
+                set.insert(name);
             }
-            set.insert(name);
         }
     }
 }
@@ -799,6 +867,45 @@ mod tests {
         let discovered = Arc::new(Mutex::new(HashSet::new()));
         let tool = ToolSearchTool::new(deferred, discovered.clone());
         (tool, discovered)
+    }
+
+    #[test]
+    fn p46_unordered_callers_keep_independent_updates_to_the_shared_set() {
+        let (tool, shared) = build_tool(vec![snap("a", "sample"), snap("b", "sample")]);
+        assert!(tool.load_exact("a"));
+        shared.lock().unwrap().clear();
+        assert!(tool.load_exact("b"));
+        assert_eq!(*shared.lock().unwrap(), HashSet::from(["b".to_string()]));
+    }
+
+    #[test]
+    fn p46_reselection_refreshes_eviction_without_reordering_the_prefix() {
+        let state = Arc::new(Mutex::new(ToolSelection::default()));
+        let names: Vec<_> = (0..=TOOL_SEARCH_MAX_RESULTS_CAP)
+            .map(|n| format!("tool_{n}"))
+            .collect();
+        let bind = |names: &[String]| {
+            ToolSearchTool::with_selection(
+                names.iter().map(|name| snap(name, "sample")).collect(),
+                state.clone(),
+                |_| None,
+            )
+        };
+        let search = bind(&names);
+        let (last, first) = names.split_last().unwrap();
+        for name in first {
+            assert!(search.load_exact(name));
+        }
+        assert!(search.load_exact(&first[0]));
+        assert_eq!(state.lock().unwrap().names(), first);
+        let search = bind(&names);
+        assert!(search.load_exact(last));
+        let mut expected = names.clone();
+        expected.remove(1);
+        assert_eq!(state.lock().unwrap().names(), expected);
+        let restricted = bind(&names[2..]);
+        assert!(!restricted.load_exact(&names[0]));
+        assert_eq!(state.lock().unwrap().names(), &names[2..]);
     }
 
     #[tokio::test]

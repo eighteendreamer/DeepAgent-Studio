@@ -376,7 +376,8 @@ mod resource_tests {
             let peer = MockTransport::new().with_result(
                 "tools/list",
                 json!({"tools":[
-                    {"name":"lookup","description":"search","inputSchema":{"type":"object"}}
+                    {"name":"lookup","description":"search","inputSchema":{"type":"object"}},
+                    {"name":"earlier","description":"other","inputSchema":{"type":"object"}}
                 ]}),
             );
             let instructions = format!(
@@ -415,7 +416,7 @@ mod resource_tests {
             .unwrap();
         let mode = ToolSearchMode::Enabled;
         let granted = PermissionSet::developer();
-        let set: crate::tool_manifest::DiscoveredToolSet = Default::default();
+        let set: crate::tool_manifest::ActiveTools = Default::default();
         register_permitted_search(&mut registry, mode, Arc::clone(&set), &granted).unwrap();
         let before = build_visible_tool_schemas(&registry, &granted, mode, &set);
         let block = runtime.instructions_block.unwrap();
@@ -437,6 +438,7 @@ mod resource_tests {
         assert_eq!(result.value["dependencies"][1]["available"], false);
         let after = build_visible_tool_schemas(&registry, &granted, mode, &set);
         assert_eq!(after.len(), before.len() + 1);
+        assert!(after.starts_with(&before));
         assert!(
             after
                 .iter()
@@ -452,6 +454,27 @@ mod resource_tests {
             )
         };
         assert!(resolve(&after).is_ok());
+        // A second member which sorts earlier must not steal this server's guide.
+        let earlier = deepagent_mcp::namespaced_name("docs2", "earlier");
+        let result = registry
+            .get("tool_search")
+            .unwrap()
+            .tool
+            .invoke(json!({"query":format!("select:{earlier}")}))
+            .await
+            .unwrap();
+        assert_eq!(result.value["loaded"], json!([earlier]));
+        let expanded = build_visible_tool_schemas(&registry, &granted, mode, &set);
+        assert!(expanded.starts_with(&after));
+        assert_eq!(expanded.len(), after.len() + 1);
+        assert_eq!(expanded.last().unwrap().function.name, earlier);
+        assert!(!expanded
+            .last()
+            .unwrap()
+            .function
+            .description
+            .contains("Guide2"));
+        assert!(resolve(&expanded).is_ok());
         for wire in [
             deepagent_models::WireMode::Responses,
             deepagent_models::WireMode::ChatCompletions,
@@ -461,7 +484,7 @@ mod resource_tests {
                 Arc::new(deepagent_models::MockTransport::default()),
                 deepagent_models::ModelConfig::new("https://example.invalid", "fixture", wire),
             );
-            for (source, expected) in [(&before, 0), (&after, 1)] {
+            for (source, expected) in [(&before, 0), (&after, 1), (&expanded, 1)] {
                 let projection = client.project_tool_schemas("fixture", source).unwrap();
                 let json = serde_json::to_string(&projection.tools).unwrap();
                 assert_eq!(json.matches("Guide2").count(), expected, "{wire:?}");
@@ -483,13 +506,13 @@ mod resource_tests {
             &PermissionSet::read_only(),
         )
         .unwrap();
-        set.lock().unwrap().clear();
+        *set.lock().unwrap() = Default::default();
         let denied = skill(&child)
             .invoke(json!({"id":"analysis"}))
             .await
             .unwrap();
         assert_eq!(denied.value["dependencies"][0]["available"], false);
-        assert!(set.lock().unwrap().is_empty());
+        assert!(set.lock().unwrap().names().is_empty());
     }
 
     #[tokio::test]

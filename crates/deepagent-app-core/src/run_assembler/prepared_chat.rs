@@ -18,7 +18,7 @@ pub(super) struct PreparedChatTools {
     pub(super) plan: deepagent_builtins::PlanMode,
     pub(super) goal: Option<Arc<crate::goal_mode::GoalRun>>,
     pub(super) discovered_before_run: HashSet<String>,
-    pub(super) discovered: DiscoveredToolSet,
+    pub(super) discovered: ActiveTools,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
     pub(super) search_threshold: usize,
     pub(super) capabilities: PreparedCapabilitySnapshot,

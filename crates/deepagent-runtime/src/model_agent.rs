@@ -916,16 +916,29 @@ impl ModelAgent {
     /// This only changes model disclosure; invocation authorization stays in
     /// the runtime tool pipeline.
     pub fn with_tool_schema_source(
-        mut self,
+        self,
         source: Arc<dyn Fn() -> Vec<ToolSchema> + Send + Sync>,
     ) -> Self {
-        self.tool_schema_source = Some(Arc::new(move || Ok(source())));
-        self
+        self.with_fallible_tool_schema_source(Arc::new(move || Ok(source())))
     }
 
     /// Project schemas only after the host has committed their capability
     /// generation. The existing infallible builder remains source-compatible.
-    pub fn with_fallible_tool_schema_source(mut self, source: ToolSchemaSource) -> Self {
+    pub fn with_fallible_tool_schema_source(self, source: ToolSchemaSource) -> Self {
+        self.with_ordered_tool_schema_source(Arc::new(move || {
+            let mut tools = source()?;
+            Self::sort_tool_schemas(&mut tools);
+            Ok(tools)
+        }))
+    }
+
+    fn sort_tool_schemas(tools: &mut [ToolSchema]) {
+        tools.sort_by(|a, b| (&a.function.name, &a.kind).cmp(&(&b.function.name, &b.kind)));
+    }
+
+    /// Preserve a host's deterministic order, including the already committed
+    /// resident prefix and the ordered, permission-filtered discovery suffix.
+    pub fn with_ordered_tool_schema_source(mut self, source: ToolSchemaSource) -> Self {
         self.tool_schema_source = Some(source);
         self
     }
@@ -3001,11 +3014,9 @@ impl ModelAgent {
             self.tools.clear();
         } else if let Some(source) = &self.tool_schema_source {
             self.tools = source()?;
+        } else {
+            Self::sort_tool_schemas(&mut self.tools);
         }
-        // The registry is ordered, but child agents and dynamic schema sources
-        // can supply arbitrary Vec order. Canonicalize at this one Harness seam.
-        self.tools
-            .sort_by(|a, b| (&a.function.name, &a.kind).cmp(&(&b.function.name, &b.kind)));
         self.report_preparation("model_agent_state_refreshed", state_refresh_started);
 
         // Feed back every tool result from the previous step (more than one when

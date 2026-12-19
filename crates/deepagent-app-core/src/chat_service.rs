@@ -75,7 +75,7 @@ use crate::system_context::{build_system_manifest, build_system_prompt, current_
 use crate::tool_manifest::deferred_tools_announcement;
 #[cfg(test)]
 use crate::tool_manifest::should_activate_tool_search;
-use crate::tool_manifest::DiscoveredToolSet;
+use crate::tool_manifest::ActiveTools;
 
 type PluginToolFactory = dyn Fn(&str, &str, crate::settings::ApprovalPolicy, bool, bool) -> Vec<Arc<dyn Tool>>
     + Send
@@ -1695,45 +1695,69 @@ impl ChatService {
     pub(crate) fn discovered_tools_for_run(
         &self,
         prior_events: &[deepagent_core::event::Event],
-    ) -> (std::collections::HashSet<String>, DiscoveredToolSet) {
+    ) -> (std::collections::HashSet<String>, ActiveTools) {
         let names = collect_discovered_tools_from_events(prior_events);
-        let mut active = std::collections::HashSet::new();
-        // Discovery deltas are unique per session. Successful re-selections
-        // therefore need the original paired result to recover their recency.
-        let mut searches = std::collections::HashSet::new();
-        let recent = prior_events
-            .iter()
-            .filter_map(|event| match &event.payload {
+        let baseline = names.into_iter().collect::<std::collections::HashSet<_>>();
+        let mut active = deepagent_builtins::tool_search::ToolSelection::default();
+        // Delta events are sorted and unique per session. Replay actual
+        // activations first, including re-selections that produce no delta.
+        let mut calls = std::collections::HashMap::new();
+        let mut seen = std::collections::HashSet::new();
+        for event in prior_events {
+            match &event.payload {
                 EventPayload::ToolCallRequested { call } => {
-                    if call.name == deepagent_builtins::TOOL_SEARCH_TOOL_NAME {
-                        searches.insert(call.id.as_str());
+                    if matches!(
+                        call.name.as_str(),
+                        deepagent_builtins::TOOL_SEARCH_TOOL_NAME
+                            | deepagent_builtins::SKILL_TOOL_NAME
+                    ) {
+                        calls.insert(call.id.as_str(), call.name.as_str());
                     } else {
-                        searches.remove(call.id.as_str());
+                        calls.remove(call.id.as_str());
                     }
-                    None
                 }
                 EventPayload::ToolCallCompleted {
                     call_id,
                     ok,
                     output,
                     ..
-                } if searches.remove(call_id.as_str()) && *ok => output.get("loaded")?.as_array(),
-                _ => None,
-            })
-            .flatten()
-            .filter_map(serde_json::Value::as_str)
-            .collect::<Vec<_>>();
-        for name in recent
-            .into_iter()
-            .rev()
-            .chain(names.iter().rev().map(String::as_str))
-        {
-            active.insert(name.to_owned());
-            if active.len() == deepagent_builtins::TOOL_SEARCH_MAX_RESULTS_CAP {
-                break;
+                } => {
+                    let Some(tool) = calls.remove(call_id.as_str()).filter(|_| *ok) else {
+                        continue;
+                    };
+                    let skill = tool == deepagent_builtins::SKILL_TOOL_NAME;
+                    let key = if skill { "dependencies" } else { "loaded" };
+                    for item in output
+                        .get(key)
+                        .and_then(|v| v.as_array())
+                        .into_iter()
+                        .flatten()
+                    {
+                        let name = if skill {
+                            // Eager mode can resolve a dependency without loading it.
+                            item.get("name").and_then(|v| v.as_str()).filter(|name| {
+                                item["available"] == true && baseline.contains(*name)
+                            })
+                        } else {
+                            item.as_str()
+                        };
+                        if let Some(name) = name {
+                            seen.insert(name);
+                            active.select(name);
+                        }
+                    }
+                }
+                EventPayload::ToolsDiscovered { names } => {
+                    // Older histories and truncated results may only have deltas.
+                    for name in names {
+                        if seen.insert(name.as_str()) {
+                            active.select(name);
+                        }
+                    }
+                }
+                _ => {}
             }
         }
-        let baseline = names.into_iter().collect::<std::collections::HashSet<_>>();
         let set = Arc::new(std::sync::Mutex::new(active));
         (baseline, set)
     }
@@ -5898,7 +5922,7 @@ mod tests {
             ("mcp__svc__two".into(), true),
         ]);
         let granted = PermissionSet::developer();
-        let discovered = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+        let discovered: ActiveTools = Arc::default();
         let tools = build_visible_tool_schemas(
             &reg,
             &granted,
@@ -5921,7 +5945,7 @@ mod tests {
             ("mcp__svc__two".into(), true),
         ]);
         let granted = PermissionSet::developer();
-        let discovered = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+        let discovered: ActiveTools = Arc::default();
         let tools = build_visible_tool_schemas(
             &reg,
             &granted,
@@ -5942,8 +5966,8 @@ mod tests {
             ("mcp__svc__two".into(), true),
         ]);
         let granted = PermissionSet::developer();
-        let mut set = std::collections::HashSet::new();
-        set.insert("mcp__svc__one".to_string());
+        let mut set = deepagent_builtins::tool_search::ToolSelection::default();
+        set.select("mcp__svc__one");
         let discovered = Arc::new(std::sync::Mutex::new(set));
         let tools = build_visible_tool_schemas(
             &reg,
@@ -6064,7 +6088,7 @@ mod tests {
             ("read_file".into(), false),
             ("mcp__svc__one".into(), true),
         ]);
-        let discovered = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+        let discovered: ActiveTools = Arc::default();
         let names = register_tool_search_into(
             &mut reg,
             deepagent_builtins::ToolSearchMode::Disabled,
@@ -6084,7 +6108,7 @@ mod tests {
             ("mcp__svc__one".into(), true),
             ("mcp__svc__two".into(), true),
         ]);
-        let discovered = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+        let discovered: ActiveTools = Arc::default();
         let names = register_tool_search_into(
             &mut reg,
             deepagent_builtins::ToolSearchMode::Enabled,
@@ -6105,7 +6129,7 @@ mod tests {
         // discovered set we passed in. Sub-agent inheritance relies on
         // sub-agent's writes going into a *separate* set from the parent's.
         let mut reg = registry_with(vec![("mcp__svc__a".into(), true)]);
-        let discovered = Arc::new(std::sync::Mutex::new(std::collections::HashSet::new()));
+        let discovered: ActiveTools = Arc::default();
         register_tool_search_into(
             &mut reg,
             deepagent_builtins::ToolSearchMode::Enabled,
@@ -6124,7 +6148,7 @@ mod tests {
             .block_on(tool_search.invoke(serde_json::json!({"query": "select:mcp__svc__a"})))
             .unwrap();
         assert!(out.ok);
-        assert!(discovered.lock().unwrap().contains("mcp__svc__a"));
+        assert_eq!(discovered.lock().unwrap().names(), ["mcp__svc__a"]);
     }
 
     // ----- deferred_tools_announcement (Phase 3B) -----
@@ -6416,16 +6440,16 @@ mod tests {
             first_baseline,
             std::collections::HashSet::from(["restored_tool".into()])
         );
-        first.lock().unwrap().insert("first_run_only".into());
+        first.lock().unwrap().select("first_run_only");
 
         let (second_baseline, second) = chat.discovered_tools_for_run(&events);
         assert_eq!(second_baseline, first_baseline);
-        assert_eq!(*second.lock().unwrap(), first_baseline);
+        assert_eq!(second.lock().unwrap().names(), ["restored_tool"]);
         assert!(!Arc::ptr_eq(&first, &second));
 
         let (fresh_baseline, fresh) = chat.discovered_tools_for_run(&[]);
         assert!(fresh_baseline.is_empty());
-        assert!(fresh.lock().unwrap().is_empty());
+        assert!(fresh.lock().unwrap().names().is_empty());
         assert!(!Arc::ptr_eq(&first, &fresh));
 
         let events = vec![
@@ -6469,8 +6493,63 @@ mod tests {
         let (historical, active) = chat.discovered_tools_for_run(&events);
         assert_eq!(historical.len(), 30);
         let active = active.lock().unwrap();
-        assert_eq!(active.len(), 20);
-        assert!(active.contains("t0") && active.contains("t29") && !active.contains("t1"));
+        let expected: Vec<_> = (11..30).chain([0]).map(|n| format!("t{n}")).collect();
+        assert_eq!(active.names(), expected);
+    }
+
+    #[tokio::test]
+    async fn p46_replay_orders_skill_dependencies_and_search_before_sorted_deltas() {
+        let (db, settings, dir) = seeded().await;
+        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let requested = |seq, id: &str, name: &str| {
+            ev(
+                seq,
+                EventPayload::ToolCallRequested {
+                    call: deepagent_core::message::ToolCall {
+                        id: id.into(),
+                        name: name.into(),
+                        arguments: serde_json::json!({}),
+                    },
+                },
+            )
+        };
+        let completed = |seq, id: &str, ok, output| {
+            ev(
+                seq,
+                EventPayload::ToolCallCompleted {
+                    call_id: id.into(),
+                    ok,
+                    output,
+                    content: vec![],
+                    duration_ms: 1,
+                },
+            )
+        };
+        let events = [
+            requested(0, "s", "skill"),
+            completed(
+                1,
+                "s",
+                true,
+                serde_json::json!({"dependencies":[
+                    {"available":true,"name":"z"},
+                    {"available":false,"name":"denied"},
+                    {"available":true,"name":"eager_only"}
+                ]}),
+            ),
+            requested(2, "t", "tool_search"),
+            completed(3, "t", true, serde_json::json!({"loaded":["b","a","z"]})),
+            requested(4, "failed", "tool_search"),
+            completed(5, "failed", false, serde_json::json!({"loaded":["failed"]})),
+            ev(
+                6,
+                EventPayload::ToolsDiscovered {
+                    names: vec!["a".into(), "b".into(), "z".into()],
+                },
+            ),
+        ];
+        let (_, active) = chat.discovered_tools_for_run(&events);
+        assert_eq!(active.lock().unwrap().names(), ["z", "b", "a"]);
     }
 
     #[tokio::test]

@@ -28,8 +28,7 @@ use tokio_util::sync::CancellationToken;
 use crate::chat_service::ChatService;
 use crate::system_context::SYSTEM_PROMPT_DYNAMIC_BOUNDARY;
 use crate::tool_manifest::{
-    effective_tool_search_mode, live_tool_schema_source, register_permitted_search,
-    DiscoveredToolSet,
+    effective_tool_search_mode, live_tool_schema_source, register_permitted_search, ActiveTools,
 };
 
 #[cfg(test)]
@@ -83,7 +82,7 @@ pub(crate) struct ChatSubagentRunner {
     /// Snapshot of parent's discovered tool names at runner construction.
     /// Each `run()` call seeds a fresh `Arc<Mutex<HashSet>>` from this
     /// snapshot — sub-agent discoveries DON'T propagate back to the parent.
-    pub(crate) parent_discovered_snapshot: std::collections::HashSet<String>,
+    pub(crate) parent_discovered_snapshot: deepagent_builtins::tool_search::ToolSelection,
     /// Local and plugin-provided sub-agent definitions keyed by `subagent_type`.
     pub(crate) agent_definitions: std::collections::BTreeMap<String, RuntimeAgentDefinition>,
     pub(crate) background: Arc<
@@ -861,7 +860,7 @@ impl ChatSubagentRunner {
             .subagent_type
             .as_deref()
             .and_then(|agent_type| self.agent_definitions.get(agent_type));
-        let sub_discovered: DiscoveredToolSet = Arc::new(std::sync::Mutex::new(
+        let sub_discovered: ActiveTools = Arc::new(std::sync::Mutex::new(
             self.parent_discovered_snapshot.clone(),
         ));
         let mut sub_registry: ToolRegistry = (*self.registry).clone();
@@ -1046,7 +1045,7 @@ impl ChatSubagentRunner {
             &request.prompt,
             tools,
         )
-        .with_tool_schema_source(schema_source)
+        .with_ordered_tool_schema_source(Arc::new(move || Ok(schema_source())))
         .with_response_history(fork_response_history)
         .with_admitted_input_context(snapshot.update)
         .with_surface_persistence(Arc::new(crate::context_runtime::SessionSurfaceStore {
@@ -2864,7 +2863,7 @@ mod tests {
         let profile = profile(&[], &["Write"]);
         retain_runtime_agent_tools(&mut registry, profile.as_ref(), &[]).unwrap();
         assert!(registry.get("write_file").is_none());
-        let discovered: DiscoveredToolSet = Arc::default();
+        let discovered: ActiveTools = Arc::default();
         assert!(register_permitted_search(
             &mut registry,
             deepagent_builtins::ToolSearchMode::Enabled,

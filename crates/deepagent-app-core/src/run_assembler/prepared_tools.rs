@@ -7,7 +7,7 @@ use deepagent_builtins::{
     SubagentRunner, SubagentStatus,
 };
 use deepagent_tools::{ToolExecutionContext, ToolRegistry};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use crate::subagent_runner::{collect_runtime_agent_definitions, RuntimeAgentDefinition};
@@ -126,7 +126,7 @@ pub(super) struct MainRunPreparationRequest<'a> {
     pub(super) goal_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) agent_cli_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) agent_cli_management_tool: Option<Arc<dyn deepagent_tools::Tool>>,
-    pub(super) discovered: DiscoveredToolSet,
+    pub(super) discovered: ActiveTools,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
     pub(super) search_threshold: usize,
 }
@@ -136,7 +136,7 @@ pub(super) struct PreparedMainRunTools {
     pub(super) services: RunToolServices,
     pub(super) sub_registry: Arc<ToolRegistry>,
     pub(super) agent_definitions: BTreeMap<String, RuntimeAgentDefinition>,
-    pub(super) parent_discovered_snapshot: HashSet<String>,
+    pub(super) parent_discovered_snapshot: deepagent_builtins::tool_search::ToolSelection,
 }
 
 impl RunAssembler<'_> {

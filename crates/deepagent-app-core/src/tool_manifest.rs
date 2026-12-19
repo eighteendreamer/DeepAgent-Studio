@@ -6,6 +6,7 @@ use deepagent_models::ToolSchema;
 use deepagent_tools::{PermissionSet, Tool, ToolProvenance, ToolRegistry};
 
 pub(crate) type DiscoveredToolSet = Arc<Mutex<HashSet<String>>>;
+pub(crate) type ActiveTools = Arc<Mutex<deepagent_builtins::tool_search::ToolSelection>>;
 
 fn discovery_label(tool: &dyn Tool) -> Option<String> {
     match tool.provenance() {
@@ -28,7 +29,7 @@ pub(crate) fn live_tool_schema_source(
     registry: ToolRegistry,
     granted: PermissionSet,
     mode: deepagent_builtins::ToolSearchMode,
-    discovered: DiscoveredToolSet,
+    discovered: ActiveTools,
     threshold_chars: usize,
 ) -> Arc<dyn Fn() -> Vec<ToolSchema> + Send + Sync> {
     let mode = effective_tool_search_mode(&registry, mode, threshold_chars, &granted);
@@ -45,7 +46,7 @@ pub(crate) struct ToolManifest {
 pub(crate) fn prepare_tool_manifest(
     registry: &mut ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
-    discovered: DiscoveredToolSet,
+    discovered: ActiveTools,
     auto_threshold_chars: usize,
     granted: &PermissionSet,
 ) -> Result<ToolManifest> {
@@ -216,7 +217,7 @@ fn activate_search(
 pub(crate) fn register_tool_search_into(
     registry: &mut ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
-    discovered: DiscoveredToolSet,
+    discovered: ActiveTools,
     auto_threshold_chars: usize,
 ) -> Result<Vec<String>> {
     let granted = PermissionSet::developer();
@@ -227,7 +228,7 @@ pub(crate) fn register_tool_search_into(
 pub(crate) fn register_permitted_search(
     registry: &mut ToolRegistry,
     mode: deepagent_builtins::ToolSearchMode,
-    discovered: DiscoveredToolSet,
+    discovered: ActiveTools,
     granted: &PermissionSet,
 ) -> Result<Vec<String>> {
     registry.unregister(deepagent_builtins::TOOL_SEARCH_TOOL_NAME);
@@ -252,7 +253,7 @@ pub(crate) fn register_permitted_search(
     let search = if deferred.is_empty() {
         None
     } else {
-        let search = Arc::new(deepagent_builtins::ToolSearchTool::with_schemas(
+        let search = Arc::new(deepagent_builtins::ToolSearchTool::with_selection(
             deferred,
             discovered,
             |name| registry.get(name).map(|spec| &spec.descriptor.parameters),
@@ -347,19 +348,28 @@ pub(crate) fn build_visible_tool_schemas(
     registry: &ToolRegistry,
     granted: &PermissionSet,
     mode: deepagent_builtins::ToolSearchMode,
-    discovered: &DiscoveredToolSet,
+    discovered: &ActiveTools,
 ) -> Vec<ToolSchema> {
     let mut guided = HashSet::new();
-    let selected = discovered.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    registry
+    // Resolve both groups against the current registry and permissions. Apply
+    // each MCP guide only after ordering so later selections cannot move it.
+    let selected = discovered
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .names()
+        .to_vec();
+    let is_deferred =
+        |tool: &dyn Tool| mode.is_active() && !tool.always_load() && tool.should_defer();
+    let resident = registry
         .iter_specs()
+        .filter(|spec| !is_deferred(spec.tool.as_ref()));
+    let deferred = selected
+        .iter()
+        .filter_map(|name| registry.get(name))
+        .filter(|spec| is_deferred(spec.tool.as_ref()));
+    resident
+        .chain(deferred)
         .filter(|spec| granted.grants_all(&spec.descriptor.required_permissions))
-        .filter(|spec| {
-            !mode.is_active()
-                || spec.tool.always_load()
-                || !spec.tool.should_defer()
-                || selected.contains(&spec.descriptor.name)
-        })
         .map(|spec| {
             let d = &spec.descriptor;
             let mut description = d.description.clone();
@@ -374,12 +384,12 @@ pub(crate) fn build_visible_tool_schemas(
 fn undiscovered_deferred_sources(
     registry: &ToolRegistry,
     deferred_tool_names: &[String],
-    discovered: &DiscoveredToolSet,
+    discovered: &ActiveTools,
 ) -> Vec<String> {
     let set = discovered.lock().unwrap_or_else(|p| p.into_inner());
     deferred_tool_names
         .iter()
-        .filter(|name| !set.contains(name.as_str()))
+        .filter(|name| !set.names().contains(name))
         .filter_map(|name| registry.get(name))
         .map(|spec| {
             discovery_label(spec.tool.as_ref()).unwrap_or_else(|| "Other deferred tools".into())
@@ -437,7 +447,7 @@ mod tests {
         let name = PLAN_EXECUTE_TOOL_NAME;
         let granted = PermissionSet::developer();
         let readonly = PermissionSet::read_only();
-        let selected: DiscoveredToolSet = Arc::default();
+        let selected: ActiveTools = Arc::default();
         let original =
             build_visible_tool_schemas(&registry, &granted, ToolSearchMode::Disabled, &selected);
         let initial = prepare_tool_manifest(
@@ -529,7 +539,7 @@ mod tests {
             &Arc::default(),
         );
         let before = serde_json::to_string(&before_tools).unwrap().len();
-        let discovered: DiscoveredToolSet = Arc::default();
+        let discovered: ActiveTools = Arc::default();
         let manifest = prepare_tool_manifest(
             &mut registry,
             ToolSearchMode::Enabled,
@@ -746,7 +756,7 @@ mod tests {
     #[tokio::test]
     async fn large_plugin_advertises_one_source_and_loads_only_matches_in_same_run() {
         let mut registry = catalog(170);
-        let discovered: DiscoveredToolSet = Arc::default();
+        let discovered: ActiveTools = Arc::default();
         let manifest = prepare_tool_manifest(
             &mut registry,
             ToolSearchMode::Auto,
@@ -820,7 +830,7 @@ mod tests {
     #[tokio::test]
     async fn cloned_registry_rebinds_search_to_child_discoveries() {
         let mut parent = catalog(1);
-        let parent_discovered: DiscoveredToolSet = Arc::default();
+        let parent_discovered: ActiveTools = Arc::default();
         register_tool_search_into(
             &mut parent,
             ToolSearchMode::Enabled,
@@ -829,7 +839,7 @@ mod tests {
         )
         .unwrap();
         let mut child = parent.clone();
-        let child_discovered: DiscoveredToolSet = Arc::default();
+        let child_discovered: ActiveTools = Arc::default();
         register_tool_search_into(
             &mut child,
             ToolSearchMode::Enabled,
@@ -844,8 +854,8 @@ mod tests {
             .invoke(serde_json::json!({"query": "+rea", "max_results": 1}))
             .await
             .unwrap();
-        assert_eq!(child_discovered.lock().unwrap().len(), 1);
-        assert!(parent_discovered.lock().unwrap().is_empty());
+        assert_eq!(child_discovered.lock().unwrap().names().len(), 1);
+        assert!(parent_discovered.lock().unwrap().names().is_empty());
     }
 
     #[tokio::test]
@@ -887,7 +897,7 @@ mod tests {
         registry
             .register(Arc::new(WriteCapabilityTool(calls.clone())))
             .unwrap();
-        let discovered: DiscoveredToolSet = Arc::default();
+        let discovered: ActiveTools = Arc::default();
         let chars = registry
             .iter_specs()
             .map(|spec| {
@@ -942,7 +952,7 @@ mod tests {
         assert!(search.output.ok);
         assert_eq!(search.output.value["matches"], serde_json::json!([]));
         assert_eq!(search.output.value["total_deferred_tools"], 1);
-        assert!(discovered.lock().unwrap().is_empty());
+        assert!(discovered.lock().unwrap().names().is_empty());
         assert!(visible()
             .iter()
             .all(|schema| schema.function.name != "mcp__audit__write_capability"));
@@ -959,7 +969,7 @@ mod tests {
         eprintln!(
             "Deferred permission audit: matches={} discovered={} readonly_calls={} denied_stage={:?}",
             search.output.value["matches"].as_array().unwrap().len(),
-            discovered.lock().unwrap().len(),
+            discovered.lock().unwrap().names().len(),
             calls.load(Ordering::SeqCst),
             denied.stage
         );

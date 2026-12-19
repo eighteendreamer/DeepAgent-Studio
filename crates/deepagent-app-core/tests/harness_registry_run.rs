@@ -798,6 +798,109 @@ async fn route_server(mode: WireMode) -> http_fixture::Fixture {
 }
 
 #[tokio::test]
+async fn p46_discovery_appends_across_model_switch_and_database_reopen() {
+    for (protocol, mode) in [
+        ("responses", WireMode::Responses),
+        ("chat_completions", WireMode::ChatCompletions),
+        ("messages", WireMode::Messages),
+    ] {
+        check_discovery_prefix(protocol, mode).await;
+    }
+}
+
+async fn check_discovery_prefix(protocol: &str, mode: WireMode) {
+    use deepagent_app_core::ProjectMapService;
+    use deepagent_builtins::ToolSearchMode;
+    use serde_json::{json, Value};
+    use std::sync::atomic::AtomicUsize;
+
+    let f = Fixture::new(protocol, None).await;
+    let calls = AtomicUsize::new(0);
+    let server = http_fixture::Fixture::start_routed(move |_| {
+        let i = calls.fetch_add(1, Ordering::SeqCst);
+        let query = match i {
+            0 => Some("select:plan_execute,code_map_search"),
+            2 => Some("select:plan_execute,code_map_overview"),
+            _ => None,
+        };
+        let events = match query {
+            Some(query) => tool_events(
+                mode,
+                &format!("find-{i}"),
+                "tool_search",
+                json!({"query":query}),
+            ),
+            None => text_events(mode),
+        };
+        http_fixture::Reply::sse(sse_protocol_fixture::encode(events))
+    })
+    .await;
+    let mut route = provider(protocol);
+    route.model_url = format!("{}/v1", server.url);
+    f.db.save_harness_provider(&route).unwrap();
+    let mut other = model(None);
+    other.model_name = "next-model".into();
+    f.db.save_harness_models("alpha", &[other]).unwrap();
+    f.settings
+        .set_tool_search_mode(ToolSearchMode::Enabled)
+        .unwrap();
+    let build = |db, settings| {
+        ChatService::new(db, settings, Arc::new(Loopback), f.root.path())
+            .with_project_map(Arc::new(ProjectMapService::new()))
+    };
+    drop(f.chat);
+    let mut chat = build(f.db, f.settings);
+    let session = chat.create_session(None).unwrap();
+    for (turn, model) in [MODEL, "next-model", MODEL].into_iter().enumerate() {
+        if turn == 2 {
+            drop(chat);
+            let db = Arc::new(Database::open(f.root.path().join("state.sqlite")).unwrap());
+            let settings = Arc::new(SettingsService::new(
+                db.clone(),
+                f.wire.clone(),
+                f.secrets.clone(),
+            ));
+            chat = build(db, settings);
+        }
+        let mut options = selection("alpha", model);
+        options.permission_profile = Some("developer".into());
+        let prompt = format!("Discovery fixture {turn}");
+        let run = chat
+            .admit_prepared_input(&format!("prefix-{turn}"), &session, &prompt, options)
+            .unwrap();
+        chat.run_prepared(run, &prompt, |_| {}, |_| panic!("unexpected approval"))
+            .await
+            .unwrap();
+        assert_eq!(server.requests().len(), [2, 4, 5][turn]);
+    }
+    let requests = server.requests();
+    let bodies: Vec<Value> = requests
+        .iter()
+        .map(|r| serde_json::from_slice(&r.body).unwrap())
+        .collect();
+    assert_eq!(bodies[2]["model"], "next-model");
+    assert_eq!(bodies[4]["model"], MODEL);
+    for (i, transition) in bodies.windows(2).enumerate() {
+        let before = transition[0]["tools"].as_array().unwrap();
+        let after = transition[1]["tools"].as_array().unwrap();
+        assert!(
+            after.starts_with(before),
+            "changed tool prefix at transition {i}"
+        );
+        let added: Vec<_> = after[before.len()..]
+            .iter()
+            .map(|t| t.get("function").unwrap_or(t)["name"].as_str().unwrap())
+            .collect();
+        let expected: &[&str] = match i {
+            0 => &["plan_execute", "code_map_search"],
+            2 => &["code_map_overview"],
+            _ => &[],
+        };
+        assert_eq!(added, expected);
+    }
+}
+
+#[tokio::test]
 async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
     let responses = route_server(WireMode::Responses).await;
     let completions = route_server(WireMode::ChatCompletions).await;

@@ -532,7 +532,11 @@ fn assert_capability_generations(
             assert!(!visible.contains(&definition["name"]));
             visible.push(definition["name"].clone());
         }
-        visible.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+        // This catalog has a single discovered tool. Both the ordinary
+        // projection and native replay must append it after the resident tools.
+        if let Some(index) = visible.iter().position(|name| name == INSPECT) {
+            assert_eq!(index + 1, visible.len());
+        }
         if saved_names(&schema) != visible {
             let change = changes
                 .next()
