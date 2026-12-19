@@ -122,6 +122,10 @@ impl Catalog {
                     "P4 {}",
                     json!({"case":"skill_catalog","n":n,"chars":block.chars().count(),"budget":settings.skill_catalog_char_budget})
                 );
+                assert!(block.chars().count() <= settings.skill_catalog_char_budget);
+                if n >= 1000 {
+                    assert!(block.contains("skill_search"));
+                }
                 let tool = Arc::new(SkillTool::new(Arc::new(skills)));
                 registry.register(Arc::new(tool.search_tool())).unwrap();
                 registry.register(tool).unwrap();
@@ -255,9 +259,8 @@ impl Catalog {
             "top1":top1,"top5":top5,"wrong":wrong,"empty":positives-top1-wrong,"negative":2,
             "false_positive":false_positive,"misses":missed,"median_us":times[times.len()/2]})
         );
-        // Fixed fixture baseline. A spreadsheet/report ambiguity may cost one top slot.
         assert_eq!(top5, positives);
-        assert!(top1 >= positives - 1);
+        assert_eq!(top1, positives);
         assert_eq!(false_positive, 0);
         if !skill {
             let name = self.id(n - 1);

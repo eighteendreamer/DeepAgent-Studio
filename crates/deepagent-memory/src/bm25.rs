@@ -94,6 +94,27 @@ impl<Id: Clone + Eq> Bm25Index<Id> {
         k: usize,
         eligible: impl Fn(&Id) -> bool,
     ) -> Vec<Bm25Hit<Id>> {
+        self.rank_filtered(query, k, eligible, false)
+    }
+
+    /// Discovery queries prefer documents covering every term. Preserve BM25
+    /// order within both groups and keep partial matches as a fallback.
+    pub fn search_filtered_covering(
+        &self,
+        query: &str,
+        k: usize,
+        eligible: impl Fn(&Id) -> bool,
+    ) -> Vec<Bm25Hit<Id>> {
+        self.rank_filtered(query, k, eligible, true)
+    }
+
+    fn rank_filtered(
+        &self,
+        query: &str,
+        k: usize,
+        eligible: impl Fn(&Id) -> bool,
+        prefer_complete: bool,
+    ) -> Vec<Bm25Hit<Id>> {
         let docs: Vec<_> = self.docs.iter().filter(|doc| eligible(&doc.id)).collect();
         if docs.is_empty() || k == 0 {
             return Vec::new();
@@ -113,36 +134,36 @@ impl<Id: Clone + Eq> Bm25Index<Id> {
         let k1 = self.params.k1;
         let b = self.params.b;
 
-        let mut hits: Vec<Bm25Hit<Id>> = docs
+        let mut hits: Vec<_> = docs
             .iter()
             .filter_map(|doc| {
+                let mut complete = prefer_complete;
                 let mut score = 0.0_f32;
                 for (term, idf) in query_terms.iter().zip(&idfs) {
                     let tf = *doc.term_freqs.get(term).unwrap_or(&0) as f32;
                     if tf == 0.0 {
+                        complete = false;
                         continue;
                     }
                     let denom = tf + k1 * (1.0 - b + b * (doc.len as f32 / avg.max(1.0)));
                     score += idf * (tf * (k1 + 1.0)) / denom;
                 }
                 if score > 0.0 {
-                    Some(Bm25Hit {
-                        id: doc.id.clone(),
-                        score,
-                    })
+                    Some((complete, score, &doc.id))
                 } else {
                     None
                 }
             })
             .collect();
 
-        hits.sort_by(|a, b| {
-            b.score
-                .partial_cmp(&a.score)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
-        hits.truncate(k);
-        hits
+        hits.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.total_cmp(&a.1)));
+        hits.into_iter()
+            .take(k)
+            .map(|(_, score, id)| Bm25Hit {
+                id: id.clone(),
+                score,
+            })
+            .collect()
     }
 }
 

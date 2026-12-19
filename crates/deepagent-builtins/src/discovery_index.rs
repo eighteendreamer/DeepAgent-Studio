@@ -43,7 +43,7 @@ impl Index {
         allowed: impl Fn(usize) -> bool,
     ) -> Vec<usize> {
         self.bm25
-            .search_filtered(&terms(query), limit, |i| allowed(*i))
+            .search_filtered_covering(&terms(query), limit, |i| allowed(*i))
             .into_iter()
             .map(|hit| hit.id)
             .collect()
@@ -53,6 +53,21 @@ impl Index {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn p41_cover_all_terms_before_top_k_without_bypassing_access() {
+        let mut docs = vec![
+            "read_spreadsheet spreadsheet spreadsheet".to_string(),
+            "export_report Export report as a spreadsheet".to_string(),
+        ];
+        docs.extend((0..1000).map(|i| format!("archive_report_{i} report")));
+        let index = IndexCache::new().get(docs);
+        let q = "spreadsheet report";
+        assert_eq!(index.search(q, 1, |_| true), vec![1]);
+        assert_eq!(index.search(q, 1, |i| i != 1), vec![0]);
+        assert_eq!(index.search(q, 2, |_| true), vec![1, 0]);
+        assert!(index.search(q, 5, |_| false).is_empty());
+    }
 
     #[test]
     fn reuse_only_an_unchanged_catalog() {

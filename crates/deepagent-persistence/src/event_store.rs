@@ -28,6 +28,9 @@ use sha2::{Digest, Sha256};
 use crate::session_files::{self, SessionFileCursor, SessionFileHeader};
 use crate::{map_sqlite, Database};
 
+mod call_index;
+use crate::event_projection::CallKind;
+pub(crate) use call_index::CallIndex;
 mod catalog;
 mod goal;
 mod plan_mode;
@@ -465,14 +468,13 @@ impl<'db> EventStore<'db> {
         let _io = self.db.lock_session_io()?;
         let _file_lock = session_files::lock_session(&self.db.session_files_root(), session_id)?;
         let items = if project {
-            let history = if matches!(payload, EventPayload::ToolCallCompleted { .. }) {
-                session_files::load(&self.db.session_files_root(), session_id)?
-                    .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?
-                    .events
-            } else {
-                Vec::new()
+            let kind = match &payload {
+                EventPayload::ToolCallCompleted { call_id, .. } => {
+                    self.completion_kind(session_id, call_id)?
+                }
+                _ => CallKind::Function,
             };
-            crate::event_projection::response_items_with_tool_schemas(&history, &payload, schema)?
+            crate::event_projection::response_items_with_tool_schemas(kind, &payload, schema)?
         } else {
             Vec::new()
         };
@@ -637,6 +639,7 @@ impl<'db> EventStore<'db> {
             cursor,
         )
         .map_err(|error| CoreError::Persistence(format!("append session file: {error}")))?;
+        self.advance_call_index(session_id, cursor, &committed);
         let appended_rebuild_events = committed.rebuild_events;
         let event = committed.event;
         let last_sequence = committed.items.last().unwrap_or(&event).sequence;

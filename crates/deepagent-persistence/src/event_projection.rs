@@ -204,19 +204,56 @@ fn native_matches(expected: &ResponseItem, actual: &ResponseItem) -> bool {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CallKind {
+    Function,
+    Custom,
+    ClientSearch,
+}
+
+pub(crate) fn native_call(event: &Event) -> Option<(&str, CallKind)> {
+    let EventPayload::ResponseItemAppended { item, .. } = &event.payload else {
+        return None;
+    };
+    match item {
+        ResponseItem::ToolSearchCall {
+            call_id: Some(id),
+            execution: deepagent_core::response_item::ToolSearchExecution::Client,
+            ..
+        } => Some((id, CallKind::ClientSearch)),
+        ResponseItem::CustomToolCall { call_id, .. } => Some((call_id, CallKind::Custom)),
+        ResponseItem::FunctionCall { call_id, .. } => Some((call_id, CallKind::Function)),
+        _ => None,
+    }
+}
+
+// Client search owns the id even across a later mirror. Otherwise last native call wins.
+pub(crate) fn native_kind(history: &[Event], call_id: &str) -> Option<CallKind> {
+    let mut kind = None;
+    for (id, next) in history.iter().filter_map(native_call) {
+        if id == call_id {
+            if next == CallKind::ClientSearch {
+                return Some(next);
+            }
+            kind = Some(next);
+        }
+    }
+    kind
+}
+
 pub(crate) fn response_items_for_payload(
     history: &[Event],
     payload: &EventPayload,
 ) -> Result<Vec<ResponseItem>> {
-    project_payload(history, payload, &|_| None, true)
+    project_payload(history, payload, &|_| None, None)
 }
 
 pub(crate) fn response_items_with_tool_schemas(
-    history: &[Event],
+    kind: CallKind,
     payload: &EventPayload,
     schema: &dyn Fn(&str) -> Option<serde_json::Value>,
 ) -> Result<Vec<ResponseItem>> {
-    project_payload(history, payload, schema, false)
+    project_payload(&[], payload, schema, Some(kind))
 }
 
 // Only legacy readers infer an untyped historical call by its old reserved
@@ -225,8 +262,9 @@ fn project_payload(
     history: &[Event],
     payload: &EventPayload,
     schema: &dyn Fn(&str) -> Option<serde_json::Value>,
-    legacy: bool,
+    live_kind: Option<CallKind>,
 ) -> Result<Vec<ResponseItem>> {
+    let legacy = live_kind.is_none();
     let mut items = Vec::new();
     match payload {
         EventPayload::MessageAppended { message } => {
@@ -262,34 +300,22 @@ fn project_payload(
             content,
             ..
         } => {
-            if history.iter().any(|event| matches!(&event.payload,
-                EventPayload::ResponseItemAppended { item: ResponseItem::ToolSearchCall {
-                    call_id: Some(id), execution: deepagent_core::response_item::ToolSearchExecution::Client, ..
-                }, .. } if id == call_id)) {
-                items.push(ResponseItem::native_tool_search_output(call_id.clone(), *ok, output, schema));
+            let kind = live_kind.or_else(|| native_kind(history, call_id));
+            if kind == Some(CallKind::ClientSearch) {
+                items.push(ResponseItem::native_tool_search_output(
+                    call_id.clone(),
+                    *ok,
+                    output,
+                    schema,
+                ));
                 return Ok(items);
             }
-            // Native call identity is authoritative even when a later UI
-            // ToolCallRequested mirror has the same reserved name.
-            let custom = history
-                .iter()
-                .rev()
-                .find_map(|event| match &event.payload {
-                    EventPayload::ResponseItemAppended {
-                        item: ResponseItem::CustomToolCall { call_id: id, .. },
-                        ..
-                    } if id == call_id => Some(true),
-                    EventPayload::ResponseItemAppended {
-                        item: ResponseItem::FunctionCall { call_id: id, .. },
-                        ..
-                    } if id == call_id => Some(false),
-                    _ => None,
-                })
-                .or_else(|| {
-                    if !legacy {
-                        return None;
-                    }
-                    history.iter().rev().find_map(|event| match &event.payload {
+            let custom = match kind {
+                Some(kind) => kind == CallKind::Custom,
+                None => history
+                    .iter()
+                    .rev()
+                    .find_map(|event| match &event.payload {
                         EventPayload::ToolCallRequested { call } if call.id == *call_id => {
                             Some(matches!(
                                 ResponseItem::from_legacy_tool_call(call),
@@ -298,8 +324,8 @@ fn project_payload(
                         }
                         _ => None,
                     })
-                })
-                .unwrap_or(false);
+                    .unwrap_or(false),
+            };
             let output = if *ok {
                 serde_json::json!({"status":"ok","result":output}).to_string()
             } else {

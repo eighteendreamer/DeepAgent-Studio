@@ -65,6 +65,7 @@ pub struct Database {
     data_root: PathBuf,
     _temporary_root: Option<tempfile::TempDir>,
     session_io: Mutex<()>,
+    call_index: Mutex<Option<event_store::CallIndex>>,
     turn_history: Mutex<Option<session_files::turn_page::TurnIndex>>,
 }
 
@@ -114,6 +115,7 @@ impl Database {
             data_root,
             _temporary_root: temporary_root,
             session_io: Mutex::new(()),
+            call_index: Mutex::new(None),
             turn_history: Mutex::new(None),
         })
     }

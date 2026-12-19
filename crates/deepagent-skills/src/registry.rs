@@ -39,8 +39,8 @@ const SKILL_BODY_PRIORITY: u8 = 160;
 pub const MAX_LISTING_DESC_CHARS: usize = 250;
 
 /// Below this per-skill description budget, non-built-in entries degrade to
-/// names-only (`- {id}`) in the catalog reminder. Built-in skills are always
-/// kept full. Mirrors Claude Code's `MIN_DESC_LENGTH`
+/// names-only (`- {id}`) in the catalog reminder. Included built-in entries keep
+/// their full descriptions. Mirrors Claude Code's `MIN_DESC_LENGTH`
 /// (design.md §Auto-Activation §通道 A.字符预算).
 pub const MIN_DESC_LENGTH: usize = 20;
 
@@ -260,85 +260,102 @@ impl SkillRegistry {
     /// entry is `- {id}: {description}` with the description truncated at
     /// [`MAX_LISTING_DESC_CHARS`] characters.
     ///
-    /// Behaviour:
-    ///
-    /// - `char_budget == 0` or no visible skills → returns `String::new()`
-    ///   (caller should suppress the reminder).
-    /// - Total fits in `char_budget` → full descriptions, all entries kept.
-    /// - Over budget → built-in skills keep their full descriptions; the
-    ///   remaining budget is divided evenly among non-built-in skills. If
-    ///   the per-skill share drops below [`MIN_DESC_LENGTH`], non-built-in
-    ///   entries degrade to names-only (`- {id}`); built-ins always retain
-    ///   full descriptions.
+    /// The budget includes the envelope. Prefer full built-in entries, then
+    /// reduce other descriptions evenly. If even ids overflow, direct the
+    /// model to paginated discovery instead of listing an arbitrary prefix.
     pub fn formatted_catalog(&self, char_budget: usize) -> String {
-        if char_budget == 0 {
-            return String::new();
+        self.catalog_preview(char_budget).0
+    }
+
+    /// Same rendering plus the number of ids actually disclosed in this block.
+    pub fn catalog_preview(&self, budget: usize) -> (String, usize) {
+        let envelope = wrap_catalog(&[], "").chars().count();
+        if budget <= envelope {
+            return Default::default();
         }
-        let visible: Vec<&Skill> = self
+        let visible: Vec<_> = self
             .skills
             .values()
             .filter(|s| !s.meta.disable_model_invocation)
             .collect();
         if visible.is_empty() {
-            return String::new();
+            return Default::default();
+        }
+        let count = visible.len();
+        let builtin = |skill: &Skill| skill.meta.origin == SkillOrigin::BuiltIn;
+        let name_len = |skill: &Skill| 2 + skill.meta.id.chars().count();
+        let full_len = |skill: &Skill| {
+            name_len(skill)
+                + 2
+                + skill
+                    .meta
+                    .description
+                    .chars()
+                    .take(MAX_LISTING_DESC_CHARS)
+                    .count()
+        };
+        let overhead = envelope + count - 1;
+        let standard = overhead + CATALOG_HEADER.chars().count() + 2;
+        let fixed = visible
+            .iter()
+            .map(|s| if builtin(s) { full_len(s) } else { name_len(s) })
+            .sum::<usize>();
+
+        if overhead + fixed <= budget {
+            let (header, used) = if standard + fixed <= budget {
+                (CATALOG_HEADER, standard + fixed)
+            } else {
+                ("", overhead + fixed)
+            };
+            let available = budget - used;
+            let others = visible.iter().filter(|s| !builtin(s)).count();
+            let extra = visible
+                .iter()
+                .filter(|s| !builtin(s))
+                .map(|s| full_len(s) - name_len(s))
+                .sum::<usize>();
+            let share = available / others.max(1);
+            let lines = visible
+                .iter()
+                .map(|s| {
+                    if builtin(s) || extra <= available {
+                        catalog_full_line(s)
+                    } else if share >= MIN_DESC_LENGTH + 2 {
+                        format!(
+                            "- {}: {}",
+                            s.meta.id,
+                            truncate_desc(&s.meta.description, share - 2)
+                        )
+                    } else {
+                        format!("- {}", s.meta.id)
+                    }
+                })
+                .collect::<Vec<_>>();
+            return (wrap_catalog(&lines, header), count);
         }
 
-        // First try: render every line at full description (capped to
-        // MAX_LISTING_DESC_CHARS per line).
-        let full_lines: Vec<String> = visible.iter().map(|s| catalog_full_line(s)).collect();
-        let full = wrap_catalog(&full_lines);
-        if full.chars().count() <= char_budget {
-            return full;
+        // The search entry point is always loaded alongside the skill tool.
+        // Never slice an identifier or produce an incomplete envelope.
+        let hint = "Use skill_search to find or list skills. Follow next_offset for more. Invoke skill by id.";
+        let Some(hint) = [hint, "Use skill_search for more.", "skill_search"]
+            .into_iter()
+            .find(|text| envelope + text.len() <= budget)
+        else {
+            return Default::default();
+        };
+        let mut remaining = budget - envelope - hint.len();
+        let mut lines = Vec::new();
+        for skill in visible.into_iter().filter(|s| builtin(s)) {
+            let line = catalog_full_line(skill);
+            let cost = line.chars().count() + 1;
+            if cost <= remaining {
+                lines.push(line);
+                remaining -= cost;
+            }
         }
-
-        // Over budget: built-ins keep their full lines; non-built-ins split
-        // the remaining budget evenly. Compute the wrapper overhead exactly
-        // so the truncated output stays close to the budget.
-        let wrapper_chars = wrap_catalog(&[]).chars().count() + visible.len().saturating_sub(1);
-
-        let builtin_chars: usize = visible
-            .iter()
-            .filter(|s| s.meta.origin == SkillOrigin::BuiltIn)
-            .map(|s| catalog_full_line(s).chars().count())
-            .sum();
-
-        let non_builtin_count = visible
-            .iter()
-            .filter(|s| s.meta.origin != SkillOrigin::BuiltIn)
-            .count();
-
-        if non_builtin_count == 0 {
-            // Only built-ins are present; built-ins are by contract never
-            // truncated, so we honour them and return full lines even if
-            // nominally over budget.
-            return wrap_catalog(&full_lines);
-        }
-
-        let used = wrapper_chars + builtin_chars;
-        let remaining = char_budget.saturating_sub(used);
-        let per_skill = remaining / non_builtin_count;
-        let names_only = per_skill < MIN_DESC_LENGTH;
-
-        let lines: Vec<String> = visible
-            .iter()
-            .map(|s| {
-                if s.meta.origin == SkillOrigin::BuiltIn {
-                    catalog_full_line(s)
-                } else if names_only {
-                    format!("- {}", s.meta.id)
-                } else {
-                    let prefix = format!("- {}: ", s.meta.id);
-                    let prefix_len = prefix.chars().count();
-                    let desc_budget = per_skill
-                        .saturating_sub(prefix_len)
-                        .min(MAX_LISTING_DESC_CHARS);
-                    let desc = truncate_desc(&s.meta.description, desc_budget);
-                    format!("{prefix}{desc}")
-                }
-            })
-            .collect();
-
-        wrap_catalog(&lines)
+        let listed = lines.len();
+        lines.push(hint.into());
+        (wrap_catalog(&lines, ""), listed)
     }
 
     /// Render the tool-result payload for the `skill` tool (channel B in
@@ -454,12 +471,10 @@ fn truncate_desc(s: &str, cap: usize) -> String {
     out
 }
 
-/// Wrap a list of pre-formatted lines in the `<available-skills>` envelope
-/// with the header text from the design doc.
-fn wrap_catalog(lines: &[String]) -> String {
+fn wrap_catalog(lines: &[String], header: &str) -> String {
+    let gap = if header.is_empty() { "" } else { "\n\n" };
     format!(
-        "<available-skills>\n{}\n\n{}\n</available-skills>",
-        CATALOG_HEADER,
+        "<available-skills>\n{header}{gap}{}\n</available-skills>",
         lines.join("\n")
     )
 }
@@ -708,6 +723,41 @@ mod tests {
         assert!(out.contains("- gamma: "));
         // No truncation at 8000 budget.
         assert!(!out.contains("…"));
+    }
+
+    #[test]
+    fn p41_catalog_stays_bounded_with_hidden_and_long_unicode_ids() {
+        let mut reg = SkillRegistry::new();
+        for i in 0..1000 {
+            reg.register(skill_with_origin(
+                &format!("报表-{i:04}"),
+                "Report",
+                "说明",
+                SkillOrigin::Workspace,
+            ));
+        }
+        reg.register(skill_with_origin(
+            "core",
+            "Core",
+            "always useful",
+            SkillOrigin::BuiltIn,
+        ));
+        let mut hidden = skill_with_origin("invisible", "Hidden", "private", SkillOrigin::User);
+        hidden.meta.disable_model_invocation = true;
+        reg.register(hidden);
+        for budget in [0, 1, 38, 64, 100, 256, 8000] {
+            let block = reg.formatted_catalog(budget);
+            assert!(block.chars().count() <= budget, "budget {budget}");
+            assert!(!block.contains("invisible") && !block.contains("private"));
+            if !block.is_empty() {
+                assert!(block.starts_with("<available-skills>\n"));
+                assert!(block.ends_with("\n</available-skills>"));
+            }
+            if budget >= 256 {
+                assert!(block.contains("- core: always useful"));
+                assert!(block.contains("skill_search"));
+            }
+        }
     }
 
     #[test]

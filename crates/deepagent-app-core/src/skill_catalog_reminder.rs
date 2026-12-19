@@ -3,10 +3,10 @@
 //!
 //! At the start of every chat turn the runtime asks
 //! [`SkillCatalogSendState::next_delta`] for the catalog block to attach to
-//! the system prompt. Every call renders the current visible registry
+//! the system prompt. Every call renders a preview of the current visible registry
 //! (every skill not carrying `disable-model-invocation: true`) so a stateless
-//! provider always receives the complete catalog on continuation. The state
-//! still records visible ids for diagnostics and reset compatibility.
+//! provider always receives the same budgeted preview on continuation. The state
+//! still records the listed count for diagnostics and reset compatibility.
 //!
 //! Callers that mutate the registry (`reload_skills`, install / uninstall,
 //! marketplace install) may clear the per-session state via
@@ -23,12 +23,10 @@
 //!
 //! Rendering strategy:
 //! Every call uses
-//! [`SkillRegistry::formatted_catalog`][deepagent_skills::SkillRegistry::formatted_catalog]
+//! [`SkillRegistry::catalog_preview`][deepagent_skills::SkillRegistry::catalog_preview]
 //! against the live registry. This keeps the model-visible content aligned
 //! with the current registry and avoids relying on a process-local send-once
 //! marker that a stateless continuation cannot replay.
-
-use std::collections::HashSet;
 
 use deepagent_skills::SkillRegistry;
 
@@ -41,9 +39,9 @@ use crate::settings::AppSettings;
 /// [`SkillCatalogSendState::next_delta`].
 #[derive(Debug, Default, Clone)]
 pub struct SkillCatalogSendState {
-    /// Visible ids that have been rendered for this session. Kept for
+    /// Number of ids in the last preview. Kept for
     /// diagnostics and reset compatibility; it does not suppress content.
-    sent_ids: HashSet<String>,
+    listed: usize,
 }
 
 impl SkillCatalogSendState {
@@ -52,30 +50,30 @@ impl SkillCatalogSendState {
         Self::default()
     }
 
-    /// Forget every previously-rendered id. The next [`Self::next_delta`]
-    /// call still renders the full visible registry. Called from
+    /// Clear the previous count. The next [`Self::next_delta`]
+    /// call still renders the current preview. Called from
     /// [`ChatService::reset_sent_skills`][crate::chat_service::ChatService::reset_sent_skills]
     /// when the skill set materially changes (install, uninstall, reload,
     /// marketplace install).
     pub fn reset(&mut self) {
-        self.sent_ids.clear();
+        self.listed = 0;
     }
 
-    /// Snapshot the current sent set (read-only). Mostly for tests.
+    /// Number of ids in the last preview.
     pub fn sent_count(&self) -> usize {
-        self.sent_ids.len()
+        self.listed
     }
 
-    /// Compute the complete current catalog reminder block to inject for this
+    /// Compute the budgeted current catalog reminder block to inject for this
     /// turn — or `None` when no visible skills are available.
     ///
     /// On success returns a fully-formatted `<available-skills>` block
-    /// (already including the header + envelope tags rendered by
-    /// [`SkillRegistry::formatted_catalog`]); the caller is responsible for
+    /// (already including the envelope tags rendered by
+    /// [`SkillRegistry::catalog_preview`]); the caller is responsible for
     /// any outer system-reminder wrapping and for splicing it into the
     /// system prompt.
     ///
-    /// Mutates `self` to remember which ids have been rendered. The returned
+    /// Mutates `self` to remember the listed count. The returned
     /// block is independent of that marker so every stateless continuation
     /// gets the same current catalog content.
     pub fn next_delta(
@@ -83,51 +81,13 @@ impl SkillCatalogSendState {
         registry: &SkillRegistry,
         settings: &AppSettings,
     ) -> Option<String> {
-        // R5.8: master switch off → never inject.
+        self.listed = 0;
         if !settings.skill_catalog_enabled {
             return None;
         }
-        // R10.5: zero budget is a stronger off-switch (also covers a UI
-        // slider pinned to the minimum).
-        if settings.skill_catalog_char_budget == 0 {
-            return None;
-        }
-
-        // Visible ids = registry minus disable_model_invocation skills (R5.7).
-        // Sorted to keep the rendered listing deterministic across runs;
-        // BTreeMap inside SkillRegistry already iterates in id order so this
-        // matches `formatted_catalog`'s own ordering.
-        let visible_ids: Vec<String> = registry
-            .catalog()
-            .into_iter()
-            .filter(|m| !m.disable_model_invocation)
-            .map(|m| m.id.clone())
-            .collect();
-
-        // R5.9: empty registry → no reminder.
-        if visible_ids.is_empty() {
-            return None;
-        }
-
-        // Render the current catalog. `formatted_catalog` applies the same
-        // per-call budget and BuiltIn-never-truncated invariant on every turn.
-        let rendered = registry.formatted_catalog(settings.skill_catalog_char_budget);
-        if rendered.is_empty() {
-            // Degenerate: budget was non-zero but the renderer returned the
-            // empty string anyway (e.g. every entry's `disable_model_
-            // invocation` flag flipped between the visible scan above and
-            // the render call — racy but possible in pathological tests).
-            // Treat as no-op and DON'T mark ids as sent so the next turn can
-            // try again.
-            return None;
-        }
-
-        // Track visible ids for diagnostics and reset-related tests.
-        for id in visible_ids {
-            self.sent_ids.insert(id);
-        }
-
-        Some(rendered)
+        let (block, listed) = registry.catalog_preview(settings.skill_catalog_char_budget);
+        self.listed = listed;
+        (!block.is_empty()).then_some(block)
     }
 }
 
@@ -191,6 +151,54 @@ mod tests {
             "---\nname: {name}\ndescription: \"{desc}\"\ndisable-model-invocation: true\n---\nbody"
         ));
         Skill::from_frontmatter(id, &fm, origin).expect("valid frontmatter")
+    }
+
+    #[tokio::test]
+    async fn p41_omitted_skills_remain_discoverable_on_continuation() {
+        use deepagent_tools::Tool;
+        use std::sync::Arc;
+        let mut reg = SkillRegistry::new();
+        reg.register(skill(
+            "core",
+            "Core",
+            "Always available",
+            SkillOrigin::BuiltIn,
+        ));
+        for i in 0..100 {
+            reg.register(skill(
+                &format!("report-{i:03}"),
+                "Report",
+                "daily summary",
+                SkillOrigin::Workspace,
+            ));
+        }
+        reg.register(hidden_skill(
+            "hidden",
+            "Hidden",
+            "daily summary",
+            SkillOrigin::User,
+        ));
+        let mut state = SkillCatalogSendState::new();
+        let mut settings = settings_default();
+        settings.skill_catalog_char_budget = 300;
+        let block = state.next_delta(&reg, &settings).unwrap();
+        assert_eq!(Some(&block), state.next_delta(&reg, &settings).as_ref());
+        assert!(block.contains("skill_search") && block.contains("- core:"));
+        assert!(!block.contains("report-") && !block.contains("hidden"));
+        assert_eq!(state.sent_count(), 1);
+        let owner = Arc::new(deepagent_builtins::SkillTool::new(Arc::new(reg)));
+        let search = owner.search_tool();
+        let page = search
+            .invoke(serde_json::json!({"offset":100}))
+            .await
+            .unwrap();
+        assert_eq!(page.value["matches"][0]["id"], "report-099");
+        assert!(page.value["next_offset"].is_null());
+        let result = owner
+            .invoke(serde_json::json!({"id":"report-099"}))
+            .await
+            .unwrap();
+        assert!(result.ok);
     }
 
     #[test]
