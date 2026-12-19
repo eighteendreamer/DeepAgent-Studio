@@ -3,7 +3,7 @@ use super::*;
 use deepagent_app_core::settings::PermissionPreset;
 use deepagent_builtins::http_request::{HttpRequest, HttpRequestClient};
 use deepagent_core::error::{CoreError, Result};
-use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
+use deepagent_models::transport::HttpTransport;
 use deepagent_runtime::workflow::NodeExecutionEvent;
 use deepagent_tools::ToolExecutionContext;
 use serde_json::{json, Value};
@@ -54,15 +54,25 @@ pub(super) fn assert_rejected(
 
 #[derive(Default)]
 struct DispatchProbe {
-    model: AtomicUsize,
+    model: Arc<AtomicUsize>,
     http: AtomicUsize,
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for DispatchProbe {
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        self.model.fetch_add(1, Ordering::SeqCst);
-        Err(CoreError::other("synthetic model transport reached"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.model.clone();
+        crate::sdk_fixture::routed_response(
+            move |_| {
+                model.fetch_add(1, Ordering::SeqCst);
+                ::http::Response::builder()
+                    .status(400)
+                    .header("content-type","application/json")
+                    .body(json!({"error":{"type":"invalid_request_error","code":"synthetic_model_reached","message":"synthetic rejection"}}).to_string())
+                    .unwrap().into()
+            },
+            |_| {},
+            Default::default(),
+        )
     }
 }
 
@@ -150,7 +160,7 @@ async fn effectful_orphan(kind: &str, config: Value) {
             assert!(result
                 .unwrap_err()
                 .to_string()
-                .contains("synthetic model transport reached"));
+                .contains("synthetic_model_reached"));
             assert_eq!(probe.model.load(Ordering::SeqCst), 1);
         }
         "http-request" => {

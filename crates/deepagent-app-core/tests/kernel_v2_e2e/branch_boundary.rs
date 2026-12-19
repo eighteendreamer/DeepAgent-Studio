@@ -41,25 +41,12 @@ fn user_texts(body: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
-#[async_trait]
 impl HttpTransport for BranchAnswer {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        self.requests.lock().unwrap().push(body);
-        let item = serde_json::json!({
-            "type": "message", "id": "audit-branch-answer", "role": "assistant",
-            "content": [{"type": "output_text", "text": "Offline branch answer."}],
-        });
-        emit_responses_events(
-            sink,
-            &[
-                serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-                serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
-                    "status":"completed","output":[item]
-                }})
-                .to_string(),
-            ],
-        )
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_fixture::runtime(response_text("Offline branch answer."), move |request| {
+            requests.lock().unwrap().push(sdk_fixture::body(request));
+        })
     }
 }
 
@@ -305,14 +292,10 @@ async fn rich_projection_and_compaction_reach_wire_at_every_cursor_after_disk_re
                 .iter()
                 .any(|text| text.contains("compacted old input")
                     || text.contains("discarded rich tail")));
-            assert_eq!(
-                input
-                    .iter()
-                    .filter(|item| item["type"] == "reasoning"
-                        && item.to_string().contains("retained branch reasoning"))
-                    .count(),
-                1
-            );
+            // These legacy messages have no deployment fingerprint. Preserve
+            // visible history and tool pairs, but never replay unscoped reasoning.
+            assert!(wire.to_string().contains("retained rich answer"));
+            assert!(!wire.to_string().contains("retained branch reasoning"));
             for id in ["branch-read", "branch-list"] {
                 assert_eq!(
                     input

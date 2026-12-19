@@ -204,13 +204,10 @@ pub(crate) fn resolve_run_model(
         "capability":route.capability,
     }))?;
     let config = ModelConfig {
-        base_url: route.base_url,
-        api_key: String::new(),
         defaults,
-        wire_mode: route.wire_mode,
         capabilities: vec![route.capability],
-        metering_preset: None,
         prefer_model_reasoning_default: requested.is_none(),
+        ..ModelConfig::new(route.base_url, String::new(), route.wire_mode)
     };
     let reasoning_effort = config.effective_reasoning_effort(model, None)?;
     Ok(RunModelPlan {

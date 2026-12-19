@@ -2842,25 +2842,44 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     );
 }
 
+// Explicit mapping for these synthetic Responses routes, independent of model aliases.
+fn declare_audit_efforts(settings: &SettingsService) {
+    reasoning_capability::declare_efforts(
+        settings,
+        "deepseek-v4-flash",
+        "high",
+        serde_json::json!({"off":"none", "low":"low", "medium":"high", "high":"high", "max":"max"}),
+    );
+}
+
+struct ResponsesRecorder {
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
+    reply: &'static str,
+}
+
+impl ResponsesRecorder {
+    fn new(reply: &'static str) -> Self {
+        Self {
+            requests: Default::default(),
+            reply,
+        }
+    }
+}
+
+impl HttpTransport for ResponsesRecorder {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        sdk_fixture::runtime(response_text(self.reply), move |request| {
+            assert!(request.url().path().ends_with("/responses"));
+            requests.lock().unwrap().push(sdk_fixture::body(request));
+        })
+    }
+}
+
 #[tokio::test]
 async fn audit_harness_reasoning_override_reaches_provider_request() {
     use deepagent_app_core::HarnessRunOverrides;
     use deepagent_models::ReasoningEffort;
-
-    struct ObservedModel(Mutex<Vec<serde_json::Value>>);
-
-    #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            emit_responses_events(sink, &response_text("audit complete"))
-        }
-    }
 
     let mut matched = Vec::new();
     for (depth, requested, expected) in [
@@ -2884,8 +2903,9 @@ async fn audit_harness_reasoning_override_reaches_provider_request() {
         crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
             .await
             .unwrap();
+        declare_audit_efforts(&settings);
         settings.set_reasoning_effort(depth).unwrap();
-        let transport = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+        let transport = Arc::new(ResponsesRecorder::new("audit complete"));
         let chat = ChatService::new(db, settings, transport.clone(), root.path());
         chat.run_in_session_with_overrides(
             "Reply with audit complete without using tools.",
@@ -2905,7 +2925,7 @@ async fn audit_harness_reasoning_override_reaches_provider_request() {
         )
         .await
         .unwrap();
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         let actual = requests[0]["reasoning"]["effort"].as_str().unwrap();
         eprintln!(
@@ -3009,21 +3029,6 @@ async fn selected_model_reasoning_effort_reaches_provider_wire() {
     use deepagent_app_core::settings::ResponsesApiSettings;
     use deepagent_models::ReasoningEffort;
 
-    struct ObservedModel(Mutex<Vec<serde_json::Value>>);
-
-    #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            emit_responses_events(sink, &response_text("audit complete"))
-        }
-    }
-
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = Arc::new(SettingsService::new(
@@ -3036,6 +3041,7 @@ async fn selected_model_reasoning_effort_reaches_provider_wire() {
     crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
         .await
         .unwrap();
+    declare_audit_efforts(&settings);
     settings.set_reasoning_effort(ReasoningEffort::Low).unwrap();
 
     let mut actual_requests = Vec::new();
@@ -3056,7 +3062,7 @@ async fn selected_model_reasoning_effort_reaches_provider_wire() {
         settings
             .set_reasoning_effort(ReasoningEffort::parse(effort).unwrap())
             .unwrap();
-        let transport = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+        let transport = Arc::new(ResponsesRecorder::new("audit complete"));
         let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), root.path());
         chat.run_in_session(
             "Reply briefly without using tools.",
@@ -3073,7 +3079,7 @@ async fn selected_model_reasoning_effort_reaches_provider_wire() {
         .await
         .unwrap();
 
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         let actual = requests[0]["reasoning"]["effort"].as_str().unwrap();
         assert_eq!(
@@ -3180,29 +3186,12 @@ async fn audit_configured_output_limit_reaches_provider_request() {
     use deepagent_app_core::RuntimeEvent;
     use deepagent_models::ReasoningEffort;
 
-    struct ObservedModel(Mutex<Vec<serde_json::Value>>);
-
-    #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
-            self.0
-                .lock()
-                .unwrap()
-                .push(serde_json::from_str(&request.body)?);
-            emit_responses_events(sink, &response_text("ordinary reply"))
-        }
-    }
-
     let mut matched = Vec::new();
     for (depth, panel, developer, expected) in [
-        // The historical ReasoningEffort migration removed invented depth caps.
-        // The selected registry model owns the output ceiling when no explicit
-        // request setting replaces it.
-        (ReasoningEffort::High, None, None, Some(131_072)),
-        (ReasoningEffort::None, None, None, Some(131_072)),
-        (ReasoningEffort::Max, None, None, Some(131_072)),
+        // The catalog ceiling is 131,072. The default per request is independent of depth.
+        (ReasoningEffort::High, None, None, Some(32_000)),
+        (ReasoningEffort::None, None, None, Some(32_000)),
+        (ReasoningEffort::Max, None, None, Some(32_000)),
         (ReasoningEffort::High, Some(512), None, Some(512)),
         (ReasoningEffort::High, Some(512), Some(768), Some(768)),
         (ReasoningEffort::Max, Some(65_536), None, Some(65_536)),
@@ -3219,6 +3208,7 @@ async fn audit_configured_output_limit_reaches_provider_request() {
         crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
             .await
             .unwrap();
+        declare_audit_efforts(&settings);
         settings.set_reasoning_effort(depth).unwrap();
         db.seed_responses_settings(ResponsesApiSettings {
             max_output_tokens: panel,
@@ -3240,7 +3230,7 @@ async fn audit_configured_output_limit_reaches_provider_request() {
                 .effective_max_output_tokens(),
             developer.or(panel)
         );
-        let model = Arc::new(ObservedModel(Mutex::new(Vec::new())));
+        let model = Arc::new(ResponsesRecorder::new("ordinary reply"));
         let reservations = Arc::new(Mutex::new(Vec::new()));
         let captured = reservations.clone();
         let chat = ChatService::new(db, settings, model.clone(), root.path());
@@ -3265,7 +3255,7 @@ async fn audit_configured_output_limit_reaches_provider_request() {
         )
         .await
         .unwrap();
-        let requests = model.0.lock().unwrap();
+        let requests = model.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         let actual = requests[0]
             .get("max_output_tokens")
@@ -3274,13 +3264,13 @@ async fn audit_configured_output_limit_reaches_provider_request() {
         assert!(!reservations.is_empty());
         assert!(reservations
             .iter()
-            .all(|value| *value == expected.unwrap_or(131_072) as usize));
+            .all(|value| *value == expected.unwrap() as usize));
         eprintln!("Output limit audit: effort={depth:?} panel={panel:?} developer={developer:?} expected={expected:?} wire={actual:?} reservations={reservations:?}");
         matched.push(actual == expected);
     }
     assert!(
         matched[0],
-        "without an explicit cap the wire must use the registry output limit"
+        "without an explicit cap the wire must use the default per-request budget"
     );
     assert!(
         matched.into_iter().all(|value| value),

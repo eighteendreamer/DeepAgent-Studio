@@ -36,6 +36,7 @@ pub mod file_references;
 pub mod image_input;
 pub mod messages;
 mod protocol;
+#[cfg(any(feature = "http", test))]
 mod provider_error;
 mod provider_validation;
 pub mod responses;

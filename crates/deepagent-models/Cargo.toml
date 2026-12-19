@@ -5,11 +5,11 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 authors.workspace = true
-description = "DeepSeek-native Responses client: input/output items, semantic SSE streaming, tool calls, usage, and reasoning persistence."
+description = "SDK-backed Responses, Chat Completions and Messages adapters for DeepAgent."
 
 [features]
 default = []
-# Legacy HTTP transport remains optional for management APIs until P5/P6 cleanup.
+# Optional host transport and account management requests. Inference uses the SDK runtime.
 # SDK runtime is always available; offline tests inject an in-memory SDK HTTP executor.
 http = ["dep:reqwest"]
 

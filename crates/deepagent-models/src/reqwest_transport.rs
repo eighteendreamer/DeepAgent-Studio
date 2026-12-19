@@ -1,7 +1,7 @@
 //! Real HTTP transport backed by `reqwest` (only compiled with `--features http`).
 //!
 //! Model requests are owned by the typed SDK runtime. This transport remains
-//! for management endpoints such as model discovery and balance lookup.
+//! for management endpoints such as balance lookup. Discovery also uses the SDK.
 
 use async_trait::async_trait;
 use futures::StreamExt;
@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use deepagent_core::error::{CoreError, Result};
 
-use crate::transport::{EventSink, HttpTransport, TransportAuth, TransportRequest};
+use crate::transport::{HttpTransport, TransportAuth};
 
 /// `reqwest`-backed transport with connection reuse.
 #[derive(Debug, Clone)]
@@ -134,12 +134,6 @@ impl HttpTransport for ReqwestTransport {
         .map_err(|_| CoreError::other("GET total deadline exceeded"))?
     }
 
-    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
-        Err(CoreError::invalid(
-            "legacy model streaming transport is disabled; use the typed SDK runtime",
-        ))
-    }
-
     async fn get_json_authenticated(
         &self,
         url: &str,
@@ -152,17 +146,6 @@ impl HttpTransport for ReqwestTransport {
         )
         .await
         .map_err(|_| CoreError::other("GET total deadline exceeded"))?
-    }
-
-    async fn stream_cancelled(
-        &self,
-        _request: TransportRequest,
-        _sink: &mut dyn EventSink,
-        _cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        Err(CoreError::invalid(
-            "legacy model streaming transport is disabled; use the typed SDK runtime",
-        ))
     }
 }
 
@@ -413,7 +396,10 @@ fn is_cancelled(cancel: Option<&Arc<AtomicBool>>) -> bool {
 mod tests {
     use super::*;
 
+    use crate::transport::TransportRequest;
+
     #[tokio::test]
+    #[allow(deprecated)]
     async fn legacy_model_stream_entrypoint_is_disabled() {
         let transport = ReqwestTransport::new();
         let request = TransportRequest {
@@ -423,7 +409,15 @@ mod tests {
             body: "{}".into(),
         };
         let mut sink = |_data: &str| Ok(false);
-        let error = transport.stream(request, &mut sink).await.unwrap_err();
+        let error = transport
+            .stream(request.clone(), &mut sink)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("typed SDK runtime"));
+        let error = transport
+            .stream_cancelled(request, &mut sink, Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap_err();
         assert!(error.to_string().contains("typed SDK runtime"));
     }
 

@@ -15,17 +15,21 @@ pub(super) fn activate_selection_model(db: &Database, _settings: &SettingsServic
 mod refresh;
 
 #[derive(Default)]
-struct SelectionModel(Mutex<Vec<String>>);
+struct SelectionModel(Arc<Mutex<Vec<String>>>);
 
-#[async_trait]
 impl HttpTransport for SelectionModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        self.0
-            .lock()
-            .unwrap()
-            .push(body["model"].as_str().expect("wire model").to_string());
-        emit_responses_events(sink, &response_text("AUDIT_MODEL_SELECTION_COMPLETE"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let models = self.0.clone();
+        sdk_fixture::runtime(
+            response_text("AUDIT_MODEL_SELECTION_COMPLETE"),
+            move |request| {
+                let body = sdk_fixture::body(request);
+                models
+                    .lock()
+                    .unwrap()
+                    .push(body["model"].as_str().expect("wire model").to_string());
+            },
+        )
     }
 }
 

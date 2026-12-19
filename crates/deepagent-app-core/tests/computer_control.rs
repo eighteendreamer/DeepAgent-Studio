@@ -181,8 +181,15 @@ async fn permissions_grants_and_trusted_origin_are_independent() {
         0,
         "AlwaysAsk cannot reach resource approval"
     );
-    let status = f.permit(false).await.unwrap();
-    assert!(!status.grant.unwrap().control);
+    // Desktop grants require explicit input control approval for this target.
+    let grant = f.permit(true).await.unwrap().grant.unwrap();
+    assert!(grant.control);
+    assert!(!grant.all_applications);
+    assert_eq!(
+        PathBuf::from(&grant.executable),
+        f.target.canonicalize().unwrap()
+    );
+    assert_eq!(f.settings.computer_grant().unwrap(), Some(grant));
     assert!(
         f.service
             .tool_for_run("s", "r", ApprovalPolicy::AutoReview, true, false)

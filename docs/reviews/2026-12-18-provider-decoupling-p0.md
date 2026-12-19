@@ -287,3 +287,35 @@ cargo test --offline -j 4 -p deepagent-app-core --test harness_model_resolver --
 - `cargo fmt --all -- --check` 受已有格式差异影响，首处在本地未跟踪示例。两个本轮 Rust 文件单独格式检查通过。
 
 `observed_` 系列刻画旧行为。后续更改规则时应在同一提交中更新受影响用例、记录新旧差异并保留其他协议的对照。测试通过只证明可复现。
+
+## P7 复核与回归（2026-12-19）
+
+下表记录 P0 候选在 SDK 改造后的实际路径。上文的测试数字保留为历史基线。
+
+| 入口 | 复现结果与处理 | 覆盖范围 |
+| --- | --- | --- |
+| [工作流直连](../../crates/deepagent-runtime/src/workflow/agent.rs) | 客户端与名称一直同时赋值，旧名称回退不可达。实际错误是直连节点强制走 Chat Completions，且遗漏了上游文本。现在成对传递连接和名称，按 `WireMode` 进入 SDK。画布仍由原网关选择连接 | [回环 HTTP](../../crates/deepagent-runtime/src/workflow/agent/model_tests.rs) 使用相同模型名逐一断言路径、输入、单请求输出限制与单次计量。提前取消及超出 u32 范围的限制均零发送 |
+| [模型发现](../../crates/deepagent-models/src/discovery.rs) | 曾把 Messages 的版本前缀写回连接，切换后错误访问 `/prefix/v1/models`。现在保留原始地址，按当前协议生成路径 | [SDK HTTP](../../crates/deepagent-models/tests/management_sdk_http.rs) 分别从 Messages 切回 Responses、Chat Completions，均命中 `/prefix/models` |
+| [流式传输](../../crates/deepagent-models/src/transport.rs) | 旧公开方法继续兼容已有实现。默认拒绝原始流式发送，生产推理由 SDK 负责。管理 GET 仍服务账户查询。序列化预检与 SDK 复用同一请求体大小错误 | [工作流计量](../../crates/deepagent-app-core/tests/workflow_audit/usage.rs) 改用 SDK 格式分片和可暂停的 HTTP 响应体，覆盖预算耗尽、截断、取消、重复快照与重开数据库 |
+| [桌面搜索](../../apps/desktop/src/App.tsx) | 原生搜索事件只提供调用、状态、操作和查询数。移除推测的供应商标签和中英文品牌名称，保留已知引擎证据 | [搜索投影](../../apps/desktop/scripts/check-web-search-summary.test.cjs) 覆盖进行中、已完成及历史结果 |
+| [连接引导](../../apps/desktop/src/components/OnboardingWizard.tsx) | 本地设计优先使用已有聊天模型的启用连接。选择接口返回空时按注册表顺序预选。读取失败或返回的连接不可用时留空，需显式选择 | [Playwright](../../apps/desktop/scripts/check-onboarding-language.browser.cjs) 使用模拟 IPC，核对选中名称、实际传给连接命令的 ID 和无法读取时的按钮状态 |
+| [电脑控制工具](../../crates/deepagent-app-core/src/computer_control/execution/tests.rs) | 旧测试只注册了宿主绑定，缺少插件就绪快照。测试通过原有宿主流程加载内置声明 | 只绑定时不发布，声明就绪且授权完整后才发布。缺少驱动或授权时不发布。未启动驱动或修改生产权限 |
+
+单次请求的输出字段分别为 Responses 的 `max_output_tokens`、Chat Completions 的 `max_completion_tokens` 和 Messages 的 `max_tokens`。工作流运行预算另行累加，多次调用可以各自触及输出上限。请求体的 48 MiB 限制是本地序列化字节保护，与输入框字符数、模型上下文和费用统计分开。
+
+协议验证使用合成输入、SDK HTTP 执行器和回环服务，不代表线上模型、账户和中转站均已实测。独立供应商预设、分词器、账户及搜索凭据仍由对应适配层处理。
+
+### SDK 回归中确认的差异
+
+- [模型配置测试](../../crates/deepagent-app-core/tests/kernel_v2_e2e.rs) 通过注册表显式声明可用推理档位及映射。模型声明的 131,072 是输出能力上限。当前 AppCore 在未设置单次预算时请求 32,000，再受当前模型和上下文约束。显式设置 65,536 的请求可以超过默认值。测试同时检查 SDK 实际请求和运行时预留量。
+- [上下文测试](../../crates/deepagent-app-core/tests/kernel_v2_e2e/output_limit.rs) 区分模型标称窗口和未开启完整上下文时的工作窗口。[刷新测试](../../crates/deepagent-app-core/tests/kernel_v2_e2e/partial_capacity.rs) 直接使用供应商刷新结果，不再手改数据库模拟更新。
+- [历史恢复](../../crates/deepagent-app-core/tests/kernel_v2_e2e/branch_boundary.rs) 覆盖旧事件未记录部署指纹时，保留可见回答和工具配对，过滤无来源的推理。[回退测试](../../crates/deepagent-app-core/tests/kernel_v2_e2e/active_rewind.rs) 在 SDK HTTP 请求处阻塞，再验证取消、失败和成功时的会话归属。失败时只检查安全错误码和脱敏效果。
+- [会话费用回放](../../crates/deepagent-app-core/src/service.rs) 原先把部分调用的账本金额显示为完整费用。若工作流已记录某次调用的 `_deepagent.usageReported=false`，保留账本和已知用量，回放时将整轮费用显示为未知。兼容没有该标记的历史记录，不更改收据版本或旧账本位置。
+
+### 验证边界
+
+- 整仓首轮 `cargo test --workspace --offline -j 4 --no-fail-fast` 记录 6,591 通过、292 失败、189 忽略，另有 AppCore 文档测试依赖加载失败，单独重跑成功。该次构建早于后续修复。AppCore、CLI 等集成测试中有 174 个失败输出段含 SDK HTTP 运行时不可用提示。此数字只表示日志命中，不能直接归因为同一故障。
+- 模型包 537 项、运行时 596 项、上下文 88 项通过。两项压力测试在另一并发批次超时，串行复测通过。独立 SDK 探针 23 项通过。所有结果均限于已运行的本地样本。
+- 修改后，模型选择、推理、输出、分支及回退 23 项通过。工作流与历史分页定向复测 15 项通过。随后完整工作流测试 144 项通过、28 项按原设置忽略，模型注册表默认配置与 web 配置各 14 项通过。插件装配及单应用授权测试已通过。另有三项 AppCore 用例及一项会话并发用例单独复测通过。没有从首轮失败数中扣除后续通过项。
+- TypeScript SDK 212 项、桌面相关测试 41 项及引导页浏览器验证通过。单独 `tsc --noEmit` 和 Vite 构建通过。完整 `pnpm build` 的内置电脑控制插件内容哈希与登记值不符。未修改插件、哈希或许可检查。根工作区格式检查仍有与 P6 一致的历史差异。
+- 完整验收尚未通过。仍需处理其余旧测试替身、CLI、用量与费用回归，另有 Windows 符号链接权限和 SSH 测试失败。生产路径保持 SDK 限制，未为测试恢复旧推理传输。

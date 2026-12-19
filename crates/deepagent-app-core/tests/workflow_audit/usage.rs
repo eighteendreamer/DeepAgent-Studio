@@ -27,6 +27,16 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
+use super::sdk_fixture;
+
+fn workflow_chat_config() -> ModelConfig {
+    ModelConfig::new(
+        "https://workflow.invalid/v1",
+        "synthetic",
+        deepagent_models::WireMode::ChatCompletions,
+    )
+}
+
 #[path = "documents.rs"]
 mod documents;
 #[path = "budget.rs"]
@@ -566,7 +576,7 @@ async fn workflow_cost_receipt_survives_fork_and_does_not_shift_a_legacy_cost_ro
         })
         .collect();
     assert_eq!(receipts.len(), 1);
-    assert_eq!(receipts[0].0, 1);
+    assert_eq!(receipts[0].0, 2);
     assert!(receipts[0].1.is_some());
     assert_eq!(receipts[0].2.len(), 2);
     let clock = SystemClock;
@@ -848,8 +858,8 @@ async fn run_level_budget_and_truncated_stream_preserve_usage_without_snapshot_d
             chunks.push("[DONE]".into());
         }
         let client = Arc::new(ModelClient::new(
-            Arc::new(MockTransport::new(chunks)),
-            ModelConfig::deepseek_chat("sk-fixture-placeholder"),
+            Arc::new(crate::sequence_fixture::mock(chunks)),
+            workflow_chat_config(),
         ));
         let request = workflow(&["ignored"]);
         let mut definition = request.definition;
@@ -959,20 +969,34 @@ struct UsageThenPending {
     received: Arc<Notify>,
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for UsageThenPending {
-    async fn stream(
-        &self,
-        _request: TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
-    ) -> deepagent_core::error::Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
-        let report = json!({"choices":[], "usage": completion(100,20,80,12)["usage"]}).to_string();
-        sink.on_event(&report)?;
-        sink.on_event(&report)?;
-        self.received.notify_one();
-        std::future::pending().await
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        use futures::StreamExt;
+        let received = self.received.clone();
+        sdk_fixture::routed_response(
+            move |request| {
+                assert_eq!(request.url().path(), "/v1/chat/completions");
+                let mut report = json!({"choices":[], "usage": completion(100,20,80,12)["usage"]});
+                crate::sequence_fixture::fixture_chat(&mut report);
+                let received = received.clone();
+                // The pinned SDK reads ahead into a 16-event channel. Force it to
+                // deliver repeated snapshots before the next body poll signals cancellation.
+                let body = futures::stream::once(async move {
+                    Ok::<_, std::io::Error>(format!("data: {report}\n\n").repeat(32))
+                })
+                .chain(futures::stream::once(async move {
+                    received.notify_one();
+                    std::future::pending().await
+                }));
+                http::Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(reqwest_sdk::Body::wrap_stream(body))
+                    .unwrap()
+                    .into()
+            },
+            |_| {},
+            Default::default(),
+        )
     }
 }
 
@@ -986,7 +1010,7 @@ async fn cancellation_after_stream_usage_settles_reported_snapshot_once() {
         Arc::new(UsageThenPending {
             received: received.clone(),
         }),
-        ModelConfig::deepseek_chat("sk-fixture-placeholder"),
+        workflow_chat_config(),
     ));
     let mut definition = workflow(&["ignored"]).definition;
     definition.nodes[1].kind = "llm".into();

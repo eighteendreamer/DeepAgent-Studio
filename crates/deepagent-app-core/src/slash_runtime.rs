@@ -277,7 +277,7 @@ impl<'a> SlashRuntime<'a> {
                     items.push(models);
                     SlashPanel::new("设置").items(items).to_fenced()
                 }
-                None => "设置尚未初始化。请先添加 DeepSeek API Key。".to_string(),
+                None => "设置尚未初始化。请先配置模型供应商并选择聊天模型。".to_string(),
             },
             SlashAction::Permissions => {
                 let policy = self.settings.approval_policy()?;

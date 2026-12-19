@@ -2425,7 +2425,6 @@ export function App() {
                 : t("chat.nativeWebSearchStatus", { status }),
               detail: completed ? String(event.action_type ?? "search") : status,
               meta: {
-                provider: "deepseek",
                 native: true,
                 actionType: event.action_type,
                 queriesCount: Number(event.queries_count ?? 0),

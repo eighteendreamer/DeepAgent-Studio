@@ -4,7 +4,7 @@ import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, Me
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { getWelcomeName, isTauri, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
 import type { SandboxieStatus } from "../types";
-import { connectHarnessProvider, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
+import { connectHarnessProvider, getHarnessModelSelection, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
 import { message } from "./message";
 import { Trans, useTranslation } from "react-i18next";
 import { useThemeContext } from "../theme/ThemeProvider";
@@ -138,11 +138,14 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   useEffect(() => {
     if (!isTauri()) return;
     let active = true;
-    listHarnessProviders().then(result => {
+    Promise.all([listHarnessProviders(), getHarnessModelSelection().catch(() => undefined)]).then(([result, selection]) => {
       if (!active) return;
       const enabled = result.filter(provider => provider.enabled);
+      // Only a confirmed first setup may default to the first enabled connection.
+      // If the saved route cannot be read, let the user choose where to send the key.
+      const initial = selection === null ? enabled[0] : enabled.find(provider => provider.id === selection?.providerId);
       setProviders(enabled);
-      setProviderId((enabled.find(provider => provider.id === "deepseek") ?? enabled[0])?.id ?? "");
+      setProviderId(initial?.id ?? "");
       if (!enabled.length) message.error(t("onboarding.noProviders"));
     }).catch(error => {
       if (!active) return;

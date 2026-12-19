@@ -24,51 +24,37 @@ struct HeldAnswer {
     ending: Ending,
 }
 
-#[async_trait]
 impl HttpTransport for HeldAnswer {
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        // The trait's compatibility default only checks BEFORE stream(). This
-        // barrier transport must implement the in-flight flag contract, like
-        // the real HTTP transport, for a real cancellation-path regression.
-        tokio::select! {
-            result = self.stream(request, sink) => result,
-            () = async {
-                while !cancel.load(Ordering::Acquire) {
-                    tokio::time::sleep(Duration::from_millis(5)).await;
-                }
-            } => Err(CoreError::other("request cancelled")),
-        }
-    }
-
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        assert!(request.body.contains(OLD_USER));
-        self.started.notify_one();
-        self.release.notified().await;
-        if self.ending == Ending::ProviderFailure {
-            return Err(CoreError::provider(
-                Some(400),
-                Some("fixture_rejection".into()),
-                "offline history-control fixture rejection",
-            ));
-        }
-        let item = serde_json::json!({
-            "type":"message", "id":"audit-active-rewind-answer", "role":"assistant",
-            "content":[{"type":"output_text","text":OLD_ANSWER}],
-        });
-        emit_responses_events(
-            sink,
-            &[
-                serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
-                serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
-                    "status":"completed","output":[item]
-                }})
-                .to_string(),
-            ],
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let started = self.started.clone();
+        let release = self.release.clone();
+        let ending = self.ending;
+        sdk_fixture::asynchronous(
+            move |request| {
+                let started = started.clone();
+                let release = release.clone();
+                Box::pin(async move {
+                    assert!(sdk_fixture::body(&request).to_string().contains(OLD_USER));
+                    started.notify_one();
+                    release.notified().await;
+                    if ending == Ending::ProviderFailure {
+                        return Ok(http::Response::builder()
+                            .status(400)
+                            .header("content-type", "application/json")
+                            .body(
+                                serde_json::json!({"error":{
+                                    "type":"invalid_request_error","code":"fixture_rejection",
+                                    "message":"offline history-control fixture rejection"
+                                }})
+                                .to_string(),
+                            )
+                            .unwrap()
+                            .into());
+                    }
+                    Ok(sdk_fixture::sse(response_text(OLD_ANSWER)))
+                })
+            },
+            Default::default(),
         )
     }
 }
@@ -248,10 +234,9 @@ async fn observe_active_turn(rewind: bool, ending: Ending) -> Observation {
                 assert_eq!(terminal.terminal_kind.as_deref(), Some("succeeded"));
             }
             Ending::ProviderFailure => {
-                assert!(result
-                    .unwrap_err()
-                    .to_string()
-                    .contains("fixture rejection"));
+                let error = result.unwrap_err().to_string();
+                assert!(error.contains("fixture_rejection"), "{error}");
+                assert!(!error.contains("offline history-control fixture rejection"));
                 assert_eq!(terminal.terminal_kind.as_deref(), Some("failed"));
             }
             Ending::Cancelled => {

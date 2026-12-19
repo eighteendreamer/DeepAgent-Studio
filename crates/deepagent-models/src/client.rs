@@ -115,21 +115,36 @@ pub struct ResponseDefaults {
 }
 
 impl ModelConfig {
-    /// DeepSeek defaults (base URL is hard-coded); supply your API key.
-    pub fn deepseek(api_key: impl Into<String>) -> Self {
-        let base_url = crate::discovery::DEEPSEEK_BASE_URL.to_string();
+    /// Explicit connection without vendor defaults or tokenizer selection.
+    pub fn new(
+        base_url: impl Into<String>,
+        api_key: impl Into<String>,
+        wire_mode: WireMode,
+    ) -> Self {
         Self {
-            base_url: base_url.clone(),
+            base_url: base_url.into(),
             api_key: api_key.into(),
             defaults: ResponseDefaults::default(),
-            wire_mode: WireMode::Responses,
-            metering_preset: Some(MeteringPreset {
-                base_url,
-                vendor: "deepseek".into(),
-            }),
+            wire_mode,
+            metering_preset: None,
             capabilities: Vec::new(),
-            prefer_model_reasoning_default: false,
+            prefer_model_reasoning_default: true,
         }
+    }
+
+    /// Standalone DeepSeek preset. Registry deployments supply their own capabilities.
+    pub fn deepseek(api_key: impl Into<String>) -> Self {
+        let mut config = Self::new(
+            crate::discovery::DEEPSEEK_BASE_URL,
+            api_key,
+            WireMode::Responses,
+        );
+        config.metering_preset = Some(MeteringPreset {
+            base_url: config.base_url.clone(),
+            vendor: "deepseek".into(),
+        });
+        config.prefer_model_reasoning_default = false;
+        config
     }
 
     /// DeepSeek Chat Completions configuration for the Harness provider route.
@@ -174,12 +189,12 @@ impl ModelConfig {
         crate::protocol::codec_for(self.wire_mode).resolve_reasoning_effort(&capability, effort)
     }
 
-    /// The fully-qualified DeepSeek Responses endpoint.
+    /// The fully-qualified Responses endpoint.
     pub fn endpoint(&self) -> String {
         format!("{}/responses", self.base_url.trim_end_matches('/'))
     }
 
-    /// The fully-qualified DeepSeek Chat Completions endpoint.
+    /// The fully-qualified Chat Completions endpoint.
     pub fn chat_endpoint(&self) -> String {
         format!("{}/chat/completions", self.base_url.trim_end_matches('/'))
     }
@@ -399,7 +414,7 @@ impl ModelClient {
             .await
     }
 
-    /// Send a DeepSeek Chat Completions request and assemble its SSE stream.
+    /// Send an explicit Chat Completions request and assemble its SSE stream.
     pub async fn stream_chat_completion(&self, request: ChatCompletionRequest) -> Result<Response> {
         self.stream_chat_completion_observed(request, &mut crate::stream::NoopObserver)
             .await
@@ -641,12 +656,7 @@ impl ModelClient {
 
     pub(crate) fn encode_response_body(&self, request: &ResponseRequest) -> Result<String> {
         let effort = self.wire_reasoning_effort(&request.model, request.reasoning_effort)?;
-        let cache_session = request.cache_session;
-        request_body::encode(&request_body::ReasoningRequest::Responses(
-            request,
-            effort.as_deref(),
-            cache_session,
-        ))
+        request_body::encode(&request_body::ReasoningRequest(request, effort.as_deref()))
     }
 
     pub(crate) fn project_chat_request(

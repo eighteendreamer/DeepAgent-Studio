@@ -167,7 +167,7 @@ fn invalid(error: CoreError) {
     assert!(!kind.retryable());
     let text = error.to_string();
     assert!(text.contains("request_body_too_large"), "{text}");
-    assert!(text.contains("48 MiB"));
+    assert!(text.contains("model request exceeds 48 MiB"));
     assert!(!text.contains("PRIVATE"));
     assert!(text.len() < 250, "diagnostics must not contain the payload");
 }

@@ -65,6 +65,21 @@ fn fixture_with_permissions(
     (root, host, ComputerTool(lease))
 }
 
+fn install_computer_plugin(host: &ComputerControlService) {
+    let manifest = host
+        .plugins
+        .roots()
+        .builtin
+        .join("computer-control/.codex-plugin/plugin.json");
+    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
+    std::fs::write(
+        manifest,
+        include_bytes!("../../../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json"),
+    )
+    .unwrap();
+    assert!(host.plugins.computer_provider_enabled().unwrap());
+}
+
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[tokio::test]
 async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
@@ -91,6 +106,8 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
         Arc::new(MockTransport::default()),
         root.path(),
     )
+    .with_plugins(host.plugins.clone())
+    .with_mcp(host.mcp.clone())
     .with_host_plugin_tool_binding(
         "computer-control.tools",
         deepagent_tools::PluginToolOwner {
@@ -130,6 +147,19 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
             .map(str::to_owned)
             .collect::<Vec<_>>()
     };
+    // A trusted host binding alone must not publish a tool.
+    assert!(model_tools(snapshot).is_empty());
+    install_computer_plugin(&host);
+    chat.start_plugin_preparation(Arc::new(|| {}));
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while host.plugins.ready_snapshot().0.contributions.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the host must prepare the built-in computer plugin");
+    let prepared = prepare();
+    let snapshot = prepared.capability_snapshot();
     assert_eq!(model_tools(snapshot), ["computer"]);
     let catalog = snapshot["tools"].as_array().unwrap();
     let computer = catalog
@@ -164,18 +194,7 @@ async fn explicit_direct_chat_publishes_only_authorized_computer_tools() {
 async fn disabling_the_plugin_blocks_a_tool_held_by_an_existing_run() {
     let (root, host, tool) =
         fixture_with_permissions(crate::settings::PermissionPreset::FullAccess);
-    let manifest = host
-        .plugins
-        .roots()
-        .builtin
-        .join("computer-control/.codex-plugin/plugin.json");
-    std::fs::create_dir_all(manifest.parent().unwrap()).unwrap();
-    std::fs::write(
-        manifest,
-        include_bytes!("../../../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json"),
-    )
-    .unwrap();
-    assert!(host.plugins.computer_provider_enabled().unwrap());
+    install_computer_plugin(&host);
     let action = json!({"action":"observe","pid":1,"window_id":2});
     assert!(tool.validate_input(action.clone()).is_ok());
 

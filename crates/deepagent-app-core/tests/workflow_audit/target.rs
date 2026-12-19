@@ -530,29 +530,22 @@ async fn h196_desktop_target_request_and_real_kernel_events_reach_the_production
 }
 
 #[derive(Default)]
-struct TargetModel(Mutex<Vec<Value>>);
-#[async_trait::async_trait]
+struct TargetModel(Arc<Mutex<Vec<Value>>>);
 impl deepagent_models::transport::HttpTransport for TargetModel {
-    async fn stream(
-        &self,
-        request: deepagent_models::transport::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
-    ) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body).unwrap());
-        deepagent_models::transport::HttpTransport::stream(
-            &MockTransport::new([
-                json!({"choices":[{"delta":{"content":"MODEL_FRESH"},"finish_reason":null}]})
-                    .to_string(),
-                json!({"choices":[{"delta":{},"finish_reason":"stop"}]}).to_string(),
-                "[DONE]".into(),
-            ]),
-            request,
-            sink,
-        )
-        .await
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.0.clone();
+        let events = crate::sequence_fixture::numbered([
+            json!({"type":"response.output_text.delta","delta":"MODEL_FRESH"}).to_string(),
+            json!({"type":"response.completed","response":{"output":[],"status":"completed"}})
+                .to_string(),
+        ]);
+        crate::sdk_fixture::runtime(events, move |request| {
+            assert!(request.url().path().ends_with("/responses"));
+            requests
+                .lock()
+                .unwrap()
+                .push(crate::sdk_fixture::body(request));
+        })
     }
 }
 
@@ -594,7 +587,7 @@ async fn h196_real_model_transport_and_registry_tool_still_use_the_shared_kernel
     {
         let calls = model.0.lock().unwrap();
         assert_eq!(calls.len(), 1);
-        assert!(calls[0]["messages"]
+        assert!(calls[0]["input"]
             .as_array()
             .unwrap()
             .iter()

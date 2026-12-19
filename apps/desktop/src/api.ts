@@ -4210,7 +4210,7 @@ async function mockChatStream(
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   onEvent({ type: "run_started", task_id: "mock" });
   onEvent({ type: "turn_started", step: 0 });
-  const reply = `I received: "${prompt}". (Connect a DeepSeek API key in 设置 for live responses.)`;
+  const reply = `I received: "${prompt}". (Configure a provider and chat model in Settings for live responses.)`;
   for (const word of reply.split(" ")) {
     await sleep(35);
     onEvent({ type: "content_delta", text: word + " " });
@@ -4252,7 +4252,7 @@ const MOCK_COMMANDS: Command[] = [
   { id: "slash.doctor", title: "/doctor", description: "运行环境诊断，检查配置、数据库、权限和 API Key", category: "内置命令", shortcut: null },
   { id: "slash.help", title: "/help", description: "查看可用的 slash 命令列表", category: "内置命令", shortcut: null },
   { id: "slash.status", title: "/status", description: "查看当前项目、模型、推理强度和运行状态", category: "内置命令", shortcut: null },
-  { id: "slash.settings", title: "/settings", description: "查看 DeepSeek 配置、模型、权限和推理强度", category: "内置命令", shortcut: null },
+  { id: "slash.settings", title: "/settings", description: "查看供应商、模型、权限和思考设置", category: "内置命令", shortcut: null },
   { id: "slash.config", title: "/config", description: "/settings 的别名，查看当前配置摘要", category: "内置命令", shortcut: null },
   { id: "slash.permissions", title: "/permissions", description: "查看当前工具权限策略和 allow/ask/deny 规则", category: "内置命令", shortcut: null },
   { id: "slash.knowledge", title: "/knowledge", description: "查看项目知识库、草稿、被动注入和自动捕获状态", category: "内置命令", shortcut: null },
@@ -4265,7 +4265,7 @@ const MOCK_COMMANDS: Command[] = [
   { id: "slash.plan", title: "/plan", description: "进入只读 Plan 模式，先规划再执行", category: "内置命令", shortcut: null },
   { id: "slash.execute", title: "/execute", description: "退出 Plan 模式，恢复正常执行权限", category: "内置命令", shortcut: null },
   { id: "slash.resume", title: "/resume", description: "按会话 ID 恢复历史会话上下文", category: "内置命令", shortcut: null },
-  { id: "slash.model", title: "/model", description: "切换当前聊天模型，例如 /model deepseek-v4-pro", category: "内置命令", shortcut: null },
+  { id: "slash.model", title: "/model", description: "切换当前聊天模型，用法 /model <model_name>", category: "内置命令", shortcut: null },
   { id: "slash.clear", title: "/clear", description: "清空当前聊天输入界面提示", category: "内置命令", shortcut: null },
 ];
 

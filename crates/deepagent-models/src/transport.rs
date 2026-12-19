@@ -43,11 +43,7 @@ impl std::fmt::Debug for TransportRequest {
     }
 }
 
-/// A transport that can stream an SSE response and perform simple GET requests.
-///
-/// Implementations push each decoded SSE `data:` payload to `on_event`. The
-/// boxed closure returns `Ok(true)` to signal the caller wants to stop early
-/// (e.g. a Responses terminal event was seen).
+/// Host connection for SDK injection and authenticated management requests.
 #[async_trait]
 pub trait HttpTransport: Send + Sync {
     /// Explicit SDK runtime seam. Legacy/custom transports cannot silently open a network client.
@@ -62,7 +58,11 @@ pub trait HttpTransport: Send + Sync {
     /// Production model requests use the typed SDK runtime instead. Concrete
     /// transports should return an error here rather than perform model I/O.
     #[deprecated(note = "use the typed SDK runtime for model streaming")]
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()>;
+    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
+        Err(CoreError::invalid(
+            "legacy model streaming transport is disabled; use the typed SDK runtime",
+        ))
+    }
 
     /// Legacy cancel-aware raw SSE entrypoint retained for test compatibility.
     /// Dropping the in-flight stream future is
@@ -88,7 +88,7 @@ pub trait HttpTransport: Send + Sync {
     }
 
     /// Perform an authenticated `GET` and return the raw JSON body. Used for
-    /// non-streaming endpoints like `GET /models` (model discovery).
+    /// management endpoints such as account balance. Model discovery uses the SDK.
     ///
     /// The default implementation errors so transports that only stream are not
     /// forced to implement it; the real HTTP transport and the mock override it.
@@ -213,6 +213,7 @@ mod tests {
     use async_trait::async_trait;
 
     #[tokio::test]
+    #[allow(deprecated)] // Exercise the public compatibility entrypoint.
     async fn mock_transport_replays_events() {
         let terminal =
             r#"{"type":"response.completed","response":{"status":"completed"}}"#.to_string();
@@ -265,6 +266,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[allow(deprecated)] // Exercise the public compatibility entrypoint.
     async fn default_cancel_aware_transport_drops_a_pending_stream() {
         let transport = NonCooperativeTransport {
             entered: tokio::sync::Notify::new(),

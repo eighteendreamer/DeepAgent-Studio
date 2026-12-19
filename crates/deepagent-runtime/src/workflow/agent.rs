@@ -12,7 +12,7 @@ use std::time::Instant;
 
 use async_trait::async_trait;
 use deepagent_core::message::Message;
-use deepagent_models::chat_completions::ChatCompletionRequest;
+use deepagent_models::ResponseRequest;
 
 use super::canvas::{
     CanvasArtifactResponse, CanvasArtifactValidator, CanvasAudioInputPreparation,
@@ -42,6 +42,8 @@ mod item_scheduler;
 mod iteration_tests;
 #[cfg(test)]
 mod knowledge_tests;
+#[cfg(test)]
+mod model_tests;
 mod settlement;
 mod target;
 use item_scheduler::{IterationExecution, OutputLease};
@@ -139,8 +141,8 @@ pub struct WorkflowAgent {
     active_node_id: Option<String>,
     pending_tool: Option<PendingNodeTool>,
     pending_media: Option<PendingMediaNode>,
-    model: Option<Arc<ModelClient>>,
-    model_name: Option<String>,
+    // One binding, inherited intact by iteration workers.
+    model: Option<(Arc<ModelClient>, String)>,
     knowledge_retriever: Option<Arc<dyn KnowledgeRetriever>>,
     tool_executor: Option<Arc<dyn ToolExecutor>>,
     // The legacy registry adapter has no Kernel batch classification. Keep
@@ -211,7 +213,6 @@ impl WorkflowAgent {
             pending_tool: None,
             pending_media: None,
             model: None,
-            model_name: None,
             knowledge_retriever: None,
             tool_executor: None,
             tool_executor_lock: Arc::new(tokio::sync::Mutex::new(())),
@@ -229,8 +230,7 @@ impl WorkflowAgent {
 
     /// Attach a model client so LLM/Agent nodes can make real provider calls.
     pub fn with_model(mut self, client: Arc<ModelClient>, model_name: String) -> Self {
-        self.model = Some(client);
-        self.model_name = Some(model_name);
+        self.model = Some((client, model_name));
         self
     }
 
@@ -1092,6 +1092,18 @@ impl WorkflowAgent {
             .unwrap_or("")
             .to_string();
         let composed_prompt = Self::compose_prompt(config, &user_prompt);
+        let temperature = config
+            .get("llmTemperature")
+            .or_else(|| config.get("temperature"))
+            .and_then(Value::as_f64)
+            .map(|value| value as f32);
+        let max_tokens = config
+            .get("llmMaxTokens")
+            .or_else(|| config.get("maxTokens"))
+            .and_then(Value::as_u64)
+            .map(u32::try_from)
+            .transpose()
+            .map_err(|_| CoreError::invalid("llmMaxTokens exceeds the supported range"))?;
 
         if let Some(bridge) = self.canvas_bridge.clone() {
             // The canvas bridge owns both explicit providerId::modelId routes
@@ -1120,17 +1132,9 @@ impl WorkflowAgent {
                             })
                             .unwrap_or_default(),
                         system_prompt: (!system_prompt.is_empty()).then(|| system_prompt.clone()),
-                        prompt: composed_prompt.clone(),
-                        temperature: config
-                            .get("llmTemperature")
-                            .or_else(|| config.get("temperature"))
-                            .and_then(Value::as_f64)
-                            .map(|value| value as f32),
-                        max_tokens: config
-                            .get("llmMaxTokens")
-                            .or_else(|| config.get("maxTokens"))
-                            .and_then(Value::as_u64)
-                            .map(|value| value as u32),
+                        prompt: composed_prompt,
+                        temperature,
+                        max_tokens,
                         images: Vec::new(),
                         documents: documents.cloned(),
                     },
@@ -1150,50 +1154,36 @@ impl WorkflowAgent {
             return Ok(outcome);
         }
 
-        let client = match &self.model {
-            Some(c) => c.clone(),
-            None => {
-                return Ok(serde_json::json!({
-                    "text": format!("[{}] no model client configured for workflow run", kind),
-                    "usage": null
-                }));
-            }
+        let Some((client, model_name)) = &self.model else {
+            return Ok(serde_json::json!({
+                "text": format!("[{}] no model client configured for workflow run", kind),
+                "usage": null
+            }));
         };
-
-        let model_name = self
-            .model_name
-            .clone()
-            .unwrap_or_else(|| "deepseek-chat".into());
-
-        let temperature = config
-            .get("llmTemperature")
-            .and_then(Value::as_f64)
-            .map(|v| v as f32);
-
-        let max_tokens = config
-            .get("llmMaxTokens")
-            .and_then(Value::as_u64)
-            .map(|v| v as u32);
 
         let mut messages = Vec::new();
         if !system_prompt.is_empty() {
             messages.push(Message::system(system_prompt));
         }
-        messages.push(Message::user(user_prompt));
-
-        let mut request = ChatCompletionRequest::new(&model_name, messages);
-        if let Some(t) = temperature {
-            request.temperature = Some(t);
-        }
-        if let Some(m) = max_tokens {
-            request.max_tokens = Some(m);
-        }
+        messages.push(Message::user(composed_prompt));
+        let mut request = ResponseRequest::new(model_name, messages);
+        request.temperature = temperature;
+        request.max_output_tokens = max_tokens;
 
         crate::usage::CallUsageSink::before_call(self.usage.as_ref())?;
-        let mut observer = WorkflowUsageObserver::new(self.usage.clone(), model_name, true);
-        let response = client
-            .stream_chat_completion_observed(request, &mut observer)
-            .await;
+        let mut observer = WorkflowUsageObserver::new(self.usage.clone(), model_name.clone(), true);
+        let response = match &self.cancel {
+            Some(cancel) => {
+                client
+                    .stream_response_observed_cancelled(request, &mut observer, cancel.clone())
+                    .await
+            }
+            None => {
+                client
+                    .stream_response_observed(request, &mut observer)
+                    .await
+            }
+        };
         drop(observer);
         crate::usage::CallUsageSink::checkpoint(self.usage.as_ref())?;
         let response = response?.into_generation_result()?;

@@ -2,6 +2,8 @@
 #[path = "support/model_registry.rs"]
 mod registry_fixture;
 
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence_fixture;
 use std::sync::atomic::{AtomicUsize, Ordering};

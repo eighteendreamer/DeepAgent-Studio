@@ -1093,6 +1093,18 @@ impl AppService {
                                 .next()
                                 .and_then(|cost| estimates.turn(&[cost.id]))
                         });
+                    // A workflow can have ledger rows for only some calls. Consume
+                    // the legacy cursor above, then suppress incomplete turn totals.
+                    let unreported = raw_responses_usage
+                        .as_ref()
+                        .and_then(serde_json::Value::as_array)
+                        .is_some_and(|calls| {
+                            calls.iter().any(|call| {
+                                call.pointer("/_deepagent/usageReported")
+                                    .and_then(serde_json::Value::as_bool)
+                                    == Some(false)
+                            })
+                        });
                     messages[idx].usage = Some(ConversationUsageDto {
                         prompt_tokens: *prompt_tokens,
                         completion_tokens: *completion_tokens,
@@ -1102,7 +1114,7 @@ impl AppService {
                         prompt_cache_miss_tokens: *prompt_cache_miss_tokens,
                         duration_ms: *duration_ms,
                         raw_responses_usage: raw_responses_usage.clone(),
-                        cost_usd,
+                        cost_usd: if unreported { None } else { cost_usd },
                         last_request,
                         turn_total,
                     });

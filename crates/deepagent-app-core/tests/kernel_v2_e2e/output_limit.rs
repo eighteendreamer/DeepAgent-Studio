@@ -6,32 +6,6 @@ use deepagent_persistence::run_store::RunStore;
 const PRIMARY: &str = "deepseek-v4-flash";
 const FALLBACK: &str = "deepseek-v4-pro";
 
-struct CapabilityGate {
-    fallback_limit: u32,
-    requests: Mutex<Vec<serde_json::Value>>,
-}
-
-#[async_trait]
-impl HttpTransport for CapabilityGate {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let body: serde_json::Value = serde_json::from_str(&request.body)?;
-        self.requests.lock().unwrap().push(body.clone());
-        assert_eq!(body["model"], FALLBACK);
-        if body["max_output_tokens"].as_u64().unwrap() > u64::from(self.fallback_limit) {
-            return Err(CoreError::provider(
-                Some(400),
-                Some("invalid_request_error".into()),
-                "synthetic capability rejection",
-            ));
-        }
-        emit_responses_events(sink, &[serde_json::json!({"type":"response.completed","response":{
-            "id":"h49-fixture", "object":"response", "created_at":1, "model":FALLBACK,
-            "status":"completed", "output":[{"type":"message","id":"h49-answer","role":"assistant",
-                "content":[{"type":"output_text","text":"H49 synthetic complete","annotations":[]}]}]
-        }}).to_string()])
-    }
-}
-
 #[tokio::test]
 async fn h49_selected_model_matches_wire_context_and_reopened_terminals() {
     for limit in [8_192, 32_768] {
@@ -60,10 +34,10 @@ async fn h49_selected_model_matches_wire_context_and_reopened_terminals() {
             ..Default::default()
         })
         .unwrap();
-        let transport = Arc::new(CapabilityGate {
-            fallback_limit: limit,
-            requests: Mutex::new(Vec::new()),
-        });
+        let selected = settings.harness_models().selected_model().unwrap().unwrap();
+        assert_eq!(selected.context_window, 1_000_000);
+        assert_eq!(selected.effective_context_window, 272_000);
+        let transport = Arc::new(ResponsesRecorder::new("H49 synthetic complete"));
         let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), root.path());
         let session = chat.create_session(None).unwrap();
         for turn in 0..2 {
@@ -93,7 +67,10 @@ async fn h49_selected_model_matches_wire_context_and_reopened_terminals() {
                 .rev()
                 .find(|s| s.model_id == FALLBACK)
                 .unwrap();
-            assert_eq!(fallback.context_window, 1_000_000);
+            assert_eq!(
+                fallback.context_window,
+                selected.effective_context_window as usize
+            );
             assert_eq!(fallback.reserved_output_tokens, limit as usize);
         }
         let calls = transport.requests.lock().unwrap().clone();

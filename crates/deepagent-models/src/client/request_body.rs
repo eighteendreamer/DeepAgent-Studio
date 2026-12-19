@@ -5,27 +5,25 @@ use std::io::{self, Write};
 
 // Application memory/transport guard for the complete JSON body, including
 // inline base64. This does not declare any provider's accepted input capacity.
-pub(crate) const MAX_REQUEST_BYTES: usize = 48 * 1024 * 1024;
+const MAX_REQUEST_MIB: usize = 48;
+pub(crate) const MAX_REQUEST_BYTES: usize = MAX_REQUEST_MIB * 1024 * 1024;
 
-/// Reuse the bounded serializers while supplying model-resolved wire effort.
-pub(super) enum ReasoningRequest<'a> {
-    Responses(
-        &'a crate::ResponseRequest,
-        Option<&'a str>,
-        Option<deepagent_core::id::SessionId>,
-    ),
+pub(crate) fn too_large() -> CoreError {
+    CoreError::invalid(format!(
+        "request_body_too_large: model request exceeds {MAX_REQUEST_MIB} MiB; reduce input before retrying"
+    ))
 }
+
+/// Serialize the resolved wire effort without modifying the stored request.
+pub(super) struct ReasoningRequest<'a>(pub &'a crate::ResponseRequest, pub Option<&'a str>);
 
 impl Serialize for ReasoningRequest<'_> {
     fn serialize<S: serde::Serializer>(
         &self,
         serializer: S,
     ) -> std::result::Result<S::Ok, S::Error> {
-        match self {
-            Self::Responses(request, effort, cache_session) => {
-                request.serialize_with_effort(serializer, *effort, *cache_session)
-            }
-        }
+        self.0
+            .serialize_with_effort(serializer, self.1, self.0.cache_session)
     }
 }
 
@@ -41,9 +39,7 @@ fn encode_with_limit(request: &impl Serialize, limit: usize) -> Result<String> {
     };
     if let Err(error) = serde_json::to_writer(&mut output, request) {
         if output.exceeded {
-            return Err(CoreError::invalid(
-                "request_body_too_large: DeepSeek request exceeds 48 MiB; reduce input before retrying",
-            ));
+            return Err(too_large());
         }
         return Err(error.into());
     }

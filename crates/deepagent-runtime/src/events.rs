@@ -237,7 +237,7 @@ pub enum RuntimeEvent {
         /// Sanitized provider error used to explain the retry in logs.
         reason: String,
     },
-    /// A Thinking Mode reasoning fragment (DeepSeek `reasoning_content`).
+    /// A reasoning fragment projected by the active protocol adapter.
     ReasoningDelta {
         /// Incremental reasoning text.
         text: String,
@@ -247,7 +247,7 @@ pub enum RuntimeEvent {
         /// Incremental visible text.
         text: String,
     },
-    /// Sanitized metadata for one DeepSeek Responses SSE event.
+    /// Sanitized metadata for one Responses SSE event.
     ResponsesStreamEvent {
         event_type: String,
         /// Optional observed provider identity, not a durable run cursor.
@@ -503,7 +503,7 @@ pub enum RuntimeEvent {
         evidence: String,
     },
     /// Token accounting for one model call (accumulates across a multi-turn run
-    /// on the UI side). Carries DeepSeek's cache hit/miss breakdown when present.
+    /// on the UI side). Carries the cache hit/miss breakdown when present.
     Usage {
         /// Prompt (input) tokens for this call.
         prompt_tokens: u32,
@@ -520,8 +520,7 @@ pub enum RuntimeEvent {
         /// Backend-computed USD cost for the completed run, when available.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cost_usd: Option<f64>,
-        /// Raw provider Responses usage object for this call, preserved as
-        /// returned by DeepSeek / OpenAI-compatible Responses endpoints.
+        /// Provider usage fields retained for accounting after sanitization.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         raw_responses_usage: Option<serde_json::Value>,
     },

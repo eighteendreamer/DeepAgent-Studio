@@ -15,7 +15,21 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: "reduce" });
     page.setDefaultTimeout(9000);
     page.on("pageerror", e => console.error(e.message));
-    await page.goto(server.resolvedUrls.local[0] + "scripts/onboarding-verification.html", {timeout:60000});
+    const fixture = server.resolvedUrls.local[0] + "scripts/onboarding-verification.html";
+    await page.goto(fixture + "?selected=layso", {timeout:60000});
+    await page.locator(".onboarding-provider-link", { hasText: "Layso" }).waitFor();
+    await page.locator("select").selectOption("success");
+    await page.locator("#onboarding-api-key").fill("fixture");
+    await page.locator("[data-connect-state]").click();
+    await page.locator("#connected-provider", { hasText: "layso" }).waitFor();
+    for (const selected of ["missing", "unavailable"]) {
+      await page.goto(fixture + "?selected=" + selected, {timeout:60000});
+      await page.locator("#onboarding-api-key").fill("fixture");
+      await page.locator(".onboarding-provider-link", { hasText: "选择供应商" }).waitFor();
+      assert.ok(await page.locator("[data-connect-state]").isDisabled());
+    }
+    await page.goto(fixture, {timeout:60000});
+    await page.locator(".onboarding-provider-link", { hasText: "DeepSeek" }).waitFor();
     const shot = name => page.screenshot({path:path.join(root, "target/onboarding-language",name+".png")});
     await page.locator("select").selectOption("success");
     const key = page.locator("#onboarding-api-key");

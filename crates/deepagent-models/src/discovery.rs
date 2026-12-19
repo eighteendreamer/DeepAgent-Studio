@@ -79,11 +79,7 @@ pub struct ModelDiscovery {
 impl ModelDiscovery {
     /// Build a discovery client against the hard-coded DeepSeek base URL.
     pub fn deepseek(transport: Arc<dyn HttpTransport>) -> Self {
-        Self {
-            transport,
-            base_url: DEEPSEEK_BASE_URL.to_string(),
-            wire_mode: crate::WireMode::Responses,
-        }
+        Self::with_base_url(transport, DEEPSEEK_BASE_URL)
     }
 
     /// Build against a custom base URL (advanced / testing).
@@ -98,23 +94,21 @@ impl ModelDiscovery {
     /// Select the protocol's listing root without changing the configured inference root.
     pub fn with_wire_mode(mut self, wire_mode: crate::WireMode) -> Self {
         self.wire_mode = wire_mode;
-        if wire_mode == crate::WireMode::Messages {
-            self.base_url = crate::messages::api_root(&self.base_url);
-        }
         self
     }
 
     /// The fully-qualified `/models` endpoint.
     pub fn models_endpoint(&self) -> String {
-        format!("{}{}", self.base_url.trim_end_matches('/'), MODELS_PATH)
+        let root = match self.wire_mode {
+            crate::WireMode::Messages => crate::messages::api_root(&self.base_url),
+            _ => self.base_url.trim_end_matches('/').to_owned(),
+        };
+        format!("{root}{MODELS_PATH}")
     }
 
     /// Query `GET /models` with the user's `api_key` and return the raw list.
     pub async fn list_models(&self, api_key: &str) -> Result<Vec<ModelInfo>> {
-        let config = crate::ModelConfig {
-            base_url: self.base_url.clone(),
-            ..crate::ModelConfig::deepseek(api_key).with_wire_mode(self.wire_mode)
-        };
+        let config = crate::ModelConfig::new(&self.base_url, api_key, self.wire_mode);
         self.transport.sdk_runtime()?.list_models(&config).await
     }
 }
@@ -123,6 +117,25 @@ impl ModelDiscovery {
 mod tests {
     use super::*;
     use crate::transport::MockTransport;
+
+    #[test]
+    fn p7_switching_listing_protocol_does_not_rewrite_the_configured_root() {
+        for mode in [crate::WireMode::Responses, crate::WireMode::ChatCompletions] {
+            let discovery = ModelDiscovery::with_base_url(
+                Arc::new(MockTransport::default()),
+                "https://gateway.test/prefix/",
+            )
+            .with_wire_mode(crate::WireMode::Messages);
+            assert_eq!(
+                discovery.models_endpoint(),
+                "https://gateway.test/prefix/v1/models"
+            );
+            assert_eq!(
+                discovery.with_wire_mode(mode).models_endpoint(),
+                "https://gateway.test/prefix/models"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn discover_through_transport() {

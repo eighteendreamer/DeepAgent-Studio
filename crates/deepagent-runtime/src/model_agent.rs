@@ -355,10 +355,8 @@ pub trait ReactiveContextCompactor: Send + Sync {
 /// runtime crate stays free of any filesystem/attachment dependency (parity with
 /// [`RelevantMemoryProvider`] / [`ReactiveContextCompactor`]).
 ///
-/// The returned string must be a `data:<mime>;base64,<...>` URL (DeepSeek's
-/// Chat Completions `image_url.url` and Responses `input_image.image_url` both
-/// accept data URLs). Returning `None` means the attachment could not be
-/// materialized; the message then falls back to its text content.
+/// Return a `data:<mime>;base64,<...>` URL for the protocol adapter.
+/// If the attachment cannot be materialized, return `None` to keep only text.
 pub trait AttachmentDataResolver: Send + Sync {
     fn data_url(&self, attachment: &deepagent_core::message::MessageAttachment) -> Option<String>;
     /// Checked materialization used by the sampling boundary. Integrity errors
@@ -682,7 +680,7 @@ pub struct ModelAgent {
     /// Provider-native Responses output items from the latest completed model
     /// turn, drained by the runtime loop into the append-only session log.
     pending_response_items: Vec<ResponseOutputItem>,
-    /// DeepSeek Responses reasoning effort applied to every request.
+    /// Reasoning effort resolved for the current model connection.
     reasoning_effort: ReasoningEffort,
     /// Explicit selection, distinct from this attempt's resolved effort above.
     /// None keeps model-default provenance across retries.
@@ -1205,7 +1203,7 @@ impl ModelAgent {
         self
     }
 
-    /// Attach the user's DeepSeek Responses reasoning effort.
+    /// Attach the user's requested reasoning effort.
     pub fn with_reasoning_effort(mut self, effort: ReasoningEffort) -> Self {
         self.reasoning_effort = effort;
         self.requested_reasoning_effort = Some(effort);

@@ -10,7 +10,7 @@
 //! ```
 //!
 //! The loop here is the *control structure*: it drives a pluggable
-//! [`agent::Agent`] (the "brain", which in production wraps a DeepSeek model)
+//! [`agent::Agent`]
 //! through discrete steps, persisting every decision to the append-only event
 //! store via [`deepagent_session`]. Because all state changes go through the
 //! event log, a run can be stopped and resumed/replayed at any step.

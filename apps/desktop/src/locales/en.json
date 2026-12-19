@@ -2788,8 +2788,8 @@
     "noMatch": "No matching commands"
   },
   "chat": {
-    "nativeWebSearchCompleted": "DeepSeek web search completed ({{count}} queries)",
-    "nativeWebSearchStatus": "DeepSeek web search: {{status}}"
+    "nativeWebSearchCompleted": "Web search completed ({{count}} queries)",
+    "nativeWebSearchStatus": "Web search: {{status}}"
   },
   "general": {
     "languages": {

@@ -209,7 +209,7 @@ impl SlashRegistry {
             ))
             .register_command(SlashCommand::new(
                 "settings",
-                "查看 DeepSeek 配置、模型、权限和思考设置",
+                "查看供应商、模型、权限和思考设置",
                 StaticHandler::new(SlashActionTemplate::Settings),
             ))
             .register_command(SlashCommand::new(
@@ -274,7 +274,7 @@ impl SlashRegistry {
             ))
             .register_command(SlashCommand::new(
                 "model",
-                "切换当前聊天模型，例如 /model deepseek-v4-pro",
+                "切换当前聊天模型，用法 /model <model_name>",
                 StaticHandler::new(SlashActionTemplate::Model),
             ))
             .register_command(SlashCommand::new(

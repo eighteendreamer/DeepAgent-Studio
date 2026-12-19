@@ -13,21 +13,6 @@ fn discovery(output: u32) -> Arc<MockTransport> {
     ))
 }
 
-#[derive(Default)]
-struct Recorder(Mutex<Vec<serde_json::Value>>);
-
-#[async_trait]
-impl HttpTransport for Recorder {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        self.0
-            .lock()
-            .unwrap()
-            .push(serde_json::from_str(&request.body)?);
-        let sink: &mut dyn EventSink = &mut crate::sequence_fixture::sink(sink);
-        emit_responses_events(sink, &response_text("h296 persisted reply"))
-    }
-}
-
 #[tokio::test]
 async fn h296_partial_capacity_survives_reopen_and_refresh_changes_next_kernel_request() {
     let root = tempfile::tempdir().unwrap();
@@ -62,19 +47,17 @@ async fn h296_partial_capacity_survives_reopen_and_refresh_changes_next_kernel_r
                 .unwrap();
             assert_eq!(
                 settings.harness_models().list_models("deepseek").unwrap()[0].output_limit,
-                8_192,
-                "discovery cannot overwrite a user's persisted configuration"
+                i64::from(output),
+                "an unpinned provider limit must refresh without a manual database edit"
             );
-            let mut configured = db.list_harness_models("deepseek").unwrap().remove(0);
-            configured.output_limit = output.into();
-            db.save_harness_models("deepseek", &[configured]).unwrap();
         }
         let cap = crate::registry_fixture::client(&settings).capability("deepseek-flash");
         assert_eq!(cap.context_window, 1_000_000);
+        assert_eq!(cap.effective_context_window, Some(272_000));
         assert_eq!(cap.max_output_tokens, output as usize);
         let raw = db.list_harness_models("deepseek").unwrap().remove(0);
         assert_eq!(raw.output_limit, i64::from(output));
-        let transport = Arc::new(Recorder::default());
+        let transport = Arc::new(ResponsesRecorder::new("h296 persisted reply"));
         let chat = ChatService::new(db.clone(), settings, transport.clone(), &workspace);
         let snapshots = Arc::new(Mutex::new(Vec::new()));
         let captured = snapshots.clone();
@@ -103,7 +86,7 @@ async fn h296_partial_capacity_survives_reopen_and_refresh_changes_next_kernel_r
             .await
             .unwrap();
         session_id = Some(id);
-        let requests = transport.0.lock().unwrap();
+        let requests = transport.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0]["max_output_tokens"], output);
         if generation == 1 {
@@ -115,7 +98,7 @@ async fn h296_partial_capacity_survives_reopen_and_refresh_changes_next_kernel_r
         assert!(!meter.is_empty());
         assert!(meter
             .iter()
-            .all(|s| s.context_window == 1_000_000 && s.reserved_output_tokens == output as usize));
+            .all(|s| s.context_window == 272_000 && s.reserved_output_tokens == output as usize));
         let runs = deepagent_persistence::run_store::RunStore::new(&db);
         assert_eq!(
             runs.events_after(&run_id, None)

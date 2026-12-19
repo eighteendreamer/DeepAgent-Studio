@@ -62,6 +62,25 @@ async fn discovery_uses_sdk_http_and_preserves_explicit_capabilities() {
     );
 }
 
+#[tokio::test]
+async fn p7_sdk_listing_switches_back_to_the_configured_root() {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let mut discovery = ModelDiscovery::with_base_url(
+        Arc::new(Catalog(requests.clone())),
+        "https://catalog.test/prefix/",
+    );
+    for mode in [WireMode::Responses, WireMode::ChatCompletions] {
+        discovery = discovery
+            .with_wire_mode(WireMode::Messages)
+            .with_wire_mode(mode);
+        discovery.list_models("management-synthetic").await.unwrap();
+    }
+    assert_eq!(
+        *requests.lock().unwrap(),
+        ["https://catalog.test/prefix/models"; 2]
+    );
+}
+
 #[test]
 fn messages_discovery_never_changes_root_based_on_provider_domain() {
     let discovery = ModelDiscovery::with_base_url(
@@ -142,10 +161,8 @@ async fn sdk_files_multipart_metadata_and_delete_use_configured_root() {
         Default::default(),
     )
     .unwrap();
-    let config = deepagent_models::ModelConfig {
-        base_url: root,
-        ..deepagent_models::ModelConfig::deepseek("management-synthetic")
-    };
+    let config =
+        deepagent_models::ModelConfig::new(root, "management-synthetic", WireMode::Responses);
     let request = CreateFileRequest {
         file: FileInput {
             source: InputSource::VecU8 {

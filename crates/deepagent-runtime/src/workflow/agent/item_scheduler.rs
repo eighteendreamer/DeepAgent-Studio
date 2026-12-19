@@ -125,7 +125,6 @@ impl WorkflowAgent {
         child.item_lanes = lanes;
         child.cancel = Some(Arc::new(AtomicBool::new(false)));
         child.model = self.model.clone();
-        child.model_name = self.model_name.clone();
         child.knowledge_retriever = self.knowledge_retriever.clone();
         child.tool_executor = self.tool_executor.clone();
         child.tool_executor_lock = self.tool_executor_lock.clone();

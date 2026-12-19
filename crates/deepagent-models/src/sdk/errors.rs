@@ -26,9 +26,7 @@ fn oversized(context: &Context) -> Option<CoreError> {
         )
     };
     if request_too_large {
-        Some(CoreError::invalid(
-            "request_body_too_large: model request exceeds 48 MiB; reduce input before retrying",
-        ))
+        Some(crate::client::request_body::too_large())
     } else if too_large {
         Some(local(
             context,

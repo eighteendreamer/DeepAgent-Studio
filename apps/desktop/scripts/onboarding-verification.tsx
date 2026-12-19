@@ -23,6 +23,11 @@ mockIPC(async (command, args) => {
   if (command === "get_welcome_name") return "程序员Eighteen";
   if (command === "set_window_translucent") return;
   if (command === "harness_providers_list") return registry;
+  if (command === "harness_model_selection") {
+    const providerId = new URLSearchParams(location.search).get("selected");
+    if (providerId === "unavailable") throw new Error("fixture: selection unavailable");
+    return providerId ? { providerId, modelName: "fixture-model" } : null;
+  }
   if (command === "harness_provider_save") {
     providerSaves++;
     notify();

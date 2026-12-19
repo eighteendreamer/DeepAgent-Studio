@@ -1,9 +1,8 @@
 //! The agent "brain" abstraction.
 //!
 //! The runtime loop is model-agnostic: it drives anything implementing
-//! [`Agent`]. In production an [`Agent`] wraps a DeepSeek client (with Thinking
-//! Mode reasoning persistence); in tests it is a deterministic stub. This keeps
-//! the loop logic fully unit-testable without network access.
+//! [`Agent`]. Model agents use the configured protocol adapter. Workflow agents
+//! and deterministic test agents follow the same runtime contract.
 
 use async_trait::async_trait;
 

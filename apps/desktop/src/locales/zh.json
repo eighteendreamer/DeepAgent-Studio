@@ -2784,8 +2784,8 @@
     "noMatch": "没有匹配的命令"
   },
   "chat": {
-    "nativeWebSearchCompleted": "DeepSeek 网页搜索完成（{{count}} 个查询）",
-    "nativeWebSearchStatus": "DeepSeek 网页搜索：{{status}}"
+    "nativeWebSearchCompleted": "网页搜索完成（{{count}} 个查询）",
+    "nativeWebSearchStatus": "网页搜索：{{status}}"
   },
   "general": {
     "languages": {
