@@ -233,7 +233,10 @@ fn normalized_http_error(
         ModelFailureKind::Authentication => "model provider authentication failed",
         ModelFailureKind::Permission => "model provider permission denied",
         ModelFailureKind::RateLimited => "model provider rate limit exceeded",
-        _ if matches!(status, Some(400 | 422)) && rejected_tool_extension(raw_message) => {
+        ModelFailureKind::ModelNotFound => "model route not found",
+        ModelFailureKind::InvalidRequest
+            if matches!(status, Some(400 | 422)) && rejected_tool_extension(raw_message) =>
+        {
             "unsupported tool protocol extension"
         }
         _ => "model provider rejected the request",
@@ -290,5 +293,26 @@ fn tool_route_rejection_must_name_an_unsupported_extension() {
         "unsupported tool_search_query",
     ] {
         assert!(!rejected_tool_extension(text));
+    }
+}
+
+#[test]
+fn p6_explicit_route_failure_never_requests_a_tool_downgrade() {
+    let metadata = super::http::Attempt::default();
+    for status in [400, 422] {
+        let error = normalized_http_error(
+            Some(status),
+            Some("model_not_found"),
+            "selected model does not support tool_search on this deployment; private-prompt",
+            &metadata,
+        );
+        assert_eq!(
+            classify_model_error(&error),
+            ModelFailureKind::ModelNotFound
+        );
+        assert!(!error.to_string().contains("private-prompt"));
+        assert!(!error
+            .to_string()
+            .contains("unsupported tool protocol extension"));
     }
 }

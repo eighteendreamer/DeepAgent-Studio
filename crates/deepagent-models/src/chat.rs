@@ -309,6 +309,11 @@ impl ResponseRequest {
         self
     }
 
+    /// True only after this step has downgraded rejected tool extensions.
+    pub fn uses_compatible_tools(&self) -> bool {
+        self.compatible_tools
+    }
+
     /// Refresh the Responses `instructions`/`input` projection after the
     /// runtime mutates its provider-neutral conversation state. This keeps
     /// retry-time changes such as `max_output_tokens` escalation intact.

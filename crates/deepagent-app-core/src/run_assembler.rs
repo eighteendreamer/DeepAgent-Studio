@@ -664,8 +664,6 @@ impl<'a> RunAssembler<'a> {
         )
         .await?;
         let mut session = accepted_turn.session;
-        let history = accepted_turn.history;
-        let mut response_history = accepted_turn.response_history;
         let prior_events = accepted_turn.prior_events;
         let session_id_str = accepted_turn.session_id;
         cancellation.add_alias(session_id_str.clone());
@@ -771,6 +769,23 @@ impl<'a> RunAssembler<'a> {
             u64::try_from(model_bind_started.elapsed().as_micros()).unwrap_or(u64::MAX);
         let client = run_model.client;
         let model = run_model.model;
+        let origin = client
+            .model_origin(&model)
+            .ok_or_else(|| CoreError::invalid("bound model is missing replay attribution"))?;
+        let (history, mut response_history, omitted) =
+            crate::input_runtime::history_for_route(&prior_events, &origin);
+        append_runtime_log(
+            self.runtime_logs,
+            NewRuntimeLogEntry::info("chat", "model_history_restored")
+                .with_run_id(&run_id)
+                .with_session_id(session_id_str.clone())
+                .with_source("deepagent-app-core::run_assembler")
+                .with_message("prepared history for the selected model connection")
+                .with_data(serde_json::json!({
+                    "history_messages": history.len(),
+                    "omitted_native_items": omitted,
+                })),
+        );
         let reasoning_effort = run_model.reasoning_effort;
         let requested_reasoning_effort = client.configured_reasoning_effort();
         let subagent_reasoning_effort = reasoning_effort;

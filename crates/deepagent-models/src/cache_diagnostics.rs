@@ -345,6 +345,7 @@ mod tests {
             provider_id: provider_id.into(),
             model_name: "synthetic".into(),
             protocol: "responses".into(),
+            deployment_fingerprint: None,
         };
         let first = client().with_model_origin(origin("provider-a"));
         let same = client().with_model_origin(origin("provider-a"));

@@ -36,6 +36,10 @@ pub struct ModelOrigin {
     pub provider_id: String,
     pub model_name: String,
     pub protocol: String,
+    /// Digest of the deployment and credential slot, independent of settings revisions.
+    /// Older events remain readable but cannot prove ownership of private replay state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deployment_fingerprint: Option<String>,
 }
 
 /// An immutable, append-only event.

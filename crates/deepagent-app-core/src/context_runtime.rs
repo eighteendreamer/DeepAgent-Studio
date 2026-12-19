@@ -753,9 +753,11 @@ impl HookedReactiveContextCompactor {
     ) -> Result<()> {
         let events = deepagent_persistence::event_store::EventStore::new(&self.db)
             .load_session(self.session_id)?;
-        let cut = crate::input_runtime::sequence_of_response_item_tail(&events, tail).ok_or_else(
-            || CoreError::invalid("cannot resolve native compaction tail in durable session log"),
-        )?;
+        let origin = self.client.model_origin(&self.model);
+        let cut = crate::input_runtime::sequence_of_route_tail(&events, tail, origin.as_ref())
+            .ok_or_else(|| {
+                CoreError::invalid("cannot resolve native compaction tail in durable session log")
+            })?;
         let clock = deepagent_core::clock::SystemClock;
         let mut session = deepagent_session::Session::recover(&self.db, &clock, self.session_id)?;
         session.append(EventPayload::ContextCompacted {

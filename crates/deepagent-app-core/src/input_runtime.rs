@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use deepagent_core::clock::Clock;
 use deepagent_core::error::{CoreError, Result};
-use deepagent_core::event::{Event, EventPayload};
+use deepagent_core::event::{Event, EventPayload, ModelOrigin};
 use deepagent_core::id::SessionId;
 use deepagent_core::message::{Message, Role};
 use deepagent_core::response_item::{ResponseInputItem, ResponseItem};
@@ -24,8 +24,6 @@ pub(crate) struct InputLeaseGuard {
 
 pub(crate) struct AcceptedInputTurn<'db, C: Clock> {
     pub(crate) session: Session<'db, C>,
-    pub(crate) history: Vec<Message>,
-    pub(crate) response_history: Vec<ResponseInputItem>,
     pub(crate) prior_events: Vec<Event>,
     pub(crate) session_id: String,
 }
@@ -182,14 +180,13 @@ where
             "cancelled before session history recovery",
         ));
     }
-    let (mut session, mut history, prior_events) = match created_session {
-        Some(session) => (session, Vec::new(), Vec::new()),
+    let (mut session, prior_events) = match created_session {
+        Some(session) => (session, Vec::new()),
         None => {
             let session = Session::recover(db, clock, session_identity)?;
             let prior_events = deepagent_persistence::event_store::EventStore::new(db)
                 .load_session(session_identity)?;
-            let history = model_history_from_events(&prior_events);
-            (session, history, prior_events)
+            (session, prior_events)
         }
     };
     if cancel_flag.load(std::sync::atomic::Ordering::Acquire) {
@@ -216,18 +213,12 @@ where
                 "continued": continue_session.is_some(),
                 "session_mode": session.state().mode.label(),
                 "project": project,
-                "history_messages": history.len(),
                 "prior_events": prior_events.len(),
             })),
     );
 
-    let mut response_history = response_items_from_events(&prior_events);
-    append_abort_reminder_if_needed(&prior_events, &mut history, &mut response_history);
-
     Ok(AcceptedInputTurn {
         session,
-        response_history,
-        history,
         prior_events,
         session_id,
     })
@@ -521,9 +512,18 @@ pub(crate) fn sequence_of_response_item(
 /// cut unambiguous while still accepting the existing user-tag and tool-call
 /// compatibility rules. If the same complete tail occurs more than once, fail
 /// closed rather than guessing a boundary that could replay old history.
+#[cfg(test)]
 pub(crate) fn sequence_of_response_item_tail(
     events: &[Event],
     tail: &[ResponseInputItem],
+) -> Option<deepagent_core::event::Sequence> {
+    sequence_of_route_tail(events, tail, None)
+}
+
+pub(crate) fn sequence_of_route_tail(
+    events: &[Event],
+    tail: &[ResponseInputItem],
+    target: Option<&ModelOrigin>,
 ) -> Option<deepagent_core::event::Sequence> {
     if tail.is_empty() {
         return None;
@@ -538,10 +538,12 @@ pub(crate) fn sequence_of_response_item_tail(
     if tail.is_empty() {
         return None;
     }
-    let indexed: Vec<_> = indexed_response_items(events)
-        .into_iter()
-        .filter(|(_, item)| !is_snapshot(item))
-        .collect();
+    let mut indexed = indexed_response_items(events);
+    indexed.retain_mut(|(seq, item)| {
+        !is_snapshot(item)
+            && (!route_owned(item)
+                || target.is_none_or(|target| project_for_route(events, *seq, item, target)))
+    });
     let matches: Vec<_> = indexed
         .windows(tail.len())
         .filter(|window| {
@@ -680,6 +682,29 @@ fn persisted_snipped_tags(events: &[Event]) -> Vec<String> {
     tags.into_iter().collect()
 }
 
+fn history_messages(items: &[ResponseInputItem]) -> Vec<Message> {
+    let mut messages = deepagent_models::messages_from_response_items(None, items);
+    for message in &mut messages {
+        if message.role == Role::User {
+            message.content = without_user_tag(&message.content).to_string();
+        }
+    }
+    messages
+}
+
+/// Project both views once, after binding the admitted route. The event log,
+/// transcript, and any later run returning to the original route stay intact.
+pub(crate) fn history_for_route(
+    events: &[Event],
+    target: &ModelOrigin,
+) -> (Vec<Message>, Vec<ResponseInputItem>, usize) {
+    let mut omitted = 0;
+    let mut items = replay_items(events, Some(target), &mut omitted);
+    let mut messages = history_messages(&items);
+    append_abort_reminder_if_needed(events, &mut messages, &mut items);
+    (messages, items, omitted)
+}
+
 /// The history the model is actually shown.
 ///
 /// Paired tool trajectories first (see [`build_conversation`]): every
@@ -708,17 +733,7 @@ pub(crate) fn model_history_from_events(events: &[Event]) -> Vec<Message> {
                 | EventPayload::ContextSnipped { .. }
         )
     }) {
-        let mut messages = deepagent_models::messages_from_response_items(
-            None,
-            &response_items_from_events(events),
-        );
-        // Tags are model routing metadata, not UI transcript content.
-        for message in &mut messages {
-            if message.role == Role::User {
-                message.content = without_user_tag(&message.content).to_string();
-            }
-        }
-        return messages;
+        return history_messages(&response_items_from_events(events));
     }
     let (kept, summary) = events_for_model_view(events);
     let mut out = Vec::new();
@@ -829,6 +844,14 @@ fn build_conversation(events: &[Event]) -> Vec<Message> {
 /// replaying the full transcript while `/context` and titling believed a summary
 /// had replaced it.
 pub(crate) fn response_items_from_events(events: &[Event]) -> Vec<ResponseInputItem> {
+    replay_items(events, None, &mut 0)
+}
+
+fn replay_items(
+    events: &[Event],
+    target: Option<&ModelOrigin>,
+    omitted: &mut usize,
+) -> Vec<ResponseInputItem> {
     if !events.iter().any(|event| {
         matches!(
             event.payload,
@@ -887,6 +910,14 @@ pub(crate) fn response_items_from_events(events: &[Event]) -> Vec<ResponseInputI
     let insertion = boundary
         .as_ref()
         .map(|b| indexed.partition_point(|(seq, _)| *seq <= b.event_sequence));
+    // Snapshot folding and the summary only change message items. Keep the
+    // source sequence for each route-owned item in order, even for identical
+    // payloads from multiple providers.
+    let mut scoped_sequences = indexed
+        .iter()
+        .filter_map(|(seq, item)| route_owned(item).then_some(*seq))
+        .collect::<Vec<_>>()
+        .into_iter();
     let mut items: Vec<_> = indexed.into_iter().map(|(_, item)| item).collect();
     if let Some(insertion) = insertion {
         // The carried snapshot became visible at this boundary, not after
@@ -904,11 +935,78 @@ pub(crate) fn response_items_from_events(events: &[Event]) -> Vec<ResponseInputI
             },
         );
     }
-    deepagent_runtime::snip_response_items(
+    // Decide persisted snips before hiding anything. Otherwise a switch can
+    // shorten the protected tail and resurrect a previously removed segment.
+    let mut plan = deepagent_runtime::plan_response_item_snip(
         &items,
         &persisted_snipped_tags(events),
         deepagent_runtime::SNIP_PROTECTED_RECENT_MESSAGES,
+    );
+    if let Some(target) = target {
+        for (item, remove) in items.iter_mut().zip(&mut plan.remove) {
+            if !route_owned(item) {
+                continue;
+            }
+            let seq = scoped_sequences
+                .next()
+                .expect("snapshot folding preserves native items");
+            if !*remove && !project_for_route(events, seq, item, target) {
+                *remove = true;
+                *omitted += 1;
+            }
+        }
+    }
+    plan.apply(items)
+}
+
+fn route_owned(item: &ResponseItem) -> bool {
+    matches!(
+        item,
+        ResponseItem::Reasoning { .. }
+            | ResponseItem::WebSearchCall { .. }
+            | ResponseItem::ToolSearchCall { .. }
+            | ResponseItem::ToolSearchOutput { .. }
     )
+}
+
+/// Only a positive match permits native state. Legacy rows without a deployment
+/// digest remain available locally. Never infer their ownership from a model name.
+fn project_for_route(
+    events: &[Event],
+    seq: u64,
+    item: &mut ResponseItem,
+    target: &ModelOrigin,
+) -> bool {
+    let same = target.deployment_fingerprint.is_some()
+        && events
+            .binary_search_by_key(&seq, |event| event.sequence)
+            .is_ok_and(|index| {
+                matches!(&events[index].payload, EventPayload::ResponseItemAppended {
+                origin: Some(origin), ..
+            } if origin == target)
+            });
+    if same {
+        return true;
+    }
+    use deepagent_core::response_item::ToolSearchExecution::Client;
+    match item {
+        // A host-executed search remains paired by call_id. Its provider item id
+        // has no meaning on another deployment. The tool codec checks grants.
+        ResponseItem::ToolSearchCall {
+            execution: Client,
+            id,
+            ..
+        }
+        | ResponseItem::ToolSearchOutput {
+            execution: Client,
+            id,
+            ..
+        } => {
+            *id = None;
+            true
+        }
+        _ => !route_owned(item),
+    }
 }
 
 fn conversation_from_response_items(events: &[Event]) -> Vec<Message> {
@@ -2458,6 +2556,52 @@ mod tests {
     }
 
     #[test]
+    fn p6_replay_filters_by_event_identity_and_resolves_the_projected_compaction_tail() {
+        use serde_json::json;
+        let target = ModelOrigin {
+            provider_id: "alpha".into(),
+            model_name: "shared".into(),
+            protocol: "responses".into(),
+            deployment_fingerprint: Some("a".repeat(64)),
+        };
+        let legacy: ModelOrigin = serde_json::from_value(json!({
+            "provider_id":"alpha","model_name":"shared","protocol":"responses"
+        }))
+        .unwrap();
+        let other = ModelOrigin {
+            deployment_fingerprint: Some("b".repeat(64)),
+            ..target.clone()
+        };
+        let reasoning = json!({"type":"reasoning","content":"identical"});
+        let events: Vec<_> = [
+            (None, json!({"type":"message","role":"user","content":"start"})),
+            (None, reasoning.clone()),
+            (Some(legacy), reasoning.clone()),
+            (Some(target.clone()), reasoning.clone()),
+            (Some(other.clone()), reasoning),
+            (Some(other.clone()), json!({"type":"web_search_call","id":"remote","status":"completed"})),
+            (Some(other.clone()), json!({"type":"tool_search_call","execution":"server","id":"remote","arguments":{}})),
+            (Some(other.clone()), json!({"type":"tool_search_output","execution":"server","status":"completed","tools":[{"name":"private"}]})),
+            (Some(other), json!({"type":"tool_search_call","execution":"client","call_id":"host","id":"remote","arguments":{}})),
+            (None, json!({"type":"tool_search_output","execution":"client","call_id":"host","status":"completed"})),
+            (None, json!({"type":"message","role":"assistant","content":"done"})),
+        ].into_iter().enumerate().map(|(index,(origin,item))| event(SessionId::nil(), index as u64,
+            EventPayload::ResponseItemAppended { origin, item: serde_json::from_value(item).unwrap() })).collect();
+        let (messages, items, omitted) = history_for_route(&events, &target);
+        assert_eq!(omitted, 6);
+        assert_eq!(items.len(), 5);
+        assert_eq!(items[2].client_tool_call_id(), Some("host"));
+        assert_eq!(items[3].client_tool_output_call_id(), Some("host"));
+        let exported = serde_json::to_string(&(messages, &items)).unwrap();
+        assert!(!exported.contains("remote") && !exported.contains("private"));
+        assert_eq!(
+            sequence_of_route_tail(&events, &items[1..], Some(&target)),
+            Some(3)
+        );
+        assert_eq!(response_items_from_events(&events).len(), events.len());
+    }
+
+    #[test]
     fn responses_item_replay_preserves_reasoning_and_tool_pairs() {
         let sid = SessionId::nil();
         let events = vec![
@@ -3045,8 +3189,6 @@ mod tests {
         .await
         .unwrap();
 
-        assert_eq!(accepted.history.len(), 0);
-        assert_eq!(accepted.response_history.len(), 0);
         assert_eq!(accepted.prior_events.len(), 0);
         assert_eq!(
             accepted.session.state().mode,

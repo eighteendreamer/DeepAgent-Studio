@@ -101,6 +101,7 @@ pub(super) fn project(calls: &mut Calls, event: &str, d: &Value) -> Value {
             "raw_prompt_len",
             "effective_prompt_len",
             "history_messages",
+            "omitted_native_items",
             "prior_events",
             "toolCount",
             "registered_tools",

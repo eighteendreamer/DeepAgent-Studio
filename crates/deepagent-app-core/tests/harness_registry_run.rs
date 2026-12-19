@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use deepagent_app_core::{
     ChatService, HarnessRunOverrides, MemorySecretStore, SecretStore, SettingsService,
 };
-use deepagent_core::error::{CoreError, Result};
+use deepagent_core::error::Result;
 use deepagent_models::transport::{EventSink, HttpTransport, MockTransport, TransportRequest};
 use deepagent_persistence::harness_registry::{HarnessModel, HarnessProvider};
 use deepagent_persistence::Database;
@@ -19,34 +19,30 @@ use tokio::sync::Notify;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod sequence;
 
-#[cfg(feature = "web")]
 #[allow(dead_code)]
 #[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
 mod http_fixture;
 
-#[cfg(feature = "web")]
 use deepagent_models::WireMode;
-#[cfg(feature = "web")]
 #[path = "../../deepagent-models/tests/support/sse_protocol_fixture.rs"]
 mod sse_protocol_fixture;
 
-fn emit_responses_events(sink: &mut dyn EventSink, events: &[String]) -> Result<()> {
-    for event in sequence::numbered(events.iter().cloned()) {
-        if sink.on_event(&event)? {
-            break;
-        }
-    }
-    Ok(())
-}
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_capture;
 
-fn response_text(text: &str) -> Vec<String> {
-    vec![
-        serde_json::json!({"type":"response.output_text.delta","delta":text}).to_string(),
-        serde_json::json!({"type":"response.completed","response":{
-            "id":"registry-response","object":"response","created_at":1,"model":MODEL,
-            "output":[],"status":"completed"}})
-        .to_string(),
-    ]
+/// The local HTTP fixture exercises both SDKs, including Messages.
+struct Loopback;
+#[async_trait]
+impl HttpTransport for Loopback {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        deepagent_models::sdk::SdkRuntime::new(
+            reqwest_sdk::Client::builder().no_proxy(),
+            Default::default(),
+        )
+    }
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("registry fixture must use SDK HTTP")
+    }
 }
 
 fn response_function_call(call_id: &str, name: &str, arguments: serde_json::Value) -> Vec<String> {
@@ -129,7 +125,7 @@ async fn reasoning_selection_is_route_owned_and_user_choices_survive_admission()
     let f = Fixture::new("responses", None).await;
     let mut declared = model(None);
     declared.capabilities = serde_json::json!({"reasoning_efforts":{
-        "off":null,"minimal":"tiny","xhigh":"extra","max":"ultra"
+        "off":null,"minimal":"minimal","xhigh":"xhigh","max":"high"
     }})
     .to_string();
     f.db.save_harness_models("alpha", &[declared]).unwrap();
@@ -146,7 +142,7 @@ async fn reasoning_selection_is_route_owned_and_user_choices_survive_admission()
         .unwrap();
     let wire: serde_json::Value =
         serde_json::from_str(&f.wire.requests.lock().unwrap().last().unwrap().body).unwrap();
-    assert_eq!(wire["reasoning"]["effort"], "ultra");
+    assert_eq!(wire["reasoning"]["effort"], "high");
 
     let before = f.db.harness_chat_model_selection().unwrap();
     assert!(service
@@ -171,8 +167,10 @@ async fn reasoning_selection_is_route_owned_and_user_choices_survive_admission()
     unknown.model_name = "unknown-model".into();
     f.db.save_harness_models("alpha", &[unknown]).unwrap();
     let selected = service.select_model("alpha", "unknown-model").unwrap();
-    assert!(selected.thinking_levels.is_empty());
-    assert_eq!(selected.reasoning_effort, None);
+    // The registry offers generic opt-in levels, with no selected default.
+    assert_eq!(selected.thinking_levels, ["low", "medium", "high"]);
+    assert_eq!(selected.default_reasoning_effort, None);
+    assert_eq!(selected.reasoning_effort.as_deref(), Some("auto"));
     f.run("unknown-capabilities", HarnessRunOverrides::default())
         .await
         .unwrap();
@@ -186,24 +184,24 @@ async fn reasoning_selection_is_route_owned_and_user_choices_survive_admission()
         .unwrap();
     let wire: serde_json::Value =
         serde_json::from_str(&f.wire.requests.lock().unwrap().last().unwrap().body).unwrap();
-    assert_eq!(
-        wire["reasoning"]["effort"], "high",
-        "one-shot calls preserve the application choice"
+    assert!(
+        wire.get("reasoning").is_none(),
+        "one-shot calls must not inherit the old effort"
     );
     let parent = deepagent_persistence::run_store::RunStore::new(&f.db)
-        .get("unknown-default")
+        .get("unknown-capabilities")
         .unwrap()
         .unwrap();
     assert!(f
         .chat
-        .maybe_generate_session_title_for_run(&parent.session_id, "unknown-default")
+        .maybe_generate_session_title_for_run(&parent.session_id, "unknown-capabilities")
         .await
         .unwrap()
         .is_some());
     let wire: serde_json::Value =
         serde_json::from_str(&f.wire.requests.lock().unwrap().last().unwrap().body).unwrap();
-    assert_eq!(
-        wire["reasoning"]["effort"], "high",
+    assert!(
+        wire.get("reasoning").is_none(),
         "titles must not force an undeclared off effort"
     );
 }
@@ -278,86 +276,57 @@ fn model(protocol: Option<&str>) -> HarnessModel {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Wire {
-    requests: Mutex<Vec<TransportRequest>>,
-    pause: AtomicBool,
-    invoke_skill: AtomicBool,
-    started: Notify,
-    release: Notify,
+    requests: Arc<Mutex<Vec<TransportRequest>>>,
+    pause: Arc<AtomicBool>,
+    started: Arc<Notify>,
+    release: Arc<Notify>,
 }
 
 #[async_trait]
 impl HttpTransport for Wire {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let chat = request.url.ends_with("/chat/completions");
-        let messages = request.url.ends_with("/messages");
-        let skill = self.invoke_skill.swap(false, Ordering::SeqCst);
-        self.requests.lock().unwrap().push(request);
-        if self.pause.swap(false, Ordering::SeqCst) {
-            self.started.notify_one();
-            tokio::time::timeout(std::time::Duration::from_secs(15), self.release.notified())
-                .await
-                .map_err(|_| CoreError::other("registry fixture timed out"))?;
-            return emit_responses_events(
-                sink,
-                &response_function_call(
-                    "registry-read",
-                    "read_file",
-                    serde_json::json!({"path":"fixture.txt"}),
-                ),
-            );
-        }
-        if chat {
-            if skill {
-                sink.on_event(r#"{"id":"registry-response","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"fixture-skill-call","type":"function","function":{"name":"skill","arguments":"{\"id\":\"wire-fixture\"}"}}]},"finish_reason":"tool_calls"}]}"#)?;
-            } else {
-                sink.on_event(r#"{"id":"registry-response","choices":[{"index":0,"delta":{"content":"Acknowledged."},"finish_reason":null}]}"#)?;
-                sink.on_event(r#"{"id":"registry-response","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#)?;
-            }
-            sink.on_event("[DONE]")?;
-            Ok(())
-        } else if messages {
-            use serde_json::json;
-            let start = json!({"type":"message_start","message":{"id":"msg-fixture","type":"message","role":"assistant","model":MODEL,"content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":1,"output_tokens":0}}});
-            let (block, delta, stop) = if skill {
-                (
-                    json!({"type":"tool_use","id":"fixture-skill-call","name":"skill","input":{}}),
-                    json!({"type":"input_json_delta","partial_json":r#"{"id":"wire-fixture"}"#}),
-                    "tool_use",
-                )
-            } else {
-                (
-                    json!({"type":"text","text":""}),
-                    json!({"type":"text_delta","text":"Acknowledged."}),
-                    "end_turn",
-                )
-            };
-            for event in [
-                start,
-                json!({"type":"content_block_start","index":0,"content_block":block}),
-                json!({"type":"content_block_delta","index":0,"delta":delta}),
-                json!({"type":"content_block_stop","index":0}),
-                json!({"type":"message_delta","delta":{"stop_reason":stop,"stop_sequence":null},"usage":{"output_tokens":2}}),
-                json!({"type":"message_stop"}),
-            ] {
-                if sink.on_event(&event.to_string())? {
-                    break;
-                }
-            }
-            Ok(())
-        } else if skill {
-            emit_responses_events(
-                sink,
-                &response_function_call(
-                    "fixture-skill-call",
-                    "skill",
-                    serde_json::json!({"id":"wire-fixture"}),
-                ),
-            )
-        } else {
-            emit_responses_events(sink, &response_text("Acknowledged."))
-        }
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let wire = self.clone();
+        sdk_capture::asynchronous(
+            move |request| {
+                let wire = wire.clone();
+                Box::pin(async move {
+                    let mut captured = sdk_capture::request(&request);
+                    captured.api_key = request.headers()["authorization"]
+                        .to_str()
+                        .unwrap()
+                        .strip_prefix("Bearer ")
+                        .unwrap()
+                        .into();
+                    wire.requests.lock().unwrap().push(captured);
+                    let events = if wire.pause.swap(false, Ordering::SeqCst) {
+                        wire.started.notify_one();
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(15),
+                            wire.release.notified(),
+                        )
+                        .await
+                        .expect("registry fixture timed out");
+                        sequence::numbered(response_function_call(
+                            "registry-read",
+                            "read_file",
+                            serde_json::json!({"path":"fixture.txt"}),
+                        ))
+                    } else if request.url().path().ends_with("/chat/completions") {
+                        sdk_capture::chat_complete()
+                    } else {
+                        sdk_capture::complete()
+                    };
+                    Ok(sdk_capture::sse(events))
+                })
+            },
+            Default::default(),
+        )
+    }
+
+    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+        panic!("registry fixture must use SDK HTTP")
     }
 }
 
@@ -439,6 +408,19 @@ impl Fixture {
     }
 }
 
+fn assert_origin(origin: &serde_json::Value, model_name: &str, protocol: &str) {
+    let fingerprint = origin["deployment_fingerprint"].as_str().unwrap();
+    assert_eq!(fingerprint.len(), 64);
+    assert!(fingerprint.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert_eq!(
+        *origin,
+        serde_json::json!({
+            "provider_id":"alpha", "model_name":model_name, "protocol":protocol,
+            "deployment_fingerprint":fingerprint,
+        })
+    );
+}
+
 fn assert_request(request: &TransportRequest, url: &str, expected_key: &str, expected_model: &str) {
     assert_eq!(request.url, url);
     assert!(
@@ -505,10 +487,10 @@ async fn registry_route_drives_provider_protocol_override_capacities_and_key() {
                     && payload["type"] == "response_item_appended"
             })
             .expect("real model answer must be persisted");
-        assert_eq!(
-            serde_json::to_value(&answer.payload).unwrap()["origin"],
-            serde_json::json!({"provider_id":"alpha","model_name":MODEL,
-                "protocol":override_protocol.unwrap_or(protocol)})
+        assert_origin(
+            &serde_json::to_value(&answer.payload).unwrap()["origin"],
+            MODEL,
+            override_protocol.unwrap_or(protocol),
         );
         assert_eq!(f.contexts.lock().unwrap().last(), Some(&(64000, 4096)));
     }
@@ -516,10 +498,11 @@ async fn registry_route_drives_provider_protocol_override_capacities_and_key() {
 
 #[tokio::test]
 async fn registry_auxiliary_consumers_share_the_selected_provider_route() {
-    let f = Fixture::new("responses", None).await;
-    let mut default_provider = provider("chat_completions");
-    default_provider.id = "deepseek".into();
-    f.db.save_harness_provider(&default_provider).unwrap();
+    let f = Fixture::new("chat_completions", None).await;
+    f.settings
+        .harness_models()
+        .select_model("alpha", MODEL)
+        .unwrap();
     let session = f.chat.create_session(None).unwrap();
     let prepared = f
         .chat
@@ -534,11 +517,28 @@ async fn registry_auxiliary_consumers_share_the_selected_provider_route() {
         .run_prepared(prepared, INPUT, |_| {}, |_| {})
         .await
         .unwrap();
-    f.chat
+    // Explicit unsupported effort fails locally. The supported call still
+    // has to use the same frozen registry route as the main request.
+    let error = f
+        .chat
         .run_review_streaming(
             "Classify briefly.",
             "Review this synthetic example.",
             deepagent_models::ReasoningEffort::None,
+            64,
+            |_| {},
+        )
+        .await
+        .unwrap_err();
+    assert!(error
+        .to_string()
+        .contains("does not support reasoning effort"));
+    assert_eq!(f.wire.requests.lock().unwrap().len(), 1);
+    f.chat
+        .run_review_streaming(
+            "Classify briefly.",
+            "Review this synthetic example.",
+            deepagent_models::ReasoningEffort::Low,
             64,
             |_| {},
         )
@@ -559,7 +559,7 @@ async fn registry_auxiliary_consumers_share_the_selected_provider_route() {
             "auxiliary calls must use the selected credential"
         );
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
-        assert_eq!(body["model"], "deepseek-flash");
+        assert_eq!(body["model"], MODEL);
     }
 }
 
@@ -753,34 +753,54 @@ async fn registry_changes_during_tool_round_trip_apply_only_to_next_user_turn() 
     );
     assert_eq!(produced[0].0, "function_call");
     for (_, origin) in &produced[..2] {
-        assert_eq!(
-            *origin,
-            serde_json::json!({
-            "provider_id":"alpha","model_name":MODEL,"protocol":"responses"})
-        );
+        assert_origin(origin, MODEL, "responses");
     }
-    assert_eq!(
-        produced[2].1,
-        serde_json::json!({"provider_id":"alpha",
-        "model_name":"registry-next-model","protocol":"chat_completions"})
-    );
+    assert_origin(&produced[2].1, "registry-next-model", "chat_completions");
     assert!(f.root.path().join("fixture.txt").exists());
 }
 
-#[cfg(feature = "web")]
+fn text_events(mode: WireMode) -> Vec<String> {
+    let mut events = sse_protocol_fixture::start(mode);
+    events.push(sse_protocol_fixture::delta(mode, "Acknowledged.", 1));
+    events.extend(sse_protocol_fixture::finish(mode, "Acknowledged.", 2));
+    events
+}
+
+fn skill_events(mode: WireMode) -> Vec<String> {
+    use serde_json::json;
+    let args = json!({"id":"wire-fixture"});
+    let id = "fixture-skill-call";
+    match mode {
+        WireMode::Responses => sequence::numbered(response_function_call(id,"skill",args)),
+        WireMode::ChatCompletions => vec![
+            json!({"id":"registry-response","object":"chat.completion.chunk","model":MODEL,"created":1,
+                "choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":id,"type":"function",
+                    "function":{"name":"skill","arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]}).to_string(),
+            "[DONE]".into(),
+        ],
+        WireMode::Messages => vec![
+            sse_protocol_fixture::message_start(),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":id,"name":"skill","input":{}}}).to_string(),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":args.to_string()}}).to_string(),
+            json!({"type":"content_block_stop","index":0}).to_string(),
+            json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":2}}).to_string(),
+            json!({"type":"message_stop"}).to_string(),
+        ],
+    }
+}
+
+async fn route_server(mode: WireMode) -> http_fixture::Fixture {
+    http_fixture::Fixture::start(http_fixture::Reply::sse(sse_protocol_fixture::encode(
+        text_events(mode),
+    )))
+    .await
+}
+
 #[tokio::test]
 async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
-    let start = |mode| {
-        let mut events = sse_protocol_fixture::start(mode);
-        events.push(sse_protocol_fixture::delta(mode, "Acknowledged.", 1));
-        events.extend(sse_protocol_fixture::finish(mode, "Acknowledged.", 2));
-        http_fixture::Fixture::start(http_fixture::Reply::sse(sse_protocol_fixture::encode(
-            events,
-        )))
-    };
-    let responses = start(WireMode::Responses).await;
-    let completions = start(WireMode::ChatCompletions).await;
-    let messages = start(WireMode::Messages).await;
+    let responses = route_server(WireMode::Responses).await;
+    let completions = route_server(WireMode::ChatCompletions).await;
+    let messages = route_server(WireMode::Messages).await;
     let f = Fixture::new("responses", None).await;
     let mut second = model(None);
     second.model_name = "registry-next-model".into();
@@ -800,7 +820,7 @@ async fn switches_keep_the_original_wire_prefix_when_returning_to_a_route() {
     let chat = ChatService::new(
         f.db.clone(),
         f.settings.clone(),
-        Arc::new(deepagent_models::ReqwestTransport::new()),
+        Arc::new(Loopback),
         f.root.path(),
     );
     let session = chat.create_session(None).unwrap();
@@ -937,12 +957,30 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
     const QUERY: &str = "How do we verify the quartz calibration procedure?";
     const KNOWLEDGE: &str = "QUARTZ-CALIBRATION-RESULT";
     const SKILL: &str = "SYNTHETIC-SKILL-BODY";
-    for (protocol, endpoint) in [
-        ("responses", "/responses"),
-        ("messages", "/messages"),
-        ("chat_completions", "/chat/completions"),
+    for (protocol, mode) in [
+        ("responses", WireMode::Responses),
+        ("messages", WireMode::Messages),
+        ("chat_completions", WireMode::ChatCompletions),
     ] {
         let f = Fixture::new(protocol, None).await;
+        let invoke = AtomicBool::new(true);
+        let server = http_fixture::Fixture::start_routed(move |request| {
+            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+            let events = if body["tools"]
+                .as_array()
+                .is_some_and(|tools| !tools.is_empty())
+                && invoke.swap(false, Ordering::SeqCst)
+            {
+                skill_events(mode)
+            } else {
+                text_events(mode)
+            };
+            http_fixture::Reply::sse(sse_protocol_fixture::encode(events))
+        })
+        .await;
+        let mut route = provider(protocol);
+        route.model_url = format!("{}/v1", server.url);
+        f.db.save_harness_provider(&route).unwrap();
         let build_chat = |db: Arc<Database>, settings: Arc<SettingsService>| {
             let mut manager = SkillManager::new(None, f.root.path().join("installed"));
             let fm = frontmatter::parse(&format!(
@@ -951,7 +989,7 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
             manager
                 .register(Skill::from_frontmatter("wire-fixture", &fm, SkillOrigin::User).unwrap());
             let skills = Arc::new(Mutex::new(SkillsService::from_manager(manager)));
-            ChatService::new(db, settings, f.wire.clone(), f.root.path())
+            ChatService::new(db, settings, Arc::new(Loopback), f.root.path())
                 .with_knowledge_roots(f.root.path(), &f.root.path().join("global"))
                 .with_skills(skills)
         };
@@ -972,7 +1010,6 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
         drop(knowledge);
         let chat = build_chat(f.db.clone(), f.settings.clone());
         let session = chat.create_session(None).unwrap();
-        f.wire.invoke_skill.store(true, Ordering::SeqCst);
         let run = |chat: ChatService, run_id: &'static str, session: String| async move {
             let prepared = chat
                 .admit_prepared_input(run_id, &session, QUERY, selection("alpha", MODEL))
@@ -1019,13 +1056,18 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
         )
         .await;
 
-        let captured = f.wire.requests.lock().unwrap();
+        let captured = server.requests();
+        let endpoint = match mode {
+            WireMode::Messages => "/v1/messages",
+            WireMode::Responses => "/v1/responses",
+            WireMode::ChatCompletions => "/v1/chat/completions",
+        };
         // Session notes and knowledge capture also use this transport. Only
         // the main conversation advertises the active tool schema.
         let requests: Vec<_> = captured
             .iter()
             .filter(|request| {
-                let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
                 body["tools"]
                     .as_array()
                     .is_some_and(|tools| !tools.is_empty())
@@ -1034,29 +1076,35 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
         assert_eq!(requests.len(), 4, "{protocol}");
         for (index, request) in requests.iter().enumerate() {
             assert_eq!(
-                request.url,
-                format!("https://alpha.test/v1{endpoint}"),
+                request.line,
+                format!("POST {endpoint} HTTP/1.1"),
                 "{protocol}"
             );
             assert_eq!(
-                request.body.matches(KNOWLEDGE).count(),
+                std::str::from_utf8(&request.body)
+                    .unwrap()
+                    .matches(KNOWLEDGE)
+                    .count(),
                 1,
                 "{protocol} request {index}: knowledge must be visible once including after reopen"
             );
             assert_eq!(
-                request.body.matches(SKILL).count(),
+                std::str::from_utf8(&request.body).unwrap().matches(SKILL).count(),
                 usize::from(index > 0),
                 "{protocol} request {index}: the skill should survive through exactly one result or recovery block"
             );
             assert_eq!(
-                request.body.matches(QUERY).count(),
+                std::str::from_utf8(&request.body)
+                    .unwrap()
+                    .matches(QUERY)
+                    .count(),
                 if index == 2 { 2 } else { 1 },
                 "{protocol}: retain original user messages"
             );
         }
         let bodies: Vec<serde_json::Value> = requests
             .iter()
-            .map(|r| serde_json::from_str(&r.body).unwrap())
+            .map(|r| serde_json::from_slice(&r.body).unwrap())
             .collect();
         let instructions = |body: &serde_json::Value| match protocol {
             "responses" => body["instructions"].clone(),
@@ -1074,7 +1122,9 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
             "{protocol}: recovery must stay outside the static prefix"
         );
         assert!(
-            requests[3].body.contains("invoked-skills"),
+            std::str::from_utf8(&requests[3].body)
+                .unwrap()
+                .contains("invoked-skills"),
             "{protocol}: replay must recover the skill after compaction"
         );
         assert!(
@@ -1198,4 +1248,174 @@ async fn personalization_is_restored_and_applies_to_real_requests() {
         "cleared instructions must not replay"
     );
     assert!(last.contains(QUERY), "original chat is preserved");
+}
+
+#[tokio::test]
+async fn p6_only_the_original_route_recovers_private_reasoning_and_tool_history_stays_portable() {
+    use deepagent_core::{clock::SystemClock, event::EventPayload, response_item::ResponseItem};
+    use deepagent_persistence::event_store::EventStore;
+    use deepagent_session::Session;
+    use serde_json::json;
+
+    let responses = route_server(WireMode::Responses).await;
+    let messages = route_server(WireMode::Messages).await;
+    let chat_server = route_server(WireMode::ChatCompletions).await;
+    let server = |protocol: &str| match protocol {
+        "responses" => &responses,
+        "messages" => &messages,
+        _ => &chat_server,
+    };
+    for source in ["responses", "messages", "chat_completions"] {
+        let f = Fixture::new(source, None).await;
+        let mut other = provider(source);
+        other.model_url = format!("{}/v1", server(source).url);
+        f.db.save_harness_provider(&other).unwrap();
+        other.id = "beta".into();
+        f.db.save_harness_provider(&other).unwrap();
+        let mut duplicate = model(None);
+        duplicate.provider_id = other.id;
+        f.db.save_harness_models("beta", &[duplicate]).unwrap();
+        let mut second = model(None);
+        second.model_name = "second".into();
+        f.db.save_harness_models("alpha", &[second]).unwrap();
+        let transport = Arc::new(Loopback);
+        let initial = ChatService::new(
+            f.db.clone(),
+            f.settings.clone(),
+            transport.clone(),
+            f.root.path(),
+        );
+        let session = initial.create_session(None).unwrap();
+        let id = session.parse().unwrap();
+        let seed = initial
+            .admit_prepared_input("seed", &session, INPUT, selection("alpha", MODEL))
+            .unwrap();
+        initial
+            .run_prepared(seed, INPUT, |_| {}, |_| {})
+            .await
+            .unwrap();
+        let events = EventStore::new(&f.db).load_session(id).unwrap();
+        let origin = events
+            .iter()
+            .find_map(|event| match &event.payload {
+                EventPayload::ResponseItemAppended { origin, .. } => origin.clone(),
+                _ => None,
+            })
+            .unwrap();
+        assert_origin(&serde_json::to_value(&origin).unwrap(), MODEL, source);
+        let mut reasoning = json!({"type":"reasoning","content":"private-trace"});
+        let marker = match source {
+            "responses" => {
+                reasoning["id"] = json!("rs_fixture");
+                reasoning["responses_replay"] =
+                    json!({"summary":[],"encrypted_content":"private-opaque"});
+                "private-opaque"
+            }
+            "messages" => {
+                reasoning["signature"] = json!("private-signature");
+                "private-signature"
+            }
+            _ => "private-trace",
+        };
+        {
+            let mut log = Session::recover(&f.db, &SystemClock, id).unwrap();
+            log.append_response_item(ResponseItem::Message {
+                role: "user".into(),
+                content: "portable-user".into(),
+            })
+            .unwrap();
+            for item in [
+                reasoning,
+                json!({"type":"function_call","call_id":"portable-call","name":"read_file","arguments":"{}"}),
+            ] {
+                log.append_model_response_item(
+                    serde_json::from_value(item).unwrap(),
+                    Some(origin.clone()),
+                )
+                .unwrap();
+            }
+            log.append_response_item(ResponseItem::FunctionCallOutput {
+                call_id: "portable-call".into(),
+                output: "portable-result".into(),
+            })
+            .unwrap();
+            log.append_model_response_item(
+                ResponseItem::Message {
+                    role: "assistant".into(),
+                    content: "portable-answer".into(),
+                },
+                Some(origin),
+            )
+            .unwrap();
+        }
+        drop(initial);
+        drop((f.chat, f.settings, f.db));
+        let cold = Arc::new(Database::open(f.root.path().join("state.sqlite")).unwrap());
+        let settings = Arc::new(SettingsService::new(
+            cold.clone(),
+            transport.clone(),
+            f.secrets.clone(),
+        ));
+        let chat = ChatService::new(cold.clone(), settings, transport, f.root.path());
+        f.secrets
+            .set("alternate-slot", "synthetic-alternate-key")
+            .unwrap();
+        for (i, (selected, name, target, deployment)) in [
+            ("beta", MODEL, source, "original"),
+            ("alpha", "second", source, "original"),
+            ("alpha", MODEL, source, "moved"),
+            ("alpha", MODEL, source, "new-slot"),
+            ("alpha", MODEL, "chat_completions", "original"),
+            ("alpha", MODEL, "messages", "original"),
+            ("alpha", MODEL, "responses", "original"),
+            ("alpha", MODEL, source, "original"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut route = provider(target);
+            route.model_url = format!(
+                "{}/{}v1",
+                server(target).url,
+                if deployment == "moved" { "moved/" } else { "" }
+            );
+            if deployment == "new-slot" {
+                route.api_key_ref = "alternate-slot".into();
+            }
+            cold.save_harness_provider(&route).unwrap();
+            let run = format!("resume-{i}");
+            let prepared = chat
+                .admit_prepared_input(&run, &session, INPUT, selection(selected, name))
+                .unwrap();
+            let index = server(target).requests().len();
+            chat.run_prepared(prepared, INPUT, |_| {}, |_| {})
+                .await
+                .unwrap();
+            let requests = server(target).requests();
+            let wire = std::str::from_utf8(&requests[index].body).unwrap();
+            if selected == "alpha" && name == MODEL && source == target && deployment == "original"
+            {
+                assert!(
+                    wire.contains(marker),
+                    "{source} must recover original state"
+                );
+            } else {
+                for token in [
+                    "private-signature",
+                    "private-opaque",
+                    "private-trace",
+                    "rs_fixture",
+                ] {
+                    assert!(
+                        !wire.contains(token),
+                        "{source} -> {selected}/{name}/{target} deployment={deployment} leaked {token}"
+                    );
+                }
+            }
+            assert_eq!(wire.matches("portable-call").count(), 2);
+            for token in ["portable-user", "portable-result", "portable-answer"] {
+                assert!(wire.contains(token), "{target} lost {token}");
+            }
+        }
+    }
 }

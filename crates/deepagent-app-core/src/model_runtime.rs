@@ -60,6 +60,12 @@ impl RunModelPlan {
             provider_id: self.provider_id,
             model_name: self.model.clone(),
             protocol: self.protocol,
+            // A registry id can be retargeted. A revision also changes on display
+            // edits and on switching away and back, so it is not a replay identity.
+            deployment_fingerprint: Some(crate::run_capabilities::capability_hash(&(
+                config.base_url.trim_end_matches('/'),
+                &self.api_key_ref,
+            ))?),
         };
         Ok(RunModelSelection {
             client: Arc::new(ModelClient::new(transport, config).with_model_origin(origin)),

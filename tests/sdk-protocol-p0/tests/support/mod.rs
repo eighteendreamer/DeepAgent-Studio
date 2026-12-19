@@ -24,6 +24,8 @@ pub fn openai(base: &str) -> async_openai::Client<async_openai::config::OpenAICo
 
 pub fn response_request() -> async_openai::types::responses::CreateResponse {
     async_openai::types::responses::CreateResponse {
+        // Production enables byot, so create_stream leaves this to the caller.
+        stream: Some(true),
         model: Some("p0-synthetic-model".into()),
         input: async_openai::types::responses::InputParam::Text("synthetic".into()),
         ..Default::default()

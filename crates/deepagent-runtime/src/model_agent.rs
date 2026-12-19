@@ -3084,6 +3084,9 @@ impl ModelAgent {
                 self.maybe_proactive_compact(step, cancel.clone()).await?;
             }
             let history_projection_started = self.start_preparation_timer();
+            // Refresh history here for every continuation, retirement and
+            // compaction. Rebuilding the whole request would reset the tool
+            // downgrade and the output budget already negotiated for this step.
             let canonical = self.request_for_current_history()?;
             self.report_preparation("model_agent_history_projected", history_projection_started);
             request.replace_history_from(&canonical);
@@ -3179,7 +3182,21 @@ impl ModelAgent {
                 result.as_ref().ok().and_then(|r| r.raw_usage.as_ref()),
             );
             self.cache_diagnostics = Some(cache_diagnostics.clone());
+            // Capture the completed attempt before preparing a different tool
+            // projection for a possible retry. Never retain a second prompt copy.
+            let exchange = self.events.as_ref().and(sdk_receipt.as_ref()).map(|sdk| {
+                Box::new(diagnostics::Exchange::capture(
+                    &request,
+                    sdk,
+                    &result,
+                    attempt_started_at.elapsed(),
+                    stream_activity_seen,
+                ))
+            });
             let tool_fallback = !stream_activity_seen
+                && !cancel
+                    .as_ref()
+                    .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
                 && attempt < self.max_model_attempts
                 && sdk_receipt
                     .as_ref()
@@ -3205,13 +3222,7 @@ impl ModelAgent {
                 sink.emit(RuntimeEvent::ModelAttemptReceipt {
                     step,
                     receipt: crate::events::ModelAttemptReceipt {
-                        exchange: Some(Box::new(diagnostics::Exchange::capture(
-                            &request,
-                            &sdk_receipt,
-                            &result,
-                            attempt_started_at.elapsed(),
-                            stream_activity_seen,
-                        ))),
+                        exchange,
                         request_bytes: sdk_receipt.request_bytes,
                         response_bytes: sdk_receipt.response_bytes,
                         prompt_tokens,
@@ -3330,9 +3341,6 @@ impl ModelAgent {
                             .extend_output_items(&response.output_items);
                         self.sync_message_projection();
                         self.push_message(Message::user(MAX_OUTPUT_RECOVERY_PROMPT));
-                        request = self
-                            .request_for_current_history()?
-                            .with_tools(self.tools.clone());
                         max_output_recoveries += 1;
                         emit_attempt_reset(
                             self.events.as_ref(),
@@ -3437,9 +3445,6 @@ impl ModelAgent {
                                     }) {
                                         return Err(CoreError::other("request cancelled by user"));
                                     }
-                                    request = self
-                                        .request_for_current_history()?
-                                        .with_tools(self.tools.clone());
                                     continue;
                                 }
                                 Ok(_) => {}
@@ -3477,9 +3482,6 @@ impl ModelAgent {
                                                 "request cancelled by user",
                                             ));
                                         }
-                                        request = self
-                                            .request_for_current_history()?
-                                            .with_tools(self.tools.clone());
                                         emit_attempt_reset(
                                             self.events.as_ref(),
                                             step,
@@ -6997,6 +6999,78 @@ mod tests {
         assert_eq!(output["tools"][0]["name"], "mcp__rea");
         assert_eq!(output["tools"][0]["tools"][0]["name"], "inspect");
         assert_eq!(output["tools"][0]["tools"][0]["defer_loading"], true);
+    }
+
+    #[tokio::test]
+    async fn p6_tool_fallback_survives_output_recovery_only_for_this_step() {
+        let transport = Arc::new(AttemptTransport {
+            attempts: Mutex::new(VecDeque::from([
+                vec!["__ERROR_TOOL_EXTENSION__".into()],
+                response_text_incomplete("partial"),
+                response_text_incomplete("more"),
+                response_text_completed("finished"),
+                response_text_completed("next"),
+            ]))
+            .into(),
+            requests: Mutex::new(Vec::new()).into(),
+        });
+        let mut config = ModelConfig::deepseek("fixture");
+        config.base_url = "https://fixture.test/v1".into();
+        let mut cap = config.capability("model");
+        cap.tool_protocol = Some(deepagent_models::ToolProtocol {
+            native_search: true,
+            ..Default::default()
+        });
+        config.capabilities.push(cap);
+        let (sink, mut rx) = crate::events::ChannelSink::new();
+        let mut agent = ModelAgent::new(
+            Arc::new(ModelClient::new(transport.clone(), config)),
+            "model",
+            "system",
+            "private-prompt",
+            vec![ToolSchema::function(
+                "tool_search",
+                "example",
+                serde_json::json!({"type":"object"}),
+            )],
+        )
+        .with_max_model_attempts(5)
+        .with_events(Arc::new(sink));
+        agent.think(0, &[]).await.unwrap();
+        agent.think(1, &[]).await.unwrap();
+        let requests = transport.requests.lock().unwrap();
+        let kinds: Vec<_> = requests
+            .iter()
+            .map(|r| r["tools"][0]["type"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "tool_search",
+                "function",
+                "function",
+                "function",
+                "tool_search"
+            ]
+        );
+        let receipts: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|event| match event {
+                RuntimeEvent::ModelAttemptReceipt { receipt, .. } => Some(receipt),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(receipts.len(), requests.len());
+        assert_eq!(
+            receipts[0].error_kind.as_deref(),
+            Some("unsupported_tool_extension")
+        );
+        for (receipt, kind) in receipts.into_iter().zip(kinds) {
+            let exchange = receipt.exchange.unwrap();
+            assert_eq!(exchange.request.compatible_tools, Some(kind == "function"));
+            assert!(!serde_json::to_string(&exchange)
+                .unwrap()
+                .contains("private-prompt"));
+        }
     }
 
     #[tokio::test]

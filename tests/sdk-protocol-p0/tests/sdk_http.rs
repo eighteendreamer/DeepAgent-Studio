@@ -581,8 +581,12 @@ async fn responses_sdk_distinguishes_all_terminal_states_and_preserves_usage() {
             other => panic!("unexpected terminal event: {other:?}"),
         };
         assert_eq!(
-            response.usage.unwrap().input_tokens_details.cached_tokens,
-            3
+            response
+                .usage
+                .unwrap()
+                .input_tokens_details
+                .map(|d| d.cached_tokens),
+            Some(3)
         );
     }
 }

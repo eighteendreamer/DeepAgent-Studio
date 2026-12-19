@@ -58,6 +58,12 @@ pub struct Fixture {
 
 impl Fixture {
     pub async fn start(reply: Reply) -> Self {
+        Self::start_routed(move |_| reply.clone()).await
+    }
+
+    /// Select a synthetic response from the request observed on the socket.
+    pub async fn start_routed(route: impl Fn(&Request) -> Reply + Send + Sync + 'static) -> Self {
+        let route = Arc::new(route);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let requests = Arc::new(Mutex::new(Vec::new()));
@@ -74,7 +80,7 @@ impl Fixture {
                         let (socket, _) = accepted.unwrap();
                         let captured = captured.clone();
                         let closed = observed_closed.clone();
-                        let reply = reply.clone();
+                        let reply = route.clone();
                         let failed = connection_failed.clone();
                         connections.spawn(async move {
                             let outcome = tokio::time::timeout(Duration::from_secs(10),
@@ -129,13 +135,13 @@ impl Drop for Fixture {
 
 async fn serve(
     mut socket: TcpStream,
-    reply: Reply,
+    route: Arc<dyn Fn(&Request) -> Reply + Send + Sync>,
     requests: Arc<Mutex<Vec<Request>>>,
     closed: Arc<std::sync::atomic::AtomicUsize>,
 ) {
     let mut bytes = Vec::new();
     let mut buf = [0; 4096];
-    loop {
+    let reply = loop {
         let n = socket.read(&mut buf).await.unwrap();
         assert!(n > 0, "incomplete HTTP request");
         bytes.extend_from_slice(&buf[..n]);
@@ -159,15 +165,17 @@ async fn serve(
                 .map(|s| s.parse::<usize>().unwrap())
                 .unwrap_or(0);
             if bytes.len() >= end + 4 + len {
-                requests.lock().unwrap().push(Request {
+                let request = Request {
                     line: head.lines().next().unwrap().to_owned(),
                     headers,
                     body: bytes[end + 4..end + 4 + len].to_vec(),
-                });
-                break;
+                };
+                let reply = route(&request);
+                requests.lock().unwrap().push(request);
+                break reply;
             }
         }
-    }
+    };
     struct Closed(std::sync::Arc<std::sync::atomic::AtomicUsize>);
     impl Drop for Closed {
         fn drop(&mut self) {

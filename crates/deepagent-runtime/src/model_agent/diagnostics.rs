@@ -34,6 +34,9 @@ pub struct RequestShape {
     pub stream: bool,
     pub instructions_bytes: usize,
     pub max_output_tokens: Option<u32>,
+    /// Absent on receipts recorded before fallback tracking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatible_tools: Option<bool>,
     pub tool_count: usize,
     pub input_count: usize,
     pub input: Vec<Item>,
@@ -156,6 +159,7 @@ impl Exchange {
                 stream: true,
                 instructions_bytes: request.instructions.as_ref().map_or(0, String::len),
                 max_output_tokens: request.max_output_tokens,
+                compatible_tools: Some(request.uses_compatible_tools()),
                 tool_count: request.tools.len(),
                 input_count: request.input.len(),
                 input: items(&request.input),
