@@ -39,11 +39,14 @@ fn client(
     key: &str,
     base: &str,
     mode: WireMode,
-    model: &str,
+    synthetic_thinking_model: Option<&str>,
 ) -> ModelClient {
-    let mut config = ModelConfig::deepseek(key).with_wire_mode(mode);
-    config.base_url = base.into();
-    let mut capability = deepagent_models::ModelCapabilityResolver::new().resolve_model_id(model);
+    let mut config = ModelConfig::new(base, key, mode);
+    // Only explicit reasoning and signed replay probes need a synthetic declaration.
+    let Some(model) = synthetic_thinking_model else {
+        return ModelClient::new(transport, config);
+    };
+    let mut capability = config.capability(model);
     capability.thinking = Some(
         deepagent_models::thinking::ThinkingCapabilities::from_registry_json(&json!({
             "reasoning_efforts":{"off":"none","low":"low","medium":"medium","high":"high",
@@ -55,6 +58,36 @@ fn client(
     );
     config.capabilities.push(capability);
     ModelClient::new(transport, config)
+}
+
+#[test]
+fn ordinary_matrix_requests_do_not_invent_reasoning_capabilities() {
+    let transport = Arc::new(ReqwestTransport::new());
+    for mode in [
+        WireMode::Responses,
+        WireMode::ChatCompletions,
+        WireMode::Messages,
+    ] {
+        let model = "synthetic-unknown";
+        let plain = client(
+            transport.clone(),
+            "test",
+            "https://example.invalid/v1",
+            mode,
+            None,
+        );
+        let probe = client(
+            transport.clone(),
+            "test",
+            "https://example.invalid/v1",
+            mode,
+            Some(model),
+        );
+        assert!(probe.capability(model).thinking.is_some());
+        assert!(plain.capability(model).thinking.is_none(), "{mode:?}");
+        assert!(plain.prefers_model_reasoning_default());
+        assert_eq!(plain.effective_reasoning_effort(model, None).unwrap(), None);
+    }
 }
 
 async fn scenario(client: &ModelClient, model: &str, case: &str) -> Result<Value> {
@@ -279,7 +312,6 @@ async fn live_three_protocol_behavior_matrix() {
         }
         let model = selected_model.as_deref().unwrap_or(model);
         let transport = Arc::new(ReqwestTransport::new());
-        let client = client(transport.clone(), &key, &base, mode, model);
         for case in [
             "text",
             "history",
@@ -296,6 +328,13 @@ async fn live_three_protocol_behavior_matrix() {
             if only_case.as_deref().is_some_and(|name| name != case) {
                 continue;
             }
+            let client = client(
+                transport.clone(),
+                &key,
+                &base,
+                mode,
+                case.starts_with("thinking_").then_some(model),
+            );
             let start = Instant::now();
             let result =
                 tokio::time::timeout(Duration::from_secs(100), scenario(&client, model, case))
@@ -358,8 +397,20 @@ async fn live_cross_protocol_history_matrix() {
         ),
     ] {
         let transport = Arc::new(ReqwestTransport::new());
-        let source = client(transport.clone(), &key, &base, source_mode, source_model);
-        let target = client(transport.clone(), &key, &base, target_mode, target_model);
+        let source = client(
+            transport.clone(),
+            &key,
+            &base,
+            source_mode,
+            Some(source_model),
+        );
+        let target = client(
+            transport.clone(),
+            &key,
+            &base,
+            target_mode,
+            Some(target_model),
+        );
         let start = Instant::now();
         let result = tokio::time::timeout(Duration::from_secs(100), async {
             let prompt = "Remember P11_SWITCH_OK. Evaluate (17*23+29*31)*37, then reply P11_SWITCH_OK and the answer.";
