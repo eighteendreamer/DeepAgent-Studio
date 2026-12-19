@@ -226,13 +226,11 @@ pub(crate) fn register_permitted_search(
     granted: &PermissionSet,
 ) -> Result<Vec<String>> {
     registry.unregister(deepagent_builtins::TOOL_SEARCH_TOOL_NAME);
-    if !mode.is_active() {
-        return Ok(Vec::new());
-    }
     let deferred: Vec<deepagent_builtins::DeferredToolSnapshot> = registry
         .iter_specs()
         .filter(|spec| {
-            granted.grants_all(&spec.descriptor.required_permissions)
+            mode.is_active()
+                && granted.grants_all(&spec.descriptor.required_permissions)
                 && deepagent_builtins::is_deferred_tool(spec.tool.as_ref(), mode)
         })
         .map(|spec| deepagent_builtins::DeferredToolSnapshot {
@@ -243,16 +241,46 @@ pub(crate) fn register_permitted_search(
             },
         })
         .collect();
-    if deferred.is_empty() {
-        return Ok(Vec::new());
-    }
     let names: Vec<String> = deferred.iter().map(|s| s.name.clone()).collect();
     // Child registries inherit the parent's tool objects. Rebind the reserved
     // discovery channel to this run's own set instead of retaining its parent.
-    let search = deepagent_builtins::ToolSearchTool::with_schemas(deferred, discovered, |name| {
-        registry.get(name).map(|spec| &spec.descriptor.parameters)
-    });
-    registry.register(Arc::new(search))?;
+    let search = if deferred.is_empty() {
+        None
+    } else {
+        let search = Arc::new(deepagent_builtins::ToolSearchTool::with_schemas(
+            deferred,
+            discovered,
+            |name| registry.get(name).map(|spec| &spec.descriptor.parameters),
+        ));
+        registry.register(search.clone())?;
+        Some(search)
+    };
+    if let Some(skill) = registry.get(deepagent_builtins::SKILL_TOOL_NAME) {
+        let permitted: HashSet<_> = registry
+            .iter_specs()
+            .filter_map(|spec| {
+                let ToolProvenance::Mcp { server, .. } = spec.tool.provenance() else {
+                    return None;
+                };
+                granted
+                    .grants_all(&spec.descriptor.required_permissions)
+                    .then(|| (server, spec.descriptor.name.clone()))
+            })
+            .collect();
+        let lookup = Arc::new(move |server: &str, tool: &str| {
+            let name = deepagent_mcp::namespaced_name(server, tool);
+            if !permitted.contains(&(server.to_owned(), name.clone())) {
+                return None;
+            }
+            if mode.is_active() && !search.as_ref()?.load_exact(&name) {
+                return None;
+            }
+            Some(name)
+        });
+        if let Some(bound) = skill.tool.bind_mcp_lookup(lookup) {
+            registry.try_replace(bound)?;
+        }
+    }
     Ok(names)
 }
 
@@ -284,6 +312,31 @@ Only the top keyword result loads automatically. Use `select:` for other candida
     Some(out)
 }
 
+/// Keep the exact guide frozen with the registry. Both the model projection
+/// and its audit check must place it on the first visible tool of that source.
+pub(crate) struct ToolGuide {
+    source: String,
+    pub(crate) text: Arc<str>,
+}
+
+impl ToolGuide {
+    pub(crate) fn from_tool(tool: &dyn Tool) -> Option<Self> {
+        Some(Self {
+            text: tool.deferred_instructions()?,
+            source: tool.discovery_source()?.to_owned(),
+        })
+    }
+
+    pub(crate) fn apply(&self, description: &mut String, guided: &mut HashSet<String>) -> bool {
+        if !guided.insert(self.source.clone()) {
+            return false;
+        }
+        description.push_str("\nServer usage guide:\n");
+        description.push_str(&self.text);
+        true
+    }
+}
+
 /// Build the per-turn `tools` array sent to the model.
 pub(crate) fn build_visible_tool_schemas(
     registry: &ToolRegistry,
@@ -291,6 +344,7 @@ pub(crate) fn build_visible_tool_schemas(
     mode: deepagent_builtins::ToolSearchMode,
     discovered: &DiscoveredToolSet,
 ) -> Vec<ToolSchema> {
+    let mut guided = HashSet::new();
     let selected = discovered.lock().unwrap_or_else(|p| p.into_inner()).clone();
     registry
         .iter_specs()
@@ -303,7 +357,11 @@ pub(crate) fn build_visible_tool_schemas(
         })
         .map(|spec| {
             let d = &spec.descriptor;
-            ToolSchema::function(d.name.clone(), d.description.clone(), d.parameters.clone())
+            let mut description = d.description.clone();
+            if let Some(guide) = ToolGuide::from_tool(spec.tool.as_ref()) {
+                guide.apply(&mut description, &mut guided);
+            }
+            ToolSchema::function(d.name.clone(), description, d.parameters.clone())
         })
         .collect()
 }

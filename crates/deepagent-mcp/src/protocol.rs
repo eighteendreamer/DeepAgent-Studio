@@ -97,6 +97,9 @@ pub struct McpToolDef {
     /// Human/model-facing description.
     #[serde(default)]
     pub description: String,
+    /// Peer hints are untrusted. Malformed or absent flags never opt in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annotations: Option<serde_json::Value>,
     /// JSON Schema for arguments.
     #[serde(rename = "inputSchema")]
     pub input_schema: serde_json::Value,

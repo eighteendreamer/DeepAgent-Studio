@@ -3448,6 +3448,7 @@ fn normalize_runtime_agent_tool_name(raw: &str) -> Vec<String> {
         "webfetch" => Some("web_fetch"),
         "websearch" => Some("web_search"),
         "skill" => Some("skill"),
+        "skillresource" => Some("skill_resource"),
         "skillsearch" => Some("skill_search"),
         "toolsearch" => Some("tool_search"),
         "askuserquestion" => Some("ask_user_question"),

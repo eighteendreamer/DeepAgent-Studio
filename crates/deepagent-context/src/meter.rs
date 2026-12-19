@@ -215,7 +215,7 @@ pub fn measure_response_surface_with<C: TokenCounter + ?Sized>(
     let mut calls = std::collections::HashMap::new();
     for tool in tools {
         let field = match tool.function.name.as_str() {
-            "skill" | "skill_search" => &mut out.skill_schemas,
+            "skill" | "skill_search" | "skill_resource" => &mut out.skill_schemas,
             name if name.starts_with("mcp__") => &mut out.mcp_schemas,
             _ => continue,
         };
@@ -311,7 +311,7 @@ pub fn measure_response_surface_with<C: TokenCounter + ?Sized>(
         };
         let cost = out.tool_calls + out.tool_outputs - before;
         match name {
-            Some("skill" | "skill_search") => out.skill_interactions += cost,
+            Some("skill" | "skill_search" | "skill_resource") => out.skill_interactions += cost,
             Some(name) if name.starts_with("mcp__") => out.mcp_interactions += cost,
             _ => {}
         }
@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(surface.total(), surface.dynamic_runtime);
         let mut items = Vec::new();
         let mut tools = Vec::new();
-        for name in ["skill", "mcp__test__lookup"] {
+        for name in ["skill", "skill_resource", "mcp__test__lookup"] {
             tools.push(ToolSchema::function(
                 name,
                 "test",
@@ -527,7 +527,7 @@ mod tests {
                 arguments: "{}".into(),
             });
         }
-        for name in ["mcp__test__lookup", "skill"] {
+        for name in ["mcp__test__lookup", "skill_resource", "skill"] {
             items.push(ResponseInputItem::FunctionCallOutput {
                 call_id: name.into(),
                 output: "test".into(),

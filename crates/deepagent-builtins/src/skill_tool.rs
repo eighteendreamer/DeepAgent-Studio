@@ -34,6 +34,9 @@ use deepagent_skills::{BodyForInvokeError, Skill, SkillRegistry};
 use deepagent_tools::permission::{PermissionSet, RiskLevel};
 use deepagent_tools::{Tool, ToolDescriptor, ToolOutput};
 
+#[path = "skill_resource.rs"]
+mod resource;
+
 /// Reserved tool name for the `skill` discovery channel.
 pub const SKILL_TOOL_NAME: &str = "skill";
 
@@ -45,7 +48,9 @@ pub const SKILL_TOOL_NAME: &str = "skill";
 /// owning layer (chat service / Tauri host) is responsible for reconstructing
 /// the [`SkillTool`] over a fresh registry snapshot. This mirrors the way
 /// [`crate::ToolSearchTool`] holds an immutable deferred-tool snapshot.
+#[derive(Clone)]
 pub struct SkillTool {
+    lookup: Option<deepagent_tools::McpToolLookup>,
     registry: Arc<SkillRegistry>,
     access_check: Option<Arc<dyn Fn(&Skill) -> bool + Send + Sync>>,
 }
@@ -55,6 +60,7 @@ impl SkillTool {
     pub fn new(registry: Arc<SkillRegistry>) -> Self {
         Self {
             registry,
+            lookup: None,
             access_check: None,
         }
     }
@@ -73,6 +79,21 @@ impl SkillTool {
     /// Number of skills the registry exposes (for diagnostics / wiring code).
     pub fn skill_count(&self) -> usize {
         self.registry.len()
+    }
+
+    /// Expose bounded reads only when this snapshot has file-backed skills.
+    pub fn resource_tool(self: &Arc<Self>) -> Option<Arc<dyn Tool>> {
+        self.registry
+            .catalog()
+            .into_iter()
+            .any(|meta| {
+                !meta.disable_model_invocation
+                    && self
+                        .registry
+                        .get(&meta.id)
+                        .is_some_and(|s| s.base_dir.is_some())
+            })
+            .then(|| Arc::new(resource::SkillResourceTool(self.clone())) as Arc<dyn Tool>)
     }
 
     /// Index model-invocable metadata and recheck plugin access on every search.
@@ -157,7 +178,7 @@ impl Tool for SkillSearch {
             .take(limit)
             .filter_map(|i| self.owner.registry.get(&self.ids[i]))
             .map(|s| {
-                serde_json::json!({"id":s.meta.id,"name":s.meta.name,
+                serde_json::json!({"id":s.meta.id,"name":s.meta.name,"version":s.meta.version,"origin":s.meta.origin,
                 "description":s.meta.description.chars().take(240).collect::<String>()})
             })
             .collect();
@@ -169,6 +190,18 @@ impl Tool for SkillSearch {
 
 #[async_trait]
 impl Tool for SkillTool {
+    fn bind_mcp_lookup(&self, lookup: deepagent_tools::McpToolLookup) -> Option<Arc<dyn Tool>> {
+        Some(Arc::new(Self {
+            lookup: Some(lookup),
+            ..self.clone()
+        }))
+    }
+
+    // Activation can change the active catalog. Keep its ordering deterministic.
+    fn is_concurrency_safe(&self, _args: &serde_json::Value) -> bool {
+        false
+    }
+
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: SKILL_TOOL_NAME.to_string(),
@@ -221,7 +254,22 @@ impl Tool for SkillTool {
 
         match self.registry.body_for_invoke(id, args) {
             Ok(output) => match serde_json::to_value(&output) {
-                Ok(value) => Ok(ToolOutput::success(value)),
+                Ok(mut value) => {
+                    let skill = self.registry.get(id).expect("body from immutable registry");
+                    value["version"] = serde_json::json!(skill.meta.version);
+                    value["origin"] = serde_json::json!(skill.meta.origin);
+                    if skill.dependencies.invalid {
+                        value["dependency_error"] =
+                            "Invalid requires-mcp declaration. No dependencies loaded.".into();
+                    } else if !skill.dependencies.mcp.is_empty() {
+                        let deps: Vec<_> = skill.dependencies.mcp.iter().map(|item| {
+                            let name = self.lookup.as_ref().and_then(|resolve| resolve(&item.server,&item.tool));
+                            serde_json::json!({"server":item.server,"tool":item.tool,"available":name.is_some(),"name":name})
+                        }).collect();
+                        value["dependencies"] = deps.into();
+                    }
+                    Ok(ToolOutput::success(value))
+                }
                 Err(e) => Ok(ToolOutput::failure(format!(
                     "skill: failed to serialize SkillToolOutput: {e}"
                 ))),
@@ -272,7 +320,7 @@ On success, returns:\n\
   \"resources\": [\"references/...\", \"scripts/...\", ...]\n\
 }\n\
 ```\n\
-Use `base_dir` + `resources` with `read_file` / `grep` to pull deeper context as needed.\n\
+Use skill_resource with id and a listed path for bundled text. Check dependencies for available tool names. Missing dependencies do not authorize installation.\n\
 \n\
 ## Examples\n\
 - `skill({\"id\": \"planning-with-files\"})` — pull the planning skill body.\n\
@@ -312,6 +360,35 @@ mod tests {
             registry.register(s);
         }
         SkillTool::new(Arc::new(registry))
+    }
+
+    #[tokio::test]
+    async fn p3_skill_declarations_are_bounded_and_never_require_installation() {
+        for raw in [
+            "not-json".to_string(),
+            "[]".to_string(),
+            serde_json::to_string(&vec![
+                serde_json::json!({"server":"docs","tool":"list"});
+                17
+            ])
+            .unwrap(),
+        ] {
+            let s = make_skill(
+                "fixture",
+                "Fixture",
+                &format!("text\nversion: 7\nrequires-mcp: {raw}"),
+                "body",
+            );
+            let tool = build_tool(vec![s]);
+            let out = tool
+                .invoke(serde_json::json!({"id":"fixture"}))
+                .await
+                .unwrap();
+            assert_eq!(out.value["origin"], "workspace");
+            assert_eq!(out.value["version"], "7");
+            assert_eq!(out.value["dependency_error"].is_string(), raw != "[]");
+            assert!(out.value.get("dependencies").is_none());
+        }
     }
 
     #[test]

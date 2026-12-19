@@ -177,6 +177,19 @@ impl ToolSearchTool {
         }
     }
 
+    /// Activate one permitted dependency in the same bounded working set as search.
+    pub fn load_exact(&self, name: &str) -> bool {
+        if self
+            .deferred
+            .binary_search_by(|item| item.name.as_str().cmp(name))
+            .is_err()
+        {
+            return false;
+        }
+        self.add_to_discovered([name.to_owned()]);
+        true
+    }
+
     /// Total number of deferred tools known at construction time.
     pub fn deferred_tool_count(&self) -> usize {
         self.deferred.len()

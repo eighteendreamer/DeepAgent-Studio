@@ -170,6 +170,18 @@ pub fn load_skill_dir(dir: impl AsRef<Path>, origin: SkillOrigin) -> Result<Opti
     Ok(Some(skill))
 }
 
+fn plain_entry(path: &Path) -> Option<std::fs::Metadata> {
+    let meta = path.symlink_metadata().ok()?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        if meta.file_attributes() & 0x400 != 0 {
+            return None;
+        } // FILE_ATTRIBUTE_REPARSE_POINT
+    }
+    (!meta.is_symlink()).then_some(meta)
+}
+
 /// Collect bundled resources (Level 3) under a skill directory.
 pub(crate) fn scan_resources(dir: &Path) -> Vec<SkillResource> {
     let mut out = Vec::new();
@@ -180,7 +192,7 @@ pub(crate) fn scan_resources(dir: &Path) -> Vec<SkillResource> {
         ("assets", ResourceKind::Asset),
     ] {
         let sub_dir = dir.join(sub);
-        if sub_dir.is_dir() {
+        if plain_entry(&sub_dir).is_some_and(|m| m.is_dir()) {
             collect_files(&sub_dir, dir, kind, &mut out);
         }
     }
@@ -195,9 +207,20 @@ fn collect_files(base: &Path, root: &Path, kind: ResourceKind, out: &mut Vec<Ski
     };
     for entry in rd.filter_map(|e| e.ok()) {
         let path = entry.path();
-        if path.is_dir() {
-            collect_files(&path, root, kind, out);
-        } else if let Ok(rel) = path.strip_prefix(root) {
+        let Some(meta) = plain_entry(&path) else {
+            continue;
+        };
+        if meta.is_dir() {
+            if path
+                .strip_prefix(root)
+                .is_ok_and(|p| p.components().count() < 32)
+            {
+                collect_files(&path, root, kind, out);
+            }
+        } else if meta.is_file() {
+            let Ok(rel) = path.strip_prefix(root) else {
+                continue;
+            };
             out.push(SkillResource {
                 kind,
                 rel_path: rel.to_string_lossy().replace('\\', "/"),

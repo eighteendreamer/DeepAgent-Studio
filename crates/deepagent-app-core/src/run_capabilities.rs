@@ -25,6 +25,7 @@ use crate::sandbox_backend::{
     DirectSandboxBackend, SandboxBackend, SandboxBackendKind, SandboxBackendRegistry,
 };
 use crate::settings::{ApprovalPolicy, EffectivePermissionProfile};
+use crate::tool_manifest::ToolGuide;
 
 pub(crate) struct CapabilityContextRequest<'a> {
     pub(crate) root: &'a Path,
@@ -119,6 +120,7 @@ pub(crate) fn capability_hash(value: &(impl Serialize + ?Sized)) -> Result<Strin
 }
 
 struct CatalogSchema {
+    guide: Option<ToolGuide>,
     tool: ToolSchema,
     hash: String,
 }
@@ -242,14 +244,17 @@ impl ResolvedRunCapabilities {
                     descriptor.parameters.clone(),
                 );
                 let schema_hash = capability_hash(&tool)?;
+                let guide = ToolGuide::from_tool(spec.tool.as_ref());
+                let guide_hash = guide.as_ref().map(|g| capability_hash(g.text.as_ref())).transpose()?;
                 catalog.insert(
                     descriptor.name.clone(),
                     CatalogSchema {
+                        guide,
                         tool,
                         hash: schema_hash.clone(),
                     },
                 );
-                Ok(json!({
+                let mut entry = json!({
                     "name": descriptor.name,
                     "schemaHash": schema_hash,
                     "risk": descriptor.risk,
@@ -265,7 +270,11 @@ impl ResolvedRunCapabilities {
                         "riskGate": descriptor.risk.requires_approval(),
                         "policy": policy.label(),
                     },
-                }))
+                });
+                if let Some(hash) = guide_hash {
+                    entry["guideHash"] = hash.into();
+                }
+                Ok(entry)
             })
             .collect::<Result<Vec<_>>>()?;
         let schema = schema_projection(&catalog, tools, 0)?;
@@ -513,21 +522,42 @@ fn schema_projection(
     generation: u64,
 ) -> Result<SchemaProjection> {
     let mut seen = BTreeSet::new();
+    let mut guided = std::collections::HashSet::new();
     let schemas = tools
         .iter()
         .map(|tool| {
             let name = &tool.function.name;
+            let mismatch = || {
+                CoreError::invalid(
+                    "model schema is not part of the resolved run capability snapshot",
+                )
+            };
             let admitted = catalog
                 .get(name)
-                .filter(|schema| schema.tool == *tool && seen.insert(name))
-                .ok_or_else(|| {
-                    CoreError::invalid(
-                        "model schema is not part of the resolved run capability snapshot",
-                    )
-                })?;
+                .filter(|_| seen.insert(name))
+                .ok_or_else(mismatch)?;
+            // Reconstruct the sole permitted variant from the admitted text,
+            // never from model input. All other fields must still match exactly.
+            let hash = if let Some(guide) = &admitted.guide {
+                let mut expected = admitted.tool.clone();
+                let changed = guide.apply(&mut expected.function.description, &mut guided);
+                if expected != *tool {
+                    return Err(mismatch());
+                }
+                if changed {
+                    capability_hash(tool)?
+                } else {
+                    admitted.hash.clone()
+                }
+            } else {
+                if admitted.tool != *tool {
+                    return Err(mismatch());
+                }
+                admitted.hash.clone()
+            };
             Ok(SchemaReference {
                 name: name.clone(),
-                schema_hash: admitted.hash.clone(),
+                schema_hash: hash,
             })
         })
         .collect::<Result<Vec<_>>>()?;

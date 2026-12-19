@@ -126,11 +126,73 @@ pub struct SkillToolOutput {
     pub resources: Vec<String>,
 }
 
+/// A server-local tool identity. Never interpreted as permission or an installation request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct McpDependency {
+    /// Exact MCP server id.
+    pub server: String,
+    /// Exact server-local name.
+    pub tool: String,
+}
+
+/// One-line JSON in the otherwise scalar SKILL.md frontmatter. Keep malformed
+/// declarations visible to the caller without losing the rest of the skill.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct SkillDependencies {
+    /// Ordered, unique declarations.
+    pub mcp: Vec<McpDependency>,
+    /// Malformed declarations never load tools.
+    pub invalid: bool,
+}
+
+impl SkillDependencies {
+    fn parse(field: Option<&str>) -> Self {
+        let Some(raw) = field else {
+            return Self::default();
+        };
+        let valid = |value: &str| {
+            !value.trim().is_empty() && value.len() <= 256 && !value.contains(char::is_control)
+        };
+        if raw.len() <= 8192 {
+            if let Ok(items) = serde_json::from_str::<Vec<McpDependency>>(raw) {
+                if items.len() <= 16
+                    && items
+                        .iter()
+                        .all(|item| valid(&item.server) && valid(&item.tool))
+                {
+                    let mut mcp = Vec::new();
+                    for item in items {
+                        if !mcp.contains(&item) {
+                            mcp.push(item);
+                        }
+                    }
+                    return Self {
+                        mcp,
+                        invalid: false,
+                    };
+                }
+            }
+        }
+        Self {
+            mcp: vec![],
+            invalid: true,
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.invalid && self.mcp.is_empty()
+    }
+}
+
 /// A fully-parsed skill: metadata + body + resource manifest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Skill {
     /// Level-1 metadata.
     pub meta: SkillMeta,
+    /// Host-resolved declarations for activation.
+    #[serde(default, skip_serializing_if = "SkillDependencies::is_empty")]
+    pub dependencies: SkillDependencies,
     /// Level-2 body (Markdown instructions).
     pub body: String,
     /// Level-3 resource manifest (paths only; not loaded).
@@ -193,6 +255,7 @@ impl Skill {
                 origin,
                 disable_model_invocation,
             },
+            dependencies: SkillDependencies::parse(fm.get("requires-mcp")),
             body: fm.body.clone(),
             resources: Vec::new(),
             triggers,

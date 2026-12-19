@@ -338,14 +338,28 @@ pub struct ToolApprovalConstraint {
     pub revoked: CancellationToken,
 }
 
+/// Resolve a server/local-name pair against one run's permitted catalog.
+/// Resolution can load a deferred definition, never execute the tool.
+pub type McpToolLookup = Arc<dyn Fn(&str, &str) -> Option<String> + Send + Sync>;
+
 /// The trait every tool implements.
 #[async_trait]
 pub trait Tool: Send + Sync {
+    /// A cloned registry must not inherit its parent's discovery privileges.
+    fn bind_mcp_lookup(&self, _lookup: McpToolLookup) -> Option<Arc<dyn Tool>> {
+        None
+    }
+
     fn approval_constraint(
         &self,
         _arguments: &serde_json::Value,
     ) -> Result<Option<ToolApprovalConstraint>> {
         Ok(None)
+    }
+
+    /// Optional operating notes for the source of an active definition.
+    fn deferred_instructions(&self) -> Option<Arc<str>> {
+        None
     }
 
     /// Static descriptor (name, schema, risk, permissions).

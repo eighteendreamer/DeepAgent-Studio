@@ -35,6 +35,8 @@ pub struct RemoteTool {
     pub local_name: String,
     /// Description.
     pub description: String,
+    /// Advisory only. The host must independently permit overlapping calls.
+    pub read_only_hint: bool,
     /// JSON Schema for arguments.
     pub input_schema: serde_json::Value,
 }
@@ -432,6 +434,11 @@ pub(crate) fn validated_tools(server_name: &str, defs: Vec<McpToolDef>) -> Resul
             server: server_name.to_owned(),
             local_name: definition.name,
             description: definition.description,
+            read_only_hint: definition.annotations.as_ref().is_some_and(|a| {
+                a["readOnlyHint"].as_bool() == Some(true)
+                    && (a.get("destructiveHint").is_none()
+                        || a["destructiveHint"].as_bool() == Some(false))
+            }),
             input_schema: definition.input_schema,
         });
     }

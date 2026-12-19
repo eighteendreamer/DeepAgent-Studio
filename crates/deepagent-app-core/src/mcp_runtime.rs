@@ -15,15 +15,11 @@ pub(crate) struct McpRuntimeTools {
     pub(crate) generation: Option<String>,
     pub(crate) hook_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
     pub(crate) lifecycle: Vec<McpLifecycleRecord>,
-    /// Aggregated `instructions` from every connected server (MCP `initialize`),
+    /// Always-on instructions from the current connected server snapshot,
     /// surfaced to the model as `ContextSourceKind::McpCatalog`. `None` when no
     /// server declared any.
     pub(crate) instructions_block: Option<String>,
-    /// Unrendered `(server_name, instructions)` pairs from every connected
-    /// server that declared instructions. Kept so the run bound can render a
-    /// per-session **delta** (only servers not yet announced) instead of
-    /// re-sending the full block every turn; [`McpRuntimeTools::instructions_block`]
-    /// remains the full-block fallback when delta mode is off.
+    /// The same constraints, retained by server for stateless replay and deltas.
     pub(crate) instructions_entries: Vec<(String, String)>,
 }
 
@@ -38,6 +34,43 @@ pub(crate) struct McpLifecycleRecord {
     pub(crate) degradation_code: Option<String>,
     pub(crate) reason: Option<String>,
     pub(crate) tool_count: usize,
+}
+
+// Local registration ceilings. Protocol-specific request limits remain authoritative.
+const MCP_TOOL_BYTES: usize = 64 * 1024;
+const MCP_SERVER_BYTES: usize = 2 * 1024 * 1024;
+const MCP_TOTAL_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Default)]
+struct CatalogBudget {
+    total: usize,
+    by_server: BTreeMap<String, usize>,
+}
+
+impl CatalogBudget {
+    fn admit(&mut self, server: &str, bytes: usize) -> bool {
+        let used = self.by_server.entry(server.to_owned()).or_default();
+        if bytes > MCP_TOOL_BYTES
+            || bytes > MCP_SERVER_BYTES - *used
+            || bytes > MCP_TOTAL_BYTES - self.total
+        {
+            return false;
+        }
+        *used += bytes;
+        self.total += bytes;
+        true
+    }
+}
+
+// Only explicitly marked operating notes can be deferred. Ordinary server
+// instructions, including constraints and instructions for resource-only servers,
+// remain in the stateless context on every turn.
+fn split_guide(text: &str) -> Option<(&str, &str)> {
+    let (required, guide) = text.split_once("\n<!-- deepagent:guide -->")?;
+    if !guide.starts_with(['\n', '\r']) || guide.trim().is_empty() || guide.len() > 8192 {
+        return None;
+    }
+    Some((required.trim(), guide.trim()))
 }
 
 /// Read ready host snapshots only; no configuration I/O or startup awaits.
@@ -58,13 +91,45 @@ pub(crate) fn attach_mcp_tools(
         generation,
         plugin_servers,
     } = runtime_snapshot(mcp, plugin_registry)?;
-    for tool in mcp_registry.all_tools() {
+    let full = mcp_registry.server_instructions();
+    let guides: BTreeMap<_, Arc<str>> = full
+        .iter()
+        .filter_map(|(server, text)| {
+            split_guide(text).map(|(_, guide)| (server.clone(), Arc::from(guide)))
+        })
+        .collect();
+    let mut budget = CatalogBudget::default();
+    let mut admitted = BTreeMap::<String, Vec<deepagent_mcp::RemoteTool>>::new();
+    let mut rejected = BTreeSet::new();
+    let mut tools = mcp_registry.all_tools();
+    tools.sort_by(|a, b| (&a.server, &a.local_name).cmp(&(&b.server, &b.local_name)));
+    for tool in tools {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "name":tool.namespaced_name,"description":tool.description,"parameters":tool.input_schema
+        }))?.len();
+        if !budget.admit(&tool.server, bytes) {
+            rejected.insert(tool.server.clone());
+            tracing::warn!(server=%tool.server, tool=%tool.namespaced_name, bytes, "MCP definition exceeds host catalog budget");
+            continue;
+        }
+
         let plugin = if plugin_servers.contains(&tool.server) {
             plugin_projection.and_then(|projection| projection.mcp_server_sources.get(&tool.server))
         } else {
             None
         };
-        let mut adapter = deepagent_mcp::McpToolAdapter::new(tool, mcp_registry.clone());
+        let mut adapter = deepagent_mcp::McpToolAdapter::new(tool.clone(), mcp_registry.clone());
+        if let Some(guide) = guides.get(&tool.server) {
+            adapter = adapter.with_guide(guide.clone());
+        }
+        if !plugin_servers.contains(&tool.server)
+            && configs
+                .get(&tool.server)
+                .is_some_and(|cfg| mcp.permits_parallel_read(&tool.server, cfg, &tool.local_name))
+        {
+            adapter = adapter.with_parallel_read();
+        }
+        admitted.entry(tool.server.clone()).or_default().push(tool);
         if let Some(source) = plugin {
             adapter = adapter.with_plugin_owner(PluginToolOwner {
                 plugin_id: source.plugin_id.clone(),
@@ -79,11 +144,28 @@ pub(crate) fn attach_mcp_tools(
     for tool in deepagent_mcp::adapters::resources::resource_tools(mcp_registry.clone()) {
         registry.register(tool)?;
     }
+    let instructions_entries: Vec<_> = full
+        .into_iter()
+        .filter_map(|(server, text)| {
+            if admitted.contains_key(&server) {
+                if let Some((required, _)) = split_guide(&text) {
+                    return (!required.is_empty()).then(|| (server, required.to_owned()));
+                }
+            }
+            Some((server, text))
+        })
+        .collect();
     let lifecycle = mcp_registry
         .server_names()
         .into_iter()
         .map(|server_id| {
-            let (status, degradation_code, reason) = lifecycle_status(&mcp_registry, &server_id);
+            let (status, mut degradation_code, mut reason) =
+                lifecycle_status(&mcp_registry, &server_id);
+            if degradation_code.is_none() && rejected.contains(&server_id) {
+                degradation_code = Some("mcp_definition_budget".into());
+                reason = Some("One or more model tools exceeded the host catalog budget".into());
+            }
+            let tools = admitted.remove(&server_id).unwrap_or_default();
             McpLifecycleRecord {
                 config_hash: configs
                     .get(&server_id)
@@ -92,12 +174,8 @@ pub(crate) fn attach_mcp_tools(
                             .and_then(|projection| projection.mcp_config.servers.get(&server_id))
                     })
                     .map(config_hash),
-                tool_schema_hash: Some(tool_schema_hash(&mcp_registry, &server_id)),
-                tool_count: mcp_registry
-                    .all_tools()
-                    .iter()
-                    .filter(|tool| tool.server == server_id)
-                    .count(),
+                tool_count: tools.len(),
+                tool_schema_hash: Some(tool_schema_hash(tools)),
                 server_id,
                 status: status.into(),
                 transport: None,
@@ -110,8 +188,8 @@ pub(crate) fn attach_mcp_tools(
     Ok(McpRuntimeTools {
         generation: Some(generation),
         hook_registry: Some(mcp_registry.clone()),
-        instructions_block: render_mcp_instructions(&mcp_registry),
-        instructions_entries: mcp_registry.server_instructions(),
+        instructions_block: render_mcp_instruction_entries(&instructions_entries),
+        instructions_entries,
         lifecycle,
     })
 }
@@ -181,16 +259,7 @@ fn lifecycle_status(
     }
 }
 
-/// Render the aggregated MCP `instructions` from every connected server into a
-/// single context block, or `None` when no server declared any.
-fn render_mcp_instructions(registry: &deepagent_mcp::McpRegistry) -> Option<String> {
-    render_mcp_instruction_entries(&registry.server_instructions())
-}
-
-/// Render [`McpRuntimeTools::instructions_entries`] into a single context
-/// block, or `None` when `entries` is empty. Shared by the full-block path
-/// ([`render_mcp_instructions`]) and the per-session delta path (which passes
-/// only the not-yet-announced servers) so both render identically.
+/// Render the current stateless constraints in deterministic server order.
 pub(crate) fn render_mcp_instruction_entries(entries: &[(String, String)]) -> Option<String> {
     if entries.is_empty() {
         return None;
@@ -217,14 +286,11 @@ fn config_hash(config: &deepagent_mcp::config::McpServerConfig) -> String {
     format!("{:x}", hasher.finalize())
 }
 
-fn tool_schema_hash(registry: &deepagent_mcp::McpRegistry, server_id: &str) -> String {
-    let mut tools = registry
-        .all_tools()
+fn tool_schema_hash(tools: Vec<deepagent_mcp::RemoteTool>) -> String {
+    let tools = tools
         .into_iter()
-        .filter(|tool| tool.server == server_id)
         .map(|tool| (tool.local_name, tool.description, tool.input_schema))
         .collect::<Vec<_>>();
-    tools.sort_by(|a, b| a.0.cmp(&b.0));
     let mut hasher = Sha256::new();
     hasher.update(serde_json::to_vec(&tools).unwrap_or_default());
     format!("{:x}", hasher.finalize())
@@ -235,6 +301,196 @@ mod resource_tests {
     use super::*;
     use deepagent_mcp::{McpClient, McpRegistry, MockTransport};
     use serde_json::json;
+
+    #[test]
+    fn p3_catalog_checks_all_limits_without_charging_rejected_items() {
+        let mut budget = CatalogBudget::default();
+        assert!(!budget.admit("a", MCP_TOOL_BYTES + 1));
+        for server in 0..MCP_TOTAL_BYTES / MCP_SERVER_BYTES {
+            let id = format!("server{server}");
+            for _ in 0..MCP_SERVER_BYTES / MCP_TOOL_BYTES {
+                assert!(budget.admit(&id, MCP_TOOL_BYTES));
+            }
+            assert!(!budget.admit(&id, 1));
+        }
+        assert!(!budget.admit("next", 1));
+        assert!(split_guide("Unmarked instructions").is_none());
+    }
+
+    #[tokio::test]
+    async fn p3_oversize_definition_is_not_searchable_and_siblings_survive() {
+        let mut servers = McpRegistry::new();
+        let peer = MockTransport::new().with_result("tools/list", json!({"tools":[
+            {"name":"big","inputSchema":{"type":"object","description":"中".repeat(MCP_TOOL_BYTES/3)}},
+            {"name":"ok","inputSchema":{"type":"object"}}
+        ]}));
+        servers
+            .register("fixture", Arc::new(McpClient::new(Arc::new(peer))))
+            .await
+            .unwrap();
+        let service = McpService::new(Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        ));
+        let mut registry = ToolRegistry::new();
+        let runtime = attach_mcp_tools(
+            &mut registry,
+            Some(&service),
+            None,
+            Some(Arc::new(servers)),
+            None,
+        )
+        .unwrap();
+        assert!(registry.get("mcp__fixture__big").is_none());
+        assert!(registry.get("mcp__fixture__ok").is_some());
+        assert_eq!(runtime.lifecycle[0].tool_count, 1);
+        assert_eq!(
+            runtime.lifecycle[0].degradation_code.as_deref(),
+            Some("mcp_definition_budget")
+        );
+    }
+
+    #[test]
+    fn p3_parallel_allowlist_is_pinned_to_the_configured_server() {
+        let config: deepagent_mcp::McpServerConfig =
+            serde_json::from_value(json!({"command":"fixture"})).unwrap();
+        let service = McpService::new(Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        ))
+        .with_parallel_reads("docs".into(), config.clone(), ["read".to_owned()].into());
+        assert!(service.permits_parallel_read("docs", &config, "read"));
+        assert!(!service.permits_parallel_read("other", &config, "read"));
+        assert!(!service.permits_parallel_read("docs", &config, "write"));
+        let mut changed = config;
+        changed.args.push("changed".into());
+        assert!(!service.permits_parallel_read("docs", &changed, "read"));
+    }
+
+    #[tokio::test]
+    async fn p3_guide_loads_only_with_selected_tool_and_dependencies_respect_permissions() {
+        use crate::tool_manifest::{build_visible_tool_schemas, register_permitted_search};
+        use deepagent_builtins::{SkillTool, ToolSearchMode};
+        use deepagent_skills::{frontmatter, Skill, SkillOrigin, SkillRegistry};
+        use deepagent_tools::PermissionSet;
+        let mut servers = McpRegistry::new();
+        for n in 0..10 {
+            let peer = MockTransport::new().with_result(
+                "tools/list",
+                json!({"tools":[
+                    {"name":"lookup","description":"search","inputSchema":{"type":"object"}}
+                ]}),
+            );
+            let instructions = format!(
+                "Required constraint\n<!-- deepagent:guide -->\nGuide{n} {}",
+                "x".repeat(1024)
+            );
+            servers
+                .register_with_instructions(
+                    &format!("docs{n}"),
+                    Arc::new(McpClient::new(Arc::new(peer))),
+                    Some(instructions),
+                )
+                .await
+                .unwrap();
+        }
+        let service = McpService::new(Arc::new(
+            deepagent_persistence::Database::open_in_memory().unwrap(),
+        ));
+        let mut registry = ToolRegistry::new();
+        let start = std::time::Instant::now();
+        let runtime = attach_mcp_tools(
+            &mut registry,
+            Some(&service),
+            None,
+            Some(Arc::new(servers)),
+            None,
+        )
+        .unwrap();
+        let mut skills = SkillRegistry::new();
+        let header = frontmatter::parse("---\nname: analysis\ndescription: sample\nversion: 2\nrequires-mcp: [{\"server\":\"docs2\",\"tool\":\"lookup\"},{\"server\":\"missing\",\"tool\":\"lookup\"}]\n---\nTest");
+        skills.register(
+            Skill::from_frontmatter("analysis", &header, SkillOrigin::Workspace).unwrap(),
+        );
+        registry
+            .register(Arc::new(SkillTool::new(Arc::new(skills))))
+            .unwrap();
+        let mode = ToolSearchMode::Enabled;
+        let granted = PermissionSet::developer();
+        let set: crate::tool_manifest::DiscoveredToolSet = Default::default();
+        register_permitted_search(&mut registry, mode, Arc::clone(&set), &granted).unwrap();
+        let before = build_visible_tool_schemas(&registry, &granted, mode, &set);
+        let block = runtime.instructions_block.unwrap();
+        println!(
+            "P3 servers=10 instruction_bytes={} visible={} assembly_us={}",
+            block.len(),
+            before.len(),
+            start.elapsed().as_micros()
+        );
+        assert_eq!(block.matches("Required constraint").count(), 10);
+        assert!(!block.contains("Guide"));
+        let skill = |registry: &ToolRegistry| registry.get("skill").unwrap().tool.clone();
+        let result = skill(&registry)
+            .invoke(json!({"id":"analysis"}))
+            .await
+            .unwrap();
+        let name = deepagent_mcp::namespaced_name("docs2", "lookup");
+        assert_eq!(result.value["dependencies"][0]["name"], name);
+        assert_eq!(result.value["dependencies"][1]["available"], false);
+        let after = build_visible_tool_schemas(&registry, &granted, mode, &set);
+        assert_eq!(after.len(), before.len() + 1);
+        assert!(
+            after
+                .iter()
+                .any(|tool| tool.function.name == name
+                    && tool.function.description.contains("Guide2"))
+        );
+        let resolve = |tools: &[deepagent_models::ToolSchema]| {
+            crate::run_capabilities::ResolvedRunCapabilities::resolve(
+                json!({}),
+                &registry,
+                tools,
+                crate::settings::ApprovalPolicy::AlwaysAsk,
+            )
+        };
+        assert!(resolve(&after).is_ok());
+        for wire in [
+            deepagent_models::WireMode::Responses,
+            deepagent_models::WireMode::ChatCompletions,
+            deepagent_models::WireMode::Messages,
+        ] {
+            let client = deepagent_models::ModelClient::new(
+                Arc::new(deepagent_models::MockTransport::default()),
+                deepagent_models::ModelConfig::new("https://example.invalid", "fixture", wire),
+            );
+            for (source, expected) in [(&before, 0), (&after, 1)] {
+                let projection = client.project_tool_schemas("fixture", source).unwrap();
+                let json = serde_json::to_string(&projection.tools).unwrap();
+                assert_eq!(json.matches("Guide2").count(), expected, "{wire:?}");
+                assert!(!json.contains("Guide3"));
+            }
+        }
+        let mut altered = after.clone();
+        let entry = altered
+            .iter_mut()
+            .find(|t| t.function.name == name)
+            .unwrap();
+        entry.function.description.push_str("unadmitted addition");
+        assert!(resolve(&altered).is_err());
+        let mut child = registry.clone();
+        register_permitted_search(
+            &mut child,
+            mode,
+            Default::default(),
+            &PermissionSet::read_only(),
+        )
+        .unwrap();
+        set.lock().unwrap().clear();
+        let denied = skill(&child)
+            .invoke(json!({"id":"analysis"}))
+            .await
+            .unwrap();
+        assert_eq!(denied.value["dependencies"][0]["available"], false);
+        assert!(set.lock().unwrap().is_empty());
+    }
 
     #[tokio::test]
     async fn run_catalog_marks_mcp_plugin_ownership_only_for_a_matched_route() {

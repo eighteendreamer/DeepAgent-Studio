@@ -290,6 +290,8 @@ pub struct McpService {
     projects: Option<Arc<ProjectService>>,
     builtin_mcp_root: Option<PathBuf>,
     builtin_mcp_data: Option<PathBuf>,
+    // Trusted host policy, never supplied by a plugin, peer or Skill.
+    parallel_reads: BTreeMap<String, (McpServerConfig, BTreeSet<String>)>,
     preparation: preparation::McpPreparation,
     status_feed: Arc<status_feed::StatusFeed>,
 }
@@ -304,9 +306,33 @@ impl McpService {
             projects: None,
             builtin_mcp_root: None,
             builtin_mcp_data: None,
+            parallel_reads: BTreeMap::new(),
             preparation: preparation::McpPreparation::default(),
             status_feed,
         }
+    }
+
+    /// Pin a read-only allowlist to an exact user deployment. Replacing a
+    /// server or changing its configuration automatically stops matching.
+    pub fn with_parallel_reads(
+        mut self,
+        server: String,
+        deployment: McpServerConfig,
+        tools: BTreeSet<String>,
+    ) -> Self {
+        self.parallel_reads.insert(server, (deployment, tools));
+        self
+    }
+
+    pub(crate) fn permits_parallel_read(
+        &self,
+        server: &str,
+        deployment: &McpServerConfig,
+        tool: &str,
+    ) -> bool {
+        self.parallel_reads
+            .get(server)
+            .is_some_and(|(pinned, names)| pinned == deployment && names.contains(tool))
     }
 
     pub fn with_runtime(

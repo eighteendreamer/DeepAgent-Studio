@@ -563,6 +563,9 @@ pub(crate) fn register_skill_tool(
         });
     }
     let tool = Arc::new(tool);
+    if let Some(resource) = tool.resource_tool() {
+        registry.register(resource)?;
+    }
     registry.register(Arc::new(tool.search_tool()))?;
     registry.register(tool)?;
     Ok(Some(registry_snapshot))
@@ -674,6 +677,10 @@ impl Tool for PluginToolAccessGuard {
 
     fn should_defer(&self) -> bool {
         self.inner.should_defer()
+    }
+
+    fn deferred_instructions(&self) -> Option<Arc<str>> {
+        self.inner.deferred_instructions()
     }
 
     fn discovery_source(&self) -> Option<&str> {

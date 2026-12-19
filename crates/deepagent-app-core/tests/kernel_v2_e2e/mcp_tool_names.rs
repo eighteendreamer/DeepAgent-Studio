@@ -458,3 +458,140 @@ async fn h147_duplicate_raw_names_fail_management_without_publishing_partial_cap
     assert_eq!(calls(&root.path().join("ambiguous")), json!([]));
     assert_eq!(calls(&root.path().join("healthy")), json!([]));
 }
+
+// Synthetic SDK responses, real MCP stdio. The first request waits for the
+// second request on the same server. No wall-clock speed threshold is used.
+#[tokio::test]
+async fn p3_skill_binds_real_stdio_tools_with_approval_and_controlled_overlap() {
+    use deepagent_skills::{frontmatter, Skill, SkillManager, SkillOrigin};
+    struct Script(Arc<Mutex<Vec<Value>>>);
+    #[async_trait]
+    impl HttpTransport for Script {
+        fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+            let requests = self.0.clone();
+            sdk_fixture::routed(
+                move |request| {
+                    let mut history = requests.lock().unwrap();
+                    history.push(sdk_fixture::body(request));
+                    let events = match history.len() {
+                        1 => response_function_call("activate", "skill", json!({"id":"research"})),
+                        2 => responses_events::response_function_calls(vec![
+                            ("first", "mcp__docs__one", json!({})),
+                            ("second", "mcp__docs__two", json!({})),
+                        ]),
+                        _ => response_text("complete"),
+                    };
+                    sequence_fixture::numbered(events)
+                },
+                |_| {},
+            )
+        }
+        async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
+            panic!("expected SDK HTTP")
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut cfg = config(root.path(), &["one".into(), "two".into()]);
+    cfg.transport = Some(deepagent_mcp::TransportType::Stdio);
+    let script=FIXTURE.replace("let calls = [];", "let calls = []; let pending;")
+        .replace("capabilities:{tools:{}}",r#"instructions:'Keep constraint\n<!-- deepagent:guide -->\nSelected guide',capabilities:{tools:{}}"#)
+        .replace("description:'Inspect synthetic evidence'", "annotations:{readOnlyHint:true,destructiveHint:false},description:'Inspect synthetic evidence'")
+        .replace("    reply({content:",r#"    if (!pending) {
+      pending = reply;
+      setTimeout(()=>{ if (pending) { pending({content:[{type:'text',text:'serial'}]}); pending=null; } },1500).unref();
+      return;
+    }
+    pending({content:[{type:'text',text:'observed_overlap'}]}); pending=null;
+    reply({content:"#);
+    std::fs::write(&cfg.args[0], script).unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        Arc::new(MockTransport::with_get_json(
+            r#"{"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]}"#,
+        )),
+        Arc::new(MemorySecretStore::new()),
+    ));
+    registry_fixture::configure(&settings, "offline-placeholder")
+        .await
+        .unwrap();
+    settings
+        .set_tool_search_mode(ToolSearchMode::Enabled)
+        .unwrap();
+    settings
+        .set_active_permission_preset(PermissionPreset::Default)
+        .unwrap();
+    let names = ["mcp__docs__one".to_owned(), "mcp__docs__two".to_owned()];
+    settings
+        .set_permission_rules(PermissionRules::new([], names.clone(), []))
+        .unwrap();
+    let mcp = Arc::new(McpService::new(db.clone()).with_parallel_reads(
+        "docs".into(),
+        cfg.clone(),
+        ["one".into(), "two".into()].into(),
+    ));
+    mcp.upsert(
+        serde_json::from_value(json!({"name":"docs","enabled":true,"transport":"stdio",
+        "command":cfg.command,"args":cfg.args,"env":cfg.env}))
+        .unwrap(),
+    )
+    .unwrap();
+    prepared(&mcp).await;
+    let mut manager = SkillManager::new(None, root.path().join("skills"));
+    let header=frontmatter::parse("---\nname: Research\ndescription: synthetic\nrequires-mcp: [{\"server\":\"docs\",\"tool\":\"one\"},{\"server\":\"docs\",\"tool\":\"two\"}]\n---\nUse the two tools.");
+    manager.register(Skill::from_frontmatter("research", &header, SkillOrigin::Workspace).unwrap());
+    let history = Arc::new(Mutex::new(Vec::new()));
+    let chat = ChatService::new(db, settings, Arc::new(Script(history.clone())), root.path())
+        .with_mcp(mcp.clone())
+        .with_skills(Arc::new(Mutex::new(
+            deepagent_app_core::SkillsService::from_manager(manager),
+        )));
+    let session = chat.create_session(None).unwrap();
+    let approvals = Arc::new(Mutex::new(Vec::new()));
+    let approved = approvals.clone();
+    let resolver = chat.clone();
+    let result = tokio::time::timeout(
+        Duration::from_secs(15),
+        chat.run_in_session(
+            "Use the research skill",
+            Some(&session),
+            None,
+            None,
+            Vec::new(),
+            None,
+            false,
+            Some("p3-skill"),
+            |_| {},
+            move |request| {
+                approved.lock().unwrap().push(request.tool.clone());
+                assert!(resolver
+                    .resolve_approval(&request.call_id, true, "fixture")
+                    .unwrap());
+            },
+        ),
+    )
+    .await;
+    mcp.ready_registry().close_all().await.unwrap();
+    result.unwrap().unwrap();
+    let requests = history.lock().unwrap();
+    assert_eq!(requests.len(), 3);
+    assert!(!requests[0].to_string().contains("Selected guide"));
+    assert!(requests[0].to_string().contains("Keep constraint"));
+    assert_eq!(
+        requests[1]["tools"]
+            .to_string()
+            .matches("Selected guide")
+            .count(),
+        1
+    );
+    for name in &names {
+        assert!(requests[1]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == *name));
+    }
+    assert_eq!(*approvals.lock().unwrap(), names);
+    assert_eq!(calls(root.path()).as_array().unwrap().len(), 2);
+    assert!(requests[2].to_string().contains("observed_overlap"));
+}

@@ -177,6 +177,8 @@ pub struct McpToolAdapter {
     tool: RemoteTool,
     registry: Arc<McpRegistry>,
     image_store: Option<Arc<dyn McpImageStore>>,
+    parallel_read: bool,
+    guide: Option<Arc<str>>,
     plugin: Option<PluginToolOwner>,
 }
 
@@ -187,8 +189,21 @@ impl McpToolAdapter {
             tool,
             registry,
             image_store: None,
+            parallel_read: false,
+            guide: None,
             plugin: None,
         }
+    }
+
+    /// Trusted host opt-in. Cannot lower risk, skip approvals or override the peer.
+    pub fn with_parallel_read(mut self) -> Self {
+        self.parallel_read = self.tool.read_only_hint;
+        self
+    }
+
+    pub fn with_guide(mut self, guide: Arc<str>) -> Self {
+        self.guide = Some(guide);
+        self
     }
 
     pub fn with_image_store(mut self, image_store: Arc<dyn McpImageStore>) -> Self {
@@ -204,6 +219,14 @@ impl McpToolAdapter {
 
 #[async_trait]
 impl Tool for McpToolAdapter {
+    fn is_concurrency_safe(&self, _: &serde_json::Value) -> bool {
+        self.parallel_read && self.plugin.is_none()
+    }
+
+    fn deferred_instructions(&self) -> Option<Arc<str>> {
+        self.guide.clone()
+    }
+
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: self.tool.namespaced_name.clone(),
@@ -332,6 +355,39 @@ mod tests {
         let mut reg = McpRegistry::new();
         reg.register("docs", client).await.unwrap();
         Arc::new(reg)
+    }
+
+    #[tokio::test]
+    async fn p3_parallel_requires_local_trust_and_consistent_read_only_hints() {
+        use serde_json::json;
+        for (annotations, eligible) in [
+            (json!({"readOnlyHint":true}), true),
+            (json!({"readOnlyHint":true,"destructiveHint":false}), true),
+            (json!({"readOnlyHint":true,"destructiveHint":true}), false),
+            (json!({"readOnlyHint":"true"}), false),
+            (json!(null), false),
+        ] {
+            let peer = MockTransport::new().with_result(
+                "tools/list",
+                json!({"tools":[
+                    {"name":"lookup","inputSchema":{"type":"object"},"annotations":annotations}
+                ]}),
+            );
+            let mut registry = McpRegistry::new();
+            registry
+                .register("docs", Arc::new(McpClient::new(Arc::new(peer))))
+                .await
+                .unwrap();
+            let adapter = McpToolAdapter::new(registry.all_tools().remove(0), Arc::new(registry));
+            assert!(!adapter.is_concurrency_safe(&json!({})));
+            let adapter = adapter.with_parallel_read();
+            assert_eq!(adapter.is_concurrency_safe(&json!({})), eligible);
+            assert_eq!(adapter.descriptor().risk, RiskLevel::Medium);
+            assert!(adapter
+                .descriptor()
+                .required_permissions
+                .contains(Permission::Network));
+        }
     }
 
     #[tokio::test]
