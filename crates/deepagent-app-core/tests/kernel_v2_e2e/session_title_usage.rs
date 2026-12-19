@@ -78,7 +78,14 @@ impl HttpTransport for TitleModel {
                     .unwrap(),
                 )
                 .unwrap();
-                terminal["sequence_number"] = json!(2);
+                // async-openai buffers 16 SSE frames. Only signal a cancellable
+                // barrier once the consumer has drained at least one usage snapshot.
+                let snapshots = if is_title && matches!(behavior, TitleBehavior::WaitMeasured) {
+                    18
+                } else {
+                    2
+                };
+                terminal["sequence_number"] = json!(snapshots);
                 if is_title && matches!(behavior, TitleBehavior::FailedTerminal) {
                     terminal["type"] = json!("response.failed");
                     terminal["response"]["status"] = json!("failed");
@@ -90,10 +97,12 @@ impl HttpTransport for TitleModel {
                 progress["type"] = json!("response.in_progress");
                 progress["response"]["status"] = json!("in_progress");
                 progress["response"]["output"] = json!([]);
-                progress["sequence_number"] = json!(0);
-                let mut repeat = progress.clone();
-                repeat["sequence_number"] = json!(1);
-                let measured = format!("data: {progress}\n\ndata: {repeat}\n\n");
+                let measured: String = (0..snapshots)
+                    .map(|sequence| {
+                        progress["sequence_number"] = json!(sequence);
+                        format!("data: {progress}\n\n")
+                    })
+                    .collect();
                 let observed = fixture.observed.clone();
                 let release = fixture.release.clone();
                 // The SDK must consume usage before the error/barrier. The terminal is
@@ -176,6 +185,13 @@ async fn services(
     crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
         .await
         .unwrap();
+    // The title request may opt out only if this connection advertises off.
+    crate::registry_fixture::declare_efforts(
+        &settings,
+        "deepseek-flash",
+        "low",
+        json!({"off":"none", "low":"low"}),
+    );
     let cost = Arc::new(CostService::new(db.clone()));
     // Explicit synthetic price: one USD per million for every category.
     cost.set_pricing(std::collections::HashMap::from([(
@@ -459,10 +475,7 @@ async fn discarded_title_and_measured_transport_failure_still_book_usage() {
             assert!(result.unwrap().is_none());
             "empty"
         } else {
-            assert!(result
-                .unwrap_err()
-                .to_string()
-                .contains("sdk_connection_error"));
+            assert!(result.unwrap_err().to_string().contains("transport_error"));
             "failed"
         };
         assert!(fixture.title().is_none());

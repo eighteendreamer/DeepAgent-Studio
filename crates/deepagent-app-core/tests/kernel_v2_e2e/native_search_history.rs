@@ -14,6 +14,13 @@ fn search_item() -> Value {
         "action":{"type":"search","queries":["AUDIT_SYNTHETIC_QUERY","第二条合成查询"]}})
 }
 
+fn replayed_search_item() -> Value {
+    // The SDK serializes absent search sources as null in typed history.
+    let mut item = search_item();
+    item["action"]["sources"] = Value::Null;
+    item
+}
+
 fn search_response() -> Vec<String> {
     let item = search_item();
     let message = super::responses_fixture::text("search-answer-item", FIRST_ANSWER);
@@ -66,8 +73,8 @@ impl NativeSearchModel {
 }
 
 #[async_trait]
-impl HttpTransport for NativeSearchModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for NativeSearchModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let request: Value = serde_json::from_str(&request.body)?;
         assert_eq!(request["model"], "deepseek-v4-pro");
         assert!(request["tools"]
@@ -93,7 +100,7 @@ impl HttpTransport for NativeSearchModel {
                 json!({"input_tokens":13,"output_tokens":2,"total_tokens":15}),
             )
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -109,7 +116,14 @@ async fn settings(
         )),
         secrets,
     ));
-    assert_eq!(settings.load().unwrap().is_none(), initialize);
+    assert_eq!(
+        settings
+            .harness_models()
+            .selected_model()
+            .unwrap()
+            .is_none(),
+        initialize
+    );
     if initialize {
         crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
             .await
@@ -159,7 +173,7 @@ fn assert_stored_search(db: &Database, session: &str) {
             _ => None,
         })
         .collect();
-    assert_eq!(searches, [search_item()]);
+    assert_eq!(searches, [replayed_search_item()]);
 }
 
 fn assert_lifecycle(chat: &ChatService) {
@@ -198,7 +212,7 @@ async fn observe(cold: bool) {
     let secrets = Arc::new(MemorySecretStore::new());
     let db = Arc::new(Database::open(&path).unwrap());
     let config = settings(db.clone(), secrets.clone(), true).await;
-    let model = Arc::new(NativeSearchModel::new(true));
+    let model = scripted(NativeSearchModel::new(true));
     let chat = ChatService::new(db.clone(), config, model.clone(), &workspace);
     let session = run(&chat, None, "native-search-first").await;
     assert_eq!(model.requests.lock().unwrap().len(), 1);
@@ -211,7 +225,7 @@ async fn observe(cold: bool) {
         let db = Arc::new(Database::open(&path).unwrap());
         assert_stored_search(&db, &session);
         let config = settings(db.clone(), secrets, false).await;
-        let model = Arc::new(NativeSearchModel::new(false));
+        let model = scripted(NativeSearchModel::new(false));
         let chat = ChatService::new(db.clone(), config, model.clone(), &workspace);
         assert_lifecycle(&chat);
         (chat, model, db)
@@ -228,7 +242,7 @@ async fn observe(cold: bool) {
         .filter(|item| item["type"] == "web_search_call")
         .cloned()
         .collect();
-    assert_eq!(searches, [search_item()]);
+    assert_eq!(searches, [replayed_search_item()]);
     let search_index = input
         .iter()
         .position(|item| item["type"] == "web_search_call")

@@ -15,8 +15,8 @@ struct MemoryWire {
 }
 
 #[async_trait]
-impl HttpTransport for MemoryWire {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for MemoryWire {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body)?;
         let index = {
             let mut requests = self.requests.lock().unwrap();
@@ -34,7 +34,7 @@ impl HttpTransport for MemoryWire {
             serde_json::json!([{"type":"message","id":"h53-answer","role":"assistant",
                 "content":[{"type":"output_text","text":"H53 synthetic completed","annotations":[]}]}])
         };
-        emit_responses_events(sink, &[serde_json::json!({"type":"response.completed","response":{
+        kernel_http::answer(&[serde_json::json!({"type":"response.completed","response":{
             "id":format!("h53-{index}"),"object":"response","created_at":1,"model":"deepseek-flash",
             "status":"completed","output":output
         }}).to_string()])
@@ -77,7 +77,7 @@ async fn h53_host_recovers_visible_memory_then_retrieves_again_after_boundary() 
         crate::registry_fixture::configure(&settings, "synthetic-control")
             .await
             .unwrap();
-        let transport = Arc::new(MemoryWire {
+        let transport = scripted(MemoryWire {
             requests: Mutex::new(Vec::new()),
             phase,
         });

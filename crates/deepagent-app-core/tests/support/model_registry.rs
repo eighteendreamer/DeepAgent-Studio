@@ -44,3 +44,37 @@ pub fn client(settings: &SettingsService) -> std::sync::Arc<deepagent_models::Mo
     .unwrap();
     client
 }
+
+pub fn declare_efforts(
+    settings: &SettingsService,
+    name: &str,
+    default: &str,
+    levels: serde_json::Value,
+) {
+    use deepagent_app_core::harness_model_service::HarnessModelInput;
+    let service = settings.harness_models();
+    let model = service
+        .list_models("deepseek")
+        .unwrap()
+        .into_iter()
+        .find(|model| model.model_name == name)
+        .unwrap();
+    service
+        .save_model(HarnessModelInput {
+            provider_id: model.provider_id,
+            model_name: model.model_name,
+            display_name: model.display_name,
+            protocol: model.protocol,
+            context_window: model.context_window,
+            output_limit: model.output_limit,
+            use_full_context: model.use_full_context,
+            catalog_model_id: model.catalog_model_id,
+            inline_thinking_tags: false,
+            reasoning_efforts: Some(serde_json::from_value(levels).unwrap()),
+            default_reasoning_effort: Some(
+                serde_json::from_value(serde_json::json!(default)).unwrap(),
+            ),
+            thinking_format: None,
+        })
+        .unwrap();
+}

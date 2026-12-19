@@ -10,16 +10,13 @@ struct CountingModelTransport {
 }
 
 #[async_trait]
-impl HttpTransport for CountingModelTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+impl ModelScript for CountingModelTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        sink.on_event(r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#)?;
-        Ok(())
+        kernel_http::answer(&[r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.to_string()])
     }
 }
 
@@ -48,7 +45,7 @@ async fn invalid_mcp_tool_schemas_are_rejected_before_provider_transport() {
         );
         assert!(mcp_registry.all_tools().is_empty());
 
-        let model_transport = Arc::new(CountingModelTransport::default());
+        let model_transport = scripted(CountingModelTransport::default());
         let mut tool_registry = ToolRegistry::new();
         let mut tool_registered = false;
         if mcp_registered {
@@ -131,7 +128,7 @@ async fn invalid_mcp_schema_does_not_block_normal_request_with_healthy_tool() {
         .into_iter()
         .map(|tool| ToolSchema::function(tool.name, tool.description, tool.parameters))
         .collect();
-    let transport = Arc::new(CountingModelTransport::default());
+    let transport = scripted(CountingModelTransport::default());
     let client = ModelClient::new(
         transport.clone(),
         ModelConfig::deepseek("audit-placeholder"),

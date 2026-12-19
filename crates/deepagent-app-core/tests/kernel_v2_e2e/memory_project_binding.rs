@@ -28,8 +28,8 @@ struct InterleavedModel {
 }
 
 #[async_trait]
-impl HttpTransport for InterleavedModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for InterleavedModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let input = body["input"].to_string();
         let (route, item) = if input.contains("H51_RESUME_A") {
@@ -110,15 +110,12 @@ impl HttpTransport for InterleavedModel {
             )
         };
         self.requests.lock().unwrap().push((route.into(), body));
-        emit_responses_events(
-            sink,
-            &completed(
-                item["id"].as_str().unwrap(),
-                MODEL,
-                item.clone(),
-                json!({"input_tokens":20,"output_tokens":8,"total_tokens":28}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            item["id"].as_str().unwrap(),
+            MODEL,
+            item.clone(),
+            json!({"input_tokens":20,"output_tokens":8,"total_tokens":28}),
+        ))
     }
 }
 
@@ -216,7 +213,7 @@ async fn two_sessions_keep_project_memory_across_ui_switch_child_rebind_resume_a
         let knowledge = Arc::new(KnowledgeService::open(&a, &tmp.path().join("global")).unwrap());
         knowledge.set_auto_capture(false);
         seed(&knowledge, "OWNER_ALPHA");
-        let model = Arc::new(InterleavedModel {
+        let model = scripted(InterleavedModel {
             isolated,
             ..Default::default()
         });

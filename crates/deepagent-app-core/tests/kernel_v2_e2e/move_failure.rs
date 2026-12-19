@@ -18,8 +18,8 @@ struct MoveModel {
 }
 
 #[async_trait]
-impl HttpTransport for MoveModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for MoveModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let attempt = {
             let mut requests = self.requests.lock().unwrap();
@@ -78,7 +78,7 @@ impl HttpTransport for MoveModel {
             value["sequence_number"] = sequence.into();
             *event = value.to_string();
         }
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -115,7 +115,7 @@ async fn observe(destination: &'static str, overwrite: bool) -> Observation {
         .is_symlink());
 
     let db_path = temporary.path().join("state.sqlite");
-    let model = Arc::new(MoveModel {
+    let model = scripted(MoveModel {
         destination,
         overwrite,
         requests: Mutex::new(Vec::new()),

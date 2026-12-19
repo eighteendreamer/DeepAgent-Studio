@@ -36,7 +36,7 @@ async fn h298_public_reader_never_rewinds_or_reexecutes_after_full_service_reope
     let path = temp.path().join("cursor.sqlite");
     let workspace = temp.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
-    let model = Arc::new(WriteModel {
+    let model = scripted(WriteModel {
         batch: false,
         requests: Mutex::new(Vec::new()),
     });

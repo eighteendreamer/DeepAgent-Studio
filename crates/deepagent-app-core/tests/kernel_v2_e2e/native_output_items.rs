@@ -81,8 +81,8 @@ fn text_item_events_with_deltas(parts: &[&str], include_deltas: bool) -> Vec<Str
 }
 
 #[async_trait]
-impl HttpTransport for NativeTextModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for NativeTextModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let first = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body).unwrap());
@@ -122,7 +122,7 @@ impl HttpTransport for NativeTextModel {
                 })
                 .collect();
         }
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -158,7 +158,7 @@ async fn observe_native_text_completion(
 ) -> (Vec<String>, Vec<String>, String, String) {
     let workspace = tempfile::tempdir().unwrap();
     let db_path = workspace.path().join("state.sqlite");
-    let model = Arc::new(NativeTextModel {
+    let model = scripted(NativeTextModel {
         parts,
         include_deltas,
         completion,
@@ -333,7 +333,7 @@ async fn audit_responses_lifecycle_retains_provider_identity_and_sequence() {
     let workspace = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = audit_settings(db.clone()).await;
-    let model = Arc::new(NativeTextModel {
+    let model = scripted(NativeTextModel {
         parts: vec!["AUDIT_IDENTITY"],
         include_deltas: true,
         completion: TextCompletion::Full,

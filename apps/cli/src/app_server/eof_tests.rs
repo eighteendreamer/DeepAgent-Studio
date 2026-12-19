@@ -144,14 +144,11 @@ async fn h92_eof_cancels_every_active_thread_not_just_the_last_turn() {
     assert_eq!(transport.requests.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn h92_eof_cancels_multiple_threads_and_queued_steer_then_replays_without_duplicates() {
     // HeldFirstTransport deliberately retains the first lease after steer's
     // cancellation, so this also observes a real queued replacement at EOF.
-    let transport = Arc::new(super::admission_tests::HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(super::admission_tests::HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let (mut client, server) = connect(&fixture).await;
     let first = start(&mut client, 3, &fixture.thread_id).await;
@@ -491,12 +488,9 @@ async fn h92_eof_stalled_flush_uses_the_existing_ten_second_budget_and_fails() {
     assert_durable_terminal(&fixture.read(), &turn, "cancelled");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn h92_eof_noncooperative_worker_is_reported_unresolved_never_faked_terminal() {
-    let transport = Arc::new(super::admission_tests::HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(super::admission_tests::HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let (mut client, server) = connect(&fixture).await;
     let turn = start(&mut client, 3, &fixture.thread_id).await;

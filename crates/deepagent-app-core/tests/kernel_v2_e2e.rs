@@ -1,8 +1,11 @@
-#[path = "support/responses_events.rs"]
+#[path = "support/kernel_http.rs"]
+mod kernel_http;
+use kernel_http::{scripted, ModelScript, Scripted};
+#[path = "support/responses_samples.rs"]
 mod responses_events;
 use responses_events::{
-    answer_with_usage, emit_raw_responses_events, emit_responses_events,
-    request_contains_user_input, response_function_call, response_function_calls, response_text,
+    answer_with_usage, request_contains_user_input, response_function_call,
+    response_function_calls, response_text,
 };
 
 #[path = "support/usd_pricing.rs"]
@@ -284,12 +287,21 @@ mod search_capability;
 #[path = "kernel_v2_e2e/native_search_history.rs"]
 mod native_search_history;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct ReplayTransport {
     turns: Arc<Mutex<VecDeque<Vec<String>>>>,
 }
 
 impl ReplayTransport {
+    fn next_response(&self) -> Result<reqwest_sdk::Response> {
+        let events = self
+            .turns
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("fake model has no remaining turn");
+        kernel_http::answer(&events)
+    }
     fn new(turns: impl IntoIterator<Item = Vec<String>>) -> Self {
         Self {
             turns: Arc::new(Mutex::new(turns.into_iter().collect())),
@@ -300,23 +312,12 @@ impl ReplayTransport {
 #[async_trait]
 impl HttpTransport for ReplayTransport {
     fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
-        let turns = self.turns.clone();
-        sdk_fixture::routed(
-            move |_| {
-                sequence_fixture::numbered(
-                    turns
-                        .lock()
-                        .unwrap_or_else(|poison| poison.into_inner())
-                        .pop_front()
-                        .expect("fake model has no remaining turn"),
-                )
-            },
+        let replay = self.clone();
+        sdk_fixture::routed_response(
+            move |_| replay.next_response().unwrap(),
             |_| {},
+            Default::default(),
         )
-    }
-
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        panic!("kernel replay fixture must use SDK HTTP")
     }
 }
 
@@ -338,10 +339,8 @@ struct ResumeRoutingTransport {
 }
 
 #[async_trait]
-impl HttpTransport for ResumeRoutingTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+impl ModelScript for ResumeRoutingTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let call = self.calls.fetch_add(1, Ordering::AcqRel);
         let events = match call {
             0 => response_function_call(
@@ -414,33 +413,19 @@ impl HttpTransport for ResumeRoutingTransport {
             5 => response_text("Resumed child completed."),
             _ => return Err(CoreError::other("unexpected resume test model call")),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
 #[async_trait]
-impl HttpTransport for BackgroundRoutingTransport {
-    async fn stream(&self, _request: TransportRequest, _sink: &mut dyn EventSink) -> Result<()> {
-        Err(CoreError::other(
-            "background routing transport requires cancellation-aware streaming",
-        ))
-    }
-
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
+impl ModelScript for BackgroundRoutingTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let is_child = serde_json::from_str::<serde_json::Value>(&request.body)
             .ok()
             .is_some_and(|body| request_contains_user_input(&body, "wait-child-until-cancelled"));
         if is_child {
             self.child_started.notify_one();
-            while !cancel.load(Ordering::Acquire) {
-                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-            }
-            return Err(CoreError::other("request cancelled"));
+            return std::future::pending().await;
         }
         let call = self.parent_calls.fetch_add(1, Ordering::AcqRel);
         let events = if call == 0 {
@@ -456,7 +441,7 @@ impl HttpTransport for BackgroundRoutingTransport {
         } else {
             response_text("Background child started.")
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -605,12 +590,13 @@ async fn pending_host_mcp_initialization_does_not_block_conversations() {
     }
 
     #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
+    impl ModelScript for ObservedModel {
+        async fn respond(
+            self: Arc<Self>,
+            request: TransportRequest,
+        ) -> Result<reqwest_sdk::Response> {
             self.requests.lock().unwrap().push(request.body.clone());
-            self.inner.stream(request, sink).await
+            self.inner.next_response()
         }
     }
 
@@ -666,7 +652,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     }))
     .unwrap();
     mcp.upsert(dto).unwrap();
-    let model = Arc::new(ObservedModel {
+    let model = scripted(ObservedModel {
         inner: ReplayTransport::new([response_text("first ready"), response_text("second ready")]),
         requests: Mutex::new(Vec::new()),
     });
@@ -836,12 +822,13 @@ async fn audit_unrelated_read_does_not_move_reads_before_write_barrier() {
     }
 
     #[async_trait]
-    impl HttpTransport for CaptureReplay {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
+    impl ModelScript for CaptureReplay {
+        async fn respond(
+            self: Arc<Self>,
+            request: TransportRequest,
+        ) -> Result<reqwest_sdk::Response> {
             self.requests.lock().unwrap().push(request.body.clone());
-            self.inner.stream(request, sink).await
+            self.inner.next_response()
         }
     }
 
@@ -886,7 +873,7 @@ async fn audit_unrelated_read_does_not_move_reads_before_write_barrier() {
         let chat = ChatService::new(
             db,
             settings,
-            Arc::new(CaptureReplay {
+            scripted(CaptureReplay {
                 inner: ReplayTransport::new([batch, response_text("done")]),
                 requests: requests.clone(),
             }),
@@ -953,10 +940,11 @@ async fn audit_saved_tool_result_survives_turn_and_database_reopen() {
         observed: Arc<Mutex<Option<(PathBuf, bool)>>>,
     }
     #[async_trait]
-    impl HttpTransport for InspectSavedResult {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
+    impl ModelScript for InspectSavedResult {
+        async fn respond(
+            self: Arc<Self>,
+            request: TransportRequest,
+        ) -> Result<reqwest_sdk::Response> {
             let body: serde_json::Value = serde_json::from_str(&request.body)?;
             for item in body["input"].as_array().unwrap() {
                 if item["type"] == "function_call_output" && item["call_id"] == "audit-large-result"
@@ -977,7 +965,7 @@ async fn audit_saved_tool_result_survives_turn_and_database_reopen() {
                     *self.observed.lock().unwrap() = Some((path, existed));
                 }
             }
-            self.inner.stream(request, sink).await
+            self.inner.next_response()
         }
     }
 
@@ -994,17 +982,17 @@ async fn audit_saved_tool_result_survives_turn_and_database_reopen() {
     crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
         .await
         .unwrap();
-    // Fewer than 2000 lines, but above the production 4000-token result budget.
+    // Stay below the read line limit and exceed the window-scaled tool result budget.
     let content = format!(
         "{}\nAUDIT_RESULT_TAIL",
-        ("audit-row-".repeat(20) + "\n").repeat(200)
+        ("audit-row-".repeat(20) + "\n").repeat(900)
     );
     std::fs::write(root.path().join("large.txt"), &content).unwrap();
     let observed = Arc::new(Mutex::new(None));
     let chat = ChatService::new(
         db.clone(),
         settings,
-        Arc::new(InspectSavedResult {
+        scripted(InspectSavedResult {
             inner: ReplayTransport::new([
                 response_function_call(
                     "audit-large-result",
@@ -1068,10 +1056,12 @@ async fn audit_saved_tool_result_survives_turn_and_database_reopen() {
         .unwrap();
     assert_eq!(persisted["truncated"], true);
     assert_eq!(persisted["saved_path"].as_str(), path.to_str());
-    assert!(
-        !persisted.to_string().contains("AUDIT_RESULT_TAIL"),
-        "tail must only exist in the saved full result"
-    );
+    assert!(persisted["omitted_chars"].as_u64().unwrap() > 0);
+    assert!(persisted["preview_tail"]
+        .as_str()
+        .unwrap()
+        .contains("AUDIT_RESULT_TAIL"));
+    assert!(persisted["preview"].as_str().unwrap().len() < saved_bytes.len());
     let reread_ok = std::fs::read_to_string(&path).is_ok();
     eprintln!("during_tool={existed_during_tool} after_turn={exists_after_turn} reopened_artifacts={} replay_has_reference=true reread_ok={reread_ok}", artifacts.len());
     assert!(existed_during_tool);
@@ -1792,7 +1782,7 @@ async fn background_subagent_outlives_parent_and_can_be_cancelled_independently(
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
     let child_started = Arc::new(tokio::sync::Notify::new());
-    let transport: Arc<dyn HttpTransport> = Arc::new(BackgroundRoutingTransport {
+    let transport: Arc<dyn HttpTransport> = scripted(BackgroundRoutingTransport {
         parent_calls: AtomicUsize::new(0),
         child_started: child_started.clone(),
     });
@@ -1891,7 +1881,7 @@ async fn terminal_subagent_resumes_across_parent_runs_in_the_same_session() {
     settings
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
-    let routing = Arc::new(ResumeRoutingTransport::default());
+    let routing = scripted(ResumeRoutingTransport::default());
     let transport: Arc<dyn HttpTransport> = routing.clone();
     let chat = ChatService::new(db, settings.clone(), transport, &root);
 
@@ -2061,10 +2051,12 @@ async fn worktree_subagent_rebinds_file_tools_without_touching_main_checkout() {
         }));
 
     let worktree_base = worktree.parent().unwrap().to_path_buf();
-    deepagent_subagents::GitWorktrees::new(&root, &worktree_base)
+    let error = deepagent_subagents::GitWorktrees::new(&root, &worktree_base)
         .remove(&record.id)
         .await
-        .unwrap();
+        .expect_err("the SDK must protect the unpublished child edit");
+    assert!(error.to_string().contains("unpublished"));
+    assert!(worktree.join("isolated.txt").is_file());
     directory.close().unwrap();
 }
 
@@ -2092,19 +2084,17 @@ struct FailingChildTransport {
 }
 
 #[async_trait]
-impl HttpTransport for FailingChildTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+impl ModelScript for FailingChildTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let is_child = serde_json::from_str::<serde_json::Value>(&request.body)
             .ok()
             .is_some_and(|body| request_contains_user_input(&body, "child-must-fail"));
         if is_child {
-            return Err(CoreError::provider(
-                Some(503),
-                Some("service_unavailable".into()),
+            return kernel_http::failure(
+                503,
+                "service_unavailable",
                 "child model upstream unavailable",
-            ));
+            );
         }
         let call = self.parent_calls.fetch_add(1, Ordering::AcqRel);
         let events = if call == 0 {
@@ -2119,7 +2109,7 @@ impl HttpTransport for FailingChildTransport {
         } else {
             response_text("The delegated child failed; reporting the error.")
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -2151,7 +2141,7 @@ async fn failed_subagent_propagates_paired_failure_and_parent_still_terminates()
     settings
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
-    let transport: Arc<dyn HttpTransport> = Arc::new(FailingChildTransport {
+    let transport: Arc<dyn HttpTransport> = scripted(FailingChildTransport {
         parent_calls: AtomicUsize::new(0),
     });
     let chat = ChatService::new(db, settings, transport, &root);
@@ -2232,10 +2222,8 @@ impl NotePassTransport {
 }
 
 #[async_trait]
-impl HttpTransport for NotePassTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+impl ModelScript for NotePassTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let events = if request.body.contains("session-memory.md") {
             let call = self.note_calls.fetch_add(1, Ordering::AcqRel);
             if call.is_multiple_of(3) {
@@ -2270,7 +2258,7 @@ impl HttpTransport for NotePassTransport {
             let (prompt, completion) = self.turn_usage();
             answer_with_usage("recorded.", prompt, completion)
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -2329,7 +2317,7 @@ fn cost_rows(db: &Database, session_id: &str) -> Vec<(i64, i64)> {
 struct NoteE2e {
     base_run_id: String,
     db: Arc<Database>,
-    transport: Arc<NotePassTransport>,
+    transport: Arc<Scripted<NotePassTransport>>,
     chat: ChatService,
     directory: tempfile::TempDir,
 }
@@ -2359,7 +2347,7 @@ impl NoteE2e {
         crate::registry_fixture::configure(&settings, "sk-e2e-test")
             .await
             .unwrap();
-        let transport = Arc::new(NotePassTransport::default());
+        let transport = scripted(NotePassTransport::default());
         let cost = Arc::new(CostService::new(db.clone()));
         let chat = ChatService::new(db.clone(), settings, transport.clone(), &root).with_cost(cost);
         Self {
@@ -2540,10 +2528,11 @@ async fn audit_ready_mcp_name_collision_does_not_block_chat() {
     }
 
     #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
+    impl ModelScript for ObservedModel {
+        async fn respond(
+            self: Arc<Self>,
+            request: TransportRequest,
+        ) -> Result<reqwest_sdk::Response> {
             let body: serde_json::Value = serde_json::from_str(&request.body)?;
             *self.tools.lock().unwrap() = body["tools"]
                 .as_array()
@@ -2554,7 +2543,7 @@ async fn audit_ready_mcp_name_collision_does_not_block_chat() {
                 .map(str::to_owned)
                 .collect();
             self.calls.fetch_add(1, Ordering::SeqCst);
-            emit_responses_events(sink, &response_text("ordinary chat completed"))
+            kernel_http::answer(&response_text("ordinary chat completed"))
         }
     }
 
@@ -2645,7 +2634,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
                     .await,
             ));
         }
-        let model = Arc::new(ObservedModel {
+        let model = scripted(ObservedModel {
             calls: AtomicUsize::new(0),
             tools: Mutex::new(Vec::new()),
         });
@@ -3289,10 +3278,11 @@ async fn context_projection_retains_turns_across_runs_and_database_reopen() {
     }
 
     #[async_trait]
-    impl HttpTransport for ObservedModel {
-        async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-            let sink: &mut dyn deepagent_models::transport::EventSink =
-                &mut crate::sequence_fixture::sink(sink);
+    impl ModelScript for ObservedModel {
+        async fn respond(
+            self: Arc<Self>,
+            request: TransportRequest,
+        ) -> Result<reqwest_sdk::Response> {
             self.requests.lock().unwrap().push(request.body);
             let answer = self
                 .answers
@@ -3300,7 +3290,7 @@ async fn context_projection_retains_turns_across_runs_and_database_reopen() {
                 .unwrap()
                 .pop_front()
                 .expect("exactly three model calls");
-            emit_responses_events(sink, &answer)
+            kernel_http::answer(&answer)
         }
     }
 
@@ -3326,7 +3316,7 @@ async fn context_projection_retains_turns_across_runs_and_database_reopen() {
     );
     let second_input = "AUDIT_SECOND_INPUT: continue the same discussion.";
     let second_answer = "AUDIT_SECOND_ANSWER: additional context stays in history.";
-    let model = Arc::new(ObservedModel {
+    let model = scripted(ObservedModel {
         requests: Mutex::new(Vec::new()),
         answers: Mutex::new(VecDeque::from([
             answer_with_usage(&first_answer, 4_000, 600),

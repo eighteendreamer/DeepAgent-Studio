@@ -6,18 +6,18 @@ struct ObservedModel {
 }
 
 #[async_trait]
-impl HttpTransport for ObservedModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ObservedModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        self.replay.stream(request, sink).await
+        self.replay.next_response()
     }
 }
 
 #[tokio::test]
-async fn default_harness_request_does_not_advertise_apply_patch() {
+async fn default_harness_advertises_registered_patch_as_a_function() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = Arc::new(SettingsService::new(
@@ -30,7 +30,7 @@ async fn default_harness_request_does_not_advertise_apply_patch() {
     crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
         .await
         .unwrap();
-    let model = Arc::new(ObservedModel {
+    let model = scripted(ObservedModel {
         replay: ReplayTransport::new([response_text("AUDIT_CUSTOM_TOOL_CAPTURED")]),
         requests: Mutex::new(Vec::new()),
     });
@@ -57,8 +57,14 @@ async fn default_harness_request_does_not_advertise_apply_patch() {
         !tools.is_empty(),
         "the request must carry the normal tool set"
     );
-    assert!(
-        !tools.iter().any(|tool| tool["name"] == "apply_patch"),
-        "the default AppCore registry has no first-party apply_patch tool"
+    let patches: Vec<_> = tools
+        .iter()
+        .filter(|tool| tool["name"] == "apply_patch")
+        .collect();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0]["type"], "function");
+    assert_eq!(
+        patches[0]["parameters"]["required"],
+        serde_json::json!(["path", "patch"])
     );
 }

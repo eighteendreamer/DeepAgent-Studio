@@ -78,8 +78,8 @@ impl CacheModel {
 }
 
 #[async_trait]
-impl HttpTransport for CacheModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for CacheModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let hook = body["input"].to_string().contains(MARKER);
@@ -111,15 +111,12 @@ impl HttpTransport for CacheModel {
         } else {
             self.parent_item(index)
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("cache-response-{hook}-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("cache-response-{hook}-{index}"),
+            MODEL,
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -203,7 +200,7 @@ async fn observe(order: Order, explicit_hook_offset: bool) -> Observation {
     std::fs::write(workspace.join("fixture.txt"), CANARY).unwrap();
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
     let settings = configured(db.clone(), order != Order::NoHookThenWrite).await;
-    let model = Arc::new(CacheModel {
+    let model = scripted(CacheModel {
         order,
         explicit_hook_offset,
         parent: Mutex::new(Vec::new()),

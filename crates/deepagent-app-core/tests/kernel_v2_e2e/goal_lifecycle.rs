@@ -21,8 +21,8 @@ enum Reply {
 }
 
 #[async_trait]
-impl HttpTransport for GoalModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for GoalModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let step = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body)?);
@@ -46,7 +46,13 @@ impl HttpTransport for GoalModel {
                 "read_file",
                 json!({"path": "marker.txt"}),
             ),
-            Reply::Fail => return Err(CoreError::invalid("synthetic goal provider failure")),
+            Reply::Fail => {
+                return kernel_http::failure(
+                    400,
+                    "invalid_request_error",
+                    "synthetic goal provider failure",
+                )
+            }
             Reply::Hang => {
                 self.entered.notify_one();
                 return std::future::pending().await;
@@ -58,7 +64,7 @@ impl HttpTransport for GoalModel {
             item,
             json!({"input_tokens":10,"output_tokens":4,"total_tokens":14}),
         );
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -67,7 +73,7 @@ struct Fixture {
     path: PathBuf,
     db: Arc<Database>,
     chat: Arc<ChatService>,
-    model: Arc<GoalModel>,
+    model: Arc<Scripted<GoalModel>>,
     session: String,
 }
 
@@ -93,7 +99,7 @@ impl Fixture {
             .harness_models()
             .select_model("deepseek", "deepseek-flash")
             .unwrap();
-        let model = Arc::new(GoalModel {
+        let model = scripted(GoalModel {
             requests: Mutex::default(),
             replies: Mutex::new(replies.into_iter().collect()),
             entered: tokio::sync::Notify::new(),

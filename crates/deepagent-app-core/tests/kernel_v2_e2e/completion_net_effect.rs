@@ -123,8 +123,8 @@ struct NetEffectModel {
 }
 
 #[async_trait]
-impl HttpTransport for NetEffectModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for NetEffectModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         assert_eq!(body["model"], "deepseek-flash");
         let index = {
@@ -180,7 +180,7 @@ impl HttpTransport for NetEffectModel {
             item,
             serde_json::json!({"input_tokens":20,"output_tokens":5,"total_tokens":25}),
         );
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -217,7 +217,7 @@ async fn observe(scenario: Scenario) -> Observation {
     settings
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
-    let model = Arc::new(NetEffectModel {
+    let model = scripted(NetEffectModel {
         scenario,
         workspace: workspace.clone(),
         requests: Mutex::new(Vec::new()),

@@ -24,7 +24,7 @@ pub mod sequence_fixture;
 
 // This shared fixture module also serves non-MCP kernel tests.
 #[allow(dead_code)]
-#[path = "support/responses_events.rs"]
+#[path = "support/responses_samples.rs"]
 mod responses_events;
 use responses_events::{response_function_call, response_text};
 

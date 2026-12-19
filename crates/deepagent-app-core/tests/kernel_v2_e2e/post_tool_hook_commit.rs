@@ -22,8 +22,8 @@ struct PostToolHookModel {
 }
 
 #[async_trait]
-impl HttpTransport for PostToolHookModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for PostToolHookModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let events = if body["input"].to_string().contains(HOOK_MARKER) {
             self.hook_calls.fetch_add(1, Ordering::SeqCst);
@@ -48,7 +48,7 @@ impl HttpTransport for PostToolHookModel {
                 response_text("Audit main request completed.")
             }
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -84,7 +84,7 @@ async fn observe(malformed: bool) -> Observation {
     let workspace = temporary.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     let database_path = temporary.path().join("state.sqlite");
-    let model = Arc::new(PostToolHookModel {
+    let model = scripted(PostToolHookModel {
         malformed,
         hook_calls: AtomicUsize::new(0),
         main_requests: Mutex::new(Vec::new()),

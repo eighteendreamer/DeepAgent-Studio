@@ -83,6 +83,11 @@ struct HistoryFixture {
 
 impl HistoryFixture {
     fn new() -> Self {
+        Self::with_other_history("unrelated old history")
+    }
+
+    // Candidate-only search checks corruption for matching histories.
+    fn with_other_history(other: &str) -> Self {
         let workspace = tempfile::tempdir().unwrap();
         let db = Arc::new(Database::open(workspace.path().join("state.sqlite")).unwrap());
         let good_project = workspace.path().join("project-a");
@@ -95,7 +100,7 @@ impl HistoryFixture {
         projects.add_project(&bad_project).unwrap();
         projects.add_project(&good_project).unwrap();
         let good = seed(&db, &good_project, "检 缓存 repairneedle earlier decision");
-        let bad = seed(&db, &bad_project, "unrelated old history");
+        let bad = seed(&db, &bad_project, other);
         Self {
             workspace,
             db,
@@ -225,7 +230,7 @@ fn h229_startup_recovery_defers_a_damaged_run_without_faking_terminal_or_blockin
 #[test]
 fn h229_app_report_keeps_visibility_and_explicit_partial_results() {
     use deepagent_app_core::ArchiveService;
-    let fixture = HistoryFixture::new();
+    let fixture = HistoryFixture::with_other_history("检 缓存 repairneedle older candidate");
     let app = AppService::from_shared(fixture.db.clone());
     let fault = FileFault::inject(&fixture.db, fixture.bad, Tail::InvalidFrame);
     let summaries = app.list_sessions().unwrap();
@@ -312,8 +317,8 @@ struct SearchModel {
 }
 
 #[async_trait]
-impl HttpTransport for SearchModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for SearchModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let events = match self.calls.fetch_add(1, Ordering::SeqCst) {
             0 => {
@@ -343,7 +348,7 @@ impl HttpTransport for SearchModel {
             }
             _ => panic!("unexpected additional model request"),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -356,7 +361,7 @@ async fn observe_tool_with_scope(
     query: &'static str,
     cross_project: bool,
 ) -> (bool, serde_json::Value) {
-    let fixture = HistoryFixture::new();
+    let fixture = HistoryFixture::with_other_history("检 缓存 repairneedle older candidate");
     let settings = Arc::new(SettingsService::new(
         fixture.db.clone(),
         Arc::new(MockTransport::with_get_json(
@@ -372,7 +377,7 @@ async fn observe_tool_with_scope(
         .harness_models()
         .select_model("deepseek", "deepseek-flash")
         .unwrap();
-    let model = Arc::new(SearchModel {
+    let model = scripted(SearchModel {
         db: fixture.db.clone(),
         bad: fixture.bad,
         query,

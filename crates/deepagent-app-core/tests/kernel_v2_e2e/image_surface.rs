@@ -23,8 +23,8 @@ fn image_count(body: &serde_json::Value) -> usize {
 }
 
 #[async_trait]
-impl HttpTransport for ImageSurfaceTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ImageSurfaceTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let images = image_count(&body);
         self.requests.lock().unwrap().push(body);
@@ -35,9 +35,7 @@ impl HttpTransport for ImageSurfaceTransport {
             serde_json::json!({"type":"message","role":"assistant","id":"h67-answer",
                 "content":[{"type":"output_text","text":"Offline image surface answer."}]})
         };
-        emit_responses_events(
-            sink,
-            &[
+        kernel_http::answer(&[
                 serde_json::json!({"type":"response.output_item.done","item":item}).to_string(),
                 serde_json::json!({"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash",
                 "status":"completed","output":[item]}})
@@ -69,7 +67,7 @@ async fn multi_image_tool_loop_and_disk_restart_keep_one_admitted_turn() {
             media_type: "image/png".into(),
         });
     }
-    let transport = Arc::new(ImageSurfaceTransport::default());
+    let transport = scripted(ImageSurfaceTransport::default());
     let database = root.path().join("h67.sqlite");
     let session_id;
     {
@@ -263,7 +261,7 @@ async fn text_attachment_metadata_does_not_invent_native_images() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = image_preparation::image_settings(db.clone()).await;
-    let transport = Arc::new(ImageSurfaceTransport::default());
+    let transport = scripted(ImageSurfaceTransport::default());
     let chat = ChatService::new(db, settings, transport.clone(), root.path());
     // User-provided attachment descriptions remain text and never synthesize
     // native image references.

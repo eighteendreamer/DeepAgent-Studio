@@ -60,21 +60,18 @@ fn writes(batch: bool) -> Vec<String> {
 }
 
 #[async_trait]
-impl HttpTransport for WriteModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for WriteModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let first = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body).unwrap());
             requests.len() == 1
         };
-        emit_responses_events(
-            sink,
-            &if first {
-                writes(self.batch)
-            } else {
-                response_text("done")
-            },
-        )
+        kernel_http::answer(&if first {
+            writes(self.batch)
+        } else {
+            response_text("done")
+        })
     }
 }
 
@@ -101,7 +98,7 @@ async fn observe(rejected: Option<&str>, batch: bool) {
     let path = temporary.path().join("state.sqlite");
     let workspace = temporary.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
-    let model = Arc::new(WriteModel {
+    let model = scripted(WriteModel {
         batch,
         requests: Mutex::new(Vec::new()),
     });

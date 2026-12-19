@@ -211,24 +211,12 @@ struct WireTransport {
     script: ScriptedTransport,
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for WireTransport {
     fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
         let bodies = self.bodies.clone();
         self.script.sdk_recording(move |request| {
             bodies.lock().unwrap().push(crate::test_sdk::body(request));
         })
-    }
-
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
-        panic!("configuration fixture must use SDK HTTP")
-    }
-    async fn get_json(&self, _: &str, _: &str) -> CoreResult<String> {
-        Ok(
-            json!({"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"},
-            {"id":"deepseek-pro","object":"model","owned_by":"deepseek"}]})
-            .to_string(),
-        )
     }
 }
 

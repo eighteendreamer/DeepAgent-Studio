@@ -1,9 +1,7 @@
 //! Real ModelAgent retry/length/cancel producers -> the TUI consumer.
 use super::*;
-use deepagent_core::error::{CoreError, Result};
-use deepagent_models::{
-    transport::EventSink, HttpTransport, ModelClient, ModelConfig, TransportRequest, WireMode,
-};
+use deepagent_core::error::Result;
+use deepagent_models::{HttpTransport, ModelClient, ModelConfig, WireMode};
 use deepagent_runtime::{events::RuntimeEventSink, Agent, AgentDecision, ModelAgent};
 use serde_json::{json, Value};
 use std::sync::{
@@ -21,19 +19,29 @@ enum End {
     Cancel,
 }
 
+#[derive(Clone)]
 struct Script {
     mode: WireMode,
     ends: Vec<End>,
-    requests: Mutex<Vec<Value>>,
-    cancel: Arc<AtomicBool>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for Script {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let script = self.clone();
+        crate::test_sdk::routed_response(
+            move |request| script.response(crate::test_sdk::body(request)),
+            |_| {},
+            Default::default(),
+        )
+    }
+}
+
+impl Script {
+    fn response(&self, body: Value) -> reqwest_sdk::Response {
         let index = {
             let mut requests = self.requests.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body)?);
+            requests.push(body);
             requests.len() - 1
         };
         let end = *self.ends.get(index).expect("unexpected provider retry");
@@ -49,17 +57,13 @@ impl HttpTransport for Script {
         };
         let mut events = match self.mode {
             WireMode::Responses => vec![
-                json!({"type":"response.reasoning_text.delta","sequence_number":0,"delta":thought}),
+                json!({"type":"response.reasoning_text.delta","sequence_number":0,"item_id":"thought","output_index":0,"content_index":0,"delta":thought}),
                 json!({"type":"response.output_text.delta","sequence_number":1,"item_id":"reply",
-                    "output_index":0,"content_index":0,"delta":text}),
+                    "output_index":1,"content_index":0,"delta":text}),
             ],
             WireMode::ChatCompletions => vec![json!({"choices":[{"index":0,
                 "delta":{"content":text,"reasoning_content":thought},"finish_reason":null}]})],
-            WireMode::Messages => {
-                return Err(CoreError::other(
-                    "synthetic retry producer does not implement Messages fixtures",
-                ))
-            }
+            WireMode::Messages => unreachable!("two-protocol fixture"),
         };
         if matches!(end, End::Stop | End::Length) {
             let length = matches!(end, End::Length);
@@ -68,46 +72,57 @@ impl HttpTransport for Script {
                     let mut event = json!({"type":if length { "response.incomplete" } else { "response.completed" },
                         "sequence_number":2,"response":{"id":format!("h258-{index}"),"object":"response",
                             "created_at":1,"model":"primary","status":if length {"incomplete"} else {"completed"},
-                            "output":[{"id":"reply","type":"message","role":"assistant",
+                            "output":[{"type":"reasoning","id":"thought","summary":[],
+                                "content":[{"type":"reasoning_text","text":thought}]},{"id":"reply","type":"message","role":"assistant",
                                 "content":[{"type":"output_text","text":text,"annotations":[]}]}]}});
                     if length { event["response"]["incomplete_details"] = json!({"reason":"max_output_tokens"}); }
                     event
                 }
                 WireMode::ChatCompletions => json!({"choices":[{"index":0,"delta":{},
                     "finish_reason":if length { "length" } else { "stop" }}]}),
-                WireMode::Messages => {
-                    return Err(CoreError::other(
-                        "synthetic retry producer does not implement Messages fixtures",
-                    ))
-                }
+                WireMode::Messages => unreachable!("two-protocol fixture"),
             });
         }
-        for event in events {
-            if sink.on_event(&event.to_string())? {
-                return Ok(());
-            }
-        }
+        let mut frames =
+            crate::test_sequence::numbered(events.into_iter().map(|event| event.to_string()));
         match end {
             End::Stop | End::Length => {
-                assert_eq!(self.mode, WireMode::ChatCompletions);
-                sink.on_event("[DONE]")?;
-                Ok(())
+                if self.mode == WireMode::ChatCompletions {
+                    frames.push("[DONE]".into());
+                }
+                crate::test_sdk::sse(frames)
             }
-            End::Disconnect => Err(CoreError::other("synthetic connection interrupted")),
-            End::Overload => Err(CoreError::provider(
-                Some(529),
-                Some("overloaded_error".into()),
-                "synthetic overload",
-            )),
+            End::Disconnect => super::retry_audit::disconnected(frames),
+            End::Overload => http::Response::builder()
+                .status(529)
+                .header("content-type", "application/json")
+                .body(
+                    json!({"error":{"type":"overloaded_error","message":"synthetic overload"}})
+                        .to_string(),
+                )
+                .unwrap()
+                .into(),
             End::Cancel => {
-                self.cancel.store(true, Ordering::Release);
-                std::future::pending().await
+                // Keep the SDK body pending until the view has observed the partial output.
+                use futures::StreamExt;
+                let payload: String = frames
+                    .into_iter()
+                    .map(|event| format!("data: {event}\n\n"))
+                    .collect();
+                let stream = futures::stream::once(async move { Ok::<_, std::io::Error>(payload) })
+                    .chain(futures::stream::pending());
+                http::Response::builder()
+                    .header("content-type", "text/event-stream")
+                    .body(reqwest_sdk::Body::wrap_stream(stream))
+                    .unwrap()
+                    .into()
             }
         }
     }
 }
 
 struct ViewSink {
+    cancel_on_attempt: Option<(usize, Arc<Script>, Arc<AtomicBool>)>,
     state: Mutex<ChatState>,
     events: Mutex<Vec<RuntimeEvent>>,
 }
@@ -115,6 +130,13 @@ struct ViewSink {
 impl RuntimeEventSink for ViewSink {
     fn emit(&self, event: RuntimeEvent) {
         self.state.lock().unwrap().on_runtime(event.clone());
+        if let (RuntimeEvent::ContentDelta { .. }, Some((attempt, script, cancel))) =
+            (&event, &self.cancel_on_attempt)
+        {
+            if script.requests.lock().unwrap().len() == *attempt {
+                cancel.store(true, Ordering::Release);
+            }
+        }
         self.events.lock().unwrap().push(event);
     }
 }
@@ -127,16 +149,17 @@ async fn exercise(mode: WireMode, ends: Vec<End>, success: bool, resets: usize) 
     let transport = Arc::new(Script {
         mode,
         ends,
-        requests: Mutex::new(vec![]),
-        cancel: cancel.clone(),
+        requests: Default::default(),
     });
     let view = Arc::new(ViewSink {
+        cancel_on_attempt: matches!(transport.ends.last(), Some(End::Cancel))
+            .then(|| (calls, transport.clone(), cancel.clone())),
         state: Mutex::new(ChatState::new(None)),
         events: Mutex::new(vec![]),
     });
     let client = Arc::new(ModelClient::new(
         transport.clone(),
-        ModelConfig::deepseek("synthetic").with_wire_mode(mode),
+        ModelConfig::new("https://retry.invalid/v1", "synthetic", mode),
     ));
     let mut agent = ModelAgent::new(client, "primary", "synthetic", "synthetic", vec![])
         .with_events(view.clone())
@@ -154,7 +177,20 @@ async fn exercise(mode: WireMode, ends: Vec<End>, success: bool, resets: usize) 
             .iter()
             .filter(|event| matches!(event, RuntimeEvent::ModelAttemptReset { .. }))
             .count(),
-        resets
+        resets + usize::from(!success && !cancel.load(Ordering::Acquire)),
+        "{mode:?} {:?}",
+        transport.ends
+    );
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| matches!(
+                event,
+                RuntimeEvent::ModelAttemptReset { retrying: true, .. }
+            ))
+            .count(),
+        resets,
+        "only attempts followed by a new request may announce a retry"
     );
     let completed = events
         .iter()
@@ -176,7 +212,7 @@ async fn exercise(mode: WireMode, ends: Vec<End>, success: bool, resets: usize) 
         let key = if mode == WireMode::Responses {
             "max_output_tokens"
         } else {
-            "max_tokens"
+            "max_completion_tokens"
         };
         assert!(requests[1][key].as_u64().unwrap() > requests[0][key].as_u64().unwrap_or(0));
     }

@@ -58,8 +58,8 @@ struct OnceModel {
 }
 
 #[async_trait]
-impl HttpTransport for OnceModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for OnceModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let hook = body["input"].to_string().contains(MARKER);
@@ -93,15 +93,12 @@ impl HttpTransport for OnceModel {
                 _ => panic!("unexpected parent request {index}"),
             }
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("once-response-{hook}-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("once-response-{hook}-{index}"),
+            MODEL,
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -215,7 +212,7 @@ async fn observe(case: Case, kind: &str) -> Observation {
     let target = workspace.join("target.txt");
     assert!(!target.exists());
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
-    let model = Arc::new(OnceModel {
+    let model = scripted(OnceModel {
         case,
         parent: Mutex::new(Vec::new()),
         hooks: Mutex::new(Vec::new()),

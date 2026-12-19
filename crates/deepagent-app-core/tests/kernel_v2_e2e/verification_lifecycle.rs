@@ -32,13 +32,20 @@ async fn observe_fixture(fixture: BuildFixture, post_edit: bool, cancel: bool, p
     let path = if post_edit {
         "src/added.rs"
     } else {
-        "note.txt"
+        "src/Cargo.lock"
+    };
+    // A new nested lockfile selects Cargo completion verification without
+    // triggering the per-file Rust verifier.
+    let content = if post_edit {
+        "// fixture edit\n"
+    } else {
+        "# test lockfile\nversion = 3\n"
     };
     let model = Arc::new(ReplayTransport::new(
         std::iter::once(response_function_call(
             "fixture-write",
             "write_file",
-            serde_json::json!({"path":path,"content":"// fixture edit\n"}),
+            serde_json::json!({"path":path,"content":content}),
         ))
         .chain((0..8).map(|_| response_text("Finished the fixture edit."))),
     ));

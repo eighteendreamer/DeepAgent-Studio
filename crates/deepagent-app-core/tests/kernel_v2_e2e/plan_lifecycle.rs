@@ -17,8 +17,8 @@ enum PlanOperation {
 }
 
 #[async_trait]
-impl HttpTransport for PlanModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for PlanModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let step = {
             let mut requests = self.0.lock().unwrap();
@@ -84,7 +84,7 @@ impl HttpTransport for PlanModel {
             value["sequence_number"] = sequence.into();
             *event = value.to_string();
         }
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -186,7 +186,7 @@ async fn observe_reopen(slash: bool, reapply: bool) -> WriteObservation {
     std::fs::create_dir(&workspace).unwrap();
     let db_path = temp.path().join("state.sqlite");
     let secrets = Arc::new(MemorySecretStore::new());
-    let model = Arc::new(PlanModel::default());
+    let model = scripted(PlanModel::default());
     let session = {
         let db = Arc::new(Database::open(&db_path).unwrap());
         let config = settings(db.clone(), secrets.clone());
@@ -259,7 +259,7 @@ async fn plan_lifecycle_explicit_reapply_and_exit_controls() {
     crate::registry_fixture::configure(&config, "offline-audit-placeholder")
         .await
         .unwrap();
-    let model = Arc::new(PlanModel::default());
+    let model = scripted(PlanModel::default());
     let chat = ChatService::new(db, config, model.clone(), temp.path());
     let session = chat.run("/plan", |_| {}, |_| {}).await.unwrap();
     chat.run_in_session(
@@ -318,7 +318,7 @@ async fn plan_lifecycle_exit_does_not_grant_read_only_write_permissions() {
     crate::registry_fixture::configure(&config, "offline-audit-placeholder")
         .await
         .unwrap();
-    let model = Arc::new(PlanModel(
+    let model = scripted(PlanModel(
         Mutex::new(Vec::new()),
         vec![PlanOperation::Write("must-stay-absent.txt")],
     ));
@@ -372,7 +372,7 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
     std::fs::create_dir(&workspace).unwrap();
     let database = temp.path().join("state.sqlite");
     let secrets = Arc::new(MemorySecretStore::new());
-    let model = Arc::new(PlanModel(
+    let model = scripted(PlanModel(
         Mutex::new(Vec::new()),
         vec![
             PlanOperation::Select(false),
@@ -545,7 +545,7 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
 async fn plan_lifecycle_initial_flag_is_durable_and_missing_state_fails_before_model_io() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let model = Arc::new(PlanModel::default());
+    let model = scripted(PlanModel::default());
     let secrets = Arc::new(MemorySecretStore::new());
     let id = {
         let db = Arc::new(Database::open(&path).unwrap());

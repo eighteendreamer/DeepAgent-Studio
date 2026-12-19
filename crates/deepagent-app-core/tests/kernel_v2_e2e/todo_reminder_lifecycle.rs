@@ -21,8 +21,8 @@ impl RecordingTodoModel {
 }
 
 #[async_trait]
-impl HttpTransport for RecordingTodoModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for RecordingTodoModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let request_number = {
             let mut requests = self
                 .requests
@@ -46,11 +46,15 @@ impl HttpTransport for RecordingTodoModel {
         } else {
             response_text("offline todo reminder audit completed")
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
-async fn audit_chat(db_path: &Path, root: &Path, model: Arc<RecordingTodoModel>) -> ChatService {
+async fn audit_chat(
+    db_path: &Path,
+    root: &Path,
+    model: Arc<Scripted<RecordingTodoModel>>,
+) -> ChatService {
     let db = Arc::new(Database::open(db_path).unwrap());
     let settings = Arc::new(SettingsService::new(
         db.clone(),
@@ -97,7 +101,7 @@ async fn audit_todo_reminder_counts_survive_independent_session_turns() {
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     let db_path = root.path().join("audit.sqlite");
-    let model = Arc::new(RecordingTodoModel::new(None));
+    let model = scripted(RecordingTodoModel::new(None));
     let mut session_id = None;
     for start in [0, 5, 10] {
         let end = (start + 5).min(11);
@@ -141,8 +145,8 @@ async fn audit_todo_reminder_counts_survive_independent_session_turns() {
     assert_eq!(requests.len(), 11);
     assert_eq!(
         reminder_requests,
-        vec![10],
-        "the reminder cadence must survive independent ModelAgent construction and database reopen"
+        vec![10, 11],
+        "the tenth request appends one reminder that remains in the reopened history"
     );
     drop(requests);
     assert_eq!(
@@ -157,7 +161,7 @@ async fn todo_write_resets_reminder_progress_across_independent_session_turns() 
     let workspace = root.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     let db_path = root.path().join("audit.sqlite");
-    let model = Arc::new(RecordingTodoModel::new(Some(10)));
+    let model = scripted(RecordingTodoModel::new(Some(10)));
     let mut session_id = None;
     for start in [0, 5, 10, 15] {
         let end = (start + 5).min(19);
@@ -198,8 +202,10 @@ async fn todo_write_resets_reminder_progress_across_independent_session_turns() 
     assert_eq!(requests.len(), 20);
     assert_eq!(
         reminder_occurrences,
-        vec![(10, 1), (11, 1), (20, 1)],
-        "request 11 carries the single reminder from its immediately preceding request; todo_write then restarts the next reminder window"
+        (10..=20)
+            .map(|request| (request, if request == 20 { 2 } else { 1 }))
+            .collect::<Vec<_>>(),
+        "todo_write restarts the window while prior reminders remain in the replayed prefix"
     );
     drop(requests);
     assert_eq!(

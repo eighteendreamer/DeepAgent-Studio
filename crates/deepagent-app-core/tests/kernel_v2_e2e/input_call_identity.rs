@@ -10,13 +10,13 @@ use deepagent_persistence::{
 struct HistoryModel(Mutex<Vec<serde_json::Value>>);
 
 #[async_trait]
-impl HttpTransport for HistoryModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for HistoryModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.0
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        emit_responses_events(sink, &response_text("History continued."))
+        kernel_http::answer(&response_text("History continued."))
     }
 }
 
@@ -84,7 +84,7 @@ async fn observe_projected(items: Vec<ResponseItem>, reject: bool, expected: Vec
         let chat = ChatService::new(
             db.clone(),
             settings,
-            Arc::new(HistoryModel::default()),
+            scripted(HistoryModel::default()),
             &workspace,
         );
         let session = chat.create_session(None).unwrap();
@@ -110,7 +110,7 @@ async fn observe_projected(items: Vec<ResponseItem>, reject: bool, expected: Vec
         original
     );
     let settings = Arc::new(SettingsService::new(db.clone(), discovery, secrets));
-    let model = Arc::new(HistoryModel::default());
+    let model = scripted(HistoryModel::default());
     let chat = ChatService::new(db.clone(), settings, model.clone(), &workspace);
     let result = tokio::time::timeout(
         std::time::Duration::from_secs(8),

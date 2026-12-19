@@ -305,12 +305,9 @@ async fn h130_foreign_thread_cannot_consume_claim_and_other_threads_remain_indep
     assert_eq!(transport.next_response.load(Ordering::SeqCst), 2);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn h130_pipe_retry_same_rpc_id_and_eof_keep_exactly_one_replacement() {
-    let transport = Arc::new(super::admission_tests::HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(super::admission_tests::HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let (mut client, server) = super::backpressure_tests::pipe_server(&fixture);
     client.call(1, "initialize", json!({"clientName":"h130-pipe","clientVersion":"1","protocolVersion":PROTOCOL_VERSION})).await;
@@ -383,55 +380,45 @@ async fn h130_pipe_retry_same_rpc_id_and_eof_keep_exactly_one_replacement() {
 }
 
 #[cfg(windows)]
+#[derive(Clone, Default)]
 struct EffectTransport {
-    requests: AtomicUsize,
-    release: tokio::sync::Notify,
+    requests: Arc<AtomicUsize>,
+    release: Arc<tokio::sync::Notify>,
 }
 
 #[cfg(windows)]
-#[async_trait::async_trait]
 impl HttpTransport for EffectTransport {
-    async fn stream(&self, _: TransportRequest, sink: &mut dyn EventSink) -> CoreResult<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let index = self.requests.fetch_add(1, Ordering::SeqCst);
-        if index == 0 {
-            self.release.notified().await;
-        }
-        let response = if index % 2 == 1 {
-            function_call(
-                &format!("h130-effect-{index}"),
-                "bash",
-                json!({
-                    "command":"[IO.File]::AppendAllText('h130-effects.txt', 'effect;')",
-                    "shell":"powershell"
-                }),
-            )
-        } else {
-            completed_text("done")
-        };
-        for event in response {
-            if sink.on_event(&event)? {
-                break;
-            }
-        }
-        Ok(())
-    }
-    async fn get_json(&self, _: &str, _: &str) -> CoreResult<String> {
-        Ok(
-            json!({"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]})
-                .to_string(),
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let probe = self.clone();
+        crate::test_sdk::routed(
+            move |_| {
+                let index = probe.requests.fetch_add(1, Ordering::SeqCst);
+                if index == 0 {
+                    super::admission_tests::hold_worker(&probe.release);
+                }
+                let response = if index % 2 == 1 {
+                    function_call(
+                        &format!("h130-effect-{index}"),
+                        "bash",
+                        json!({
+                            "command":"[IO.File]::AppendAllText('h130-effects.txt', 'effect;')",
+                            "shell":"powershell"
+                        }),
+                    )
+                } else {
+                    completed_text("done")
+                };
+                crate::test_sequence::numbered(response)
+            },
+            |_| {},
         )
     }
 }
 
 #[cfg(windows)]
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn h130_live_queue_and_repeated_steer_produce_only_one_actual_shell_effect() {
-    let transport = Arc::new(EffectTransport {
-        requests: AtomicUsize::new(0),
-        release: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(EffectTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     fixture
         .settings

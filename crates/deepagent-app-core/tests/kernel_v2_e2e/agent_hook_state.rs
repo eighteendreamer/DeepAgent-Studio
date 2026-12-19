@@ -33,8 +33,8 @@ struct HookStateModel {
 }
 
 #[async_trait]
-impl HttpTransport for HookStateModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for HookStateModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let hook = body["input"].to_string().contains(MARKER);
         let index = {
@@ -69,15 +69,12 @@ impl HttpTransport for HookStateModel {
                 _ => panic!("unexpected parent model continuation {index}"),
             }
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("response-{hook}-{index}"),
-                "deepseek-flash",
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("response-{hook}-{index}"),
+            "deepseek-flash",
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -130,7 +127,7 @@ async fn observe(write: bool, deny: bool) -> Value {
             .to_string(),
         )
         .unwrap();
-    let model = Arc::new(HookStateModel {
+    let model = scripted(HookStateModel {
         write,
         deny,
         parent_requests: Mutex::new(Vec::new()),

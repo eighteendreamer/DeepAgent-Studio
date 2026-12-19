@@ -38,22 +38,8 @@ struct ScopeModel {
 }
 
 #[async_trait]
-impl HttpTransport for ScopeModel {
-    async fn stream_cancelled(
-        &self,
-        request: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> Result<()> {
-        tokio::select! {
-            result = self.stream(request, sink) => result,
-            _ = deepagent_runtime::cancellation::wait_for_legacy_flag(cancel) => {
-                Err(CoreError::other("synthetic stream cancelled"))
-            }
-        }
-    }
-
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ScopeModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let input = body["input"].to_string();
@@ -113,15 +99,12 @@ impl HttpTransport for ScopeModel {
                 index => panic!("unexpected owner step {index}"),
             }
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                item["id"].as_str().unwrap(),
-                MODEL,
-                item.clone(),
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            item["id"].as_str().unwrap(),
+            MODEL,
+            item.clone(),
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -229,7 +212,7 @@ async fn observe_case(
     let workspace = temporary.path().join("workspace");
     std::fs::create_dir(&workspace).unwrap();
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
-    let model = Arc::new(ScopeModel {
+    let model = scripted(ScopeModel {
         cancel,
         unknown,
         ..Default::default()

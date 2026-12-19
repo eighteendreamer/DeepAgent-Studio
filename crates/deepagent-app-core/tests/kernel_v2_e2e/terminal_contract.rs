@@ -17,18 +17,19 @@ struct TerminalModel {
 }
 
 #[async_trait]
-impl HttpTransport for TerminalModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for TerminalModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         assert!(request.url.ends_with("/responses"));
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         if call == 0 {
             let last = self.events.len() - 1;
-            emit_raw_responses_events(sink, &self.events[..last])?;
-            assert!(
-                !self.workspace.join("effect.txt").exists(),
-                "done is only preparation"
-            );
-            emit_raw_responses_events(sink, &self.events[last..])
+            kernel_http::split_stream(self.events[..last].to_vec(), async move {
+                assert!(
+                    !self.workspace.join("effect.txt").exists(),
+                    "done is only preparation"
+                );
+                Ok(self.events[last..].to_vec())
+            })
         } else {
             assert_eq!(
                 call, 1,
@@ -47,15 +48,12 @@ impl HttpTransport for TerminalModel {
                     "normal execution must send one paired call and result"
                 );
             }
-            emit_responses_events(
-                sink,
-                &responses_fixture::completed(
-                    "h208-answer",
-                    "deepseek-flash",
-                    responses_fixture::text("h208-text", "Done."),
-                    Value::Null,
-                ),
-            )
+            kernel_http::answer(&responses_fixture::completed(
+                "h208-answer",
+                "deepseek-flash",
+                responses_fixture::text("h208-text", "Done."),
+                Value::Null,
+            ))
         }
     }
 }
@@ -115,7 +113,7 @@ async fn observe(ending: Ending) {
     }
     if let Ending::MessageRole(source, role) = ending {
         let mut item = json!({"type":"message","id":"h209-message","status":"completed",
-            "content":[{"type":"output_text","text":"synthetic output"}]});
+            "content":[{"type":"output_text","text":"synthetic output","annotations":[]}]});
         if let Some(role) = role {
             item["role"] = json!(role);
         }
@@ -161,8 +159,8 @@ async fn observe(ending: Ending) {
                 terminal["sequence_number"] = json!(last + 3);
                 events.insert(
                     last,
-                    json!({"type":"response.output_text.delta",
-                    "sequence_number":last+2,"delta":"synthetic gap text"})
+                    json!({"type":"response.reasoning_text.delta",
+                    "sequence_number":last+2,"item_id":"gap-reasoning","output_index":1,"content_index":0,"delta":"synthetic gap text"})
                     .to_string(),
                 );
             }
@@ -170,7 +168,7 @@ async fn observe(ending: Ending) {
         }
         *events.last_mut().unwrap() = terminal.to_string();
     }
-    let model = Arc::new(TerminalModel {
+    let model = scripted(TerminalModel {
         events,
         workspace: workspace.clone(),
         calls: AtomicUsize::new(0),
@@ -226,23 +224,20 @@ async fn observe(ending: Ending) {
             .to_string();
         match ending {
             Ending::Malformed(kind, field) => assert!(
-                error.contains("malformed_response_terminal")
-                    && error.contains(kind)
-                    && error.contains(field),
-                "{error}"
+                error.contains("sdk_decode_error") && error.contains(field),
+                "{kind} missing {field}: {error}"
             ),
             Ending::Incomplete(reason) => assert!(
-                error.contains(match reason {
-                    Some("content_filter") => "content_filter",
-                    None => "incomplete_reason_unknown",
-                    Some(_) => "malformed_response_terminal",
+                error.contains(if reason == Some("content_filter") {
+                    "content_filter"
+                } else {
+                    "incomplete_reason_unknown"
                 }),
                 "{error}"
             ),
-            Ending::MessageRole(_, _) => assert!(
-                error.contains("malformed_response_message") && error.contains("message.role"),
-                "{error}"
-            ),
+            Ending::MessageRole(_, _) | Ending::Sequence("missing" | "type") => {
+                assert!(error.contains("sdk_decode_error"), "{error}")
+            }
             Ending::Sequence(_) => assert!(error.contains("invalid_response_sequence"), "{error}"),
             Ending::Completed => unreachable!(),
         }
@@ -329,13 +324,12 @@ async fn observe(ending: Ending) {
     drop(chat);
     drop(db);
     let reopened = Database::open(&path).unwrap();
-    if let Ending::Incomplete(reason) = ending {
+    if matches!(ending, Ending::Incomplete(_)) {
+        // Usage arrives on the typed response before the finish reason is classified.
         let totals = deepagent_persistence::cost_store::CostStore::new(&reopened)
             .session_usage(&run.session_id)
             .unwrap();
-        let valid_envelope = reason.is_none() || reason == Some("content_filter");
-        assert_eq!(totals.input_tokens, if valid_envelope { 9 } else { 0 });
-        assert_eq!(totals.output_tokens, if valid_envelope { 2 } else { 0 });
+        assert_eq!((totals.input_tokens, totals.output_tokens), (9, 2));
     }
     assert_eq!(
         RunStore::new(&reopened).events_after(RUN, None).unwrap(),

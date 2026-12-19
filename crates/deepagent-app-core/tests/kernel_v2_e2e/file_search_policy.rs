@@ -20,8 +20,8 @@ struct SearchPolicyModel {
 }
 
 #[async_trait]
-impl HttpTransport for SearchPolicyModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for SearchPolicyModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let output = |call_id: &str| {
             body["input"]
@@ -59,7 +59,7 @@ impl HttpTransport for SearchPolicyModel {
             }
             _ => panic!("unexpected extra model request in search-policy audit"),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -117,7 +117,7 @@ async fn observe_search(
         .harness_models()
         .select_model("deepseek", "deepseek-flash")
         .unwrap();
-    let model = Arc::new(SearchPolicyModel {
+    let model = scripted(SearchPolicyModel {
         protected_path: protected_path.into(),
         pattern: pattern.map(str::to_owned),
         calls: AtomicUsize::new(0),

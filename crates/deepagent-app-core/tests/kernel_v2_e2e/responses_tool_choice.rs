@@ -9,16 +9,13 @@ struct CountingTransport {
 }
 
 #[async_trait]
-impl HttpTransport for CountingTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+impl ModelScript for CountingTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        sink.on_event(r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#)?;
-        Ok(())
+        kernel_http::answer(&[r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.to_string()])
     }
 }
 
@@ -73,7 +70,7 @@ async fn observe_choice(
     from_defaults: bool,
     cancelled_entrypoint: bool,
 ) -> (bool, Vec<serde_json::Value>) {
-    let transport = Arc::new(CountingTransport::default());
+    let transport = scripted(CountingTransport::default());
     let mut config = ModelConfig::deepseek("audit-placeholder");
     let mut request = ResponseRequest::new(
         "deepseek-v4-flash",
@@ -206,7 +203,7 @@ async fn observe_saved_chat_choice(choice: serde_json::Value) -> (bool, Vec<serd
         .unwrap();
     db.seed_responses_developer_json(&serde_json::json!({"tool_choice":choice}).to_string())
         .unwrap();
-    let transport = Arc::new(CountingTransport::default());
+    let transport = scripted(CountingTransport::default());
     let chat = ChatService::new(db, settings, transport.clone(), root.path());
     let result = chat
         .run_in_session(

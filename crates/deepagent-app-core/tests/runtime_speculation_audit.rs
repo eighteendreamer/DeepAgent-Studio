@@ -3,8 +3,10 @@
 #[path = "runtime_speculation_audit/boundary.rs"]
 mod boundary;
 
-#[path = "../../deepagent-models/tests/support/sequence.rs"]
-pub mod sequence_fixture;
+#[path = "kernel_v2_e2e/responses_fixture.rs"]
+mod responses_fixture;
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_fixture;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,10 +17,11 @@ use deepagent_core::clock::FixedClock;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::EventPayload;
 use deepagent_hooks::HookRegistry;
-use deepagent_models::transport::{EventSink, HttpTransport, TransportRequest};
+use deepagent_models::{HttpTransport, WireMode};
 use deepagent_models::{ModelClient, ModelConfig, ToolSchema};
 use deepagent_persistence::event_store::EventStore;
 use deepagent_persistence::Database;
+use deepagent_runtime::{events::RuntimeEventSink, RuntimeEvent};
 use deepagent_runtime::{ModelAgent, RunOutcome, RuntimeConfig, RuntimeEngine};
 use deepagent_session::Session;
 use deepagent_tools::permission::PermissionSet;
@@ -45,151 +48,105 @@ enum Ending {
     Incomplete,
 }
 
+#[derive(Clone)]
 struct Model {
     store: TodoStore,
     ending: Ending,
-    expect_early: bool,
-    early_observations: AtomicUsize,
-    terminal_observations: AtomicUsize,
-    requests: Mutex<Vec<Value>>,
+    early_observations: Arc<AtomicUsize>,
+    terminal_observations: Arc<Mutex<Vec<bool>>>,
+    requests: Arc<Mutex<Vec<Value>>>,
 }
 
-fn emit(sink: &mut dyn EventSink, sequence: &mut usize, mut event: Value) -> Result<bool> {
-    event["sequence_number"] = (*sequence).into();
-    *sequence += 1;
-    sink.on_event(&event.to_string())
+impl RuntimeEventSink for Model {
+    fn emit(&self, event: RuntimeEvent) {
+        if let RuntimeEvent::ModelAttemptReset { .. } = event {
+            self.terminal_observations.lock().unwrap().push(
+                self.store.snapshot() == vec![todo(CANARY)] || self.store.is_snapshot_pending(),
+            );
+        }
+    }
 }
 
-#[async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::sequence_fixture::sink(sink);
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let model = self.clone();
+        sdk_fixture::routed_response(
+            move |request| model.reply(sdk_fixture::body(request)),
+            |_| {},
+            Default::default(),
+        )
+    }
+}
+
+impl Model {
+    fn reply(&self, request: Value) -> reqwest_sdk::Response {
+        use futures::StreamExt;
         let index = {
             let mut requests = self.requests.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body).unwrap());
+            requests.push(request);
             requests.len() - 1
         };
         assert!(index < 2, "one initial stream and one continuation only");
-        let id = format!("audit-response-{index}");
-        let mut sequence = 0;
-        assert!(!emit(
-            sink,
-            &mut sequence,
-            json!({"type":"response.created",
-            "response":{"id":id,"object":"response","created_at":1,
-                "model":"deepseek-flash","status":"in_progress","output":[]}})
-        )?);
-        let output = if index == 0 {
-            let arguments = json!({"todos":[todo(CANARY)]}).to_string();
-            let item = json!({"type":"function_call","id":"audit-todo-item",
-                "call_id":CALL,"name":"todo_write","arguments":arguments,"status":"completed"});
-            for event in [
-                json!({"type":"response.output_item.added","output_index":0,
-                    "item":{"type":"function_call","id":"audit-todo-item","call_id":CALL,
-                        "name":"todo_write","arguments":"","status":"in_progress"}}),
-                json!({"type":"response.function_call_arguments.delta","output_index":0,
-                    "item_id":"audit-todo-item","delta":arguments}),
-                json!({"type":"response.function_call_arguments.done","output_index":0,
-                    "item_id":"audit-todo-item","arguments":arguments}),
-                json!({"type":"response.output_item.done","output_index":0,"item":item}),
-            ] {
-                assert!(!emit(sink, &mut sequence, event)?);
-            }
-            if self.expect_early {
-                // Observe actual mutation AND its pending flag before injecting
-                // failure. A future implementation may legitimately defer the
-                // state tool, so expiry is an observation, not a product error.
-                let _early = tokio::time::timeout(Duration::from_secs(2), async {
-                    while self.store.snapshot() != vec![todo(CANARY)]
-                        || !self.store.is_snapshot_pending()
-                    {
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await;
-            } else {
-                // Give any accidentally eligible task a chance to run too.
-                for _ in 0..100 {
-                    tokio::task::yield_now().await;
-                }
-            }
-            let changed = self.store.snapshot() == vec![todo(CANARY)];
-            self.early_observations
-                .store(usize::from(changed), Ordering::Release);
-            if !self.expect_early {
-                assert!(!changed, "hook-equipped runtime must not speculate");
-            }
-            vec![item]
+        let item = if index == 0 {
+            responses_fixture::call(CALL, "todo_write", json!({"todos":[todo(CANARY)]}))
         } else {
-            let item = json!({"type":"message","id":"audit-final-message","role":"assistant",
-                "status":"completed","content":[{"type":"output_text","text":"audit done","annotations":[]}]});
-            assert!(!emit(
-                sink,
-                &mut sequence,
-                json!({"type":"response.output_item.added","output_index":0,
-                    "item":{"type":"message","id":"audit-final-message","role":"assistant",
-                        "status":"in_progress","content":[]}})
-            )?);
-            assert!(!emit(
-                sink,
-                &mut sequence,
-                json!({"type":"response.output_item.done","output_index":0,"item":item})
-            )?);
-            vec![item]
+            responses_fixture::text("audit-final-message", "audit done")
         };
-        if index == 0 && self.ending == Ending::Disconnect {
-            return Err(CoreError::other(
-                "unexpected eof: controlled audit disconnect",
-            ));
+        let mut events = responses_fixture::completed(
+            &format!("audit-response-{index}"),
+            "audit-model",
+            item,
+            json!({"input_tokens":8,"output_tokens":6,"total_tokens":14}),
+        );
+        if index != 0 {
+            return sdk_fixture::sse(events);
         }
-        let failed = index == 0 && self.ending == Ending::Failed;
-        let incomplete = index == 0 && self.ending == Ending::Incomplete;
-        let mut response = json!({"id":id,"object":"response","created_at":1,
-            "model":"deepseek-flash","status":if failed {"failed"} else if incomplete {"incomplete"} else {"completed"},
-            "output":output,"usage":{"input_tokens":8,"output_tokens":6,"total_tokens":14},
-            "error":null,"incomplete_details":null});
-        if failed {
-            // Unknown/nonretryable by the current classifier; this is an
-            // injected failure, not a claim about a real provider error code.
-            response["error"] = json!({"code":"audit_controlled_failure",
-                "message":"controlled audit failure after tool item completion"});
+        let mut terminal: Value = serde_json::from_str(&events.pop().unwrap()).unwrap();
+        match self.ending {
+            Ending::Failed => {
+                terminal["type"] = json!("response.failed");
+                terminal["response"]["status"] = json!("failed");
+                terminal["response"]["error"] = json!({"code":"audit_controlled_failure",
+                    "message":"controlled audit failure after tool item completion"});
+            }
+            Ending::Incomplete => {
+                terminal["type"] = json!("response.incomplete");
+                terminal["response"]["status"] = json!("incomplete");
+                terminal["response"]["incomplete_details"] = json!({"reason":"max_output_tokens"});
+            }
+            Ending::Disconnect | Ending::Complete => {}
         }
-        if incomplete {
-            response["incomplete_details"] = json!({"reason":"max_output_tokens"});
-        }
-        assert!(emit(
-            sink,
-            &mut sequence,
-            json!({
-            "type":if failed {"response.failed"} else if incomplete {"response.incomplete"} else {"response.completed"},
-            "response":response})
-        )?);
-        if incomplete {
-            // The sink requested stop: no more SSE events are delivered.
-            // Yield during transport cleanup before returning the terminal
-            // response, so real queued work can run before ModelAgent decides
-            // whether to commit or discard this incomplete attempt.
-            if self.expect_early {
-                let _observed = tokio::time::timeout(Duration::from_secs(2), async {
-                    while self.store.snapshot() != vec![todo(CANARY)]
-                        || !self.store.is_snapshot_pending()
-                    {
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await;
-            } else {
+        let prefix: String = events
+            .into_iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect();
+        let model = self.clone();
+        let stream = futures::stream::once(async move { Ok(prefix) }).chain(futures::stream::once(
+            async move {
+                // Let the SDK consume the completed tool item before allowing a terminal.
                 for _ in 0..100 {
                     tokio::task::yield_now().await;
+                    if model.store.snapshot() == vec![todo(CANARY)]
+                        || model.store.is_snapshot_pending()
+                    {
+                        model.early_observations.fetch_add(1, Ordering::Release);
+                    }
                 }
-            }
-            self.terminal_observations.store(
-                usize::from(self.store.snapshot() == vec![todo(CANARY)]),
-                Ordering::Release,
-            );
-        }
-        Ok(())
+                if model.ending == Ending::Disconnect {
+                    return Err(std::io::Error::new(
+                        std::io::ErrorKind::ConnectionReset,
+                        "controlled audit disconnect",
+                    ));
+                }
+                Ok(format!("data: {terminal}\n\n"))
+            },
+        ));
+        http::Response::builder()
+            .status(200)
+            .header("content-type", "text/event-stream")
+            .body(reqwest_sdk::Body::wrap_stream(stream))
+            .unwrap()
+            .into()
     }
 }
 
@@ -208,17 +165,20 @@ async fn observe(ending: Ending, attach_hooks: bool) -> Vec<TodoItem> {
     let transport = Arc::new(Model {
         store: store.clone(),
         ending,
-        expect_early: !attach_hooks,
-        early_observations: AtomicUsize::new(0),
-        terminal_observations: AtomicUsize::new(0),
-        requests: Mutex::new(Vec::new()),
+        early_observations: Default::default(),
+        terminal_observations: Default::default(),
+        requests: Default::default(),
     });
     let mut agent = ModelAgent::new(
         Arc::new(ModelClient::new(
             transport.clone(),
-            ModelConfig::deepseek("offline-placeholder"),
+            ModelConfig::new(
+                "https://audit.invalid/v1",
+                "offline-placeholder",
+                WireMode::Responses,
+            ),
         )),
-        "deepseek-flash",
+        "audit-model",
         "system",
         "update task list",
         vec![ToolSchema::function(
@@ -226,7 +186,9 @@ async fn observe(ending: Ending, attach_hooks: bool) -> Vec<TodoItem> {
             descriptor.description,
             descriptor.parameters,
         )],
-    );
+    )
+    .with_events(transport.clone())
+    .with_max_model_attempts(2);
     let hooks = HookRegistry::new();
     let mut engine = RuntimeEngine::new(
         &registry,
@@ -247,10 +209,9 @@ async fn observe(ending: Ending, attach_hooks: bool) -> Vec<TodoItem> {
     .await
     .unwrap();
     if ending == Ending::Failed {
-        assert!(result
-            .unwrap_err()
-            .to_string()
-            .contains("controlled audit failure"));
+        let error = result.unwrap_err().to_string();
+        assert!(error.contains("audit_controlled_failure"));
+        assert!(!error.contains("controlled audit failure"));
         assert_eq!(
             transport.requests.lock().unwrap().len(),
             1,
@@ -308,9 +269,11 @@ async fn observe(ending: Ending, attach_hooks: bool) -> Vec<TodoItem> {
     let actual = store.snapshot();
     assert_eq!(store.is_snapshot_pending(), committed);
     assert_eq!(transport.early_observations.load(Ordering::Acquire), 0);
-    assert_eq!(transport.terminal_observations.load(Ordering::Acquire), 0);
-    eprintln!("speculation audit: ending={ending:?} hooks={attach_hooks} early={} after_terminal={} durable_calls={requested} durable_results={completed} pending={} live_todos={actual:?}",
-        transport.early_observations.load(Ordering::Acquire), transport.terminal_observations.load(Ordering::Acquire), store.is_snapshot_pending());
+    let resets = transport.terminal_observations.lock().unwrap();
+    assert_eq!(
+        resets.as_slice(),
+        if committed { &[][..] } else { &[false][..] }
+    );
     actual
 }
 

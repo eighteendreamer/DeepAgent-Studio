@@ -55,8 +55,8 @@ impl RootReplacement {
 }
 
 #[async_trait]
-impl HttpTransport for JunctionModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for JunctionModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let output = |call_id: &str| {
             body["input"]
@@ -85,7 +85,7 @@ impl HttpTransport for JunctionModel {
             }
             _ => panic!("unexpected extra model request in junction audit"),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -201,7 +201,7 @@ async fn observe_tool_with_root_replacement(
         .harness_models()
         .select_model("deepseek", "deepseek-flash")
         .unwrap();
-    let model = Arc::new(JunctionModel {
+    let model = scripted(JunctionModel {
         tool,
         args,
         marker,

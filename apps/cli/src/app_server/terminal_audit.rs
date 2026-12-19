@@ -24,9 +24,8 @@ mod steering_tests;
 use super::history_test_support::{read_history, HistoryCollector};
 use super::*;
 use deepagent_app_core::{ApprovalPolicy, MemorySecretStore, SettingsService};
-use deepagent_core::error::{CoreError, Result as CoreResult};
-use deepagent_models::transport::EventSink;
-use deepagent_models::{HttpTransport, MockTransport, TransportRequest};
+use deepagent_core::error::Result as CoreResult;
+use deepagent_models::{HttpTransport, MockTransport};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -59,20 +58,9 @@ impl ScriptedTransport {
     }
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for ScriptedTransport {
     fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
         self.sdk_recording(|_| {})
-    }
-
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
-        panic!("scripted dispatcher fixture must use SDK HTTP")
-    }
-
-    async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
-        Ok(json!({"data":[{"id":"deepseek-flash","object":"model",
-            "owned_by":"deepseek"}]})
-        .to_string())
     }
 }
 
@@ -174,7 +162,14 @@ impl Fixture {
         let database = Arc::new(Database::open(&database_path).unwrap());
         let settings = Arc::new(SettingsService::new(
             database.clone(),
-            transport.clone(),
+            // Discovery must not consume scripted generation attempts or cancellation gates.
+            Arc::new(MockTransport::with_get_json(
+                json!({"data":[
+                    {"id":"deepseek-flash","object":"model","owned_by":"fixture"},
+                    {"id":"deepseek-pro","object":"model","owned_by":"fixture"}
+                ]})
+                .to_string(),
+            )),
             Arc::new(MemorySecretStore::new()),
         ));
         crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
@@ -184,25 +179,15 @@ impl Fixture {
             .harness_models()
             .select_model("deepseek", "deepseek-flash")
             .unwrap();
-        // These dispatcher fixtures explicitly allow selecting a second model.
-        // Onboarding itself activates only Chat; discovery is not activation.
-        let capability =
-            deepagent_models::ModelCapabilityResolver::new().resolve_model_id("deepseek-pro");
-        database
-            .save_harness_models(
-                "deepseek",
-                &[deepagent_persistence::harness_registry::HarnessModel {
-                    provider_id: "deepseek".into(),
-                    model_name: "deepseek-pro".into(),
-                    display_name: "deepseek-pro".into(),
-                    protocol: None,
-                    context_window: capability.context_window as i64,
-                    output_limit: capability.max_output_tokens as i64,
-                    capabilities: serde_json::to_string(&capability).unwrap(),
-                    active: true,
-                }],
-            )
-            .unwrap();
+        // The synthetic deployment explicitly defines the effort aliases these RPCs exercise.
+        for model in settings.harness_models().list_models("deepseek").unwrap() {
+            crate::registry_fixture::declare_efforts(
+                &settings,
+                &model.model_name,
+                "high",
+                json!({"off":"none", "low":"low", "medium":"high", "high":"high", "max":"max"}),
+            );
+        }
         let chat = ChatService::new(database, settings.clone(), transport, workspace.clone());
         let mut state = ServerState::new(
             chat,
@@ -334,7 +319,6 @@ impl ConcurrentTurnTransport {
     }
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for ConcurrentTurnTransport {
     fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
         let requests = self.requests.clone();
@@ -357,23 +341,8 @@ impl HttpTransport for ConcurrentTurnTransport {
             Default::default(),
         )
     }
-
-    async fn stream(
-        &self,
-        _request: TransportRequest,
-        _sink: &mut dyn EventSink,
-    ) -> CoreResult<()> {
-        panic!("concurrent dispatcher fixture must use SDK HTTP")
-    }
-
-    async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
-        Ok(json!({"data":[{"id":"deepseek-flash","object":"model",
-            "owned_by":"deepseek"}]})
-        .to_string())
-    }
 }
 
-#[async_trait::async_trait]
 impl HttpTransport for BlockingTurnTransport {
     fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
         let started = self.started.clone();
@@ -397,20 +366,6 @@ impl HttpTransport for BlockingTurnTransport {
             },
             Default::default(),
         )
-    }
-
-    async fn stream(
-        &self,
-        _request: TransportRequest,
-        _sink: &mut dyn EventSink,
-    ) -> CoreResult<()> {
-        panic!("blocking dispatcher fixture must use SDK HTTP")
-    }
-
-    async fn get_json(&self, _url: &str, _api_key: &str) -> CoreResult<String> {
-        Ok(json!({"data":[{"id":"deepseek-flash","object":"model",
-            "owned_by":"deepseek"}]})
-        .to_string())
     }
 }
 
@@ -578,8 +533,8 @@ fn audit_stdio_eof_drops_active_turn_in_child_process() {
                 "timed out waiting for RPC {expected_id}"
             );
             let line = line_rx
-                .recv_timeout(Duration::from_secs(1))
-                .expect("child stdout should remain open while the server is active");
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("child must respond within the RPC deadline");
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };

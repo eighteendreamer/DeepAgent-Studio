@@ -10,14 +10,13 @@ use std::sync::Mutex;
 struct CaptureAnswer(Mutex<Vec<Value>>);
 
 #[async_trait]
-impl HttpTransport for CaptureAnswer {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for CaptureAnswer {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.0
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        let _ = emit_responses_events(sink, &response_text("offline search refactor"));
-        Ok(())
+        kernel_http::answer(&response_text("offline search refactor"))
     }
 }
 
@@ -53,7 +52,7 @@ async fn run_wire(model: &str, enabled: bool) -> (Value, bool) {
     settings
         .set_web_search_settings(enabled_settings(enabled))
         .unwrap();
-    let transport = Arc::new(CaptureAnswer::default());
+    let transport = scripted(CaptureAnswer::default());
     let chat = ChatService::new(db, settings, transport.clone(), root.path());
     chat.run_in_session(
         "offline H66 tool schema check",
@@ -173,26 +172,22 @@ struct SearchLoopModel {
 }
 
 #[async_trait]
-impl HttpTransport for SearchLoopModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for SearchLoopModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
         if self.issue_search.swap(false, Ordering::SeqCst) {
-            emit_responses_events(
-                sink,
-                &response_function_call(
-                    "h66-search",
-                    "web_search",
-                    serde_json::json!({"query":"synthetic evidence", "count":2}),
-                ),
-            )
+            kernel_http::answer(&response_function_call(
+                "h66-search",
+                "web_search",
+                serde_json::json!({"query":"synthetic evidence", "count":2}),
+            ))
         } else {
-            emit_responses_events(
-                sink,
-                &response_text("Offline evidence received; no extra tool requested."),
-            )
+            kernel_http::answer(&response_text(
+                "Offline evidence received; no extra tool requested.",
+            ))
         }
     }
 }
@@ -243,7 +238,7 @@ async fn disabled_search_returns_exact_error_through_kernel_without_http() {
             }
         }
         settings.set_web_search_settings(config.clone()).unwrap();
-        let model = Arc::new(SearchLoopModel {
+        let model = scripted(SearchLoopModel {
             requests: Mutex::new(Vec::new()),
             issue_search: AtomicBool::new(true),
         });
@@ -371,7 +366,7 @@ async fn real_search_result_reaches_next_model_and_cold_history_without_redispat
         }
     }
     settings.set_web_search_settings(config.clone()).unwrap();
-    let transport = Arc::new(SearchLoopModel {
+    let transport = scripted(SearchLoopModel {
         requests: Mutex::new(Vec::new()),
         issue_search: AtomicBool::new(true),
     });
@@ -542,7 +537,7 @@ async fn cancelling_real_search_closes_the_request_and_never_starts_fallback_or_
                 .is_err()
         );
     });
-    let transport = Arc::new(SearchLoopModel {
+    let transport = scripted(SearchLoopModel {
         requests: Mutex::new(Vec::new()),
         issue_search: AtomicBool::new(true),
     });

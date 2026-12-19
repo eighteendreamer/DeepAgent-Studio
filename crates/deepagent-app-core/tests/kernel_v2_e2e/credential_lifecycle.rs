@@ -8,37 +8,63 @@ const MODELS: &str =
 const OLD: &str = "h88-kernel-synthetic-old";
 const NEW: &str = "h88-kernel-synthetic-new";
 
+#[derive(Clone, Default)]
 struct Discovery {
-    armed: AtomicBool,
-    started: Notify,
-    release: Notify,
+    armed: Arc<AtomicBool>,
+    started: Arc<Notify>,
+    release: Arc<Notify>,
 }
 
-#[async_trait]
 impl HttpTransport for Discovery {
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> Result<()> {
-        Err(CoreError::other("unexpected discovery streaming"))
-    }
-    async fn get_json(&self, _: &str, _: &str) -> Result<String> {
-        if self.armed.swap(false, Ordering::SeqCst) {
-            self.started.notify_one();
-            tokio::time::timeout(std::time::Duration::from_secs(10), self.release.notified())
-                .await
-                .map_err(|_| CoreError::other("H88 discovery timed out"))?;
-        }
-        Ok(MODELS.to_owned())
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let discovery = self.clone();
+        sdk_fixture::asynchronous(
+            move |request| {
+                let discovery = discovery.clone();
+                Box::pin(async move {
+                    assert_eq!(request.method(), "GET");
+                    assert!(request.url().path().ends_with("/models"));
+                    if discovery.armed.swap(false, Ordering::SeqCst) {
+                        discovery.started.notify_one();
+                        tokio::time::timeout(
+                            std::time::Duration::from_secs(10),
+                            discovery.release.notified(),
+                        )
+                        .await
+                        .expect("H88 discovery timed out");
+                    }
+                    Ok(http::Response::builder()
+                        .status(200)
+                        .header("content-type", "application/json")
+                        .body(MODELS)
+                        .unwrap()
+                        .into())
+                })
+            },
+            Default::default(),
+        )
     }
 }
 
 #[derive(Default)]
-struct Model(Mutex<Vec<String>>);
+struct Model(Arc<Mutex<Vec<String>>>);
 
-#[async_trait]
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        // Do not Debug/print the request or key, including failed assertions.
-        self.0.lock().unwrap().push(request.api_key);
-        emit_responses_events(sink, &response_text("H88 request accepted"))
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let calls = self.0.clone();
+        sdk_fixture::routed(
+            |_| sequence_fixture::numbered(response_text("H88 request accepted")),
+            move |request| {
+                // Keep synthetic credentials out of diagnostics, including assertion failures.
+                let key = request
+                    .headers()
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .and_then(|v| v.strip_prefix("Bearer "))
+                    .expect("expected bearer authentication");
+                calls.lock().unwrap().push(key.to_owned());
+            },
+        )
     }
 }
 
@@ -66,11 +92,7 @@ async fn h88_next_kernel_request_never_uses_a_revoked_or_half_committed_credenti
         wrapping
             .set("deepagent_secret_wrap_key", "H88 synthetic kernel wrapping")
             .unwrap();
-        let discovery = Arc::new(Discovery {
-            armed: AtomicBool::new(false),
-            started: Notify::new(),
-            release: Notify::new(),
-        });
+        let discovery = Arc::new(Discovery::default());
         let first = Arc::new(SettingsService::new(
             db.clone(),
             discovery.clone(),
@@ -140,10 +162,16 @@ async fn h88_next_kernel_request_never_uses_a_revoked_or_half_committed_credenti
             .await
             .unwrap()
             .unwrap();
-        assert!(
-            refreshed.is_ok(),
-            "metadata refresh is independent of key rotation"
-        );
+        // Re-saving a provider advances its revision, even for an ABA key change.
+        // The pending discovery must not overwrite the newly saved catalog.
+        if matches!(case, "replace" | "aba") {
+            assert!(refreshed
+                .unwrap_err()
+                .to_string()
+                .contains("provider changed during model update"));
+        } else {
+            assert!(refreshed.is_ok(), "unexpected metadata conflict for {case}");
+        }
         let run_id = format!("h88-{case}");
         let result = chat
             .run_in_session(

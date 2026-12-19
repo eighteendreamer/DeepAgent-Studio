@@ -14,8 +14,8 @@ struct ResultReplay {
 }
 
 #[async_trait]
-impl HttpTransport for ResultReplay {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ResultReplay {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body)?;
         for item in body["input"].as_array().unwrap() {
             if item["type"] != "function_call_output" {
@@ -37,7 +37,7 @@ impl HttpTransport for ResultReplay {
                 .unwrap()
                 .insert(item["call_id"].as_str().unwrap().to_owned(), output);
         }
-        self.inner.stream(request, sink).await
+        self.inner.next_response()
     }
 }
 
@@ -86,7 +86,7 @@ fn chat_for(
     ChatService::new(
         db,
         settings,
-        Arc::new(ResultReplay {
+        scripted(ResultReplay {
             inner: ReplayTransport::new(read_script(calls)),
             outputs: outputs.clone(),
         }),
@@ -197,10 +197,11 @@ async fn parallel_results_remain_indexed_after_reopen_and_actual_followup_read()
                 .unwrap()
                 .contains(marker)
         );
-        assert!(!recorded["result"]["preview"]
-            .as_str()
-            .unwrap()
-            .contains(marker));
+        let result = &recorded["result"];
+        assert_eq!(result["truncated"], true);
+        assert!(result["omitted_chars"].as_u64().unwrap() > 0);
+        assert!(result["preview_tail"].as_str().unwrap().contains(marker));
+        assert!(result["preview"].as_str().unwrap().contains(marker));
     }
     drop(chat);
     drop(db);

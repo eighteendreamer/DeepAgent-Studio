@@ -102,55 +102,68 @@ async fn backpressure_ack_requires_flush_and_resets_on_new_connection() {
     );
 }
 
-pub(super) struct BurstTransport {
-    pub(super) requests: AtomicUsize,
-    pub(super) release: tokio::sync::Notify,
-    pub(super) burst_done: tokio::sync::Notify,
-    ignore_cancel: AtomicBool,
+#[derive(Clone, Default)]
+struct BurstTransport {
+    held: super::admission_tests::HeldFirstTransport,
+    release: Arc<tokio::sync::Notify>,
+    bursts: Arc<AtomicUsize>,
 }
 
-impl BurstTransport {
-    pub(super) fn new() -> Self {
-        Self {
-            requests: AtomicUsize::new(0),
-            release: tokio::sync::Notify::new(),
-            burst_done: tokio::sync::Notify::new(),
-            ignore_cancel: AtomicBool::new(false),
-        }
-    }
-}
-
-#[async_trait::async_trait]
 impl HttpTransport for BurstTransport {
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
-        panic!("cancellation-aware path required")
-    }
-    async fn stream_cancelled(
-        &self,
-        _: TransportRequest,
-        sink: &mut dyn EventSink,
-        cancel: Arc<AtomicBool>,
-    ) -> CoreResult<()> {
-        let sink: &mut dyn EventSink = &mut crate::test_sequence::sink(sink);
-        self.requests.fetch_add(1, Ordering::SeqCst);
-        self.release.notified().await;
-        let delta =
-            json!({"type":"response.output_text.delta","delta":"x".repeat(4096)}).to_string();
-        for _ in 0..1024 {
-            sink.on_event(&delta)?;
-        }
-        self.burst_done.notify_one();
-        while !cancel.load(Ordering::Acquire) || self.ignore_cancel.load(Ordering::Acquire) {
-            tokio::time::sleep(Duration::from_millis(2)).await;
-        }
-        Err(CoreError::other("fixture observed existing cancel token"))
-    }
-    async fn get_json(&self, _: &str, _: &str) -> CoreResult<String> {
-        Ok(
-            json!({"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]})
-                .to_string(),
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let probe = self.clone();
+        crate::test_sdk::asynchronous(
+            move |request| {
+                let probe = probe.clone();
+                Box::pin(async move {
+                    let body = crate::test_sdk::body(&request);
+                    if body["input"].to_string().contains("h01-hold-lease") {
+                        probe.held.requests.fetch_add(1, Ordering::SeqCst);
+                        super::admission_tests::hold_worker(&probe.held.released);
+                        return Ok(crate::test_sdk::sse([]));
+                    }
+                    probe.bursts.fetch_add(1, Ordering::SeqCst);
+                    probe.release.notified().await;
+                    let events = (0..1024).map(|sequence| {
+                        json!({
+                            "type":"response.output_text.delta","sequence_number":sequence,
+                            "item_id":"burst","content_index":0,"output_index":0,
+                            "delta":"x".repeat(4096)
+                        })
+                        .to_string()
+                    });
+                    Ok(crate::test_sdk::sse(events))
+                })
+            },
+            Default::default(),
         )
     }
+}
+
+// The SDK drops an interrupted HTTP future. Use another real thread on the same
+// connection to saturate the event outbox while the original lease is held.
+async fn start_burst_pending(
+    client: &mut PipeClient,
+    fixture: &Fixture,
+    transport: &BurstTransport,
+) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while transport.held.requests.load(Ordering::SeqCst) == 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("held worker must enter SDK HTTP");
+    let other = client
+        .call(6, "thread/start", json!({"cwd":fixture.workspace}))
+        .await;
+    client
+        .call(
+            7,
+            "turn/start",
+            json!({"threadId":other["threadId"],"input":"generate burst"}),
+        )
+        .await;
 }
 
 pub(super) struct PipeClient {
@@ -225,9 +238,9 @@ pub(super) fn pipe_server(
     )
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn backpressure_fault_while_stdin_open_cancels_active_and_queued_then_recovers_durably() {
-    let transport = Arc::new(BurstTransport::new());
+    let transport = Arc::new(BurstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let (mut client, server) = pipe_server(&fixture);
     client
@@ -244,12 +257,13 @@ async fn backpressure_fault_while_stdin_open_cancels_active_and_queued_then_reco
         .call(
             3,
             "turn/start",
-            json!({"threadId":fixture.thread_id,"input":"active"}),
+            json!({"threadId":fixture.thread_id,"input":"h01-hold-lease"}),
         )
         .await["turnId"]
         .as_str()
         .unwrap()
         .to_owned();
+    start_burst_pending(&mut client, &fixture, &transport).await;
     let queued = client
         .call(
             4,
@@ -277,16 +291,28 @@ async fn backpressure_fault_while_stdin_open_cancels_active_and_queued_then_reco
     }
     // Keep both stdin and unread stdout open. Only event failure can wake the server.
     transport.release.notify_one();
-    tokio::time::timeout(Duration::from_secs(5), transport.burst_done.notified())
-        .await
-        .unwrap();
+    let db = fixture.state.lock().unwrap().database.clone();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !RunStore::new(&db)
+            .events_after(&queued, None)
+            .unwrap()
+            .iter()
+            .any(|event| event.event_type == "cancel.requested")
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .expect("outbox failure must cancel the queued turn");
+    transport.held.released.notify_one();
     let error = tokio::time::timeout(Duration::from_secs(5), server)
         .await
         .unwrap()
         .unwrap()
         .unwrap_err();
     assert_eq!(error, "event outbox capacity exceeded");
-    assert_eq!(transport.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.held.requests.load(Ordering::SeqCst), 1);
+    assert_eq!(transport.bursts.load(Ordering::SeqCst), 1);
     let mut recovered = fixture.reopened_state();
     dispatch(
         &mut recovered,
@@ -388,10 +414,9 @@ async fn backpressure_healthy_connection_keeps_normal_completed_run_and_terminal
     assert!(server.await.unwrap().is_ok());
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 3)]
 async fn backpressure_noncooperative_cancel_reports_unresolved_not_fake_terminal() {
-    let transport = Arc::new(BurstTransport::new());
-    transport.ignore_cancel.store(true, Ordering::Release);
+    let transport = Arc::new(BurstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let (mut client, server) = pipe_server(&fixture);
     client.call(1, "initialize", json!({"clientName":"h01-timeout","clientVersion":"1","protocolVersion":PROTOCOL_VERSION})).await;
@@ -402,12 +427,13 @@ async fn backpressure_noncooperative_cancel_reports_unresolved_not_fake_terminal
         .call(
             3,
             "turn/start",
-            json!({"threadId":fixture.thread_id,"input":"ignore cancellation temporarily"}),
+            json!({"threadId":fixture.thread_id,"input":"h01-hold-lease"}),
         )
         .await["turnId"]
         .as_str()
         .unwrap()
         .to_owned();
+    start_burst_pending(&mut client, &fixture, &transport).await;
     transport.release.notify_one();
     let error = tokio::time::timeout(Duration::from_secs(15), server)
         .await
@@ -427,7 +453,7 @@ async fn backpressure_noncooperative_cancel_reports_unresolved_not_fake_terminal
         .is_none());
     // Test cleanup only: let the same detached executor observe the existing
     // cancellation token. This does not retroactively turn the timeout green.
-    transport.ignore_cancel.store(false, Ordering::Release);
+    transport.held.released.notify_one();
     tokio::time::timeout(Duration::from_secs(5), async {
         while RunStore::new(&db)
             .get(&turn)
@@ -518,7 +544,7 @@ fn backpressure_real_run_child() {
     });
     let root = PathBuf::from(std::env::var_os(PIPE_ROOT).expect("parent temp root"));
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let transport = Arc::new(BurstTransport::new());
+    let transport = Arc::new(BurstTransport::default());
     transport.release.notify_one();
     let fixture = rt.block_on(Fixture::with_transport_root(
         transport.clone(),

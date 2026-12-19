@@ -32,8 +32,8 @@ struct ContextPolicyModel {
 }
 
 #[async_trait]
-impl HttpTransport for ContextPolicyModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ContextPolicyModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let index = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body)?);
@@ -41,18 +41,17 @@ impl HttpTransport for ContextPolicyModel {
         };
         let item = match index {
             0 => responses_fixture::call(READ_ID, "read_file", json!({"path":self.path})),
-            1 => responses_fixture::text("audit-context-final", "Offline context audit finished."),
+            1 | 2 => {
+                responses_fixture::text("audit-context-final", "Offline context audit finished.")
+            }
             _ => panic!("unexpected model request {index}"),
         };
-        emit_responses_events(
-            sink,
-            &responses_fixture::completed(
-                &format!("audit-context-response-{index}"),
-                "deepseek-flash",
-                item,
-                json!({"input_tokens":24,"output_tokens":8,"total_tokens":32}),
-            ),
-        )
+        kernel_http::answer(&responses_fixture::completed(
+            &format!("audit-context-response-{index}"),
+            "deepseek-flash",
+            item,
+            json!({"input_tokens":24,"output_tokens":8,"total_tokens":32}),
+        ))
     }
 }
 
@@ -98,12 +97,12 @@ async fn observe(case: FileCase, deny_read: bool) -> Observation {
             },
         ))
         .unwrap();
-    let model = Arc::new(ContextPolicyModel {
+    let model = scripted(ContextPolicyModel {
         path: path.to_string(),
         requests: Mutex::new(Vec::new()),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), &workspace);
-    chat.run_in_session(
+    let session = chat.run_in_session(
         "Try reading the fixture, then finish. The file contents are not provided in this input.",
         None,
         None,
@@ -112,6 +111,20 @@ async fn observe(case: FileCase, deny_read: bool) -> Observation {
         None,
         false,
         Some(RUN_ID),
+        |_| {},
+        |_| {},
+    )
+    .await
+    .unwrap();
+    chat.run_in_session(
+        "Summarize the workspace.",
+        Some(&session),
+        None,
+        None,
+        Vec::new(),
+        None,
+        false,
+        Some("audit-workspace-context-followup"),
         |_| {},
         |_| {},
     )
@@ -135,7 +148,11 @@ async fn observe(case: FileCase, deny_read: bool) -> Observation {
         1
     );
     let requests = model.requests.lock().unwrap();
-    assert_eq!(requests.len(), 2, "one tool call and its real continuation");
+    assert_eq!(
+        requests.len(),
+        3,
+        "tool call, continuation and next user turn"
+    );
     let outputs: Vec<_> = requests[1]["input"]
         .as_array()
         .unwrap()
@@ -156,7 +173,7 @@ async fn observe(case: FileCase, deny_read: bool) -> Observation {
             .iter()
             .filter(|item| item["role"] != "system")
             .any(|item| item.to_string().contains(CANARY)),
-        next_instructions_have_canary: super::cache_prefix::wire_system_text(&requests[1])
+        next_instructions_have_canary: super::cache_prefix::wire_system_text(&requests[2])
             .contains(CANARY),
         tool_result_has_canary: outputs[0]["output"].as_str().unwrap().contains(CANARY),
         blocked_reads: events
@@ -211,7 +228,7 @@ async fn workspace_context_policy_allowed_and_nonpreloaded_controls() {
         let outcome = observe(case, deny_read).await;
         eprintln!("Workspace context control {case:?}/deny={deny_read}: {outcome:?}");
         let preloaded = !matches!(case, FileCase::Plain);
-        assert_eq!(outcome.first_instructions_have_canary, preloaded);
+        assert!(!outcome.first_instructions_have_canary);
         assert_eq!(outcome.next_instructions_have_canary, preloaded);
     }
 }

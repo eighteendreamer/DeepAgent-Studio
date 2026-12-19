@@ -27,8 +27,8 @@ fn output_for(body: &serde_json::Value, call_id: &str) -> String {
 }
 
 #[async_trait]
-impl HttpTransport for ExternalEditorModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ExternalEditorModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         let write = || {
@@ -85,7 +85,7 @@ impl HttpTransport for ExternalEditorModel {
             }
             _ => panic!("unexpected extra model request in file-version audit"),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -119,7 +119,7 @@ async fn observe_write(
         .harness_models()
         .select_model("deepseek", "deepseek-flash")
         .unwrap();
-    let model = Arc::new(ExternalEditorModel {
+    let model = scripted(ExternalEditorModel {
         path: path.clone(),
         external_change,
         refresh_read,

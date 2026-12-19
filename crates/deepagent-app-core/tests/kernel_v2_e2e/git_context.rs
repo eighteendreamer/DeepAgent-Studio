@@ -37,21 +37,22 @@ fn git(root: &Path, args: &[&str]) -> String {
 struct GitContextModel(Mutex<Vec<serde_json::Value>>);
 
 #[async_trait]
-impl HttpTransport for GitContextModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for GitContextModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.0
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body)?);
-        emit_responses_events(
-            sink,
-            &responses_fixture::completed(
-                "resp-git-context-audit",
-                "deepseek-flash",
-                responses_fixture::text("msg-git-context-audit", "AUDIT_GIT_CONTEXT_DONE"),
-                serde_json::json!({"input_tokens":16,"output_tokens":4,"total_tokens":20}),
-            ),
-        )
+        let step = self.0.lock().unwrap().len();
+        if step <= 2 {
+            return kernel_http::answer(&super::cache_prefix::exploration()[step - 1]);
+        }
+        kernel_http::answer(&responses_fixture::completed(
+            "resp-git-context-audit",
+            "deepseek-flash",
+            responses_fixture::text("msg-git-context-audit", "AUDIT_GIT_CONTEXT_DONE"),
+            serde_json::json!({"input_tokens":16,"output_tokens":4,"total_tokens":20}),
+        ))
     }
 }
 
@@ -127,11 +128,12 @@ async fn observe(change: Change, relative: &str) -> Observation {
     crate::registry_fixture::configure(&settings, "offline-audit-placeholder")
         .await
         .unwrap();
-    let model = Arc::new(GitContextModel::default());
+    let model = scripted(GitContextModel::default());
     let chat = ChatService::new(database, settings, model.clone(), root);
+    let session = super::cache_prefix::explore_workspace(&chat).await;
     chat.run_in_session(
         "Inspect the existing Git context without running any tools.",
-        None,
+        Some(&session),
         None,
         None,
         Vec::new(),
@@ -151,8 +153,13 @@ async fn observe(change: Change, relative: &str) -> Observation {
     assert_eq!(terminals.len(), 1);
     assert_eq!(terminals[0].data["kind"], "succeeded");
     let requests = model.0.lock().unwrap();
-    assert_eq!(requests.len(), 1, "one real serialized model request");
-    let instructions = super::cache_prefix::wire_system_text(&requests[0]);
+    assert_eq!(
+        requests.len(),
+        3,
+        "workspace exploration followed by one request"
+    );
+    assert!(!super::cache_prefix::wire_system_text(&requests[0]).contains("# Git\n"));
+    let instructions = super::cache_prefix::wire_system_text(&requests[2]);
     let git_tail = instructions
         .split_once("# Git\n")
         .expect("Git block reaches wire")

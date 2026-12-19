@@ -20,7 +20,7 @@ fn structured(event: &str, text: &str) -> String {
 async fn open(
     path: &Path,
     root: &Path,
-    model: Arc<RecordingModel>,
+    model: Arc<Scripted<RecordingModel>>,
     actions: Vec<Value>,
 ) -> (Arc<Database>, Arc<SettingsService>, ChatService) {
     let db = Arc::new(Database::open(path).unwrap());
@@ -118,7 +118,7 @@ fn native_contexts(events: &[deepagent_core::event::Event]) -> Vec<Value> {
 async fn h140_ordered_contexts_survive_service_reopen_without_rewriting_or_reexecution() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("state.sqlite");
-    let model = Arc::new(RecordingModel::default());
+    let model = scripted(RecordingModel::default());
     let first = format!("{FIRST}\n{}", "synthetic context line\n".repeat(100));
     let second = structured("UserPromptSubmit", SECOND);
     let (session, persisted) = {
@@ -156,7 +156,8 @@ async fn h140_ordered_contexts_survive_service_reopen_without_rewriting_or_reexe
             wire["model"].as_str().unwrap(),
             wire["instructions"].as_str().map(str::to_owned),
             wire_items,
-        );
+        )
+        .with_cache_session(session.parse().unwrap());
         priced.stream = true;
         priced.reasoning_effort = wire["reasoning"]["effort"]
             .as_str()
@@ -214,10 +215,7 @@ async fn h140_ordered_contexts_survive_service_reopen_without_rewriting_or_reexe
             *wire,
             "pricing oracle must reconstruct the complete dispatched request"
         );
-        let client = deepagent_models::ModelClient::new(
-            Arc::new(MockTransport::new([])),
-            deepagent_models::ModelConfig::deepseek("offline-h140-pricing"),
-        );
+        let client = crate::registry_fixture::client(&settings);
         let expected_surface = client.count_response_prompt(&priced).unwrap().unwrap();
         priced.input.retain(|item| {
             !matches!(item, ResponseItem::Message { content, .. }
@@ -292,7 +290,7 @@ async fn h140_wrong_event_unknown_json_nonzero_and_async_outputs_are_not_context
         HIDDEN.to_string(),
     ].into_iter().enumerate().map(|(index,output)| (index,output,if index==4{7}else{0})) {
         let temp=tempfile::tempdir().unwrap();
-        let model=Arc::new(RecordingModel::default());
+        let model=scripted(RecordingModel::default());
         let (db,_settings,chat)=open(&temp.path().join("state.sqlite"),temp.path(),model.clone(),vec![command(&output,0,code)]).await;
         let (session,_)=run(&chat,None,&format!("h140-negative-{index}")).await;
         let requests=model.0.lock().unwrap();
@@ -311,7 +309,7 @@ async fn h140_block_or_ask_cannot_commit_another_handlers_context_or_call_the_mo
         json!({"permissionDecision":"ask","permissionDecisionReason":"synthetic ask"}),
     ] {
         let temp = tempfile::tempdir().unwrap();
-        let model = Arc::new(RecordingModel::default());
+        let model = scripted(RecordingModel::default());
         let (db, _settings, chat) = open(
             &temp.path().join("state.sqlite"),
             temp.path(),
@@ -340,7 +338,7 @@ async fn h140_block_or_ask_cannot_commit_another_handlers_context_or_call_the_mo
 #[tokio::test]
 async fn h140_long_unicode_context_is_bounded_and_marks_truncation() {
     let temp = tempfile::tempdir().unwrap();
-    let model = Arc::new(RecordingModel::default());
+    let model = scripted(RecordingModel::default());
     let text = format!("{FIRST}{}H140_OMITTED_TAIL", "界🦀".repeat(10_000));
     // Avoid shell command-line limits: the owned fixture file is read by the
     // real hook. This is not injection from a test callback.

@@ -2,11 +2,10 @@
 
 use super::*;
 use deepagent_app_core::{ChatService, MemorySecretStore, SettingsService};
-use deepagent_core::error::{CoreError, Result};
+use deepagent_core::error::Result;
 use deepagent_core::event::EventPayload;
 use deepagent_core::response_item::ResponseItem;
-use deepagent_models::transport::EventSink;
-use deepagent_models::{HttpTransport, MockTransport, TransportRequest};
+use deepagent_models::{HttpTransport, MockTransport};
 use deepagent_persistence::{event_store::EventStore, Database};
 use serde_json::json;
 use std::sync::{Arc, Mutex};
@@ -25,60 +24,84 @@ pub(crate) enum FirstAttempt {
 
 struct Model {
     first: FirstAttempt,
-    requests: Mutex<Vec<serde_json::Value>>,
+    requests: Arc<Mutex<Vec<serde_json::Value>>>,
 }
 
-#[async_trait::async_trait]
+// A clean EOF is not a transport error. Fail the HTTP body after the supplied frames.
+pub(super) fn disconnected(events: Vec<String>) -> reqwest_sdk::Response {
+    let payload: String = events
+        .into_iter()
+        .map(|event| format!("data: {event}\n\n"))
+        .collect();
+    let chunks = futures::stream::iter([
+        Ok(payload),
+        Err(std::io::Error::new(
+            std::io::ErrorKind::ConnectionReset,
+            "fixture disconnected",
+        )),
+    ]);
+    http::Response::builder()
+        .header("content-type", "text/event-stream")
+        .body(reqwest_sdk::Body::wrap_stream(chunks))
+        .unwrap()
+        .into()
+}
+
 impl HttpTransport for Model {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        let attempt = {
-            let mut requests = self.requests.lock().unwrap();
-            requests.push(serde_json::from_str(&request.body).unwrap());
-            requests.len()
-        };
-        assert!(attempt <= 2, "unexpected extra provider request");
-        let failed = attempt == 1 && !matches!(self.first, FirstAttempt::Success);
-        if failed && matches!(self.first, FirstAttempt::DisconnectBeforeDelta) {
-            return Err(CoreError::other(
-                "connection interrupted by synthetic fixture",
-            ));
-        }
-        let (text, reasoning) = if failed {
-            (STALE, STALE_REASONING)
-        } else {
-            (FINAL, FINAL_REASONING)
-        };
-        let item = json!({
-            "type":"message", "id":format!("message_{attempt}"),
-            "role":"assistant", "status":"completed",
-            "content":[{"type":"output_text","text":text,"annotations":[]}],
-        });
-        let mut events = vec![
-            json!({"type":"response.created","response":{
+    fn sdk_runtime(&self) -> Result<deepagent_models::sdk::SdkRuntime> {
+        let requests = self.requests.clone();
+        let first = self.first;
+        crate::test_sdk::routed_response(
+            move |request| {
+                let attempt = {
+                    let mut requests = requests.lock().unwrap();
+                    requests.push(crate::test_sdk::body(request));
+                    requests.len()
+                };
+                assert!(attempt <= 2, "unexpected extra provider request");
+                let failed = attempt == 1 && !matches!(first, FirstAttempt::Success);
+                if failed && matches!(first, FirstAttempt::DisconnectBeforeDelta) {
+                    return disconnected(vec![]);
+                }
+                let (text, reasoning) = if failed {
+                    (STALE, STALE_REASONING)
+                } else {
+                    (FINAL, FINAL_REASONING)
+                };
+                let item = json!({
+                    "type":"message", "id":format!("message_{attempt}"),
+                    "role":"assistant", "status":"completed",
+                    "content":[{"type":"output_text","text":text,"annotations":[]}],
+                });
+                let thought = json!({"type":"reasoning","id":format!("reasoning_{attempt}"),"summary":[],
+                    "content":[{"type":"reasoning_text","text":reasoning}]});
+                let mut events = vec![
+                    json!({"type":"response.created","response":{
                 "id":format!("response_{attempt}"),"status":"in_progress","model":"deepseek-flash"}}),
-            json!({"type":"response.reasoning_text.delta","delta":reasoning}),
-            json!({"type":"response.output_text.delta","item_id":format!("message_{attempt}"),
-                "output_index":0,"content_index":0,"delta":text}),
-        ];
-        if !failed {
-            events.extend([
-                json!({"type":"response.output_item.done","output_index":0,"item":item}),
+                    json!({"type":"response.reasoning_text.delta","item_id":thought["id"],"output_index":0,"content_index":0,"delta":reasoning}),
+                    json!({"type":"response.output_text.delta","item_id":format!("message_{attempt}"),
+                "output_index":1,"content_index":0,"delta":text}),
+                ];
+                if !failed {
+                    events.extend([
+                json!({"type":"response.output_item.done","output_index":1,"item":item}),
                 json!({"type":"response.completed","response":{"object":"response","created_at":1,
                     "id":format!("response_{attempt}"),"status":"completed","model":"deepseek-flash",
-                    "output":[item],"usage":{"input_tokens":12,"output_tokens":6,"total_tokens":18}}}),
+                    "output":[thought,item],"usage":{"input_tokens":12,"output_tokens":6,"total_tokens":18}}}),
             ]);
-        }
-        for (sequence, mut event) in events.into_iter().enumerate() {
-            event["sequence_number"] = sequence.into();
-            if sink.on_event(&event.to_string())? {
-                return Ok(());
-            }
-        }
-        Err(CoreError::other(
-            "connection interrupted by synthetic fixture",
-        ))
+                }
+                let frames = crate::test_sequence::numbered(
+                    events.into_iter().map(|event| event.to_string()),
+                );
+                if failed {
+                    disconnected(frames)
+                } else {
+                    crate::test_sdk::sse(frames)
+                }
+            },
+            |_| {},
+            Default::default(),
+        )
     }
 }
 
@@ -111,7 +134,7 @@ pub(crate) async fn observe(first: FirstAttempt) -> Observation {
         .unwrap();
     let model = Arc::new(Model {
         first,
-        requests: Mutex::new(Vec::new()),
+        requests: Default::default(),
     });
     let chat = ChatService::new(db.clone(), settings, model.clone(), &workspace);
     let state = Arc::new(Mutex::new(ChatState::new(None)));

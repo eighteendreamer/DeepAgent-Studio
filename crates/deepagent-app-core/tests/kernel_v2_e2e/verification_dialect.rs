@@ -42,8 +42,8 @@ struct ConfigModel {
 }
 
 #[async_trait]
-impl HttpTransport for ConfigModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ConfigModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let step = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body).unwrap());
@@ -70,7 +70,7 @@ impl HttpTransport for ConfigModel {
         } else {
             response_text("Fixture completed; do not rewrite the file.")
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -190,7 +190,7 @@ async fn observe_case(
     settings
         .set_approval_policy(deepagent_app_core::ApprovalPolicy::FullAccess)
         .unwrap();
-    let model = Arc::new(ConfigModel {
+    let model = scripted(ConfigModel {
         content: dialect.content(),
         target,
         tool,

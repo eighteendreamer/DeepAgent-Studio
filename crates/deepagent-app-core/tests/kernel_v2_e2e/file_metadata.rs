@@ -61,8 +61,8 @@ struct MetadataModel {
 }
 
 #[async_trait]
-impl HttpTransport for MetadataModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for MetadataModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let step = {
             let mut requests = self.requests.lock().unwrap();
@@ -125,7 +125,7 @@ impl HttpTransport for MetadataModel {
             value["sequence_number"] = sequence.into();
             *event = value.to_string();
         }
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -151,7 +151,7 @@ async fn observe(tool: &'static str, protect: bool) -> Observation {
         assert_eq!(before["rules"], 1);
     }
     let db_path = temporary.path().join("state.sqlite");
-    let model = Arc::new(MetadataModel {
+    let model = scripted(MetadataModel {
         tool,
         requests: Mutex::new(Vec::new()),
     });

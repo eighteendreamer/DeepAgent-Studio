@@ -13,24 +13,29 @@ struct IdentityTransport {
 }
 
 #[async_trait]
-impl HttpTransport for IdentityTransport {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for IdentityTransport {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let call = self.calls.fetch_add(1, Ordering::SeqCst);
         assert!(call < 3, "unexpected dispatch: {call}");
         let request: Value = serde_json::from_str(&request.body).unwrap();
         assert_eq!(request["model"], "deepseek-flash");
         let events = self.streams.lock().unwrap().pop_front().unwrap();
-        if call == 1 {
-            emit_raw_responses_events(sink, &events[..events.len() - 1])?;
-            assert!(!self.workspace.join("effect.txt").exists());
-            emit_raw_responses_events(sink, &events[events.len() - 1..])?;
-        } else {
-            emit_raw_responses_events(sink, &events)?;
-        }
-        if call == 0 {
-            Err(CoreError::other("unexpected EOF in provider stream"))
-        } else {
-            Ok(())
+        match call {
+            0 => kernel_http::split_stream(events, async {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::ConnectionReset,
+                    "unexpected EOF in provider stream",
+                ))
+            }),
+            1 => {
+                let mut prefix = events;
+                let terminal = prefix.pop().unwrap();
+                kernel_http::split_stream(prefix, async move {
+                    assert!(!self.workspace.join("effect.txt").exists());
+                    Ok(vec![terminal])
+                })
+            }
+            _ => Ok(sdk_fixture::sse(events)),
         }
     }
 }
@@ -53,10 +58,10 @@ async fn observe(ending: &str) {
         .unwrap();
     let first = vec![
         json!({"type":"response.created","sequence_number":0,"response":{
-            "id":"attempt-lost","model":"server-model-before","instructions":"PRIVATE_BODY"}})
+            "id":"attempt-lost","object":"response","created_at":1,"status":"in_progress","output":[],"model":"server-model-before","instructions":"PRIVATE_BODY"}})
         .to_string(),
         json!({"type":"response.output_text.delta","sequence_number":1,
-            "delta":"discarded prefix"})
+            "item_id":"lost-message","content_index":0,"output_index":0,"delta":"discarded prefix"})
         .to_string(),
     ];
     let tool = responses_fixture::completed(
@@ -95,7 +100,7 @@ async fn observe(ending: &str) {
         terminal["response"]["incomplete_details"] = json!({"reason":"content_filter"});
     }
     *final_stream.last_mut().unwrap() = terminal.to_string();
-    let transport = Arc::new(IdentityTransport {
+    let transport = scripted(IdentityTransport {
         streams: Mutex::new(VecDeque::from([first, tool, final_stream])),
         calls: AtomicUsize::new(0),
         workspace: workspace.clone(),
@@ -156,7 +161,7 @@ async fn observe(ending: &str) {
     }
     assert_eq!(
         live.iter()
-            .filter(|event| event["type"] == "model_attempt_reset")
+            .filter(|event| event["type"] == "model_attempt_reset" && event["retrying"] == true)
             .count(),
         1
     );

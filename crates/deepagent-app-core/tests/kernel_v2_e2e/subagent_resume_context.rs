@@ -36,8 +36,8 @@ impl ResumeModel {
 }
 
 #[async_trait]
-impl HttpTransport for ResumeModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for ResumeModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let index = {
@@ -77,15 +77,12 @@ impl HttpTransport for ResumeModel {
         } else {
             panic!("unexpected resume audit request {index}");
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("context-response-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("context-response-{index}"),
+            MODEL,
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -175,7 +172,7 @@ async fn observe(chars: usize, unicode: bool, read: bool, rebuild: bool) -> Obse
     assert_eq!(report.chars().count(), chars);
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
     let settings = settings(db.clone()).await;
-    let model = Arc::new(ResumeModel {
+    let model = scripted(ResumeModel {
         report: report.clone(),
         read,
         child_id: Mutex::new(String::new()),

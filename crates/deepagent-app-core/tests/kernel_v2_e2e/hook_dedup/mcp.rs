@@ -52,7 +52,7 @@ async fn h239_real_stdio_mcp_static_policies_both_execute_and_deny_survives_sqli
         ready.close_all().await.unwrap();
         panic!("synthetic local stdio peer must become ready");
     }
-    let model = Arc::new(DedupModel::default());
+    let model = scripted(DedupModel::default());
     let chat = ChatService::new(db.clone(), settings, model.clone(), root.path()).with_mcp(mcp);
     let events = Arc::new(Mutex::new(Vec::new()));
     let captured = events.clone();

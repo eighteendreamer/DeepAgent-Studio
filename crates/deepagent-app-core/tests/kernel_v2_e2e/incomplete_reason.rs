@@ -11,8 +11,8 @@ struct IncompleteModel {
 }
 
 #[async_trait]
-impl HttpTransport for IncompleteModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for IncompleteModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let attempt = {
             let mut requests = self.requests.lock().unwrap();
             requests.push(serde_json::from_str(&request.body).unwrap());
@@ -64,10 +64,7 @@ impl HttpTransport for IncompleteModel {
             serde_json::json!({"type":if incomplete {"response.incomplete"} else {"response.completed"},
                 "sequence_number":4,"response":response}),
         ];
-        emit_responses_events(
-            sink,
-            &events.iter().map(ToString::to_string).collect::<Vec<_>>(),
-        )
+        kernel_http::answer(&events.iter().map(ToString::to_string).collect::<Vec<_>>())
     }
 }
 
@@ -139,7 +136,7 @@ async fn observe_incomplete_reason(
         ..Default::default()
     })
     .unwrap();
-    let model = Arc::new(IncompleteModel {
+    let model = scripted(IncompleteModel {
         reason,
         incomplete_responses,
         requests: Mutex::new(Vec::new()),

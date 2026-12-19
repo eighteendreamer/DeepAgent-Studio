@@ -306,50 +306,42 @@ async fn admission_steering_replacement_is_cancellable_before_execution() {
     assert_eq!(transport.next_response.load(Ordering::SeqCst), 0);
 }
 
+#[derive(Clone, Default)]
 pub(super) struct HeldFirstTransport {
-    pub(super) requests: AtomicUsize,
-    pub(super) released: tokio::sync::Notify,
+    pub(super) requests: Arc<AtomicUsize>,
+    pub(super) released: Arc<tokio::sync::Notify>,
 }
 
-#[async_trait::async_trait]
+// Simulate a provider that does not return control on cancellation. An ordinary
+// async wait would be dropped immediately by the SDK. Bound the wait on failure.
+pub(super) fn hold_worker(release: &tokio::sync::Notify) {
+    tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(async {
+            tokio::time::timeout(Duration::from_secs(30), release.notified())
+                .await
+                .expect("test must release the held SDK request");
+        });
+    });
+}
+
 impl HttpTransport for HeldFirstTransport {
-    async fn stream(&self, _: TransportRequest, _: &mut dyn EventSink) -> CoreResult<()> {
-        panic!("must use cancellation-aware path")
-    }
-
-    async fn stream_cancelled(
-        &self,
-        _: TransportRequest,
-        sink: &mut dyn EventSink,
-        _: Arc<AtomicBool>,
-    ) -> CoreResult<()> {
-        let sink: &mut dyn deepagent_models::transport::EventSink =
-            &mut crate::test_sequence::sink(sink);
-        if self.requests.fetch_add(1, Ordering::SeqCst) == 0 {
-            // Hold the real input lease until the queue/cancellation barrier
-            // is observed; this models a provider slow to react to cancellation.
-            self.released.notified().await;
-        }
-        for event in completed_text("released") {
-            sink.on_event(&event)?;
-        }
-        Ok(())
-    }
-
-    async fn get_json(&self, _: &str, _: &str) -> CoreResult<String> {
-        Ok(
-            json!({"data":[{"id":"deepseek-flash","object":"model","owned_by":"deepseek"}]})
-                .to_string(),
+    fn sdk_runtime(&self) -> CoreResult<deepagent_models::sdk::SdkRuntime> {
+        let probe = self.clone();
+        crate::test_sdk::routed(
+            move |_| {
+                if probe.requests.fetch_add(1, Ordering::SeqCst) == 0 {
+                    hold_worker(&probe.released);
+                }
+                crate::test_sequence::numbered(completed_text("released"))
+            },
+            |_| {},
         )
     }
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn admission_queued_interrupt_removes_only_its_waiter_without_a_model_request() {
-    let transport = Arc::new(HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let logs = Arc::new(RuntimeLogStore::open_in_memory().unwrap());
     {

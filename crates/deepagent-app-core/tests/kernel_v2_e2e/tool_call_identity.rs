@@ -60,8 +60,8 @@ impl IdentityModel {
 }
 
 #[async_trait]
-impl HttpTransport for IdentityModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for IdentityModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: serde_json::Value = serde_json::from_str(&request.body).unwrap();
         assert_eq!(body["model"], "deepseek-flash");
         assert_eq!(body["stream"], true);
@@ -71,14 +71,16 @@ impl HttpTransport for IdentityModel {
             requests.len() == 1
         };
         if first {
-            let events = self.call_events();
+            let mut events = sequence_fixture::numbered(self.call_events());
             // Neither event completion is allowed to perform this write early.
-            emit_responses_events(sink, &events[..events.len() - 1])?;
-            assert!(!self.workspace.join("early.txt").exists());
-            assert!(!self.workspace.join("final.txt").exists());
-            emit_responses_events(sink, &events[events.len() - 1..])
+            let terminal = events.pop().unwrap();
+            kernel_http::split_stream(events, async move {
+                assert!(!self.workspace.join("early.txt").exists());
+                assert!(!self.workspace.join("final.txt").exists());
+                Ok(vec![terminal])
+            })
         } else {
-            emit_responses_events(sink, &response_text("Audit write finished."))
+            kernel_http::answer(&response_text("Audit write finished."))
         }
     }
 }
@@ -113,7 +115,7 @@ async fn observe(
         .harness_models()
         .select_model("deepseek", "deepseek-flash")
         .unwrap();
-    let model = Arc::new(IdentityModel {
+    let model = scripted(IdentityModel {
         early,
         final_args: final_args.clone(),
         malformed_call,
@@ -342,7 +344,7 @@ async fn audit_conflicting_tool_completions_never_commit_a_different_call() {
     assert!(observe(
         serde_json::json!({"path":"early.txt","content":"EARLY"}).to_string(),
         final_arguments(),
-        Some("tool_call_identity_conflict"),
+        Some("response_item_identity_conflict"),
         None,
     )
     .await
@@ -364,19 +366,21 @@ async fn h151_malformed_provider_identity_never_executes_or_enters_native_histor
                     "name":if custom {"apply_patch"} else {"write_file"},
                     "arguments":final_arguments(), "input":"PRIVATE_CONTENT"
                 });
+                let code = if replacement.as_ref().is_some_and(|v| v.is_string()) {
+                    "response_item_identity_conflict"
+                } else {
+                    "sdk_decode_error"
+                };
                 if let Some(value) = replacement {
                     item[field] = value;
                 } else {
                     item.as_object_mut().unwrap().remove(field);
                 }
-                assert!(observe(
-                    final_arguments(),
-                    final_arguments(),
-                    Some("malformed_tool_call"),
-                    Some(item)
-                )
-                .await
-                .is_none());
+                assert!(
+                    observe(final_arguments(), final_arguments(), Some(code), Some(item))
+                        .await
+                        .is_none()
+                );
             }
         }
     }

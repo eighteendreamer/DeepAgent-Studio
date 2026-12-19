@@ -26,39 +26,7 @@ fn configure_thinking(settings: &SettingsService, default: &str, allow_high: boo
     declare_efforts(settings, "deepseek-flash", default, levels);
 }
 
-pub(super) fn declare_efforts(
-    settings: &SettingsService,
-    name: &str,
-    default: &str,
-    levels: serde_json::Value,
-) {
-    use deepagent_app_core::harness_model_service::HarnessModelInput;
-    let service = settings.harness_models();
-    let model = service
-        .list_models("deepseek")
-        .unwrap()
-        .into_iter()
-        .find(|model| model.model_name == name)
-        .unwrap();
-    service
-        .save_model(HarnessModelInput {
-            provider_id: model.provider_id,
-            model_name: model.model_name,
-            display_name: model.display_name,
-            protocol: model.protocol,
-            context_window: model.context_window,
-            output_limit: model.output_limit,
-            use_full_context: model.use_full_context,
-            catalog_model_id: model.catalog_model_id,
-            inline_thinking_tags: false,
-            reasoning_efforts: Some(serde_json::from_value(levels).unwrap()),
-            default_reasoning_effort: Some(
-                serde_json::from_value(serde_json::json!(default)).unwrap(),
-            ),
-            thinking_format: None,
-        })
-        .unwrap();
-}
+pub(super) use crate::registry_fixture::declare_efforts;
 
 #[derive(Default)]
 struct Recorder(Arc<Mutex<Vec<serde_json::Value>>>);
@@ -151,12 +119,10 @@ async fn h157_kernel_user_selection_survives_reopen_and_initial_level_edits() {
     let selected = settings.harness_models().selected_model().unwrap().unwrap();
     assert_eq!(selected.default_reasoning_effort.as_deref(), Some("high"));
     assert_eq!(selected.reasoning_effort.as_deref(), Some("low"));
-    assert!(
-        serde_json::to_value(settings.load().unwrap().unwrap())
-            .unwrap()
-            .get("reasoning_effort_explicit")
-            .is_none()
-    );
+    assert!(serde_json::to_value(settings.load().unwrap().unwrap())
+        .unwrap()
+        .get("reasoning_effort_explicit")
+        .is_none());
     let transport = Arc::new(Recorder::default());
     let chat = ChatService::new(db, settings, transport.clone(), &workspace);
     chat.run_in_session_with_overrides(
@@ -177,11 +143,9 @@ async fn h157_kernel_user_selection_survives_reopen_and_initial_level_edits() {
     let requests = transport.0.lock().unwrap();
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0]["reasoning"]["effort"], "low");
-    assert!(
-        requests[0]["input"]
-            .to_string()
-            .contains("h157 persisted reply")
-    );
+    assert!(requests[0]["input"]
+        .to_string()
+        .contains("h157 persisted reply"));
 }
 
 #[tokio::test]
@@ -215,10 +179,8 @@ async fn h157_kernel_rejects_explicit_unsupported_effort_before_model_transport(
         )
         .await
         .unwrap_err();
-    assert!(
-        error
-            .to_string()
-            .contains("does not support reasoning effort")
-    );
+    assert!(error
+        .to_string()
+        .contains("does not support reasoning effort"));
     assert!(transport.0.lock().unwrap().is_empty());
 }

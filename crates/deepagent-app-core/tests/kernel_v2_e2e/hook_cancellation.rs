@@ -60,8 +60,8 @@ struct GatedModel {
 }
 
 #[async_trait]
-impl HttpTransport for GatedModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for GatedModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let hook = body["input"].to_string().contains(MARKER);
@@ -125,19 +125,23 @@ impl HttpTransport for GatedModel {
                 value["sequence_number"] = sequence.into();
                 *event = value.to_string();
             }
-            emit_responses_events(sink, &events[..4])?;
+
             4 // The actual parser has received a partial decision, but no terminal.
         } else {
             0
         };
-        if gated {
+        if !gated {
+            return kernel_http::answer(&events);
+        }
+        let tail = events.split_off(split);
+        kernel_http::split_stream(events, async move {
             self.waiting.fetch_add(1, Ordering::AcqRel);
             let _waiting = Waiting(&self.waiting);
             self.entered.notify_one();
             self.release.notified().await;
             self.answered.fetch_add(1, Ordering::AcqRel);
-        }
-        emit_responses_events(sink, &events[split..])
+            Ok(tail)
+        })
     }
 }
 
@@ -261,7 +265,7 @@ async fn observe_gate(site: Site, agent: bool, cancel: bool, gate: GatePoint) ->
     std::fs::write(root.path().join("fixture.txt"), "AUDIT_CANCEL_FILE").unwrap();
     let db = Arc::new(Database::open(root.path().join("state.sqlite")).unwrap());
     let settings = settings(db.clone(), site, agent).await;
-    let model = Arc::new(GatedModel {
+    let model = scripted(GatedModel {
         site,
         agent,
         gate,

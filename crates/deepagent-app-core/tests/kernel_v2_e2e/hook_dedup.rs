@@ -72,8 +72,8 @@ struct DedupModel {
 }
 
 #[async_trait]
-impl HttpTransport for DedupModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for DedupModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         let model = body["model"].as_str().unwrap().to_string();
         assert!(model == FLASH || model == PRO);
@@ -100,15 +100,12 @@ impl HttpTransport for DedupModel {
                 _ => panic!("unexpected parent model step {index}"),
             }
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("dedup-response-{hook}-{index}"),
-                &model,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("dedup-response-{hook}-{index}"),
+            &model,
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -203,7 +200,7 @@ async fn observe(case: Case, kind: &str) -> Observation {
     std::fs::create_dir(&workspace).unwrap();
     std::fs::write(workspace.join("fixture.txt"), CANARY).unwrap();
     let db = Arc::new(Database::open(temporary.path().join("state.sqlite")).unwrap());
-    let model = Arc::new(DedupModel::default());
+    let model = scripted(DedupModel::default());
     let chat = ChatService::new(
         db.clone(),
         settings(db.clone(), case, kind).await,

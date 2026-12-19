@@ -17,13 +17,13 @@ struct Capture {
 }
 
 #[async_trait]
-impl HttpTransport for Capture {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for Capture {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body).unwrap());
-        self.replay.stream(request, sink).await
+        self.replay.next_response()
     }
 }
 
@@ -49,7 +49,7 @@ async fn chat_write(policy: VerificationPolicy) -> bool {
         .set_approval_policy(ApprovalPolicy::FullAccess)
         .unwrap();
     settings.set_verification_policy(policy).unwrap();
-    let transport = Arc::new(Capture {
+    let transport = scripted(Capture {
         replay: ReplayTransport::new([
             response_function_call(
                 CALL,

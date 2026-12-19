@@ -179,12 +179,9 @@ async fn start_busy_does_not_confuse_other_threads_or_recovered_unfinished_runs(
     assert_durable_terminal(&fixture.read(), &next_id, "cancelled");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_allows_another_thread_to_finish_while_first_model_is_held() {
-    let transport = Arc::new(super::admission_tests::HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(super::admission_tests::HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "held first thread");
     let first_id = first.turn_id.clone();
@@ -235,14 +232,11 @@ async fn start_allows_another_thread_to_finish_while_first_model_is_held() {
     assert_durable_terminal(&other_read, &other_id, "succeeded");
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_busy_keeps_cancelling_and_queued_steering_workers_reserved() {
     // This fixture ignores cancellation until released, retaining the actual
     // input lease while explicit steering waits in the existing AppCore queue.
-    let transport = Arc::new(super::admission_tests::HeldFirstTransport {
-        requests: AtomicUsize::new(0),
-        released: tokio::sync::Notify::new(),
-    });
+    let transport = Arc::new(super::admission_tests::HeldFirstTransport::default());
     let fixture = Fixture::with_transport(transport.clone()).await;
     let first = launch(&fixture, "active");
     let first_id = first.turn_id.clone();

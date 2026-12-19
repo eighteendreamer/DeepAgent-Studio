@@ -28,13 +28,13 @@ enum OutputMode {
 struct RecordingModel(Mutex<Vec<serde_json::Value>>);
 
 #[async_trait]
-impl HttpTransport for RecordingModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for RecordingModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.0
             .lock()
             .unwrap()
             .push(serde_json::from_str(&request.body).unwrap());
-        emit_responses_events(sink, &response_text("Offline audit completed."))
+        kernel_http::answer(&response_text("Offline audit completed."))
     }
 }
 
@@ -89,7 +89,7 @@ async fn observe(mode: OutputMode) -> Observation {
             .to_string(),
         )
         .unwrap();
-    let model = Arc::new(RecordingModel::default());
+    let model = scripted(RecordingModel::default());
     let chat = ChatService::new(db.clone(), settings, model.clone(), temporary.path());
     let live = Arc::new(Mutex::new(Vec::new()));
     let captured = live.clone();

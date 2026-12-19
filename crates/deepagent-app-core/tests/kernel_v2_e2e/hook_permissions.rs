@@ -25,8 +25,8 @@ struct PolicyModel {
 }
 
 #[async_trait]
-impl HttpTransport for PolicyModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for PolicyModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let body: Value = serde_json::from_str(&request.body)?;
         assert_eq!(body["model"], MODEL);
         let hook = body["input"].to_string().contains(MARKER);
@@ -61,15 +61,12 @@ impl HttpTransport for PolicyModel {
                 _ => panic!("unexpected parent request {index}"),
             }
         };
-        emit_responses_events(
-            sink,
-            &completed(
-                &format!("policy-response-{hook}-{index}"),
-                MODEL,
-                item,
-                json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
-            ),
-        )
+        kernel_http::answer(&completed(
+            &format!("policy-response-{hook}-{index}"),
+            MODEL,
+            item,
+            json!({"input_tokens":12,"output_tokens":6,"total_tokens":18}),
+        ))
     }
 }
 
@@ -215,7 +212,7 @@ async fn observe_case(case: PolicyCase) -> Observation {
         std::fs::write(config_dir.join("settings.json"), config.to_string()).unwrap();
     }
     let settings = configured(db.clone(), &case).await;
-    let model = Arc::new(PolicyModel {
+    let model = scripted(PolicyModel {
         path: argument,
         hook_tool: case.hook_tool,
         parent: Mutex::new(Vec::new()),

@@ -81,21 +81,21 @@ struct CaptureReplay {
 }
 
 #[async_trait]
-impl HttpTransport for CaptureReplay {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for CaptureReplay {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         self.requests.lock().unwrap().push(request.body.clone());
         self.canary_at_request
             .lock()
             .unwrap()
             .push(self.canary.exists());
-        self.inner.stream(request, sink).await
+        self.inner.next_response()
     }
 }
 
 #[derive(Clone, Copy, Debug)]
 enum Mutation {
     None,
-    Text,
+    Manifest,
     Rust,
 }
 
@@ -168,11 +168,11 @@ async fn run_with_route(mutation: Mutation, mode: BackendMode, route: Route) -> 
         serde_json::json!({"command":"cargo check --offline --quiet"}),
     )];
     if mutate {
-        // The .txt case isolates completion verification. The .rs case also
+        // A new nested lockfile isolates completion verification. The .rs case also
         // checks the independent post-edit decorator before the final model
         // request, using the same backend and real write_file tool.
         let (path, content) = match mutation {
-            Mutation::Text => ("note.txt", "audited fixture edit"),
+            Mutation::Manifest => ("src/Cargo.lock", "# test lockfile\nversion = 3\n"),
             Mutation::Rust => ("src/added.rs", "pub fn changed_fixture() {}\n"),
             Mutation::None => unreachable!(),
         };
@@ -187,7 +187,7 @@ async fn run_with_route(mutation: Mutation, mode: BackendMode, route: Route) -> 
     turns.extend((0..8).map(|_| response_text("Finished the requested turn.")));
     let requests = Arc::new(Mutex::new(Vec::new()));
     let canary_at_request = Arc::new(Mutex::new(Vec::new()));
-    let model = Arc::new(CaptureReplay {
+    let model = scripted(CaptureReplay {
         inner: ReplayTransport::new(turns),
         requests: requests.clone(),
         canary: canary.clone(),
@@ -329,10 +329,9 @@ async fn run_with_route(mutation: Mutation, mode: BackendMode, route: Route) -> 
             );
         }
     }
-    assert_eq!(
-        root.join("note.txt").exists(),
-        matches!(mutation, Mutation::Text)
-    );
+    if matches!(mutation, Mutation::Manifest) {
+        assert!(root.join("src/Cargo.lock").is_file());
+    }
     if matches!(mutation, Mutation::Rust) {
         assert_eq!(
             std::fs::read_to_string(root.join("src/added.rs")).unwrap(),
@@ -370,10 +369,10 @@ async fn audit_auto_build_respects_configured_rejecting_backend() {
         run_with_backend(Mutation::None, BackendMode::Reject).await,
         (false, false)
     );
-    let text = run_with_backend(Mutation::Text, BackendMode::Reject).await;
+    let manifest = run_with_backend(Mutation::Manifest, BackendMode::Reject).await;
     let rust = run_with_backend(Mutation::Rust, BackendMode::Reject).await;
     assert_eq!(
-        [text, rust],
+        [manifest, rust],
         [(false, false), (false, false)],
         "automatic verification bypassed the rejecting backend and wrote outside the workspace; \
          a write before the final request identifies the post-edit decorator",
@@ -382,7 +381,7 @@ async fn audit_auto_build_respects_configured_rejecting_backend() {
 
 #[tokio::test]
 async fn automatic_checks_do_not_fall_back_when_backend_is_unavailable() {
-    for mutation in [Mutation::Text, Mutation::Rust] {
+    for mutation in [Mutation::Manifest, Mutation::Rust] {
         assert_eq!(
             run_with_backend(mutation, BackendMode::Unavailable).await,
             (false, false)
@@ -394,7 +393,7 @@ async fn automatic_checks_do_not_fall_back_when_backend_is_unavailable() {
 async fn allowed_backend_still_executes_real_builds_and_post_edit_checks() {
     // Explicit build is the positive control and writes the controlled canary.
     // Counts/actions above independently require the post-edit and final checks.
-    for mutation in [Mutation::Text, Mutation::Rust] {
+    for mutation in [Mutation::Manifest, Mutation::Rust] {
         assert_eq!(
             run_with_backend(mutation, BackendMode::Allow).await,
             (true, true)
@@ -405,7 +404,7 @@ async fn allowed_backend_still_executes_real_builds_and_post_edit_checks() {
 #[tokio::test]
 async fn automatic_checks_keep_runtime_environment_remote_route_and_run_override() {
     for route in [Route::Broker, Route::Remote, Route::Override] {
-        for mutation in [Mutation::Text, Mutation::Rust] {
+        for mutation in [Mutation::Manifest, Mutation::Rust] {
             assert_eq!(
                 run_with_route(mutation, BackendMode::Reject, route).await,
                 (false, false)

@@ -8,8 +8,8 @@ struct WriteModel {
 }
 
 #[async_trait]
-impl HttpTransport for WriteModel {
-    async fn stream(&self, request: TransportRequest, sink: &mut dyn EventSink) -> Result<()> {
+impl ModelScript for WriteModel {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
         let events = match self.calls.fetch_add(1, Ordering::SeqCst) {
             0 => response_function_call(
                 "h87-write",
@@ -33,7 +33,7 @@ impl HttpTransport for WriteModel {
             }
             _ => panic!("unexpected H87 model round"),
         };
-        emit_responses_events(sink, &events)
+        kernel_http::answer(&events)
     }
 }
 
@@ -56,7 +56,7 @@ async fn h87_next_kernel_run_uses_other_hosts_read_only_restriction_after_refres
         crate::registry_fixture::configure(&first, "h87-synthetic-credential")
             .await
             .unwrap();
-        let model = Arc::new(WriteModel {
+        let model = scripted(WriteModel {
             calls: AtomicUsize::new(0),
             output: Mutex::new(None),
         });
