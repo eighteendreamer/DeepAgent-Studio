@@ -79,6 +79,9 @@ pub mod git_service;
 pub mod goal_mode;
 pub mod harness_model_resolver;
 pub mod harness_model_service;
+#[cfg(test)]
+#[path = "tests/harness_scale_tests/mod.rs"]
+mod harness_scale_tests;
 pub mod hook_assembly;
 mod hook_input;
 pub mod hook_runtime;
