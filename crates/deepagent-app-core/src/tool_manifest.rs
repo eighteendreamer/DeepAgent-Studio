@@ -75,6 +75,11 @@ pub(crate) fn defer_optional_builtins(registry: &mut ToolRegistry) -> Result<()>
             }
             let name = spec.descriptor.name.as_str();
             let source = match name {
+                deepagent_builtins::PLAN_EXECUTE_TOOL_NAME
+                    if matches!(spec.tool.provenance(), ToolProvenance::Host) =>
+                {
+                    "Multi-agent planning / 子任务规划"
+                }
                 "office_read" | "office_docx_create" | "office_xlsx_create" => "Office documents",
                 "code_map_overview" | "code_map_search" | "code_map_neighbors"
                 | "code_map_impact" | "code_map_refresh" => "Code map",
@@ -418,6 +423,77 @@ mod tests {
         );
         assert!(registry.get("tool_search").is_none());
         assert!(manifest.deferred_tool_names.is_empty());
+    }
+
+    #[tokio::test]
+    async fn p44_plan_discovery_keeps_execution_contract_and_filters_permissions() {
+        use deepagent_builtins::{
+            PlanExecuteTool, UnavailablePlanExecutor, PLAN_EXECUTE_TOOL_NAME,
+        };
+        let mut registry = ToolRegistry::new();
+        registry
+            .register(Arc::new(PlanExecuteTool::new(UnavailablePlanExecutor)))
+            .unwrap();
+        let name = PLAN_EXECUTE_TOOL_NAME;
+        let granted = PermissionSet::developer();
+        let readonly = PermissionSet::read_only();
+        let selected: DiscoveredToolSet = Arc::default();
+        let original =
+            build_visible_tool_schemas(&registry, &granted, ToolSearchMode::Disabled, &selected);
+        let initial = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Auto,
+            selected.clone(),
+            1,
+            &granted,
+        )
+        .unwrap();
+        assert_eq!(initial.deferred_tool_names, [name]);
+        let source = live_tool_schema_source(
+            registry.clone(),
+            granted.clone(),
+            ToolSearchMode::Auto,
+            selected.clone(),
+            1,
+        );
+        assert!(!source().iter().any(|v| v.function.name == name));
+        let result = registry
+            .invoke(
+                "tool_search",
+                serde_json::json!({"query":"规划子任务"}),
+                &granted,
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.value["loaded"], serde_json::json!([name]));
+        let loaded = source()
+            .into_iter()
+            .find(|v| v.function.name == name)
+            .unwrap();
+        assert_eq!(
+            serde_json::to_value(loaded).unwrap(),
+            serde_json::to_value(&original[0]).unwrap()
+        );
+        let plan = registry.get(name).unwrap();
+        assert_eq!(plan.descriptor.risk, RiskLevel::Medium);
+        assert!(!plan.tool.bounded_by_run_timeout());
+        assert!(!plan.tool.is_concurrency_safe(&serde_json::json!({})));
+        assert!(registry
+            .validate_invocation(name, serde_json::json!({}))
+            .is_err());
+        assert!(registry.check(name, &readonly, true).is_err());
+        let limited = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Enabled,
+            selected,
+            1,
+            &readonly,
+        )
+        .unwrap();
+        assert!(limited.deferred_tool_names.is_empty());
+        assert!(limited.tools.is_empty());
+        assert!(limited.undiscovered_deferred_sources.is_empty());
     }
 
     #[tokio::test]

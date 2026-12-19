@@ -212,8 +212,8 @@ async fn measure(
     main["tools"].take()
 }
 
-// Hypothetical discovery only. Use captured names, descriptions and schemas
-// without inventing any new source labels or invoking the candidate tools.
+// Compare all four P4.3 candidates against the same catalog, including any
+// that remain eager. No extra source labels or actual candidate invocation.
 async fn optional_discovery(lazy: &Value, eager: &Value) {
     use deepagent_builtins::{DeferredToolSnapshot, ToolSearchTool};
     use deepagent_tools::Tool;
@@ -246,8 +246,74 @@ async fn optional_discovery(lazy: &Value, eager: &Value) {
             assert!(output.ok);
             hits.push(output.value["loaded"][0] == name);
         }
-        assert!(hits[2], "missing exact selection for {name}");
-        println!("P43 {name} english/chinese/select {hits:?}");
+        println!("P44 {name} english/chinese/select {hits:?}");
+        assert_eq!(hits, [true; 3], "{name}");
+    }
+}
+
+#[tokio::test]
+async fn p44_chinese_search_exposes_only_the_requested_schema_on_the_next_call() {
+    for (protocol, mode) in ROUTES {
+        let f = Fixture::new(protocol, None).await;
+        let first = AtomicBool::new(true);
+        let server = http_fixture::Fixture::start_routed(move |_| {
+            let events = if first.swap(false, Ordering::SeqCst) {
+                tool_events(
+                    mode,
+                    "find-plan",
+                    "tool_search",
+                    json!({"query":"规划子任务"}),
+                )
+            } else {
+                text_events(mode)
+            };
+            http_fixture::Reply::sse(sse_protocol_fixture::encode(events))
+        })
+        .await;
+        let mut route = provider(protocol);
+        route.model_url = format!("{}/v1", server.url);
+        f.db.save_harness_provider(&route).unwrap();
+        f.settings
+            .set_tool_search_mode(ToolSearchMode::Enabled)
+            .unwrap();
+        let chat = ChatService::new(
+            f.db.clone(),
+            f.settings.clone(),
+            Arc::new(Loopback),
+            f.root.path(),
+        );
+        let session = chat.create_session(None).unwrap();
+        let mut options = selection("alpha", MODEL);
+        options.permission_profile = Some("developer".into());
+        let run = chat
+            .admit_prepared_input("plan-discovery", &session, QUERY, options)
+            .unwrap();
+        chat.run_prepared(
+            run,
+            QUERY,
+            |_| {},
+            |_| panic!("search must not run the plan"),
+        )
+        .await
+        .unwrap();
+        let requests = server.requests();
+        assert_eq!(requests.len(), 2, "{protocol}");
+        let before: Value = serde_json::from_slice(&requests[0].body).unwrap();
+        let after: Value = serde_json::from_slice(&requests[1].body).unwrap();
+        let initial = tools(&before);
+        for name in [
+            "tool_search",
+            "task",
+            "session_search",
+            "enter_worktree",
+            "exit_worktree",
+        ] {
+            assert!(initial.contains_key(name), "{protocol} {name}");
+        }
+        assert!(!initial.contains_key("plan_execute"), "{protocol}");
+        let mut next = tools(&after);
+        assert!(next.remove("plan_execute").is_some(), "{protocol}");
+        assert_eq!(initial, next, "{protocol}");
     }
 }
 

@@ -363,6 +363,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn p44_bilingual_skill_search_rechecks_access_before_ranking() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let allowed = Arc::new(AtomicBool::new(true));
+        let access = allowed.clone();
+        let skills = build_tool(vec![
+            make_skill(
+                "git-guide",
+                "Git",
+                "Create an isolated worktree",
+                "private-body",
+            ),
+            make_skill("team-guide", "Team", "规划子任务", "private-body"),
+            make_user_only_skill("manual", "Manual", "创建工作树", "private-body"),
+        ])
+        .with_access_check(move |_| access.load(Ordering::Relaxed));
+        let search = Arc::new(skills).search_tool();
+        for allow in [true, false, true] {
+            allowed.store(allow, Ordering::Relaxed);
+            for (query, id) in [("新建工作树", "git-guide"), ("plan subtasks", "team-guide")] {
+                let result = search
+                    .invoke(serde_json::json!({"query":query}))
+                    .await
+                    .unwrap();
+                let hits = result.value["matches"].as_array().unwrap();
+                assert_eq!(hits.len(), usize::from(allow));
+                if allow {
+                    assert_eq!(hits[0]["id"], id);
+                }
+                assert!(!result.value.to_string().contains("private-body"));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn p3_skill_declarations_are_bounded_and_never_require_installation() {
         for raw in [
             "not-json".to_string(),

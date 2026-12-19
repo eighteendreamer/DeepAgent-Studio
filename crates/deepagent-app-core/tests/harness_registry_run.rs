@@ -769,21 +769,19 @@ fn text_events(mode: WireMode) -> Vec<String> {
     events
 }
 
-fn skill_events(mode: WireMode) -> Vec<String> {
+fn tool_events(mode: WireMode, id: &str, name: &str, args: serde_json::Value) -> Vec<String> {
     use serde_json::json;
-    let args = json!({"id":"wire-fixture"});
-    let id = "fixture-skill-call";
     match mode {
-        WireMode::Responses => sequence::numbered(response_function_call(id,"skill",args)),
+        WireMode::Responses => sequence::numbered(response_function_call(id,name,args)),
         WireMode::ChatCompletions => vec![
             json!({"id":"registry-response","object":"chat.completion.chunk","model":MODEL,"created":1,
                 "choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":id,"type":"function",
-                    "function":{"name":"skill","arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]}).to_string(),
+                    "function":{"name":name,"arguments":args.to_string()}}]},"finish_reason":"tool_calls"}]}).to_string(),
             "[DONE]".into(),
         ],
         WireMode::Messages => vec![
             sse_protocol_fixture::message_start(),
-            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":id,"name":"skill","input":{}}}).to_string(),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":id,"name":name,"input":{}}}).to_string(),
             json!({"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":args.to_string()}}).to_string(),
             json!({"type":"content_block_stop","index":0}).to_string(),
             json!({"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":2}}).to_string(),
@@ -974,7 +972,12 @@ async fn three_protocols_keep_skill_and_knowledge_once_on_wire_through_replay() 
                 .is_some_and(|tools| !tools.is_empty())
                 && invoke.swap(false, Ordering::SeqCst)
             {
-                skill_events(mode)
+                tool_events(
+                    mode,
+                    "fixture-skill-call",
+                    "skill",
+                    serde_json::json!({"id":"wire-fixture"}),
+                )
             } else {
                 text_events(mode)
             };

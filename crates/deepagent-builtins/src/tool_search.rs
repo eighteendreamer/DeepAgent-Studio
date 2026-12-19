@@ -877,6 +877,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn p44_mixed_queries_rank_actions_without_relaxing_required_terms() {
+        let (tool, discovered) = build_tool(vec![
+            snap("mcp__git__create_worktree", "create an isolated worktree"),
+            snap("mcp__git__exit_worktree", "end worktree session"),
+            snap("mcp__wiki__knowledge_search", "search knowledge base"),
+            snap("mcp__jobs__cron_delete", "delete a scheduled task"),
+            snap("mcp__jobs__cron_create", "schedule a recurring task"),
+            snap("session_search", "search prior sessions"),
+            snap("plan_execute", "plan independent subtasks"),
+            snap("mcp__project__archive", "规划子任务"),
+        ]);
+        for query in ["+missing 工作树", "海洋潮汐", "select:absent"] {
+            let out = tool
+                .invoke(serde_json::json!({"query":query}))
+                .await
+                .unwrap();
+            assert_eq!(out.value["loaded"], serde_json::json!([]), "{query}");
+        }
+        assert!(discovered.lock().unwrap().is_empty());
+        for (query, expected) in [
+            ("新建 git 工作树", "mcp__git__create_worktree"),
+            ("+git 退出工作树", "mcp__git__exit_worktree"),
+            ("查找历史对话", "session_search"),
+            ("搜索知识库", "mcp__wiki__knowledge_search"),
+            ("创建定时任务", "mcp__jobs__cron_create"),
+            ("删除定时任务", "mcp__jobs__cron_delete"),
+            ("+project plan subtasks", "mcp__project__archive"),
+            ("+execute 规划子任务", "plan_execute"),
+        ] {
+            let out = tool
+                .invoke(serde_json::json!({"query":query,"max_results":1}))
+                .await
+                .unwrap();
+            assert_eq!(
+                out.value["loaded"],
+                serde_json::json!([expected]),
+                "{query}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn discovery_separates_candidates_and_limits_explicit_selection() {
         let (tool, discovered) =
             build_tool(vec![snap("sql_read", "query"), snap("sql_write", "query")]);
