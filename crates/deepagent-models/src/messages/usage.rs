@@ -2,7 +2,7 @@
 use crate::Usage;
 use anthropic_sdk::{MessageDeltaUsage, Usage as SdkUsage};
 use deepagent_core::error::{CoreError, Result};
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct UsageState {
@@ -33,6 +33,9 @@ impl UsageState {
         )
     }
     pub(super) fn delta(&mut self, value: MessageDeltaUsage) -> Result<Usage> {
+        if self.usage.is_none() && value.input_tokens.is_none() {
+            return Err(CoreError::invalid("Messages usage has no input snapshot"));
+        }
         self.update(
             value.input_tokens,
             value.output_tokens,

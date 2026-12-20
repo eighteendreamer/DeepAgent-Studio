@@ -112,6 +112,25 @@ pub struct ServerToolUsage {
     pub web_search_requests: i64,
 }
 
+/// Decode only the optional usage field leniently. Invalid statistics must not
+/// suppress a valid event or be turned into a measured zero.
+fn optional_usage<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Field<T> {
+        Reported(T),
+        Unavailable(serde::de::IgnoredAny),
+    }
+    match <Field<T> as serde::Deserialize>::deserialize(deserializer)? {
+        Field::Reported(usage) => Ok(Some(usage)),
+        Field::Unavailable(_) => Ok(None),
+    }
+}
+
 /// Maps to: TS Usage
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Usage {
@@ -589,7 +608,12 @@ pub struct Message {
     #[serde(rename = "type")]
     pub type_name: String,
 
-    pub usage: Usage,
+    #[serde(
+        default,
+        deserialize_with = "optional_usage",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub usage: Option<Usage>,
 }
 
 impl Default for Message {
@@ -603,16 +627,7 @@ impl Default for Message {
             stop_reason: None,
             stop_sequence: None,
             type_name: "message".to_owned(),
-            usage: Usage {
-                cache_creation: None,
-                cache_creation_input_tokens: None,
-                cache_read_input_tokens: None,
-                inference_geo: None,
-                input_tokens: 0,
-                output_tokens: 0,
-                server_tool_use: None,
-                service_tier: None,
-            },
+            usage: None,
         }
     }
 }
@@ -1529,7 +1544,12 @@ pub enum MessageStreamEvent {
     #[serde(rename = "message_delta")]
     MessageDelta {
         delta: MessageDelta,
-        usage: MessageDeltaUsage,
+        #[serde(
+            default,
+            deserialize_with = "optional_usage",
+            skip_serializing_if = "Option::is_none"
+        )]
+        usage: Option<MessageDeltaUsage>,
     },
 
     /// Maps to: TS RawMessageStopEvent

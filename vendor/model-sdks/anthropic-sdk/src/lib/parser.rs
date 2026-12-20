@@ -276,7 +276,7 @@ mod tests {
             stop_reason: Some(StopReason::EndTurn),
             stop_sequence: None,
             type_name: "message".to_owned(),
-            usage: Usage {
+            usage: Some(Usage {
                 cache_creation: None,
                 cache_creation_input_tokens: None,
                 cache_read_input_tokens: None,
@@ -285,7 +285,7 @@ mod tests {
                 output_tokens: 20,
                 server_tool_use: None,
                 service_tier: None,
-            },
+            }),
         }
     }
 

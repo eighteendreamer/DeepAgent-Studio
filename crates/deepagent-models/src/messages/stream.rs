@@ -65,8 +65,12 @@ impl MessagesAccumulator {
                     return Err(invalid("invalid or repeated message_start"));
                 }
                 self.started = true;
-                let usage = self.usage.start(message.usage)?;
-                observer.on_usage(usage, &self.usage.raw());
+                if let Some(value) = message.usage {
+                    match self.usage.start(value) {
+                        Ok(usage) => observer.on_usage(usage, &self.usage.raw()),
+                        Err(_) => tracing::warn!("Ignoring invalid Messages start usage"),
+                    }
+                }
             }
             MessageStreamEvent::ContentBlockStart {
                 content_block,
@@ -94,8 +98,12 @@ impl MessagesAccumulator {
                     }
                     self.terminal = Some(reason);
                 }
-                let usage = self.usage.delta(usage)?;
-                observer.on_usage(usage, &self.usage.raw());
+                if let Some(value) = usage {
+                    match self.usage.delta(value) {
+                        Ok(usage) => observer.on_usage(usage, &self.usage.raw()),
+                        Err(_) => tracing::warn!("Ignoring invalid Messages usage delta"),
+                    }
+                }
             }
             MessageStreamEvent::MessageStop => {
                 let reason = self

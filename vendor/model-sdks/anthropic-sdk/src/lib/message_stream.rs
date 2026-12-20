@@ -406,7 +406,9 @@ fn accumulate_into(
                 // Unconditionally assign to match TS SDK behaviour.
                 msg.stop_reason = delta.stop_reason.clone();
                 msg.stop_sequence = delta.stop_sequence.clone();
-                apply_usage_delta(&mut msg.usage, usage);
+                if let (Some(snapshot), Some(delta)) = (&mut msg.usage, usage) {
+                    apply_usage_delta(snapshot, delta);
+                }
             }
         }
 
@@ -571,7 +573,7 @@ mod tests {
                 stop_reason: None,
                 stop_sequence: None,
                 type_name: "message".to_owned(),
-                usage: Usage {
+                usage: Some(Usage {
                     cache_creation: None,
                     cache_creation_input_tokens: None,
                     cache_read_input_tokens: None,
@@ -580,7 +582,7 @@ mod tests {
                     output_tokens: 0,
                     server_tool_use: None,
                     service_tier: None,
-                },
+                }),
             },
         }
     }
@@ -614,13 +616,13 @@ mod tests {
                 stop_reason: Some(StopReason::EndTurn),
                 stop_sequence: None,
             },
-            usage: MessageDeltaUsage {
+            usage: Some(MessageDeltaUsage {
                 cache_creation_input_tokens: None,
                 cache_read_input_tokens: None,
                 input_tokens: None,
                 output_tokens: 15,
                 server_tool_use: None,
-            },
+            }),
         }
     }
 
@@ -681,7 +683,7 @@ mod tests {
         let ms = MessageStream::new(sse);
         let msg = ms.final_message().await.unwrap();
         assert_eq!(msg.stop_reason, Some(StopReason::EndTurn));
-        assert_eq!(msg.usage.output_tokens, 15);
+        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 15);
     }
 
     #[tokio::test]
@@ -1045,7 +1047,7 @@ mod tests {
                     stop_reason: Some(StopReason::EndTurn),
                     stop_sequence: None,
                 },
-                usage: MessageDeltaUsage {
+                usage: Some(MessageDeltaUsage {
                     cache_creation_input_tokens: Some(100),
                     cache_read_input_tokens: Some(200),
                     input_tokens: Some(50),
@@ -1053,7 +1055,7 @@ mod tests {
                     server_tool_use: Some(ServerToolUsage {
                         web_search_requests: 3,
                     }),
-                },
+                }),
             }),
             Ok(msg_stop_event()),
         ];
@@ -1061,7 +1063,7 @@ mod tests {
         let sse: SseStream = Box::pin(stream::iter(events));
         let ms = MessageStream::new(sse);
         let msg = ms.final_message().await.unwrap();
-        let u = &msg.usage;
+        let u = msg.usage.as_ref().unwrap();
         assert_eq!(u.output_tokens, 42);
         assert_eq!(u.input_tokens, 50);
         assert_eq!(u.cache_creation_input_tokens, Some(100));
@@ -1214,8 +1216,8 @@ mod tests {
         }
 
         // Verify usage.
-        assert_eq!(msg.usage.input_tokens, 11);
-        assert_eq!(msg.usage.output_tokens, 6);
+        assert_eq!(msg.usage.as_ref().unwrap().input_tokens, 11);
+        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 6);
     }
 
     #[tokio::test]
@@ -1297,8 +1299,8 @@ mod tests {
         }
 
         // Verify usage.
-        assert_eq!(msg.usage.input_tokens, 377);
-        assert_eq!(msg.usage.output_tokens, 65);
+        assert_eq!(msg.usage.as_ref().unwrap().input_tokens, 377);
+        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 65);
     }
 
     #[tokio::test]

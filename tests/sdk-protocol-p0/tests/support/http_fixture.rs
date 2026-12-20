@@ -204,7 +204,10 @@ async fn serve(
         return;
     }
     for (delay, chunk) in reply.chunks {
-        tokio::time::sleep(delay).await;
+        // Even a zero-duration timer can cost a full OS tick per byte.
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
         if chunk.is_empty() {
             continue;
         }

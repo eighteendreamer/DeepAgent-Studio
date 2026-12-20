@@ -347,6 +347,225 @@
      /// Mutate or validate the prepared request before it is sent.
      fn before_request<'a>(
          &'a self,
+--- a/src/lib/message_stream.rs
++++ b/src/lib/message_stream.rs
+@@ -406,7 +406,9 @@
+                 // Unconditionally assign to match TS SDK behaviour.
+                 msg.stop_reason = delta.stop_reason.clone();
+                 msg.stop_sequence = delta.stop_sequence.clone();
+-                apply_usage_delta(&mut msg.usage, usage);
++                if let (Some(snapshot), Some(delta)) = (&mut msg.usage, usage) {
++                    apply_usage_delta(snapshot, delta);
++                }
+             }
+         }
+ 
+@@ -571,7 +573,7 @@
+                 stop_reason: None,
+                 stop_sequence: None,
+                 type_name: "message".to_owned(),
+-                usage: Usage {
++                usage: Some(Usage {
+                     cache_creation: None,
+                     cache_creation_input_tokens: None,
+                     cache_read_input_tokens: None,
+@@ -580,7 +582,7 @@
+                     output_tokens: 0,
+                     server_tool_use: None,
+                     service_tier: None,
+-                },
++                }),
+             },
+         }
+     }
+@@ -614,13 +616,13 @@
+                 stop_reason: Some(StopReason::EndTurn),
+                 stop_sequence: None,
+             },
+-            usage: MessageDeltaUsage {
++            usage: Some(MessageDeltaUsage {
+                 cache_creation_input_tokens: None,
+                 cache_read_input_tokens: None,
+                 input_tokens: None,
+                 output_tokens: 15,
+                 server_tool_use: None,
+-            },
++            }),
+         }
+     }
+ 
+@@ -681,7 +683,7 @@
+         let ms = MessageStream::new(sse);
+         let msg = ms.final_message().await.unwrap();
+         assert_eq!(msg.stop_reason, Some(StopReason::EndTurn));
+-        assert_eq!(msg.usage.output_tokens, 15);
++        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 15);
+     }
+ 
+     #[tokio::test]
+@@ -1045,7 +1047,7 @@
+                     stop_reason: Some(StopReason::EndTurn),
+                     stop_sequence: None,
+                 },
+-                usage: MessageDeltaUsage {
++                usage: Some(MessageDeltaUsage {
+                     cache_creation_input_tokens: Some(100),
+                     cache_read_input_tokens: Some(200),
+                     input_tokens: Some(50),
+@@ -1053,7 +1055,7 @@
+                     server_tool_use: Some(ServerToolUsage {
+                         web_search_requests: 3,
+                     }),
+-                },
++                }),
+             }),
+             Ok(msg_stop_event()),
+         ];
+@@ -1061,7 +1063,7 @@
+         let sse: SseStream = Box::pin(stream::iter(events));
+         let ms = MessageStream::new(sse);
+         let msg = ms.final_message().await.unwrap();
+-        let u = &msg.usage;
++        let u = msg.usage.as_ref().unwrap();
+         assert_eq!(u.output_tokens, 42);
+         assert_eq!(u.input_tokens, 50);
+         assert_eq!(u.cache_creation_input_tokens, Some(100));
+@@ -1214,8 +1216,8 @@
+         }
+ 
+         // Verify usage.
+-        assert_eq!(msg.usage.input_tokens, 11);
+-        assert_eq!(msg.usage.output_tokens, 6);
++        assert_eq!(msg.usage.as_ref().unwrap().input_tokens, 11);
++        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 6);
+     }
+ 
+     #[tokio::test]
+@@ -1297,8 +1299,8 @@
+         }
+ 
+         // Verify usage.
+-        assert_eq!(msg.usage.input_tokens, 377);
+-        assert_eq!(msg.usage.output_tokens, 65);
++        assert_eq!(msg.usage.as_ref().unwrap().input_tokens, 377);
++        assert_eq!(msg.usage.as_ref().unwrap().output_tokens, 65);
+     }
+ 
+     #[tokio::test]
+--- a/src/lib/parser.rs
++++ b/src/lib/parser.rs
+@@ -276,7 +276,7 @@
+             stop_reason: Some(StopReason::EndTurn),
+             stop_sequence: None,
+             type_name: "message".to_owned(),
+-            usage: Usage {
++            usage: Some(Usage {
+                 cache_creation: None,
+                 cache_creation_input_tokens: None,
+                 cache_read_input_tokens: None,
+@@ -285,7 +285,7 @@
+                 output_tokens: 20,
+                 server_tool_use: None,
+                 service_tier: None,
+-            },
++            }),
+         }
+     }
+ 
+--- a/src/lib/tools/tool_runner.rs
++++ b/src/lib/tools/tool_runner.rs
+@@ -1102,7 +1102,7 @@
+             stop_reason: Some(stop_reason),
+             stop_sequence: None,
+             type_name: "message".to_string(),
+-            usage: Usage {
++            usage: Some(Usage {
+                 cache_creation: None,
+                 cache_creation_input_tokens: None,
+                 cache_read_input_tokens: None,
+@@ -1111,7 +1111,7 @@
+                 output_tokens: 20,
+                 server_tool_use: None,
+                 service_tier: None,
+-            },
++            }),
+         }
+     }
+ 
+--- a/src/resources/messages/types.rs
++++ b/src/resources/messages/types.rs
+@@ -112,6 +112,25 @@
+     pub web_search_requests: i64,
+ }
+ 
++/// Decode only the optional usage field leniently. Invalid statistics must not
++/// suppress a valid event or be turned into a measured zero.
++fn optional_usage<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
++where
++    D: serde::Deserializer<'de>,
++    T: serde::Deserialize<'de>,
++{
++    #[derive(serde::Deserialize)]
++    #[serde(untagged)]
++    enum Field<T> {
++        Reported(T),
++        Unavailable(serde::de::IgnoredAny),
++    }
++    match <Field<T> as serde::Deserialize>::deserialize(deserializer)? {
++        Field::Reported(usage) => Ok(Some(usage)),
++        Field::Unavailable(_) => Ok(None),
++    }
++}
++
+ /// Maps to: TS Usage
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct Usage {
+@@ -589,7 +608,12 @@
+     #[serde(rename = "type")]
+     pub type_name: String,
+ 
+-    pub usage: Usage,
++    #[serde(
++        default,
++        deserialize_with = "optional_usage",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub usage: Option<Usage>,
+ }
+ 
+ impl Default for Message {
+@@ -603,16 +627,7 @@
+             stop_reason: None,
+             stop_sequence: None,
+             type_name: "message".to_owned(),
+-            usage: Usage {
+-                cache_creation: None,
+-                cache_creation_input_tokens: None,
+-                cache_read_input_tokens: None,
+-                inference_geo: None,
+-                input_tokens: 0,
+-                output_tokens: 0,
+-                server_tool_use: None,
+-                service_tier: None,
+-            },
++            usage: None,
+         }
+     }
+ }
+@@ -1529,7 +1544,12 @@
+     #[serde(rename = "message_delta")]
+     MessageDelta {
+         delta: MessageDelta,
+-        usage: MessageDeltaUsage,
++        #[serde(
++            default,
++            deserialize_with = "optional_usage",
++            skip_serializing_if = "Option::is_none"
++        )]
++        usage: Option<MessageDeltaUsage>,
+     },
+ 
+     /// Maps to: TS RawMessageStopEvent
 --- a/src/resources/models.rs
 +++ b/src/resources/models.rs
 @@ -32,6 +32,56 @@

@@ -100,6 +100,60 @@ fn args(item: &sdk::OutputItem) -> Option<&str> {
 }
 
 impl Items {
+    // Unnumbered streams can insert an assistant message ahead of pending
+    // functions. Move the drafts intact, never their arguments in isolation.
+    pub fn prepare_insertion(&mut self, index: u32, item: &sdk::OutputItem) -> Result<()> {
+        if !matches!(item, sdk::OutputItem::Message(_))
+            || !self
+                .slots
+                .get(&index)
+                .is_some_and(|s| s.tool_index.is_some())
+        {
+            return Ok(());
+        }
+        if self
+            .slots
+            .range(index..)
+            .any(|(_, slot)| slot.done || slot.id.is_none() || slot.kind != Some("function_call"))
+        {
+            return Err(invalid("ambiguous insertion before tool calls"));
+        }
+        self.insert_space(index)
+    }
+
+    // A final snapshot may add reasoning before an already completed item.
+    // Only shift when the next item confirms the same ID and kind. The normal
+    // terminal path still compares call IDs, names, arguments and snapshots.
+    pub fn align_terminal(&mut self, output: &[sdk::OutputItem]) -> Result<()> {
+        for (pos, pair) in output.windows(2).enumerate() {
+            let index = u32::try_from(pos).map_err(|_| invalid("output index overflow"))?;
+            let Some(slot) = self.slots.get(&index) else {
+                continue;
+            };
+            let (Some(id), Some(kind)) = (slot.id.as_deref(), slot.kind) else {
+                continue;
+            };
+            if slot.done
+                && kind != "reasoning"
+                && matches!(pair[0], sdk::OutputItem::Reasoning(_))
+                && identity(&pair[1])? == (Some(id), kind)
+            {
+                self.insert_space(index)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn insert_space(&mut self, index: u32) -> Result<()> {
+        for (pos, slot) in self.slots.split_off(&index) {
+            let next = pos
+                .checked_add(1)
+                .ok_or_else(|| invalid("output index overflow"))?;
+            self.slots.insert(next, slot);
+        }
+        Ok(())
+    }
+
     fn slot(
         &mut self,
         index: u32,

@@ -448,7 +448,38 @@ fn malformed_tool_arguments_never_reach_the_execution_observer() {
 }
 
 #[test]
-fn invalid_or_overflowing_usage_is_rejected_without_echoing_values() {
+fn optional_usage_does_not_require_message_counters() {
+    for value in [
+        None,
+        Some(Value::Null),
+        Some(json!({"output_tokens":"private-canary"})),
+    ] {
+        let mut acc = MessagesAccumulator::new();
+        let mut seen = Observed::default();
+        let mut events = text_events();
+        events[0]["message"]
+            .as_object_mut()
+            .unwrap()
+            .remove("usage");
+        events[4].as_object_mut().unwrap().remove("usage");
+        if let Some(v) = value {
+            events[4]["usage"] = v;
+        }
+        for e in events {
+            push(&mut acc, &mut seen, e);
+        }
+        let result = acc.finish().unwrap();
+        assert_eq!(result.output_text_projection(), "中文 🦀");
+        assert!(seen.usage.is_empty() && result.usage.is_none() && result.raw_usage.is_none());
+    }
+}
+
+#[test]
+fn invalid_or_overflowing_usage_keeps_the_last_valid_snapshot() {
+    let mut cases = vec![
+        json!({"output_tokens":u32::MAX}),
+        json!({"input_tokens":u32::MAX,"output_tokens":7}),
+    ];
     for field in [
         "input_tokens",
         "output_tokens",
@@ -461,26 +492,25 @@ fn invalid_or_overflowing_usage_is_rejected_without_echoing_values() {
             json!("private-canary"),
             json!(u64::MAX),
         ] {
-            let mut acc = MessagesAccumulator::new();
-            let mut seen = Observed::default();
-            push(&mut acc, &mut seen, start());
             let mut usage = json!({"output_tokens":7});
             usage[field] = bad;
-            let error = feed(&mut acc, terminal("end_turn", usage), &mut seen).unwrap_err();
-            assert!(!error.to_string().contains("private-canary"));
-            assert_eq!(seen.usage.len(), 1);
-            assert!(acc.finish().is_err());
+            cases.push(usage);
         }
     }
-    for usage in [
-        json!({"output_tokens":u32::MAX}),
-        json!({"input_tokens":u32::MAX,"output_tokens":7}),
-    ] {
+    for usage in cases {
         let mut acc = MessagesAccumulator::new();
         let mut seen = Observed::default();
-        push(&mut acc, &mut seen, start());
-        assert!(feed(&mut acc, terminal("end_turn", usage), &mut seen).is_err());
-        assert!(acc.finish().is_err());
+        let mut events = text_events();
+        events[4] = terminal("end_turn", usage);
+        for event in events {
+            push(&mut acc, &mut seen, event);
+        }
+        let response = acc.finish().unwrap();
+        assert_eq!(response.output_text_projection(), "中文 🦀");
+        assert_eq!(seen.usage.len(), 1);
+        assert_eq!(response.usage, Some(seen.usage[0].0));
+        assert_eq!(response.raw_usage.as_ref(), Some(&seen.usage[0].1));
+        assert!(!seen.usage[0].1.to_string().contains("private-canary"));
     }
 }
 

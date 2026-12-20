@@ -3236,6 +3236,7 @@ pub struct Response {
     /// Represents token usage details including input tokens, output tokens,
     /// a breakdown of output tokens, and the total tokens used.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, deserialize_with = "crate::types::optional_usage")]
     pub usage: Option<ResponseUsage>,
 
     #[serde(skip_serializing_if = "Option::is_none")]

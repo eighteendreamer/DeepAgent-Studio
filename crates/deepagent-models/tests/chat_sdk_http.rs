@@ -104,13 +104,131 @@ async fn sparse_usage_tail_requires_a_finished_identified_choice() {
         vec![tail.clone(), stop.clone()],
         vec![chunk(json!({}), Value::Null), tail.clone(), stop.clone()],
         vec![stop.clone(), conflict],
-        vec![stop, json!({"object":"chat.completion.chunk","choices":[]})],
+        vec![stop, json!({"object":"unknown","choices":[]})],
         vec![missing, tail],
     ] {
         let f = serve(events, true).await;
         assert!(client(&f).stream_response(request()).await.is_err());
         assert_eq!(f.requests().len(), 1);
     }
+}
+
+#[tokio::test]
+async fn model_mismatch_only_discards_a_trailer_for_the_same_finished_request() {
+    let mut tail = usage();
+    tail["model"] = json!("different");
+    let stop = chunk(json!({"content":"answer"}), json!("stop"));
+    let f = serve(vec![stop.clone(), tail.clone()], true).await;
+    let mut seen = Seen::default();
+    let response = client(&f)
+        .stream_response_observed(request(), &mut seen)
+        .await
+        .unwrap();
+    assert_eq!(response.output_text_projection(), "answer");
+    assert!(response.usage.is_none() && response.raw_usage.is_none());
+    assert!(!seen
+        .0
+        .iter()
+        .any(|e| matches!(e, ModelStreamEvent::Usage { .. })));
+
+    let mut changed = stop.clone();
+    changed["model"] = json!("different");
+    tail["id"] = json!("different-id");
+    for events in [
+        vec![chunk(json!({"content":"start"}), Value::Null), changed],
+        vec![stop, tail],
+    ] {
+        let f = serve(events, true).await;
+        assert!(client(&f).stream_response(request()).await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn optional_usage_never_replaces_a_valid_answer_or_invents_charges() {
+    for usage in [
+        Value::Null,
+        json!({}),
+        json!({"prompt_tokens":"private-canary","completion_tokens":7,"total_tokens":7}),
+        json!({"prompt_tokens":9,"completion_tokens":3,"total_tokens":99}),
+        json!({"prompt_tokens":9,"completion_tokens":3,"total_tokens":12,
+            "prompt_tokens_details":{"cached_tokens":10}}),
+    ] {
+        let f = serve(
+            vec![
+                chunk(json!({"content":"done"}), json!("stop")),
+                json!({"object":"chat.completion.chunk","choices":[],"usage":usage}),
+            ],
+            true,
+        )
+        .await;
+        let mut seen = Seen::default();
+        let response = client(&f)
+            .stream_response_observed(request(), &mut seen)
+            .await
+            .unwrap();
+        assert_eq!(response.output_text_projection(), "done");
+        assert!(response.usage.is_none() && response.raw_usage.is_none());
+        assert!(!seen
+            .0
+            .iter()
+            .any(|e| matches!(e, ModelStreamEvent::Usage { .. })));
+        assert_eq!(f.requests().len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn empty_legacy_call_on_finish_is_only_a_placeholder() {
+    for (legacy, valid) in [
+        (json!({"name":"","arguments":""}), true),
+        (json!({"name":"first","arguments":""}), false),
+        (json!({"name":"","arguments":"{}"}), false),
+    ] {
+        let f = serve(
+            vec![
+                chunk(json!({"content":"ok"}), Value::Null),
+                chunk(json!({"function_call":legacy}), json!("stop")),
+            ],
+            true,
+        )
+        .await;
+        let result = client(&f).stream_response(request()).await;
+        assert_eq!(result.is_ok(), valid);
+        if let Ok(response) = result {
+            assert_eq!(response.output_text_projection(), "ok");
+            assert!(response.tool_invocations_from_items().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn empty_continuation_identity_keeps_parallel_calls_separate() {
+    let f = serve(
+        vec![
+            chunk(
+                json!({"tool_calls":[
+                    {"index":0,"id":"a","function":{"name":"first","arguments":"{"}},
+                    {"index":1,"id":"b","function":{"name":"second","arguments":"{"}}
+                ]}),
+                Value::Null,
+            ),
+            chunk(
+                json!({"tool_calls":[
+                    {"index":1,"id":"","function":{"name":"","arguments":"\"x\":2}"}},
+                    {"index":0,"id":"","function":{"name":"","arguments":"\"x\":1}"}}
+                ]}),
+                json!("tool_calls"),
+            ),
+        ],
+        true,
+    )
+    .await;
+    let result = client(&f).stream_response(request()).await.unwrap();
+    let calls = result.tool_invocations_from_items();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].0, "a");
+    assert_eq!(calls[0].2, json!({"x":1}));
+    assert_eq!(calls[1].0, "b");
+    assert_eq!(calls[1].2, json!({"x":2}));
 }
 
 #[tokio::test]

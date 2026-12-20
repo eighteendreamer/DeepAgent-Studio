@@ -156,3 +156,23 @@ where
 {
     T::deserialize(deserializer).map(Some)
 }
+
+#[cfg(any(feature = "chat-completion-types", feature = "response-types"))]
+/// Decode only the optional usage field leniently. Invalid statistics must not
+/// suppress a valid event or be turned into a measured zero.
+fn optional_usage<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    #[derive(serde::Deserialize)]
+    #[serde(untagged)]
+    enum Field<T> {
+        Reported(T),
+        Unavailable(serde::de::IgnoredAny),
+    }
+    match <Field<T> as serde::Deserialize>::deserialize(deserializer)? {
+        Field::Reported(usage) => Ok(Some(usage)),
+        Field::Unavailable(_) => Ok(None),
+    }
+}

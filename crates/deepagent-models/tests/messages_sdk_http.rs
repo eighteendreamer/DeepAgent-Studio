@@ -67,6 +67,21 @@ fn request() -> ResponseRequest {
 }
 
 #[tokio::test]
+async fn optional_usage_does_not_suppress_messages_text_or_terminal() {
+    let mut events = text();
+    events[0]["message"]
+        .as_object_mut()
+        .unwrap()
+        .remove("usage");
+    events[4]["usage"] = json!({"output_tokens": 5});
+    let f = Fixture::start(Reply::sse(sse(events))).await;
+    let response = client(&f).stream_response(request()).await.unwrap();
+    assert_eq!(response.output_text_projection(), "中文 🦀");
+    assert!(response.usage.is_none() && response.raw_usage.is_none());
+    assert_eq!(f.requests().len(), 1);
+}
+
+#[tokio::test]
 async fn messages_uses_sdk_http_and_types_without_implicit_cache() {
     let bytes = sse(text());
     let mut reply = Reply::sse(Vec::new());

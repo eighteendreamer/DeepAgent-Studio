@@ -753,6 +753,7 @@ fn responses_usage_accepts_zero_partial_and_full_cache() {
     for (cached, miss) in [(0, 3), (2, 1), (3, 0)] {
         let value = sdk::ResponseUsage {
             input_tokens: 3,
+            total_tokens: 3,
             input_tokens_details: Some(sdk::InputTokenDetails {
                 cached_tokens: cached,
                 ..Default::default()
@@ -766,15 +767,17 @@ fn responses_usage_accepts_zero_partial_and_full_cache() {
 }
 
 #[test]
-fn responses_incomplete_rejects_inconsistent_cached_usage() {
+fn responses_incomplete_preserves_length_without_inconsistent_cached_usage() {
     let mut accumulator = ResponseAccumulator::new();
-    let error = accumulator
+    accumulator
             .push_sse_data_observed(
-                r#"{"type":"response.incomplete","response":{"id":"fixture-response","object":"response","created_at":1,"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"model":"deepseek-flash","output":[],"usage":{"input_tokens":3,"input_tokens_details":{"cached_tokens":4}}}}"#,
+                r#"{"type":"response.incomplete","response":{"id":"fixture-response","object":"response","created_at":1,"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"model":"fixture","output":[],"usage":{"input_tokens":3,"output_tokens":1,"total_tokens":4,"input_tokens_details":{"cached_tokens":4}}}}"#,
                 &mut NoopObserver,
             )
-            .unwrap_err();
-    assert!(error.to_string().contains("cached_tokens"));
+            .unwrap();
+    let response = accumulator.finish().unwrap();
+    assert_eq!(response.finish_reason, Some(FinishReason::Length));
+    assert!(response.usage.is_none() && response.raw_usage.is_none());
 }
 
 #[test]
@@ -796,22 +799,30 @@ fn responses_usage_sdk_rejects_counts_wider_than_host_type() {
 
 #[test]
 fn responses_usage_accepts_u32_maximum_counts() {
-    let maximum = u64::from(u32::MAX);
-    let usage = parse_response_usage(Some(&serde_json::json!({
-        "input_tokens": maximum,
-        "input_tokens_details": {"cached_tokens": maximum},
-        "output_tokens": maximum,
-        "output_tokens_details": {"reasoning_tokens": maximum},
-        "total_tokens": maximum,
-    })))
-    .unwrap()
-    .unwrap();
-    assert_eq!(usage.prompt_tokens, u32::MAX);
-    assert_eq!(usage.prompt_cache_hit_tokens, u32::MAX);
-    assert_eq!(usage.prompt_cache_miss_tokens, 0);
-    assert_eq!(usage.completion_tokens, u32::MAX);
-    assert_eq!(usage.reasoning_tokens, u32::MAX);
-    assert_eq!(usage.total_tokens, u32::MAX);
+    for (input, output) in [(u32::MAX, 0), (0, u32::MAX)] {
+        let usage = parse_response_usage(Some(&serde_json::json!({
+            "input_tokens": input,
+            "input_tokens_details": {"cached_tokens": input},
+            "output_tokens": output,
+            "output_tokens_details": {"reasoning_tokens": output},
+            "total_tokens": u32::MAX,
+        })))
+        .unwrap()
+        .unwrap();
+        assert_eq!(usage.prompt_tokens, input);
+        assert_eq!(usage.prompt_cache_hit_tokens, input);
+        assert_eq!(usage.prompt_cache_miss_tokens, 0);
+        assert_eq!(usage.completion_tokens, output);
+        assert_eq!(usage.reasoning_tokens, output);
+        assert_eq!(usage.total_tokens, u32::MAX);
+    }
+    assert!(project_usage(&sdk::ResponseUsage {
+        input_tokens: u32::MAX,
+        output_tokens: 1,
+        total_tokens: u32::MAX,
+        ..Default::default()
+    })
+    .is_err());
 }
 
 #[test]

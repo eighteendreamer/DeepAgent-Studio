@@ -1,7 +1,7 @@
 //! H208 terminal contract over SDK schemas and existing semantic acceptance.
 #[path = "support/responses_events.rs"]
 mod wire;
-use deepagent_models::{FinishReason, ModelStreamEvent, ResponseAccumulator};
+use deepagent_models::{FinishReason, ResponseAccumulator};
 use serde_json::{json, Value};
 use wire::*;
 #[test]
@@ -17,10 +17,6 @@ fn h208_malformed_terminal_never_publishes_success_or_accepted_result() {
             (
                 "output",
                 vec![Value::Null, json!({}), json!([{"type":"unknown"}])],
-            ),
-            (
-                "usage",
-                vec![json!({"input_tokens":-1}), json!("PRIVATE_USAGE")],
             ),
         ] {
             for value in values {
@@ -88,15 +84,12 @@ fn h208_incomplete_requires_a_known_semantic_reason() {
     }
 }
 #[test]
-fn h208_sdk_schema_failure_does_not_invent_partial_accounting() {
+fn h208_malformed_usage_keeps_success_without_partial_accounting() {
     let mut event = envelope("completed", 0, vec![]);
     event["response"]["usage"]["output_tokens"] = json!("PRIVATE_TOKEN");
     let mut seen = Seen::default();
-    let error = assemble(vec![event], &mut seen).unwrap_err();
+    let response = assemble(vec![event], &mut seen).unwrap();
     assert_eq!(seen.usages(), 0);
-    assert!(!error.to_string().contains("PRIVATE_TOKEN"));
-    assert!(!seen
-        .0
-        .iter()
-        .any(|e| matches!(e, ModelStreamEvent::Finished { .. })));
+    assert_eq!(seen.successes(), 1);
+    assert!(response.usage.is_none() && response.raw_usage.is_none());
 }

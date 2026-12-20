@@ -91,25 +91,21 @@ impl ChatCompletionAccumulator {
         chunk: sdk::CreateChatCompletionStreamResponse,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
-        // Only a usage-only trailer may omit the identity of a finished choice.
-        let trailer =
-            chunk.choices.is_empty() && chunk.usage.is_some() && self.finish_reason.is_some();
-        // Account a reported usage snapshot even if subsequent semantic validation fails.
-        if let Some(value) = chunk.usage {
-            let usage = project_usage(&value)?;
-            let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
-            observer.on_usage(usage, &raw);
-            self.usage = Some(usage);
-            self.raw_usage = Some(raw);
-        }
+        // An empty trailer after finish may carry missing or unusable statistics.
+        let trailer = chunk.choices.is_empty() && self.finish_reason.is_some();
         if chunk.object != "chat.completion.chunk" || (!trailer && chunk.created.is_none()) {
             return Err(invalid());
         }
         match &self.identity {
             Some((id, model)) => {
-                if chunk.id.as_ref().map_or(!trailer, |v| v != id)
-                    || chunk.model.as_ref().map_or(!trailer, |v| v != model)
-                {
+                if chunk.id.as_ref().map_or(!trailer, |v| v != id) {
+                    return Err(invalid());
+                }
+                if chunk.model.as_ref().map_or(!trailer, |v| v != model) {
+                    if trailer && chunk.id.is_some() {
+                        tracing::warn!("Ignoring Chat usage trailer for a different model");
+                        return Ok(());
+                    }
                     return Err(invalid());
                 }
             }
@@ -123,6 +119,18 @@ impl ChatCompletionAccumulator {
                     .filter(|v| !v.trim().is_empty())
                     .ok_or_else(invalid)?;
                 self.identity = Some((id, model));
+            }
+        }
+        // Only account snapshots attributable to this stream, even if later
+        // choice or tool validation fails.
+        if let Some(value) = chunk.usage {
+            if let Ok(usage) = project_usage(&value) {
+                let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
+                observer.on_usage(usage, &raw);
+                self.usage = Some(usage);
+                self.raw_usage = Some(raw);
+            } else {
+                tracing::warn!("Ignoring inconsistent Chat usage snapshot");
             }
         }
         observer.on_event(ModelStreamEvent::ResponseStreamEvent {
@@ -144,8 +152,15 @@ impl ChatCompletionAccumulator {
                 return Err(invalid());
             }
             let delta = choice.delta;
+            // Some finish chunks include an empty legacy function_call alongside
+            // the real finish reason. Never discard an actual legacy call.
             #[allow(deprecated)]
-            if delta.function_call.is_some() || delta.audio.is_some() {
+            let unsupported_call = delta.function_call.is_some_and(|call| {
+                choice.finish_reason.is_none()
+                    || call.name.is_some_and(|name| !name.is_empty())
+                    || call.arguments.is_some_and(|args| !args.is_empty())
+            });
+            if unsupported_call || delta.audio.is_some() {
                 return Err(CoreError::invalid(
                     "SDK Chat delta has no configured host projection",
                 ));
@@ -198,7 +213,9 @@ impl ChatCompletionAccumulator {
                 call.function.as_ref().and_then(|f| f.name.clone()),
             ),
         ] {
-            if let Some(value) = value {
+            // Some relays send empty placeholders on argument continuations.
+            // The final validation still requires both a real call ID and a name.
+            if let Some(value) = value.filter(|v| !v.is_empty()) {
                 if value.trim().is_empty() || target.as_ref().is_some_and(|old| old != &value) {
                     return Err(invalid());
                 }

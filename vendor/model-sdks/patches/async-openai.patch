@@ -369,7 +369,15 @@
  }
  
  #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
-@@ -1339,6 +1370,12 @@
+@@ -1268,6 +1299,7 @@
+ 
+     /// The object type, which is always `chat.completion`.
+     pub object: String,
++    #[serde(default, deserialize_with = "crate::types::optional_usage")]
+     pub usage: Option<CompletionUsage>,
+     #[serde(skip_serializing_if = "Option::is_none")]
+     pub metadata: Option<crate::types::metadata::Metadata>,
+@@ -1339,6 +1371,12 @@
      /// transcript text; the final audio update contains only its expiry timestamp.
      #[serde(skip_serializing_if = "Option::is_none")]
      pub audio: Option<ChatCompletionStreamAudio>,
@@ -382,7 +390,7 @@
  }
  
  #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
-@@ -1371,14 +1408,29 @@
+@@ -1371,14 +1409,29 @@
  #[cfg_attr(feature = "openapi", schema(as = async_openai::CreateChatCompletionStreamResponse))]
  pub struct CreateChatCompletionStreamResponse {
      /// A unique identifier for the chat completion. Each chunk has the same ID.
@@ -415,9 +423,17 @@
      /// The service tier used for processing the request. This field is only included if the `service_tier` parameter is specified in the request.
      pub service_tier: Option<ServiceTier>,
      /// This fingerprint represents the backend configuration that the model runs with.
+@@ -1390,6 +1443,7 @@
+ 
+     /// An optional field that will only be present when you set `stream_options: {"include_usage": true}` in your request.
+     /// When present, it contains a null value except for the last chunk which contains the token usage statistics for the entire request.
++    #[serde(default, deserialize_with = "crate::types::optional_usage")]
+     pub usage: Option<CompletionUsage>,
+     /// An obfuscation string added to normalize the size of streamed chunks as a
+     /// mitigation to certain side-channel attacks. The field is included by
 --- a/async-openai/src/types/mod.rs
 +++ b/async-openai/src/types/mod.rs
-@@ -146,3 +146,13 @@
+@@ -146,3 +146,33 @@
  
  #[cfg(feature = "decision-types")]
  pub mod decisions;
@@ -430,6 +446,26 @@
 +    T: serde::Deserialize<'de>,
 +{
 +    T::deserialize(deserializer).map(Some)
++}
++
++#[cfg(any(feature = "chat-completion-types", feature = "response-types"))]
++/// Decode only the optional usage field leniently. Invalid statistics must not
++/// suppress a valid event or be turned into a measured zero.
++fn optional_usage<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
++where
++    D: serde::Deserializer<'de>,
++    T: serde::Deserialize<'de>,
++{
++    #[derive(serde::Deserialize)]
++    #[serde(untagged)]
++    enum Field<T> {
++        Reported(T),
++        Unavailable(serde::de::IgnoredAny),
++    }
++    match <Field<T> as serde::Deserialize>::deserialize(deserializer)? {
++        Field::Reported(usage) => Ok(Some(usage)),
++        Field::Unavailable(_) => Ok(None),
++    }
 +}
 --- a/async-openai/src/types/responses/impls.rs
 +++ b/async-openai/src/types/responses/impls.rs
@@ -559,7 +595,15 @@
  
      /// Unix timestamp (in seconds) of when this Response was completed.
      /// Only present when the status is `completed`.
-@@ -3328,6 +3358,7 @@
+@@ -3206,6 +3236,7 @@
+     /// Represents token usage details including input tokens, output tokens,
+     /// a breakdown of output tokens, and the total tokens used.
+     #[serde(skip_serializing_if = "Option::is_none")]
++    #[serde(default, deserialize_with = "crate::types::optional_usage")]
+     pub usage: Option<ResponseUsage>,
+ 
+     #[serde(skip_serializing_if = "Option::is_none")]
+@@ -3328,6 +3359,7 @@
      /// The name of the custom tool being called.
      pub name: String,
      /// The unique ID of the custom tool call in the OpenAI platform.

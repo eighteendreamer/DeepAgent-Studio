@@ -566,6 +566,130 @@ fn function(id: &str, call: &str, arguments: &str) -> Value {
 }
 
 #[tokio::test]
+async fn optional_usage_preserves_text_even_when_counters_conflict() {
+    for usage in [
+        json!({"input_tokens":2,"output_tokens":1,"total_tokens":3,
+        "input_tokens_details":{"cached_tokens":4}}),
+        json!({"input_tokens":"private-canary"}),
+        json!({"total_tokens":3}),
+        json!({"input_tokens":2,"output_tokens":1,"total_tokens":99}),
+    ] {
+        let mut end = terminal("completed", json!([message("answer")]));
+        end["response"]["usage"] = usage;
+        let f = fixture(vec![end]).await;
+        let result = client(&f)
+            .stream_response(ResponseRequest::new(
+                "p2-fixture",
+                vec![Message::user("synthetic")],
+            ))
+            .await
+            .unwrap();
+        assert_eq!(result.output_text_projection(), "answer");
+        assert!(result.usage.is_none() && result.raw_usage.is_none());
+    }
+}
+
+#[tokio::test]
+async fn compact_stream_insertions_preserve_tool_identity_and_final_order() {
+    let mut start = created();
+    start.as_object_mut().unwrap().remove("sequence_number");
+    let call = function("tool-a", "call-a", "{}");
+    let added = json!({"type":"response.output_item.added","output_index":0,"item":function("tool-a","call-a","")});
+    let args = json!({"type":"response.function_call_arguments.delta","output_index":0,"item_id":"tool-a","delta":"{}"});
+    let text = message("answer");
+    let insert = json!({"type":"response.output_item.added","output_index":0,"item":text});
+    let text_done = json!({"type":"response.output_item.done","output_index":0,"item":text});
+    let done = json!({"type":"response.output_item.done","output_index":1,"item":call});
+    let reasoning = json!({"type":"reasoning","id":"reason","summary":[]});
+    let mut changed = call.clone();
+    changed["call_id"] = json!("changed");
+    for (output, valid) in [
+        (json!([reasoning, text, call]), true),
+        (json!([reasoning, text, changed]), false),
+        (json!([reasoning, text]), false),
+        (json!([reasoning, call, text]), false),
+    ] {
+        let mut end = terminal("completed", output);
+        end.as_object_mut().unwrap().remove("sequence_number");
+        let f = fixture(vec![
+            start.clone(),
+            added.clone(),
+            args.clone(),
+            insert.clone(),
+            text_done.clone(),
+            done.clone(),
+            end,
+        ])
+        .await;
+        let mut seen = Seen::default();
+        let result = client(&f)
+            .stream_response_observed(
+                ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+                &mut seen,
+            )
+            .await;
+        assert_eq!(result.is_ok(), valid, "{result:?}");
+        assert_eq!(
+            seen.0
+                .iter()
+                .filter(|e| matches!(e, ModelStreamEvent::ToolCallCompleted { .. }))
+                .count(),
+            usize::from(valid)
+        );
+        if let Ok(response) = result {
+            assert_eq!(response.output_text_projection(), "answer");
+            assert_eq!(response.tool_invocations_from_items()[0].0, "call-a");
+        }
+    }
+}
+
+#[tokio::test]
+async fn only_unnumbered_streams_can_insert_a_message_before_pending_functions() {
+    let a = function("item-a", "call-a", r#"{"x":1}"#);
+    let b = function("item-b", "call-b", r#"{"x":2}"#);
+    let text = message("answer");
+    let mut events = vec![
+        created(),
+        json!({"type":"response.output_item.added","output_index":0,"item":function("item-a","call-a","")}),
+        json!({"type":"response.output_item.added","output_index":1,"item":function("item-b","call-b","")}),
+        json!({"type":"response.function_call_arguments.done","output_index":1,"item_id":"item-b","arguments":b["arguments"]}),
+        json!({"type":"response.output_item.added","output_index":0,"item":text}),
+        json!({"type":"response.output_item.done","output_index":0,"item":text}),
+        json!({"type":"response.function_call_arguments.done","output_index":1,"item_id":"item-a","arguments":a["arguments"]}),
+        json!({"type":"response.output_item.done","output_index":1,"item":a}),
+        json!({"type":"response.output_item.done","output_index":2,"item":b}),
+        terminal("completed", json!([text, a, b])),
+    ];
+    for numbered in [false, true] {
+        for (i, event) in events.iter_mut().enumerate() {
+            if numbered {
+                event["sequence_number"] = json!(i);
+            } else {
+                event.as_object_mut().unwrap().remove("sequence_number");
+            }
+        }
+        let f = fixture(events.clone()).await;
+        let result = client(&f)
+            .stream_response(ResponseRequest::new(
+                "p2-fixture",
+                vec![Message::user("synthetic")],
+            ))
+            .await;
+        if numbered {
+            assert!(result.is_err());
+        } else {
+            let response = result.unwrap();
+            let calls = response.tool_invocations_from_items();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0].0, "call-a");
+            assert_eq!(calls[0].2, json!({"x":1}));
+            assert_eq!(calls[1].0, "call-b");
+            assert_eq!(calls[1].2, json!({"x":2}));
+        }
+    }
+}
+
+#[tokio::test]
 async fn sparse_tool_stream_still_requires_stable_item_and_call_identity() {
     let mut start = created();
     let item = function("tool-a", "call-a", "{}");

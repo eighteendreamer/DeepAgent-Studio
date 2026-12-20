@@ -156,6 +156,9 @@ impl ResponseAccumulator {
             E::ResponseQueued(v) => self.observe_usage(v.response.usage, observer)?,
             E::ResponseMetadata(_) => {}
             E::ResponseOutputItemAdded(v) => {
+                if number.is_none() {
+                    self.items.prepare_insertion(v.output_index, &v.item)?;
+                }
                 self.items.item(v.output_index, v.item, false, observer)?
             }
             E::ResponseOutputItemDone(v) => {
@@ -302,7 +305,10 @@ impl ResponseAccumulator {
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
         if let Some(value) = value {
-            let usage = project_usage(&value)?;
+            let Ok(usage) = project_usage(&value) else {
+                tracing::warn!("Ignoring inconsistent Responses usage snapshot");
+                return Ok(());
+            };
             let raw = crate::usage::sanitized_provider_usage(&serde_json::to_value(value)?);
             observer.on_usage(usage, &raw);
             self.usage = Some(usage);
@@ -354,6 +360,9 @@ impl ResponseAccumulator {
         } else {
             FinishReason::Stop
         };
+        if matches!(self.sequence, sequence::Sequence::Unnumbered) {
+            self.items.align_terminal(&response.output)?;
+        }
         self.items.terminal(response.output, incomplete, observer)?;
         self.terminal = Some(reason);
         observer.on_event(ModelStreamEvent::Finished {
@@ -392,6 +401,9 @@ fn missing_stream_field(field: &'static str) -> CoreError {
     )
 }
 fn project_usage(value: &sdk::ResponseUsage) -> Result<Usage> {
+    if value.input_tokens.checked_add(value.output_tokens) != Some(value.total_tokens) {
+        return Err(CoreError::invalid("inconsistent Responses token total"));
+    }
     let cached_tokens = value
         .input_tokens_details
         .as_ref()

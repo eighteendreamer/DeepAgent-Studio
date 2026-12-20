@@ -1299,6 +1299,7 @@ pub struct CreateChatCompletionResponse {
 
     /// The object type, which is always `chat.completion`.
     pub object: String,
+    #[serde(default, deserialize_with = "crate::types::optional_usage")]
     pub usage: Option<CompletionUsage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub metadata: Option<crate::types::metadata::Metadata>,
@@ -1442,6 +1443,7 @@ pub struct CreateChatCompletionStreamResponse {
 
     /// An optional field that will only be present when you set `stream_options: {"include_usage": true}` in your request.
     /// When present, it contains a null value except for the last chunk which contains the token usage statistics for the entire request.
+    #[serde(default, deserialize_with = "crate::types::optional_usage")]
     pub usage: Option<CompletionUsage>,
     /// An obfuscation string added to normalize the size of streamed chunks as a
     /// mitigation to certain side-channel attacks. The field is included by
