@@ -10,6 +10,20 @@ pub struct CatalogThinking {
 }
 
 impl CatalogThinking {
+    /// Only a Messages preset maps catalog options to a thinking shape.
+    /// Keep the preset for ambiguous (both) or missing declarations.
+    pub fn with_declared_options(mut self, effort: bool, budget: bool) -> Self {
+        use ThinkingFormat::{Adaptive, Budget};
+        if matches!(self.format, Adaptive | Budget) {
+            self.format = match (effort, budget) {
+                (true, false) => Adaptive,
+                (false, true) => Budget,
+                _ => self.format,
+            };
+        }
+        self
+    }
+
     pub fn resolve(vendor: &str, model: &str, mode: WireMode) -> Self {
         if mode != WireMode::Messages || !vendor.eq_ignore_ascii_case("anthropic") {
             return Self::default();
@@ -63,12 +77,27 @@ mod tests {
             ("anthropic", WireMode::ChatCompletions),
         ] {
             assert_eq!(
-                CatalogThinking::resolve(vendor, id, mode).format,
+                CatalogThinking::resolve(vendor, id, mode)
+                    .with_declared_options(true, false)
+                    .format,
                 ThinkingFormat::EffortOnly
             );
         }
         let resolve = |id| CatalogThinking::resolve("anthropic", id, WireMode::Messages);
         assert_eq!(resolve(id).format, ThinkingFormat::Adaptive);
+        assert_eq!(
+            resolve(id).with_declared_options(false, true).format,
+            ThinkingFormat::Budget
+        );
+        let legacy = resolve("claude-opus-4-5");
+        assert_eq!(
+            legacy.with_declared_options(true, true).format,
+            ThinkingFormat::Budget
+        );
+        assert_eq!(
+            legacy.with_declared_options(true, false).format,
+            ThinkingFormat::Adaptive
+        );
         assert!(!resolve(id).allow_disable);
         assert!(resolve("claude-sonnet-4-5-20250929").allow_disable);
         assert_eq!(

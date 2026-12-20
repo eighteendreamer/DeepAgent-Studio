@@ -978,6 +978,53 @@ fn claude_catalog_metadata_selects_adaptive_thinking_for_messages() {
 }
 
 #[test]
+fn effort_only_messages_catalog_refreshes_stale_budget_but_respects_overrides() {
+    use deepagent_app_core::harness_model_resolver::resolve_active_model;
+    use deepagent_models::thinking::ThinkingFormat;
+    let (service, _, db) = legacy_provider_service();
+    service
+        .save_provider(input("deepseek", Some("synthetic")))
+        .unwrap();
+    for (catalog_id, pinned) in [
+        ("claude-fable-5", false),
+        ("claude-fable-5-1", false),
+        ("claude-fable-5-2", false),
+        ("claude-fable-5", true),
+    ] {
+        let fields = serde_json::json!({
+            "catalog_model_id":format!("anthropic/{catalog_id}"),
+            "thinking_format":"budget","reasoning_default":"medium","reasoning_source":"catalog",
+            "capability_overrides":if pinned { vec!["thinking_format"] } else { vec![] }
+        });
+        db.save_harness_models(
+            "deepseek",
+            &[deepagent_persistence::harness_registry::HarnessModel {
+                provider_id: "deepseek".into(),
+                model_name: "opaque".into(),
+                display_name: "Fixture".into(),
+                protocol: Some("messages".into()),
+                context_window: 100_000,
+                output_limit: 8192,
+                capabilities: fields.to_string(),
+                active: true,
+            }],
+        )
+        .unwrap();
+        let route = resolve_active_model(&db, "deepseek", "opaque").unwrap();
+        let thinking = route.capability.thinking.unwrap();
+        assert_eq!(
+            thinking.thinking_format,
+            if pinned {
+                ThinkingFormat::Budget
+            } else {
+                ThinkingFormat::Adaptive
+            }
+        );
+        assert_eq!(thinking.adaptive_on_omission, !pinned);
+    }
+}
+
+#[test]
 fn explicit_model_policy_survives_database_reopen_and_catalog_refresh() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("policy.sqlite");

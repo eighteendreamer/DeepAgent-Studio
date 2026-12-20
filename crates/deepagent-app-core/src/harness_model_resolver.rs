@@ -491,9 +491,17 @@ fn resolve_reasoning(
     wire: WireMode,
 ) {
     use deepagent_models::thinking::{CatalogThinking, ThinkingFormat};
+    let has_effort = catalog.is_some_and(catalog_has_effort_levels);
     let preset = catalog
         .filter(|entry| entry.reasoning)
-        .map(|entry| CatalogThinking::resolve(&entry.vendor_id, &entry.model_id, wire))
+        .map(|entry| {
+            let has_budget = entry
+                .reasoning_options
+                .iter()
+                .any(|opt| opt["type"] == "budget_tokens");
+            CatalogThinking::resolve(&entry.vendor_id, &entry.model_id, wire)
+                .with_declared_options(has_effort, has_budget)
+        })
         .unwrap_or_default();
     let reasoning_source = fields
         .get("reasoning_source")
@@ -515,7 +523,7 @@ fn resolve_reasoning(
             let messages_wire = wire == WireMode::Messages;
             let mut efforts = catalog_efforts(catalog, messages_wire);
             if catalog.reasoning {
-                if preset.allow_disable && !catalog_has_effort_levels(catalog) {
+                if preset.allow_disable && !has_effort {
                     if let Some(levels) = efforts.as_object_mut() {
                         levels.insert("off".into(), Value::Null);
                     }
@@ -545,8 +553,7 @@ fn resolve_reasoning(
         } else if let Some(catalog) = catalog {
             if preset.format == ThinkingFormat::Adaptive {
                 fields.remove("reasoning_default");
-            } else if preset.format == ThinkingFormat::Budget && !catalog_has_effort_levels(catalog)
-            {
+            } else if preset.format == ThinkingFormat::Budget && !has_effort {
                 if preset.allow_disable {
                     fields.insert("reasoning_default".into(), "off".into());
                 } else {

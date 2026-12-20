@@ -218,6 +218,72 @@ fn numbered_terminal_can_insert_reasoning_but_cannot_change_a_call() {
 }
 
 #[test]
+fn terminal_reissued_ids_preserve_replay_and_publish_each_call_once() {
+    let reasoning = json!({"type":"reasoning","id":"rs","summary":[],"encrypted_content":"state"});
+    let message = json!({"type":"message","role":"assistant","status":"completed","id":"msg",
+        "content":[{"type":"output_text","text":"ready","annotations":[]}]});
+    let mut second = item();
+    second["id"] = json!("item-b");
+    second["call_id"] = json!("call-b");
+    let mut output = vec![reasoning, message, item(), second];
+    let mut acc = ResponseAccumulator::new();
+    let mut rec = Recorded::default();
+    for (i, entry) in output.iter_mut().enumerate() {
+        push(&mut acc, &mut rec, &done(entry, i)).unwrap();
+        entry["id"] = json!(format!("final-{i}"));
+    }
+    output[0]
+        .as_object_mut()
+        .unwrap()
+        .remove("encrypted_content");
+    push(&mut acc, &mut rec, &terminal(output)).unwrap();
+    let response = acc.finish().unwrap();
+    assert_eq!(rec.completed(), 2);
+    let calls = response.tool_invocations_from_items();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0].0, "call-a");
+    assert_eq!(calls[1].0, "call-b");
+    assert_eq!(response.output_text_projection(), "ready");
+    let replay =
+        crate::ResponseRequest::from_response_items("fixture", None, response.output_items);
+    let input = serde_json::to_value(replay).unwrap();
+    assert_eq!(input["input"][0]["id"], "final-0");
+    assert_eq!(input["input"][0]["encrypted_content"], "state");
+}
+
+#[test]
+fn terminal_reissued_ids_cannot_hide_conflicts() {
+    let mut new = item();
+    new["id"] = json!("new");
+    assert_conflict(vec![added(&item(), 0), terminal(vec![new.clone()])]);
+    for field in ["name", "call_id", "arguments"] {
+        let mut changed = new.clone();
+        changed[field] = json!("{}");
+        assert_conflict(vec![done(&item(), 0), terminal(vec![changed])]);
+    }
+    let rs = json!({"type":"reasoning","id":"rs","summary":[],"encrypted_content":"state"});
+    for id in ["item-a", "new"] {
+        let mut reused = rs.clone();
+        reused["id"] = json!(id);
+        assert_conflict(vec![
+            done(&item(), 0),
+            done(&rs, 1),
+            terminal(vec![new.clone(), reused]),
+        ]);
+    }
+    let mut changed = rs.clone();
+    changed["id"] = json!("new");
+    changed["encrypted_content"] = json!("other");
+    assert_conflict(vec![done(&rs, 0), terminal(vec![changed])]);
+    let msg = json!({"type":"message","role":"assistant","status":"completed","id":"a",
+        "content":[{"type":"output_text","text":"old","annotations":[]}]});
+    let mut other = msg.clone();
+    other["id"] = json!("b");
+    other["content"][0]["text"] = json!("new");
+    assert_conflict(vec![done(&msg, 0), terminal(vec![other])]);
+}
+
+#[test]
 fn numbered_reasoning_summary_can_be_revised_at_completion() {
     let mut acc = ResponseAccumulator::new();
     let mut rec = Recorded::default();

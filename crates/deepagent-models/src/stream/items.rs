@@ -29,6 +29,41 @@ struct Slot {
     emitted: bool,
 }
 
+impl Slot {
+    // A relay may reissue item IDs in response.completed. Only a finished
+    // item at the same position can be rebound. Items::item still checks the
+    // complete message, namespace, call_id, name and committed arguments.
+    fn reconcile_id(
+        &mut self,
+        item: &sdk::OutputItem,
+        retired: &mut HashSet<String>,
+    ) -> Result<()> {
+        use sdk::OutputItem::{FunctionCall, Message, Reasoning};
+        let (Some(id), _) = identity(item)? else {
+            return Ok(());
+        };
+        // slot() checks active IDs. Also reject reuse of a just-replaced ID.
+        if retired.contains(id) {
+            return Err(invalid("item id moved to another output index"));
+        }
+        if !self.done || self.id.as_deref().is_none_or(|old| old == id) {
+            return Ok(());
+        }
+        match (self.item.as_mut(), item) {
+            (Some(Message(old)), Message(new)) => old.id.clone_from(&new.id),
+            (Some(FunctionCall(_)), FunctionCall(_)) => {}
+            (Some(Reasoning(old)), Reasoning(new))
+                if old.summary == new.summary
+                    && (new.content.is_none() || old.content == new.content)
+                    && (new.encrypted_content.is_none()
+                        || old.encrypted_content == new.encrypted_content) => {}
+            _ => return Err(invalid("completed output item changed")),
+        }
+        retired.extend(self.id.take());
+        Ok(())
+    }
+}
+
 pub(super) fn invalid(detail: &str) -> CoreError {
     CoreError::provider(
         None,
@@ -539,41 +574,27 @@ impl Items {
         incomplete: bool,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
-        let mut seen = HashSet::new();
+        let output_len = output.len();
+        let mut retired = HashSet::new();
         for (index, item) in output.into_iter().enumerate() {
             let index = u32::try_from(index).map_err(|_| invalid("output index overflow"))?;
-            seen.insert(index);
-            let executable = match &item {
-                sdk::OutputItem::FunctionCall(_) => {
-                    !incomplete
-                        || self
-                            .slots
-                            .get(&index)
-                            .is_some_and(|s| s.completed_arguments.is_some())
-                }
-                sdk::OutputItem::CustomToolCall(_) => {
-                    !incomplete
-                        || self
-                            .slots
-                            .get(&index)
-                            .is_some_and(|s| s.completed_arguments.is_some())
-                }
-                sdk::OutputItem::ToolSearchCall(v)
-                    if v.execution == sdk::ToolSearchExecutionType::Client =>
-                {
-                    !incomplete
-                        || self
-                            .slots
-                            .get(&index)
-                            .is_some_and(|s| s.completed_arguments.is_some())
-                }
-                _ => true,
-            };
+            if !incomplete {
+                self.slots
+                    .entry(index)
+                    .or_default()
+                    .reconcile_id(&item, &mut retired)?;
+            }
+            let executable = !incomplete
+                || call_identity(&item).is_none()
+                || self
+                    .slots
+                    .get(&index)
+                    .is_some_and(|s| s.completed_arguments.is_some());
             self.item(index, item, executable, observer)?;
         }
         if self.slots.iter().any(|(i, s)| {
             s.tool_index.is_some()
-                && !seen.contains(i)
+                && (*i as usize) >= output_len
                 && (!incomplete || s.completed_arguments.is_some())
         }) {
             return Err(invalid("terminal output omitted an observed item"));

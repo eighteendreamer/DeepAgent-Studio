@@ -292,6 +292,42 @@ fn requires_done_sentinel_and_rejects_unknown_finish_reason() {
 }
 
 #[test]
+fn terminal_role_only_trailer_keeps_usage_but_never_reopens_a_choice() {
+    use serde_json::json;
+    let stopped = || {
+        let mut acc = FixtureAccumulator::new();
+        acc.push_sse_data(r#"{"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}"#)
+            .unwrap();
+        acc
+    };
+    for choice in [
+        json!({"delta":{"content":"extra"}}),
+        json!({"delta":{"reasoning_content":"extra"}}),
+        json!({"delta":{"refusal":"extra"}}),
+        json!({"delta":{"tool_calls":[{"index":0,"id":"late"}]}}),
+        json!({"delta":{"role":"user"}}),
+        json!({"delta":{},"finish_reason":"stop"}),
+        json!({"index":1,"delta":{}}),
+    ] {
+        assert!(stopped()
+            .push_sse_data(&json!({"choices":[choice]}).to_string())
+            .is_err());
+    }
+    let mut acc = stopped();
+    acc.push_sse_data(r#"{"choices":[{"delta":{"role":"assistant","content":""}}]}"#)
+        .unwrap();
+    acc.push_sse_data(
+        r#"{"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":2,"total_tokens":11}}"#,
+    )
+    .unwrap();
+    acc.push_sse_data("[DONE]").unwrap();
+    let response = acc.finish().unwrap();
+    assert_eq!(response.output_text_projection(), "ok");
+    assert_eq!(response.usage.unwrap().total_tokens, 11);
+    assert_eq!(response.finish_reason, Some(FinishReason::Stop));
+}
+
+#[test]
 fn maps_top_level_cache_hit_and_miss_usage() {
     let mut accumulator = FixtureAccumulator::new();
     accumulator

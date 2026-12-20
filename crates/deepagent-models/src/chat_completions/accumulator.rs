@@ -147,11 +147,21 @@ impl ChatCompletionAccumulator {
         if chunk.choices.len() > 1 {
             return Err(invalid("multiple choices"));
         }
-        for choice in chunk.choices {
-            if choice.index != 0 || self.finish_reason.is_some() {
-                return Err(invalid(
-                    "unexpected choice.index or choice after finish_reason",
-                ));
+        for mut choice in chunk.choices {
+            if self.finish_reason.is_some() {
+                // A usage trailer can repeat the assistant role with no payload.
+                // Default also requires index zero and no second finish reason.
+                if choice.delta.role == Some(sdk::Role::Assistant) {
+                    choice.delta.role = None;
+                }
+                choice.delta.content = choice.delta.content.filter(|text| !text.is_empty());
+                if choice == sdk::ChatChoiceStream::default() {
+                    continue;
+                }
+                return Err(invalid("unexpected choice after finish_reason"));
+            }
+            if choice.index != 0 {
+                return Err(invalid("unexpected choice.index"));
             }
             let delta = choice.delta;
             // Some finish chunks include an empty legacy function_call alongside
