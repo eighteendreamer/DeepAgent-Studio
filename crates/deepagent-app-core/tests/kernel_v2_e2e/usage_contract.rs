@@ -43,7 +43,6 @@ impl HttpTransport for UsageTransport {
 
 #[derive(Debug)]
 struct Observation {
-    result_error: Option<String>,
     summary: CostSummary,
     ledger_rows: usize,
     usage_events: usize,
@@ -52,6 +51,9 @@ struct Observation {
 }
 
 async fn observe(usage: Value) -> Observation {
+    use deepagent_core::{event::EventPayload, response_item::ResponseItem};
+    use deepagent_persistence::event_store::EventStore;
+
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open(root.path().join("state.sqlite")).unwrap());
     let settings = Arc::new(SettingsService::new(
@@ -85,33 +87,51 @@ async fn observe(usage: Value) -> Observation {
     let costs = Arc::new(Mutex::new(Vec::new()));
     let usage_counter = usage_events.clone();
     let captured_costs = costs.clone();
-    let result_error = chat
-        .run_in_session(
-            "Reply once.",
-            Some(&session),
-            None,
-            None,
-            Vec::new(),
-            None,
-            false,
-            Some("audit-usage-contract"),
-            move |event| match event {
-                RuntimeEvent::Usage { .. } => {
-                    usage_counter.fetch_add(1, Ordering::SeqCst);
-                }
-                RuntimeEvent::CostRecorded { cost_usd, .. } => {
-                    captured_costs.lock().unwrap().push(cost_usd);
-                }
-                _ => {}
-            },
-            |_| {},
-        )
-        .await
-        .err()
-        .map(|error| error.to_string());
+    chat.run_in_session(
+        "Reply once.",
+        Some(&session),
+        None,
+        None,
+        Vec::new(),
+        None,
+        false,
+        Some("audit-usage-contract"),
+        move |event| match event {
+            RuntimeEvent::Usage { .. } => {
+                usage_counter.fetch_add(1, Ordering::SeqCst);
+            }
+            RuntimeEvent::CostRecorded { cost_usd, .. } => {
+                captured_costs.lock().unwrap().push(cost_usd);
+            }
+            _ => {}
+        },
+        |_| {},
+    )
+    .await
+    .expect("optional usage must not fail a valid answer");
+    let events = chat.run_events("audit-usage-contract", None).unwrap();
+    let terminals: Vec<_> = events
+        .iter()
+        .filter(|event| event.event_type == "run_terminal")
+        .collect();
+    assert_eq!(terminals.len(), 1);
+    assert_eq!(terminals[0].data["kind"], "succeeded");
+    let history = EventStore::new(&db)
+        .load_session(session.parse().unwrap())
+        .unwrap();
+    assert!(history.iter().any(|event| matches!(&event.payload,
+        EventPayload::ResponseItemAppended { item: ResponseItem::Message { role, content }, .. }
+            if role == "assistant" && content == "offline usage contract audit"
+    )));
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.event_type == "usage")
+            .count(),
+        usage_events.load(Ordering::SeqCst)
+    );
     let captured_cost_values = costs.lock().unwrap().clone();
     Observation {
-        result_error,
         summary: cost.summary(&session).unwrap(),
         ledger_rows: CostStore::new(&db)
             .session_costs_detailed(&session)
@@ -133,7 +153,6 @@ async fn consistent_cached_usage_reaches_the_existing_cost_owner() {
     }))
     .await;
     eprintln!("usage contract control: {observed:?}");
-    assert!(observed.result_error.is_none());
     assert_eq!(observed.calls, 1);
     assert_eq!(observed.summary.input_tokens, 3);
     assert_eq!(observed.summary.cache_hit_tokens, 2);
@@ -441,7 +460,7 @@ async fn main_tool_loop_defaults_absent_usage_details_without_losing_raw_samples
 }
 
 #[tokio::test]
-async fn audit_inconsistent_cached_usage_is_rejected_before_cost_accounting() {
+async fn audit_inconsistent_cache_preserves_the_answer_without_charging() {
     let observed = observe(json!({
         "input_tokens": 3,
         "input_tokens_details": {"cached_tokens": 8},
@@ -450,10 +469,6 @@ async fn audit_inconsistent_cached_usage_is_rejected_before_cost_accounting() {
     }))
     .await;
     eprintln!("usage contract malformed response: {observed:?}");
-    assert!(
-        observed.result_error.is_some(),
-        "provider usage with cached_tokens > input_tokens was accepted: {observed:?}"
-    );
     assert_eq!(observed.calls, 1);
     assert_eq!(observed.ledger_rows, 0);
     assert_eq!(observed.usage_events, 0);
@@ -462,7 +477,7 @@ async fn audit_inconsistent_cached_usage_is_rejected_before_cost_accounting() {
 }
 
 #[tokio::test]
-async fn audit_oversized_usage_counts_are_rejected_before_cost_accounting() {
+async fn audit_oversized_usage_preserves_the_answer_without_charging() {
     let oversized_input = u64::from(u32::MAX) + 1;
     let observed = observe(json!({
         "input_tokens": oversized_input,
@@ -472,10 +487,6 @@ async fn audit_oversized_usage_counts_are_rejected_before_cost_accounting() {
     }))
     .await;
     eprintln!("usage contract oversized response: {observed:?}");
-    assert!(
-        observed.result_error.is_some(),
-        "provider usage wider than host u32 was silently truncated: {observed:?}"
-    );
     assert_eq!(observed.calls, 1);
     assert_eq!(observed.usage_events, 0);
     assert_eq!(observed.ledger_rows, 0);
