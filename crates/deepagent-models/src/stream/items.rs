@@ -274,10 +274,18 @@ impl Items {
         let slot = self.slot(index, Some(id), Some("reasoning"))?;
         let entry = slot.summary.entry(part).or_default();
         if done {
-            if !text.starts_with(entry.as_str()) {
-                return Err(invalid("summary snapshot conflicts with deltas"));
+            // Summary text is display metadata. A final part can revise the draft.
+            // The authoritative output item's explicit empty summary still wins.
+            if !text.is_empty() {
+                if !text.starts_with(entry.as_str()) {
+                    tracing::debug!(
+                        index,
+                        part,
+                        "Responses reasoning summary revised at completion"
+                    );
+                }
+                *entry = text.into();
             }
-            *entry = text.into();
         } else {
             entry.push_str(text);
         }

@@ -24,11 +24,11 @@ struct Call {
     arguments: String,
     started: bool,
 }
-fn invalid() -> CoreError {
+fn invalid(detail: &'static str) -> CoreError {
     CoreError::provider(
         None,
         Some("malformed_chat_stream".into()),
-        "SDK Chat stream violates identity, choice or completion contract",
+        format!("SDK Chat stream: {detail}"),
     )
 }
 
@@ -53,7 +53,7 @@ impl ChatCompletionAccumulator {
         observer: &mut dyn DeltaObserver,
     ) -> Result<bool> {
         if self.closed || self.failed {
-            return Err(invalid());
+            return Err(invalid("event after stream closure"));
         }
         if data == "[DONE]" {
             self.complete(observer)?;
@@ -78,7 +78,7 @@ impl ChatCompletionAccumulator {
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
         if self.failed || self.closed {
-            return Err(invalid());
+            return Err(invalid("chunk after stream closure"));
         }
         let result = self.apply(chunk, observer);
         if result.is_err() {
@@ -94,30 +94,30 @@ impl ChatCompletionAccumulator {
         // An empty trailer after finish may carry missing or unusable statistics.
         let trailer = chunk.choices.is_empty() && self.finish_reason.is_some();
         if chunk.object != "chat.completion.chunk" || (!trailer && chunk.created.is_none()) {
-            return Err(invalid());
+            return Err(invalid("invalid chunk.object or missing created"));
         }
         match &self.identity {
             Some((id, model)) => {
                 if chunk.id.as_ref().map_or(!trailer, |v| v != id) {
-                    return Err(invalid());
+                    return Err(invalid("chunk.id changed or missing"));
                 }
                 if chunk.model.as_ref().map_or(!trailer, |v| v != model) {
                     if trailer && chunk.id.is_some() {
                         tracing::warn!("Ignoring Chat usage trailer for a different model");
                         return Ok(());
                     }
-                    return Err(invalid());
+                    return Err(invalid("chunk.model changed or missing"));
                 }
             }
             None => {
                 let id = chunk
                     .id
                     .filter(|v| !v.trim().is_empty())
-                    .ok_or_else(invalid)?;
+                    .ok_or_else(|| invalid("missing chunk.id"))?;
                 let model = chunk
                     .model
                     .filter(|v| !v.trim().is_empty())
-                    .ok_or_else(invalid)?;
+                    .ok_or_else(|| invalid("missing chunk.model"))?;
                 self.identity = Some((id, model));
             }
         }
@@ -145,11 +145,13 @@ impl ChatCompletionAccumulator {
         });
         // The host requests one candidate. Never merge alternatives into a single answer/tool plan.
         if chunk.choices.len() > 1 {
-            return Err(invalid());
+            return Err(invalid("multiple choices"));
         }
         for choice in chunk.choices {
             if choice.index != 0 || self.finish_reason.is_some() {
-                return Err(invalid());
+                return Err(invalid(
+                    "unexpected choice.index or choice after finish_reason",
+                ));
             }
             let delta = choice.delta;
             // Some finish chunks include an empty legacy function_call alongside
@@ -217,7 +219,7 @@ impl ChatCompletionAccumulator {
             // The final validation still requires both a real call ID and a name.
             if let Some(value) = value.filter(|v| !v.is_empty()) {
                 if value.trim().is_empty() || target.as_ref().is_some_and(|old| old != &value) {
-                    return Err(invalid());
+                    return Err(invalid("tool_calls[].id or function.name changed or blank"));
                 }
                 *target = Some(value);
             }
@@ -250,7 +252,7 @@ impl ChatCompletionAccumulator {
     pub(crate) fn complete(&mut self, observer: &mut dyn DeltaObserver) -> Result<()> {
         if self.failed || self.closed || self.finish_reason.is_none() {
             self.failed = true;
-            return Err(invalid());
+            return Err(invalid("unexpected closure or missing finish_reason"));
         }
         self.flush_inline_thinking_pending(observer);
         let result = self.validate_completion();
@@ -332,22 +334,30 @@ impl ChatCompletionAccumulator {
     fn validate_completion(&self) -> Result<Vec<ModelStreamEvent>> {
         if self.finish_reason == Some(FinishReason::ToolCalls) {
             if self.calls.is_empty() {
-                return Err(invalid());
+                return Err(invalid("tool_calls finish without calls"));
             }
             let mut ids = std::collections::BTreeSet::new();
             self.calls
                 .iter()
                 .map(|(index, call)| {
-                    let id = call.id.clone().ok_or_else(invalid)?;
-                    let name = call.name.clone().ok_or_else(invalid)?;
+                    let id = call
+                        .id
+                        .clone()
+                        .ok_or_else(|| invalid("missing tool_calls[].id"))?;
+                    let name = call
+                        .name
+                        .clone()
+                        .ok_or_else(|| invalid("missing tool_calls[].function.name"))?;
                     deepagent_tools::validate_tool_name(&name)?;
                     if !ids.insert(id.clone()) {
-                        return Err(invalid());
+                        return Err(invalid("duplicate tool_calls[].id"));
                     }
-                    let arguments: serde_json::Value =
-                        serde_json::from_str(&call.arguments).map_err(|_| invalid())?;
+                    let arguments: serde_json::Value = serde_json::from_str(&call.arguments)
+                        .map_err(|_| {
+                            invalid("tool_calls[].function.arguments is not valid JSON")
+                        })?;
                     if !arguments.is_object() {
-                        return Err(invalid());
+                        return Err(invalid("tool_calls[].function.arguments must be an object"));
                     }
                     Ok(ModelStreamEvent::ToolCallCompleted {
                         index: *index,
@@ -362,7 +372,7 @@ impl ChatCompletionAccumulator {
                 && (!self.calls.is_empty()
                     || (self.content.is_empty() && self.reasoning.is_empty()))
             {
-                return Err(invalid());
+                return Err(invalid("stop with pending tools or no content"));
             }
             Ok(vec![])
         }
@@ -387,8 +397,10 @@ impl ChatCompletionAccumulator {
         if self.finish_reason == Some(FinishReason::ToolCalls) {
             for call in self.calls.into_values() {
                 items.push(ResponseOutputItem::FunctionCall {
-                    call_id: call.id.ok_or_else(invalid)?,
-                    name: call.name.ok_or_else(invalid)?,
+                    call_id: call.id.ok_or_else(|| invalid("missing tool_calls[].id"))?,
+                    name: call
+                        .name
+                        .ok_or_else(|| invalid("missing tool_calls[].function.name"))?,
                     arguments: call.arguments,
                 });
             }

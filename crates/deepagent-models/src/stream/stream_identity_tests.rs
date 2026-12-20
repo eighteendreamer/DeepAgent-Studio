@@ -197,6 +197,50 @@ fn push(acc: &mut ResponseAccumulator, rec: &mut Recorded, event: &Value) -> Res
     acc.push_sse_data_observed(&event.to_string(), rec)
 }
 
+#[test]
+fn numbered_terminal_can_insert_reasoning_but_cannot_change_a_call() {
+    let reasoning = json!({"type":"reasoning","id":"rs","summary":[],"encrypted_content":"state"});
+    let mut acc = ResponseAccumulator::new();
+    let mut rec = Recorded::default();
+    push(&mut acc, &mut rec, &done(&item(), 0)).unwrap();
+    push(
+        &mut acc,
+        &mut rec,
+        &terminal(vec![reasoning.clone(), item()]),
+    )
+    .unwrap();
+    let response = acc.finish().unwrap();
+    assert_eq!(response.output_items.len(), 2);
+    assert_eq!(rec.completed(), 1);
+    let mut changed = item();
+    changed["arguments"] = json!("{}");
+    assert_conflict(vec![done(&item(), 0), terminal(vec![reasoning, changed])]);
+}
+
+#[test]
+fn numbered_reasoning_summary_can_be_revised_at_completion() {
+    let mut acc = ResponseAccumulator::new();
+    let mut rec = Recorded::default();
+    let reasoning =
+        json!({"type":"reasoning","id":"rs","summary":[{"type":"summary_text","text":"final"}]});
+    for event in [
+        json!({"type":"response.reasoning_summary_text.delta","item_id":"rs","output_index":0,"summary_index":0,"delta":"draft"}),
+        json!({"type":"response.reasoning_summary_text.done","item_id":"rs","output_index":0,"summary_index":0,"text":"final"}),
+        done(&reasoning, 0),
+        terminal(vec![reasoning]),
+    ] {
+        push(&mut acc, &mut rec, &event).unwrap();
+    }
+    let replay = crate::ResponseRequest::from_response_items(
+        "fixture",
+        None,
+        acc.finish().unwrap().output_items,
+    );
+    let output = serde_json::to_value(replay).unwrap();
+    assert_eq!(output["input"][0]["summary"][0]["text"], "final");
+    assert_eq!(rec.completed(), 0);
+}
+
 fn assert_conflict(events: Vec<Value>) {
     let mut acc = ResponseAccumulator::new();
     let mut rec = Recorded::default();

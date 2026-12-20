@@ -360,9 +360,8 @@ impl ResponseAccumulator {
         } else {
             FinishReason::Stop
         };
-        if matches!(self.sequence, sequence::Sequence::Unnumbered) {
-            self.items.align_terminal(&response.output)?;
-        }
+        // Event sequence numbers order events, not positions in a final snapshot.
+        self.items.align_terminal(&response.output)?;
         self.items.terminal(response.output, incomplete, observer)?;
         self.terminal = Some(reason);
         observer.on_event(ModelStreamEvent::Finished {
