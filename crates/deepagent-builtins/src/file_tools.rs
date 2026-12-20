@@ -899,6 +899,10 @@ impl GrepTool {
 
 #[async_trait]
 impl Tool for GrepTool {
+    fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
+        crate::search::validate_input(arguments, self.max_results)
+    }
+
     fn read_only_projection(self: Arc<Self>) -> Option<Arc<dyn Tool>> {
         Some(self)
     }

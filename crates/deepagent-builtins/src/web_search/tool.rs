@@ -40,12 +40,12 @@ impl<C: SearchEngineClient, S: SearchConfigSource> Tool for WebSearchTool<C, S> 
             parameters: serde_json::json!({
                 "type":"object",
                 "properties": {
-                    "query":{"type":"string","minLength":1,"maxLength":128},
-                    "count":{"type":"integer","minimum":1,"maximum":50},
-                    "limit":{"type":"integer","minimum":1,"maximum":50},
-                    "ori_question":{"type":["string","null"],"minLength":1,"maxLength":128},
-                    "localization":{"type":"string"},
-                    "need_content":{"type":"boolean"}
+                    "query":{"type":"string","minLength":1,"maxLength":128,"description":"Nonblank search terms."},
+                    "count":{"type":"integer","minimum":1,"maximum":50,"description":"Number of results, default 10."},
+                    "limit":{"type":"integer","minimum":1,"maximum":50,"description":"Legacy alias for count. Omit when using count, or supply the same value."},
+                    "ori_question":{"type":["string","null"],"minLength":1,"maxLength":128,"description":"Original nonblank question if available."},
+                    "localization":{"type":"string","description":"Omit or leave empty unless an explicit IPv4 or IPv6 address is supplied. Never use language or region codes."},
+                    "need_content":{"type":"boolean","description":"Request page content, default false."}
                 },
                 "required":["query"],"additionalProperties":false
             }),
@@ -126,6 +126,27 @@ mod tests {
         ) -> std::result::Result<Vec<crate::web_search::types::SearchResult>, EngineError> {
             panic!("all engines disabled must produce zero requests");
         }
+    }
+
+    #[test]
+    fn portable_search_contract_explains_ip_and_legacy_count() {
+        let tool = WebSearchTool::with_engines(NoNetwork, DisabledConfig);
+        let fields = &tool.descriptor().parameters["properties"];
+        assert!(fields["localization"]["description"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("IP"));
+        assert!(fields["limit"]["description"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("count"));
+        for ip in ["", "127.0.0.1", "::1"] {
+            tool.validate_input(serde_json::json!({"query":"x","localization":ip}))
+                .unwrap();
+        }
+        assert!(tool
+            .validate_input(serde_json::json!({"query":"x","localization":"zh-CN"}))
+            .is_err());
     }
 
     #[test]

@@ -2,6 +2,25 @@ use deepagent_builtins::{GrepTool, WorkspaceRoot};
 use deepagent_tools::{Tool, ToolExecutionContext};
 use serde_json::json;
 
+#[tokio::test]
+async fn portable_grep_contract_preserves_exclusivity_before_approval_and_on_direct_calls() {
+    let dir = fixture();
+    let grep = std::sync::Arc::new(GrepTool::new(WorkspaceRoot::new(dir.path())));
+    let schema = grep.descriptor().parameters;
+    for key in ["oneOf", "anyOf", "allOf"] {
+        assert!(schema.get(key).is_none(), "unsupported root {key}");
+    }
+    let mut registry = deepagent_tools::ToolRegistry::new();
+    registry.register(grep.clone()).unwrap();
+    for args in [json!({}), json!({"query":"x","pattern":"y"})] {
+        assert!(registry.validate_invocation("grep", args.clone()).is_err());
+        assert!(grep.invoke(args).await.is_err());
+    }
+    for args in [json!({"query":"x"}), json!({"pattern":"y"})] {
+        registry.validate_invocation("grep", args).unwrap();
+    }
+}
+
 fn fixture() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.txt"), "before\nAlpha 42\nafter\nTail\n").unwrap();

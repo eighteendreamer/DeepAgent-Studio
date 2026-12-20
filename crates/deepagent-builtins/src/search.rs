@@ -46,16 +46,12 @@ pub(crate) fn schema() -> Value {
         "multiline":{"type":"boolean","default":false},"context":{"type":"integer","minimum":0,"maximum":20},
         "output_mode":{"type":"string","enum":["content","files_with_matches","count"]},
         "head_limit":{"type":"integer","minimum":1,"maximum":1000}},
-        "oneOf":[{"required":["query"],"not":{"required":["pattern"]}},{"required":["pattern"],"not":{"required":["query"]}}],"additionalProperties":false})
+        "additionalProperties":false})
 }
 
-pub(crate) async fn invoke(
-    root: WorkspaceRoot,
-    limit: usize,
-    args: Value,
-    context: ToolExecutionContext,
-) -> Result<ToolOutput> {
-    let request: Request = serde_json::from_value(args)?;
+// Shared by registry preflight and direct Tool invocations.
+fn parse(args: &Value, limit: usize) -> Result<(Request, String, usize)> {
+    let request = Request::deserialize(args)?;
     let needle = match (&request.query, &request.pattern) {
         (Some(query), None) => regex::escape(query),
         (None, Some(pattern)) => pattern.clone(),
@@ -80,6 +76,21 @@ pub(crate) async fn invoke(
     ) {
         return Err(CoreError::invalid("invalid output_mode"));
     }
+    Ok((request, needle, limit))
+}
+
+pub(crate) fn validate_input(args: Value, limit: usize) -> Result<Value> {
+    parse(&args, limit)?;
+    Ok(args)
+}
+
+pub(crate) async fn invoke(
+    root: WorkspaceRoot,
+    limit: usize,
+    args: Value,
+    context: ToolExecutionContext,
+) -> Result<ToolOutput> {
+    let (request, needle, limit) = parse(&args, limit)?;
     let token = context.cancellation_token().child_token();
     let worker_context =
         ToolExecutionContext::from_token_and_flag(token.clone(), context.cancel_flag())
