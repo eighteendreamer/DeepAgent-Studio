@@ -3,7 +3,7 @@ name = "deepagent-builtins"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Built-in tool set aligned with Claude Code: read/write/edit/multi_edit/list/glob/grep/bash/todo_write/task_list/web_fetch/web_search, behind the capability registry."
 

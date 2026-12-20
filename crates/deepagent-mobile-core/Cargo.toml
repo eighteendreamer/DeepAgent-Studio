@@ -3,7 +3,7 @@ name = "deepagent-mobile-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Platform-agnostic domain types, capabilities and errors for DeepAgent Mobile subsystem."
 

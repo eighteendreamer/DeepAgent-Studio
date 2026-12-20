@@ -3,7 +3,7 @@ name = "deepagent-hooks"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Hook lifecycle: pluggable extension points around the agent runtime loop (SessionStart .. SessionEnd)."
 

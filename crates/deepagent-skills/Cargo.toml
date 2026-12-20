@@ -3,7 +3,7 @@ name = "deepagent-skills"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Skill system aligned with Claude Code: SKILL.md progressive disclosure, auto-discovery, dynamic registration, install/uninstall, and active/passive (trigger-matched) activation."
 

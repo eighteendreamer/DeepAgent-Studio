@@ -53,6 +53,8 @@
   },
   "bundle": {
     "active": true,
+    "license": "LicenseRef-MITNC-1.0",
+    "licenseFile": "../../../LICENSE",
     "targets": "all",
     "createUpdaterArtifacts": true,
     "icon": ["icons/icon.ico", "icons/icon.icns", "icons/icon.png"],

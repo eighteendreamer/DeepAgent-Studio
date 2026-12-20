@@ -1,5 +1,6 @@
 {
   "name": "@deepagent/sdk",
+  "license": "SEE LICENSE IN LICENSE",
   "version": "0.1.0",
   "description": "TypeScript SDK for the DeepAgent Harness app-server.",
   "type": "module",

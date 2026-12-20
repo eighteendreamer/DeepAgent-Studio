@@ -3,7 +3,7 @@ name = "deepagent-models"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "SDK-backed Responses, Chat Completions and Messages adapters for DeepAgent."
 

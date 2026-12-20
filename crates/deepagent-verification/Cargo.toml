@@ -3,7 +3,7 @@ name = "deepagent-verification"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Self-healing verification loop: runs build/test/lint, reflects on failures, and drives retries with loop detection."
 

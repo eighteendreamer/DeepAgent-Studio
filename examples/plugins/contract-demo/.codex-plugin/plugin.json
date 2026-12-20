@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "External plugin contract example for Skills, MCP, settings, and managed resources.",
   "author": { "name": "DeepAgent Studio" },
-  "license": "Apache-2.0",
+  "license": "LicenseRef-MITNC-1.0",
   "skills": "skills",
   "mcpServers": ".mcp.json",
   "extensions": {

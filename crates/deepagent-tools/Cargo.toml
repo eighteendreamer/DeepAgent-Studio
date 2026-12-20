@@ -3,7 +3,7 @@ name = "deepagent-tools"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Tool runtime: registry, capability/permission model, and the Tool trait."
 

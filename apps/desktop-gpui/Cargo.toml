@@ -3,7 +3,7 @@ name = "deepagent-desktop-gpui"
 version = "0.1.0"
 edition = "2021"
 publish = false
-license = "Apache-2.0"
+license-file = "../../LICENSE"
 description = "Incremental native desktop migration preview for DeepAgent Studio"
 
 # Keep the native UI dependency graph separate from the runtime workspace,

@@ -3,7 +3,7 @@ name = "deepagent-mobile-ios"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "simctl, devicectl and XCTest backend for DeepAgent Mobile subsystem."
 

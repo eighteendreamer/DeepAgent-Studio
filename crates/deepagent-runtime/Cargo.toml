@@ -3,7 +3,7 @@ name = "deepagent-runtime"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "The Agent Runtime Kernel: the THINK->TOOL->OBSERVE->VERIFY->REFLECT loop and step model."
 

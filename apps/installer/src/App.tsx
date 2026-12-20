@@ -111,6 +111,6 @@ export function App() {
     {environment?.installed?.machine && <div className="message-strip" role="alert"><CircleAlert size={14} />检测到全用户安装，请使用原 NSIS 安装包维护。</div>}
     {environment && environment.available_bytes < environment.required_bytes && <div className="message-strip" role="alert"><CircleAlert size={14} />目标磁盘空间不足，请更换安装位置。</div>}
     {error && <div className="message-strip error-strip" role="alert"><CircleAlert size={14} /><span>{error}</span>{page !== "installing" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void inspect()}>重新检查</Button>}</div>}
-    {page === "welcome" && <div className="bottom-line"><span>Apache-2.0 开源软件</span><span>安装过程不连接模型服务</span></div>}
+    {page === "welcome" && <div className="bottom-line"><span>MITNC-1.0 许可</span><span>安装过程不连接模型服务</span></div>}
   </div>;
 }

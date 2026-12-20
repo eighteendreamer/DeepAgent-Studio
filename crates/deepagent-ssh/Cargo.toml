@@ -3,7 +3,7 @@ name = "deepagent-ssh"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.88"
-license = "Apache-2.0"
+license-file.workspace = true
 authors = ["DeepAgent Studio"]
 description = "SSH long-lived connection service for DeepAgent Studio: config management, native SSH connections, command execution, and terminal I/O."
 

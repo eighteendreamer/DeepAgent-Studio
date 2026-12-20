@@ -83,7 +83,7 @@ export default defineConfig({
     },
     footer: {
       message: "DeepSeek 原生 Agent Runtime Operating System",
-      copyright: "Apache-2.0 Licensed"
+      copyright: '<a href="https://github.com/eighteendreamer/DeepAgent-Studio/blob/HEAD/LICENSE">MITNC-1.0 · MIT + NO CLAUDE</a>'
     }
   },
   markdown: {

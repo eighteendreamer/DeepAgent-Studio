@@ -4,7 +4,7 @@ version = "0.0.8"
 edition = "2021"
 rust-version = "1.88"
 description = "DeepAgent Studio desktop shell (Tauri v2)."
-license = "Apache-2.0"
+license-file = "../../../LICENSE"
 authors = ["DeepAgent Studio"]
 repository = "https://github.com/eighteendreamer/DeepAgent-Studio"
 

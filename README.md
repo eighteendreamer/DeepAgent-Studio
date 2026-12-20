@@ -163,7 +163,11 @@ apps/
 
 ## 许可证
 
-Apache-2.0
+DeepAgent Studio 的自有代码和文档采用 [MIT + NO CLAUDE License（MITNC-1.0）](./LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是一份源码可见许可。由于第 2 条排除了特定授权对象，它不符合 OSI 的开源定义。
+
+除第 2 条列出的 Anthropic、关联方及代表其行事的人员和系统外，使用者可按协议使用、修改、分发和商用。独立用户为自身目的可以自行选择工具。再分发时须保留版权声明、许可声明及第 2 条限制，具体范围以英文原文为准。
+
+此前按 Apache-2.0 发布的版本保留原授权。REA 与电脑控制插件中由本项目编写的包装代码采用 MITNC-1.0。第三方代码、资源及另有许可声明的组件沿用各自许可，详见[第三方声明](./THIRD_PARTY_NOTICES.md)。许可模板来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
 
 ### 作者
 程序员Eighteen

@@ -1,6 +1,6 @@
 # Computer Control
 
-The host wrapper, icon and skill are authored by DeepAgent Studio (Apache-2.0).
+The host wrapper, icon and skill are authored by DeepAgent Studio (MITNC-1.0).
 Cua Driver 0.69.0+deepagent.p2.1 is downloaded on demand from DeepAgent's reviewed release;
 no executable is bundled in this plugin. Its core is MIT; see LICENSE-CUA.
 

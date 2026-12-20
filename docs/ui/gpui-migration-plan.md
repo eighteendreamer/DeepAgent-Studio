@@ -129,7 +129,7 @@ cargo run --manifest-path apps/desktop-gpui/Cargo.toml -j 2
 - [上游项目和 umbrella crate 分层](https://github.com/longbridge/gpui-kit)
 - [GPUI Shell 已有能力与限制](https://github.com/longbridge/gpui-kit/blob/main/crates/shell/README.md)
 
-本文件是项目本地实施方案，不复制上游文档正文；新增源码采用本项目 Apache-2.0 许可证。
+本文件是项目本地实施方案，不复制上游文档正文。新增自有源码采用[项目许可证](../../LICENSE)。
 
 ## 9. 2026-11-28 执行范围调整
 

@@ -3,7 +3,7 @@ name = "deepagent-harness-sdk"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Rust client SDK for the DeepAgent Harness stdio protocol."
 

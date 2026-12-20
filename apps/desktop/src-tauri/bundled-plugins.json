@@ -33,12 +33,12 @@
   ],
   "bundledThirdParty": [
     {
-      "contentHash": "sha256:43f46c1e3eecfb6793f94043b51a655aa54baf83f9368e69f793fb541ba6d52a",
+      "contentHash": "sha256:08f3474b297306ab8779c9dfc941f9ff7a8c5529a2017df54402dee86e260e90",
       "license": "MIT",
       "licenseFile": "LICENSE-REA",
       "name": "rea",
       "notes": [
-        "Original Apache-2.0 host wrapper with fixed rea-agents@6.4.0 MIT runtime.",
+        "Original MITNC-1.0 host wrapper with fixed rea-agents@6.4.0 MIT runtime.",
         "Content hash covers wrapper, Skill, icon and license notices; generated runtime files are separately verified by the locked packager.",
         "The verified bundled runtime is Windows x64 only."
       ],
@@ -68,10 +68,10 @@
       "version": "0.1.0",
       "license": "MIT",
       "licenseFile": "LICENSE-CUA",
-      "contentHash": "sha256:6a7ffc44a0e705e8a47ac1d934b8e6f72c93d68e9095052b756cc3665adbe286",
+      "contentHash": "sha256:c8aa40ccc970359a803a446ad5bf8a1c2da487a3c116d46c1f267fd3e0758e17",
       "upstream": "https://github.com/trycua/cua",
       "notes": [
-        "Apache-2.0 host wrapper; fixed MIT Cua Driver 0.69.0 is downloaded on demand, not bundled.",
+        "MITNC-1.0 host wrapper; fixed MIT Cua Driver 0.69.0 is downloaded on demand, not bundled.",
         "Only a verified built-in provider receives host computer authorization."
       ]
     }

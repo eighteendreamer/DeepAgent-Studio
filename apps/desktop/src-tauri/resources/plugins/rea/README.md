@@ -35,4 +35,4 @@ Windows x64 的 `pnpm dev` / `pnpm build` 会先执行 `prebundle-rea`：已有�
 
 验证结果记录在仓库的 `docs/rea-plugin-validation.md`；它区分已运行的静态分析与尚未验证的能力。
 
-插件包装代码使用项目 Apache-2.0 许可；REA 使用 MIT，具体见随包的 `LICENSE-REA` 和第三方声明。
+插件包装代码使用项目 MITNC-1.0 许可；REA 使用 MIT，具体见随包的 `LICENSE-REA` 和第三方声明。

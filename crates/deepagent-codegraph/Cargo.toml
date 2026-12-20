@@ -3,7 +3,7 @@ name = "deepagent-codegraph"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Native Rust code-graph engine: tree-sitter extraction, SQLite (+FTS5) storage, reference resolution, AI queries, and UA JSON projection. One extraction, two consumers (AI tools + human project-map panel)."
 

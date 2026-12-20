@@ -1,6 +1,6 @@
 # GPUI 页面与功能迁移台账
 
-更新：2026-11-30。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
+更新：2026-12-21。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
 
 ## 当前状态：前端迁移已暂停
 
@@ -9,6 +9,10 @@
 后续恢复时从远程连接界面的剩余功能续接：P7 搜索、快捷命令、历史、高亮、广播、批量锁定、录制/回放、ZMODEM、Shell metadata/终端偏好；P5 本地目录终端与实时跟随 cwd；P8 文件预览、辅助面板及完整专项验收。收到用户恢复指令前不继续推进前端迁移。
 
 原 Tauri/React 前端保留，生产入口未切换，桌宠继续暂缓。工作区其他未提交改动不随本次推送自动纳入。
+
+## 项目许可证同步（2026-12-21）
+
+GPUI 的 Cargo 清单改为引用仓库根目录的 [MITNC-1.0 许可证](../../LICENSE)。`cargo metadata --no-deps --locked` 已确认许可路径。独立工作区的 `cargo check --locked` 因锁文件需要更新而中止，在变更前的 `c4f12660` 也复现了相同问题。本次未更改依赖、界面或生产入口，未验证 GPUI 原生窗口。迁移仍暂停，Tauri 回退路径不变。
 
 ## 快捷键行内录入整改（2026-11-28）
 

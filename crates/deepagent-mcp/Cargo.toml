@@ -3,7 +3,7 @@ name = "deepagent-mcp"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Model Context Protocol (MCP): config (.mcp.json), JSON-RPC client, transports (stdio/SSE/HTTP/ws), and namespaced remote tools."
 

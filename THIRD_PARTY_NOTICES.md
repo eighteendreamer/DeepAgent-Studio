@@ -33,7 +33,7 @@ below. An unclassified plugin fails CI.
 
 | Plugin | Upstream | Version | License | License file | Content hash |
 | --- | --- | --- | --- | --- | --- |
-| `rea` | https://github.com/morluto/rea | Wrapper 0.1.0 / REA 6.4.0 | MIT runtime; Apache-2.0 wrapper | `resources/plugins/rea/LICENSE-REA`, `LICENSE` | `sha256:43f46c1e3eecfb6793f94043b51a655aa54baf83f9368e69f793fb541ba6d52a` |
+| `rea` | https://github.com/morluto/rea | Wrapper 0.1.0 / REA 6.4.0 | MIT runtime; MITNC-1.0 wrapper | `resources/plugins/rea/LICENSE-REA`, `LICENSE` | `sha256:08f3474b297306ab8779c9dfc941f9ff7a8c5529a2017df54402dee86e260e90` |
 | `wedecode` | https://gitee.com/xiaoshangongzuoshi/wxapkg | 0.9.1 | GPL-3.0-or-later | `resources/plugins/wedecode/LICENSE` | `sha256:a1552075c3f819c35653e9abd230009945fd1dd55ca01b0a5c67b26e5551fff4` |
 
 WEDecode's source digest covers a canonical LF checkout. Its tracked source tree
@@ -92,7 +92,7 @@ component or in a component library.
 
 ## Computer Control / Cua Driver
 
-The `computer-control` plugin is an Apache-2.0 DeepAgent wrapper with the Cua
+The `computer-control` plugin is a DeepAgent wrapper under MITNC-1.0 with the Cua
 MIT license notice retained in `resources/plugins/computer-control/LICENSE-CUA`.
 Cua Driver `0.69.0+deepagent.p2.1` is downloaded on demand from the reviewed
 [DeepAgent release](https://github.com/eighteendreamer/DeepAgent-Studio/releases/tag/cua-driver-deepagent-v0.69.0-p2.1),
@@ -102,7 +102,7 @@ the ZIP and installed file SHA-256 values. No Driver binary, Spaces, Bench,
 optional perception extension or model artifact is bundled in the installer.
 Source and license: https://github.com/trycua/cua/tree/4faf963cb8744a104d920ad1a822a13d02a219d3
 
-Plugin source content hash: `sha256:6a7ffc44a0e705e8a47ac1d934b8e6f72c93d68e9095052b756cc3665adbe286`.
+Plugin source content hash: `sha256:c8aa40ccc970359a803a446ad5bf8a1c2da487a3c116d46c1f267fd3e0758e17`.
 
 The REA and Computer Control hashes include the display attribution metadata
 updated on 2026-12-04. Their upstream runtimes and retained license texts are unchanged.

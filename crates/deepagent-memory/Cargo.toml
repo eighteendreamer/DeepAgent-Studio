@@ -3,7 +3,7 @@ name = "deepagent-memory"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Multi-tier long-term agent memory with importance/recency/decay ranking."
 

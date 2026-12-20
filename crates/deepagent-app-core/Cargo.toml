@@ -3,7 +3,7 @@ name = "deepagent-app-core"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Application-service facade: serializable DTOs and commands bridging the kernel to any UI (Tauri/web)."
 

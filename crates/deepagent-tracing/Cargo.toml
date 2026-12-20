@@ -3,7 +3,7 @@ name = "deepagent-tracing"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license.workspace = true
+license-file.workspace = true
 authors.workspace = true
 description = "Observability bootstrap (tracing subscriber, spans, runtime metrics) for DeepAgent Studio."
 
