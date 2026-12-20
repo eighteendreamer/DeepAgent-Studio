@@ -33,11 +33,10 @@ const icons = {
 };
 const icon = key => `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${icons[key]}"/></svg>`;
 const btn = (action, text, key, cls = '') => `<button data-action="${action}" class="${cls}">${key ? icon(key) : ''}${text}</button>`;
-const tip = text => `<div class="tip">${icon('shield')}<span>${text}</span></div>`;
-const row = (key, title, note, actions) => `<div class="item">${icon(key)}<div class="grow"><strong>${title}</strong><p>${note}</p></div><div class="actions">${actions}</div></div>`;
+const row = (key, title, _note, actions) => `<div class="item">${icon(key)}<div class="grow"><strong>${title}</strong></div><div class="actions">${actions}</div></div>`;
 const section = (title, rows, extra = '') => `<section><div class="section-title"><h2>${title}</h2>${extra}</div><div class="rows">${rows}</div></section>`;
 const pairs = items => `<dl>${items.map(([a,b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
-const cap = (title, subtitle, actions) => `<div class="cap"><div><h1>${title}</h1><p>${subtitle}</p></div><div class="actions">${actions}</div></div>`;
+const cap = (title, _subtitle, actions) => `<div class="cap"><h1>${title}</h1><div class="actions">${actions}</div></div>`;
 const prefs = [ ['界面语言', '简体中文', 'English', '跟随系统'], ['外观', '浅色', '深色', '跟随系统'], ['长文本防误发', '开启', '关闭', '关闭'], ['追加消息方式', '排队', '引导', '排队'] ];
 const packages = [ ['应用偏好', '外观、语言、输入和快捷键', 2], ['对话与项目索引', '128 条对话，含历史消息和项目路径', 84], ['附件与画布素材', '图片、文档和录音，可能包含个人信息', 654], ['资源清单', '只保存资源名称和版本，稍后按需下载', 1] ];
 const mb = n => `${n.toLocaleString('zh-CN')} MB`;
@@ -57,9 +56,9 @@ const toast = text => {
 const total = (items = state.items) => packages.reduce((sum, group, i) => sum + (items[i] ? group[2] : 0), 0);
 const count = () => state.items.filter(Boolean).length;
 function chrome() {
-  $('#toolbar').innerHTML = `<div class="brand"><img src="../../../apps/desktop/src-tauri/icons/32x32.png" alt="">DeepAgent Studio <small>系统管理设计稿</small></div>
+  $('#toolbar').innerHTML = `<div class="brand"><img src="../../../apps/desktop/src-tauri/icons/32x32.png" alt="">DeepAgent Studio</div>
     <nav aria-label="切换设计稿">${Object.entries(designs).map(([key,title]) => `<a class="tab" href="${key}.html${document.documentElement.classList.contains('dark')?'?dark':''}" ${key===view?'aria-current="page"':''}>${title}</a>`).join('')}</nav>
-    <div class="actions"><small>模拟数据 · 仅供预览</small><button class="quiet" data-action="resetDemo" aria-label="重置演示" title="重置演示">${icon('refresh')}</button><button class="quiet" data-action="theme" aria-label="切换明暗主题" title="切换明暗主题">${icon(document.documentElement.classList.contains('dark')?'sun':'moon')}</button></div>`;
+    <div class="actions"><button class="quiet" data-action="resetDemo" aria-label="重置演示" title="重置演示">${icon('refresh')}</button><button class="quiet" data-action="theme" aria-label="切换明暗主题" title="切换明暗主题">${icon(document.documentElement.classList.contains('dark')?'sun':'moon')}</button></div>`;
   const links = [['back','返回应用'],['chart','使用统计'],['settings','常规'],['sun','外观'],['sliders','配置'],['box','模型'],['face','个性化'],['keyboard','键盘快捷键'],['down','按需下载资源'],['monitor','系统管理'],['server','MCP 服务器'],['link','连接'],['git','Git'],['terminal','环境'],['compass','浏览器'],['archive','已归档对话'],['info','关于']];
   $('#sidebar').innerHTML = links.map(([key,label])=>`<div class="side-row ${key==='monitor'?'active':''}">${icon(key)}${label}</div>`).join('');
 }
@@ -81,7 +80,7 @@ const health = () => state.fixed ? '全部检查通过' : '有 1 项可以修复
 function overview() {
   return `<div class="content">${cap('系统管理','管理本机偏好、运行环境和个人数据。','')}
     <div class="summary"><div class="ring" style="--portion:${state.fixed?100:6/7*100}%"><span>${state.fixed?7:6}/7</span></div>
-      <div class="grow"><h2>${health()}</h2><p>${state.fixed ? '托管工具已通过复检。' : '托管的 Python 缺少文件，部分工具可能无法启动。'}</p></div>
+      <div class="grow"><h2>${health()}</h2></div>
       <div class="actions">${btn('report','查看报告',null,'quiet')}${state.fixed?btn('scan','重新诊断','refresh'):btn('repair','一键修复','tool','primary')}</div>
     </div>${preferences()}${backups()}</div>`;
 }
@@ -102,10 +101,9 @@ function report() {
   const issue = !state.fixed && state.selected === 0;
   return `<div class="panel report"><div class="list">${rows.map(([name,,subtitle],i) => {
     const problem = !state.fixed && i===0;
-    return `<button class="${problem?'issue':''}" aria-pressed="${i===state.selected}" data-action="select-${i}">${icon(problem?'warning':'good')}<span class="grow">${name}<small>${subtitle}</small></span>${icon('next')}</button>`;
+    return `<button class="${problem?'issue':''}" aria-pressed="${i===state.selected}" data-action="select-${i}">${icon(problem?'warning':'good')}<span class="grow">${name}</span>${icon('next')}</button>`;
   }).join('')}</div><div class="detail"><div class="detail-title"><div class="tile ${issue?'warn':''}">${icon(key)}</div><div><div class="tag ${issue?'warn':''}">${name} · ${issue?'待修复':'已通过'}</div><h2>${short}</h2></div></div>
-    <p>${detail}</p>${pairs(stats)}
-    ${issue?tip('仅替换应用托管的 Python。安装校验失败时恢复原目录，系统 Python 和项目虚拟环境保持原样。'):tip('此项无需修复。重新诊断将按当前环境更新结果。')}
+    ${pairs(stats)}
     <div class="actions">${issue?btn('repair','一键修复','tool','primary'):''}${btn('scan','重新诊断','refresh')}</div>
     </div></div>`;
 }
@@ -145,44 +143,43 @@ function transferSummary() {
       <circle cx="155" cy="87" r="18" fill="#238563" stroke="var(--subtle)" stroke-width="3"/>
       <path d="${state.step===2?'M148 87l5 5 9-10':restoring()?'M155 95V79m-6 6 6-6 6 6':'M155 79v16m-6-6 6 6 6-6'}" stroke="white" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
     </svg>
-    <div class="meta">已选 ${count()} 类 · ${restoring()?'恢复':'备份'}大小</div>
+    <div class="meta">${count()} 类 · ${restoring()?'恢复':'备份'}大小</div>
     <strong>${mb(total())}</strong>
     <div class="meter" aria-hidden="true">${packages.map((group,i)=>`<i ${state.items[i]?'':'hidden'} style="flex:${group[2]}"></i>`).join('')}</div>
-    <div class="meta">${icon('disk')}目标可用 ${space>=1024?`${space/1024} GB`:mb(space)}</div>
+    <div class="meta">${icon('disk')}${space>=1024?`${space/1024} GB`:mb(space)} 可用</div>
     ${fits()?'':`<p class="danger" role="alert">还差 ${mb(total()-space)}，请更换位置或减少内容。</p>`}
-    <hr>${tip('不包含登录凭据、API 密钥、权限规则和项目源文件。对话和附件可能含有敏感信息，请妥善保管。')}
+    <hr>
   </div>`;
 }
 function chooseContent() {
   const groups = packages.map(([name,note,size],i) => {
     if (restoring() && !state.saved[i]) return '';
     return `<label><input type="checkbox" data-group="${i}" ${state.items[i]?'checked':''}>
-      <span class="grow"><strong>${name}</strong><small>${note}</small></span><small>${mb(size)}</small></label>`;
+      <span class="grow"><strong>${name}</strong></span><small>${mb(size)}</small></label>`;
   }).join('');
   return `<div class="section-title"><h2>${restoring()?'选择要恢复的内容':'选择要带走的内容'}</h2>
     ${btn('all',count()===(restoring()?state.saved.filter(Boolean).length:packages.length)?'取消全选':'全选',null,'quiet')}</div>
     ${restoring()?`<p class="meta">${icon('archive')}Studio-backup.zip · ${state.latest} · 已通过校验</p>`:''}
     <div class="rows">${groups}</div>
-    ${restoring()?tip('将恢复到本机应用数据目录。下一步可预览冲突并选择处理方式。'):
+    ${restoring()?'':
       `<label class="location">${icon('folder')}保存到<select id="destination">${destinations.map((name,i)=>`<option value="${i}" ${state.destination===i?'selected':''}>${name}</option>`).join('')}</select></label>`}
-    <div class="footer"><small>${count()?'可在下一步确认操作。':'请至少选择一类数据。'}</small>
+    <div class="footer">
       <button data-action="next" class="primary" ${count() && fits()?'':'disabled'}>下一步${icon('arrow')}</button></div>`;
 }
 function reviewTransfer() {
   const selected = packages.filter((_,i)=>state.items[i]).map(group=>group[0]).join('、');
   return `<h2>${restoring()?'确认恢复范围':'确认备份内容'}</h2>
     ${pairs([['所选内容',selected],['文件','Studio-backup.zip'],['目标位置',restoring()?'本机应用数据目录':destinations[state.destination]]])}
-    ${restoring()?`<fieldset><legend>发现同名数据，如何处理？</legend>${Object.entries(strategies).map(([key,text])=>
+    ${restoring()?`<fieldset><legend>冲突处理</legend>${Object.entries(strategies).map(([key,text])=>
       `<label><input type="radio" name="conflict" value="${key}" ${state.conflict===key?'checked':''}>${text}</label>`).join('')}</fieldset>`:
-      tip('备份完成后会自动校验文件。换机时，将备份复制到新设备，再选择「从备份恢复」。')}
+      ''}
     <div class="checklist">${['目标位置可写','磁盘空间充足',restoring()?'备份版本兼容，内容校验通过':'已有备份将保留'].map(text=>`<div class="meta">${icon('good')}${text}</div>`).join('')}</div>
     <div class="footer">${btn('previous','上一步','back')}${btn('execute',restoring()?'确认恢复':'创建备份',restoring()?'undo':'archive','primary')}</div>`;
 }
 function transferResult() {
   return `<div class="result" role="status"><div class="tile">${icon('check')}</div>
     <h2>${restoring()?'恢复完成':'备份已创建并通过校验'}</h2>
-    <p>${restoring()?(state.conflict==='skip'?'已跳过冲突项，保留本机内容。':'覆盖前已创建本机备份。'):`${destinations[state.destination]} / Studio-backup.zip`}</p>
-    <p>${restoring()?'重新登录后，可按需下载工具和资源。':'可将此文件复制到新设备上恢复。'}</p>
+    <div class="meta">${restoring()?(state.conflict==='skip'?'已跳过冲突项':'已覆盖冲突项'):`${destinations[state.destination]} / Studio-backup.zip`}</div>
     <div class="actions">${restoring()?'':btn('restore','预览恢复','undo')}${btn('finish','完成',null,'primary')}</div></div>`;
 }
 function wizard() {
@@ -221,8 +218,7 @@ function showPrefs(action) {
       <span class="grow">${name}</span><small>${current}${exporting?'':same?' · 无变化':` → ${target}`}</small></label>`;
   }).join('');
   const title = { export:'导出偏好设置', import:'导入偏好设置', defaults:'恢复默认偏好' }[action];
-  modal(title, `<p>${action==='defaults'?'仅恢复勾选的偏好，对话和项目不受影响。':'示例文件 · deepagent-preferences.json'}</p>
-    <div id="choices" data-column="${column}">${rows}</div>${tip('不包含凭据、权限规则、启动项和 PATH。')}`,
+  modal(title, `<div id="choices" data-column="${column}">${rows}</div>`,
     btn('apply',exporting?'导出所选项':action==='defaults'?'恢复所选项':'应用所选项',null,'primary'));
   updateChoices();
 }
@@ -318,8 +314,7 @@ document.addEventListener('click', event=>{
     case 'scan': return diagnose(false);
     case 'repair':
       return modal('修复托管的 Python',
-        pairs([['将重新安装','Python 3.11'],['下载量','26 MB'],['受影响的功能','2 个插件、1 个技能']])+
-        tip('仅替换应用托管目录。校验失败时回滚，不更改系统 Python 和项目虚拟环境。'),
+        pairs([['将重新安装','Python 3.11'],['下载量','26 MB'],['受影响的功能','2 个插件、1 个技能']]),
         btn('confirmRepair','开始修复','tool','primary'));
     case 'confirmRepair': return diagnose(true);
     case 'backup': case 'restore': return startTransfer(action);

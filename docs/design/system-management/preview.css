@@ -70,13 +70,11 @@ section + section, .summary + section { margin-top: 30px; }
 .summary { gap: 17px; background: var(--subtle); border: 1px solid var(--line); border-radius: 15px; padding: 21px; }
 .ring { --portion: 86%; height: 59px; width: 59px; flex-shrink: 0; border-radius: 50%; background: conic-gradient(var(--ok) 0 var(--portion), var(--edge) var(--portion)); display: grid; place-items: center; }
 .ring span { display: grid; place-items: center; width: 51px; height: 51px; border-radius: 50%; background: var(--subtle); font-size: 16px; font-weight: 600; }
-.switch { padding: 0; width: 35px; height: 20px; border: none; border-radius: 20px; background: var(--edge); justify-content: flex-start; }
-.switch::before { content: ''; width: 16px; height: 16px; background: white; border-radius: 50%; margin: 2px; box-shadow: 0 1px 3px #0002; transition: transform .16s; }
+.switch { padding: 3px; width: 42px; height: 24px; border: 0; border-radius: 999px; background: var(--edge); justify-content: flex-start; }
+.switch::before { content: ''; width: 18px; height: 18px; background: white; border-radius: 999px; box-shadow: 0 1px 3px #0002; transition: transform .16s; }
 .switch[aria-checked=true] { background: #3279e9; }
-.switch[aria-checked=true]::before { transform: translateX(15px); }
+.switch[aria-checked=true]::before { transform: translateX(18px); }
 .switch:hover { background: var(--muted); }
-.tip { padding: 12px 14px; gap: 9px; background: var(--subtle); color: var(--muted); border-radius: 9px; align-items: flex-start; }
-.tip .icon { margin-top: 2px; }
 .tag { gap: 5px; font-size: 12px; font-weight: 500; color: var(--ok); }
 .tag.warn { color: var(--warn); }
 .tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
