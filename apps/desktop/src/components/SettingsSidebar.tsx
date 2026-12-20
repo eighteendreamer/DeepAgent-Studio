@@ -52,6 +52,7 @@ const CATEGORIES: Category[] = [
   { id: "personalize", label: "个性化", icon: Smile },
   { id: "shortcuts", label: "键盘快捷键", icon: Keyboard },
   { id: "resources", label: "按需下载资源", icon: Download },
+  { id: "system", label: "系统管理", icon: Monitor },
   { id: "mcp", label: "MCP 服务器", icon: Server },
   { id: "hooks", label: "钩子", icon: Anchor },
   { id: "connections", label: "连接", icon: Link },

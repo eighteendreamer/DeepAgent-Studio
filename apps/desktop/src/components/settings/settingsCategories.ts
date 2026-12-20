@@ -12,6 +12,7 @@ const loaders = {
   personalize: () => import("./PersonalizeSettings").then(module => ({ default: module.PersonalizeSettings })),
   shortcuts: () => import("./ShortcutsSettings").then(module => ({ default: module.ShortcutsSettings })),
   resources: () => import("./RuntimeResourceSettings").then(module => ({ default: module.RuntimeResourceSettings })),
+  system: () => import("./SystemManagementSettings").then(module => ({ default: module.SystemManagementSettings })),
   mcp: () => import("./MCPSettings").then(module => ({ default: module.MCPSettings })),
   hooks: () => import("./HooksSettings").then(module => ({ default: module.HooksSettings })),
   connections: () => import("./ConnectionsSettings").then(module => ({ default: module.ConnectionsSettings })),

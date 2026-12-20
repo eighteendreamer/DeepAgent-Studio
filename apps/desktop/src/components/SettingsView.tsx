@@ -48,7 +48,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
                 ) : Category ? (
                   <Category
                     categoryTitle={page?.title ?? t(`settings.tabs.${id}`)}
-                    onOpenResources={category === "config" ? onOpenResources : undefined}
+                    onOpenResources={category === "config" || category === "system" ? onOpenResources : undefined}
                     projects={category === "env" ? projects : undefined}
                     onAddProject={category === "env" ? onAddProject : undefined}
                     onCreatePet={category === "pet" ? onCreatePet : undefined}

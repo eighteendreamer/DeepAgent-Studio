@@ -12,17 +12,17 @@ type Action = "repair" | "reinstall";
 type Tool = WorkspaceToolsReport["tools"][number];
 const mb = (bytes: number) => `${Math.ceil(bytes / 1048576)} MB`;
 
-function Row({ title, detail, children }: { title: string; detail: ReactNode; children: ReactNode }) {
+function Row({ title, detail, children, compact }: { title: string; detail: ReactNode; children: ReactNode; compact?: boolean }) {
   return <div className="flex flex-wrap items-center justify-between gap-3 py-4">
     <div className="min-w-0 flex-[1_1_220px]">
       <div className="text-sm font-medium">{title}</div>
-      <div className="mt-1 text-xs leading-5 text-text-secondary">{detail}</div>
+      {!compact && <div className="mt-1 text-xs leading-5 text-text-secondary">{detail}</div>}
     </div>
     {children}
   </div>;
 }
 
-export function WorkspaceToolsSettings({ onOpenResources }: { onOpenResources?: () => void }) {
+export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { onOpenResources?: () => void; compact?: boolean }) {
   const { t } = useTranslation();
   const text = (key: string) => t(`settings.config.workspaceTools.${key}`);
   const visible = useContext(SurfaceVisibility);
@@ -154,17 +154,17 @@ export function WorkspaceToolsSettings({ onOpenResources }: { onOpenResources?: 
   const checkDetail = error
     ? <button className="underline" onClick={()=>void refresh(false)}>{text(error)}</button>
     : text(!report ? "checking" : damaged ? "health.damaged" : "checkHint");
-  return <section data-workspace-tools className="mb-12 text-text-base">
-    <h2 className="mb-4 text-[15px] font-medium">{text("title")}</h2>
-    <div className="divide-y divide-border-theme border-y border-border-theme">
-      <Row title={text("enable")} detail={text(report?.enabled === false ? "disabled" : "enableHint")}>
+  return <section data-workspace-tools className={`${compact ? "" : "mb-12 "}text-text-base`}>
+    {!compact && <h2 className="mb-4 text-[15px] font-medium">{text("title")}</h2>}
+    <div className={`divide-y divide-border-theme${compact ? "" : " border-y border-border-theme"}`}>
+      <Row title={text("enable")} detail={text(report?.enabled === false ? "disabled" : "enableHint")} compact={compact}>
         <ToggleSwitch aria-label={text("enable")} className={report?.enabled ? "bg-blue-500" : undefined}
           checked={report?.enabled ?? false} disabled={!report || busy} onChange={toggle}/>
       </Row>
-      <Row title={text("check")} detail={<span aria-live="polite">{checkDetail}</span>}>
+      <Row title={text("check")} detail={<span aria-live="polite">{checkDetail}</span>} compact={compact}>
         <Button variant="secondary" size="sm" disabled={!!working} onClick={check}><Search size={14}/>{text("diagnose")}</Button>
       </Row>
-      <Row title={text("reinstallTitle")} detail={text(externalDownload ? "installing" : "reinstallHint")}>
+      <Row title={text("reinstallTitle")} detail={text(externalDownload ? "installing" : "reinstallHint")} compact={compact}>
         <Button variant="ghost" size="sm" className="bg-red-500/10 text-red-500 hover:bg-red-500/15"
           disabled={!report?.enabled || busy || !tools.some(item => item.available)} onClick={() => setDialog("reinstall")}>
           <Download size={14}/>{text("reinstall")}
