@@ -282,7 +282,7 @@ export function RuntimeResourceSettings() {
     未安装: unverified ? [] : runtimes.filter((runtime) => !runtime.installed && !installingIds.has(runtime.id)),
     下载中: runtimes.filter((runtime) => installingIds.has(runtime.id)),
   };
-  const installedSize = byFilter.已安装.reduce((bytes, runtime) => bytes + runtime.size_bytes, 0);
+  const installedSize = byFilter.已安装.reduce((bytes, runtime) => bytes + (runtime.actual_size_bytes || runtime.size_bytes), 0);
   const needle = query.trim().toLowerCase();
   const visibleRuntimes = byFilter[filter].filter((runtime) =>
     [runtime.name, runtime.id, runtime.version, resourceVisual(runtime)[0]].some((value) => value.toLowerCase().includes(needle)),
@@ -371,6 +371,7 @@ export function RuntimeResourceSettings() {
                     const installing = installingIds.has(runtime.id);
                     const unavailable = unavailableReason(runtime);
                     const failed = !runtime.installed && failedIds.has(runtime.id);
+                    const needsMaintenance = runtime.installed && (runtime.maintenance === "update" || runtime.maintenance === "different" || runtime.maintenance === "repair");
                     const percent = runtimeProgressPercent(progress[runtime.id]);
                     const cancelling = cancellingIds.has(runtime.id);
                     const committing = committingIds.has(runtime.id);
@@ -383,7 +384,7 @@ export function RuntimeResourceSettings() {
                         <ItemContent className="min-w-0 flex-1 basis-32 gap-0.5">
                           <ItemTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-text-base">
                             <span className="min-w-0 break-words">{runtime.name}</span>
-                            {runtime.installed && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">已安装</span>}
+                            {runtime.installed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{runtime.maintenance === "update" || runtime.maintenance === "different" ? "有新版本" : needsMaintenance ? "需要修复" : "已安装"}</span>}
                             {failed && <span className="rounded-full bg-red-500/10 px-2 text-[11px] font-medium text-red-600 dark:text-red-400">安装失败</span>}
                           </ItemTitle>
                           <ItemDescription className="tabular-nums">{runtime.version} · {formatBytes(runtime.size_bytes)}</ItemDescription>
@@ -404,6 +405,11 @@ export function RuntimeResourceSettings() {
                             <span className="text-xs text-text-secondary">{loading ? "检测中…" : "状态待确认"}</span>
                           ) : runtime.installed ? (
                             <>
+                              {needsMaintenance && runtime.install_source === "active" && (
+                                <Button size="sm" variant="outline" className={outlineButton} onClick={() => void installRuntime(runtime)}>
+                                  <RefreshCw aria-hidden="true" className="size-3.5" />{runtime.maintenance === "repair" ? "修复" : "更新"}
+                                </Button>
+                              )}
                               {runtime.install_path && (
                                 <Button size="sm" variant="ghost" className="hover:bg-hover-bg" onClick={() => revealRuntime(runtime)}>
                                   <FolderOpen aria-hidden="true" className="size-3.5" />定位文件

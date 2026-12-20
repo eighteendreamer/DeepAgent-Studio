@@ -11,9 +11,10 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "../../api";
+import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown, getAvailableUpdateInfo, type AvailableUpdateInfo } from "../../update";
 
 import {
   Dialog,
@@ -26,6 +27,7 @@ import {
 } from "../shadcn/dialog";
 import { Avatar, AvatarFallback, AvatarImage } from "../ui/Avatar";
 import { CopyContactField } from "../ui/CopyContactField";
+import { Button } from "../shadcn/button";
 
 const PROJECT_URL = "https://github.com/eighteendreamer/DeepAgent-Studio";
 
@@ -209,6 +211,22 @@ function DeveloperBlock({ developer }: { developer: DeveloperId }) {
 
 export function AboutSettings() {
   const { t } = useTranslation();
+  const [update, setUpdate] = useState<AvailableUpdateInfo | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [messageText, setMessageText] = useState<string | null>(null);
+  useEffect(() => { setUpdate(getAvailableUpdateInfo()); }, []);
+  const checkUpdate = async () => {
+    setChecking(true); setMessageText(null);
+    try { const found = await checkForAvailableUpdateInfo(); setUpdate(found); setMessageText(found ? `发现新版本 ${found.version}` : "当前已是最新版本，或暂时无法连接更新服务"); }
+    catch { setMessageText("更新检查失败，请稍后重试"); }
+    finally { setChecking(false); }
+  };
+  const downloadUpdate = async () => {
+    setDownloading(true); setMessageText(null);
+    try { const ready = await downloadUpdateForNextShutdown(); setMessageText(ready ? "更新已下载，将在退出应用时安装" : "更新下载失败，请重试"); }
+    finally { setDownloading(false); }
+  };
 
   return (
     <div className="pb-20">
@@ -216,6 +234,12 @@ export function AboutSettings() {
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-2xl font-semibold text-text-base">DeepAgent Studio</h1>
           <span className="text-xs text-text-secondary">{t("settings.about.project.version")}</span>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border-theme bg-elevated-bg px-3 py-2 text-xs text-text-secondary">
+          <span>{update ? `可更新到 ${update.version}` : "软件更新"}</span>
+          <Button size="sm" variant="outline" className="ml-auto h-7" disabled={checking || downloading} onClick={() => void checkUpdate()}>{checking ? "检查中…" : "检查更新"}</Button>
+          {update && <Button size="sm" className="h-7" disabled={checking || downloading} onClick={() => void downloadUpdate()}>{downloading ? "下载中…" : "下载更新"}</Button>}
+          {messageText && <span className="basis-full">{messageText}</span>}
         </div>
         <h2 className="mt-8 text-lg font-semibold">{t("settings.about.project.title")}</h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-text-secondary">

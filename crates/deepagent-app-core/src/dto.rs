@@ -966,6 +966,12 @@ pub struct RuntimeStatusDto {
     /// when found through a legacy read-only lookup root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub install_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub maintenance: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actual_size_bytes: Option<u64>,
 }
 
 /// Runtime root paths used by the managed-runtime service.

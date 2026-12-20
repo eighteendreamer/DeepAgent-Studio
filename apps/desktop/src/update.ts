@@ -62,8 +62,25 @@ async function checkWithFallbacks(): Promise<Update | null> {
   return null;
 }
 
+export interface AvailableUpdateInfo {
+  currentVersion: string;
+  version: string;
+  date?: string;
+  body?: string;
+}
+
+export function getAvailableUpdateInfo(): AvailableUpdateInfo | null {
+  if (!availableUpdate) return null;
+  return { currentVersion: availableUpdate.currentVersion, version: availableUpdate.version, date: availableUpdate.date ?? undefined, body: availableUpdate.body ?? undefined };
+}
+
 export function hasDownloadedUpdate(): boolean {
   return downloadedUpdate !== null;
+}
+
+export async function checkForAvailableUpdateInfo(): Promise<AvailableUpdateInfo | null> {
+  await checkForAvailableUpdate();
+  return getAvailableUpdateInfo();
 }
 
 export function checkForAvailableUpdate(): Promise<boolean> {

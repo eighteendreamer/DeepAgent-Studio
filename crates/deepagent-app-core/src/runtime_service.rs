@@ -1208,7 +1208,7 @@ impl RuntimeService {
     pub fn catalog(&self) -> Vec<RuntimeStatusDto> {
         self.catalog_entries()
             .iter()
-            .map(|entry| Self::describe(entry, None))
+            .map(|entry| self.describe(entry, None))
             .collect()
     }
 
@@ -1226,10 +1226,14 @@ impl RuntimeService {
     }
 
     fn status_of(&self, entry: &RuntimeEntry) -> RuntimeStatusDto {
-        Self::describe(entry, self.installed_location(&entry.id))
+        self.describe(entry, self.installed_location(&entry.id))
     }
 
-    fn describe(entry: &RuntimeEntry, installed: Option<(PathBuf, &str)>) -> RuntimeStatusDto {
+    fn describe(
+        &self,
+        entry: &RuntimeEntry,
+        installed: Option<(PathBuf, &str)>,
+    ) -> RuntimeStatusDto {
         let artifact = entry.artifact();
 
         // Keep the existing integrity metadata for callers. Missing pins do not
@@ -1244,6 +1248,8 @@ impl RuntimeService {
         } else {
             artifact.map(artifact_integrity_pinned).unwrap_or(false)
         };
+        let (maintenance, installed_version) = self.maintenance_for(entry, installed.as_ref());
+        let actual_size_bytes = installed.as_ref().map(|(path, _)| runtime_path_size(path));
 
         RuntimeStatusDto {
             id: entry.id.clone(),
@@ -1258,7 +1264,56 @@ impl RuntimeService {
                 .as_ref()
                 .map(|(p, _)| p.to_string_lossy().into_owned()),
             install_source: installed.map(|(_, source)| source.to_string()),
+            maintenance,
+            installed_version,
+            actual_size_bytes,
         }
+    }
+
+    fn maintenance_for(
+        &self,
+        entry: &RuntimeEntry,
+        installed: Option<&(PathBuf, &str)>,
+    ) -> (Option<String>, Option<String>) {
+        let Some((_, source)) = installed else {
+            return (Some("missing".into()), None);
+        };
+        if *source != "active" {
+            return (Some("external".into()), None);
+        }
+        let Some(ledger) = &self.ledger else {
+            return (Some("unknown".into()), None);
+        };
+        let record = match ledger.entries() {
+            Ok(entries) => entries.into_iter().find(|item| {
+                item.kind == crate::install_ledger::InstallKind::Runtime && item.id == entry.id
+            }),
+            Err(error) => {
+                tracing::warn!(%error, id = %entry.id, "runtime ledger unavailable while reading maintenance status");
+                return (Some("unknown".into()), None);
+            }
+        };
+        let Some(record) = record else {
+            return (Some("unknown".into()), None);
+        };
+        let version = record.version.clone();
+        let state = match version.as_deref() {
+            Some(value) if value == entry.version => "current",
+            Some(value)
+                if numeric_version(value).len() > 0
+                    && numeric_version(&entry.version).len() > 0
+                    && compare_versions(
+                        &numeric_version(value),
+                        &numeric_version(&entry.version),
+                    )
+                    .is_lt() =>
+            {
+                "update"
+            }
+            Some(_) => "different",
+            None => "unknown",
+        };
+        (Some(state.into()), version)
     }
 
     /// Interrupt the active download and wait for its temporary files to be removed.
@@ -2256,6 +2311,25 @@ fn download_filename(artifact: &RuntimeArtifact) -> &str {
             .unwrap_or("installer.exe");
     }
     "payload.tmp"
+}
+
+fn runtime_path_size(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return 0;
+    };
+    if meta.is_file() {
+        return meta.len();
+    }
+    if !meta.is_dir() || crate::plugin_storage::is_link(&meta) {
+        return 0;
+    }
+    std::fs::read_dir(path)
+        .ok()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| item.ok())
+        .map(|item| runtime_path_size(&item.path()))
+        .sum()
 }
 
 fn artifact_integrity_pinned(artifact: &RuntimeArtifact) -> bool {

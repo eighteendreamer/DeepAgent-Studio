@@ -1887,6 +1887,9 @@ export interface RuntimeStatus {
   checksum_pinned: boolean;
   install_path: string | null;
   install_source?: "active" | "fallback" | "system" | null;
+  maintenance?: "missing" | "current" | "update" | "different" | "repair" | "unknown" | "external" | null;
+  installed_version?: string | null;
+  actual_size_bytes?: number;
 }
 
 export interface RuntimeRoots {
