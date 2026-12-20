@@ -161,6 +161,50 @@ pub(crate) trait WireCodec: Send + Sync {
     /// Stable protocol name for logs and diagnostics.
     fn name(&self) -> &'static str;
 
+    /// Path to the argument schema within the SDK's function tool.
+    fn parameter_path(&self) -> &'static str;
+
+    /// The registry validates published tools. Direct SDK requests enter here
+    /// too, before either a capability snapshot or the actual request is built.
+    fn validate_tools(&self, tools: &[ToolSchema]) -> Result<()> {
+        let mut names = std::collections::BTreeSet::new();
+        for (index, tool) in tools.iter().enumerate() {
+            let name = &tool.function.name;
+            if tool.kind == "function" {
+                deepagent_tools::validate_tool_name(name).map_err(|e| {
+                    CoreError::invalid(format!("{} tools[{index}]: {e}", self.name()))
+                })?;
+                deepagent_tools::validate_tool_schema(name, &tool.function.parameters).map_err(
+                    |e| {
+                        CoreError::invalid(format!(
+                            "{} tools[{index}].{}: {e}",
+                            self.name(),
+                            self.parameter_path()
+                        ))
+                    },
+                )?;
+            } else {
+                self.validate_native_tool(index, tool)?;
+                if tool.kind != "custom" {
+                    continue;
+                }
+            }
+            if !names.insert(name) {
+                return Err(CoreError::invalid(format!(
+                    "tools[{index}]: duplicate tool name"
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_native_tool(&self, index: usize, _: &ToolSchema) -> Result<()> {
+        Err(CoreError::invalid(format!(
+            "{} tools[{index}]: only function tools are supported",
+            self.name()
+        )))
+    }
+
     /// Serialize tools into this protocol's tool vocabulary.
     fn project_tools(
         &self,

@@ -50,9 +50,7 @@ pub(super) fn project(
         top_p: request.top_p,
         top_logprobs: request.top_logprobs,
         logprobs: request.top_logprobs.map(|_| true),
-        tools: (!request.tools.is_empty())
-            .then(|| project_tools(&request.tools))
-            .transpose()?,
+        tools: (!request.tools.is_empty()).then(|| project_tools(&request.tools)),
         tool_choice: request
             .tool_choice
             .as_ref()
@@ -73,26 +71,18 @@ pub(super) fn project(
     })
 }
 
-pub(super) fn project_tools(tools: &[ToolSchema]) -> Result<Vec<sdk::ChatCompletionTools>> {
-    validate_function_tool_schemas(tools)?;
+pub(super) fn project_tools(tools: &[ToolSchema]) -> Vec<sdk::ChatCompletionTools> {
     tools
         .iter()
         .map(|tool| {
-            if tool.kind != "function" {
-                return Err(CoreError::invalid(
-                    "Chat stream supports function tools only",
-                ));
-            }
-            Ok(sdk::ChatCompletionTools::Function(
-                sdk::ChatCompletionTool {
-                    function: sdk::FunctionObject {
-                        name: tool.function.name.clone(),
-                        description: Some(tool.function.description.clone()),
-                        parameters: Some(tool.function.parameters.clone()),
-                        strict: None,
-                    },
+            sdk::ChatCompletionTools::Function(sdk::ChatCompletionTool {
+                function: sdk::FunctionObject {
+                    name: tool.function.name.clone(),
+                    description: Some(tool.function.description.clone()),
+                    parameters: Some(tool.function.parameters.clone()),
+                    strict: None,
                 },
-            ))
+            })
         })
         .collect()
 }

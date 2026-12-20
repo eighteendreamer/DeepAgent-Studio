@@ -794,6 +794,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
             serde_json::json!({
                 "tools": [
                     {"name":"broken", "inputSchema":"not-a-schema"},
+                    {"name":"exclusive", "inputSchema":{"type":"object","oneOf":[{"required":["x"]},{"required":["y"]}]}},
                     {
                         "name":"search",
                         "description":"search docs",
@@ -814,6 +815,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
 
         assert_eq!(count, 1);
         assert!(registry.find_tool("mcp__schema-audit__broken").is_none());
+        assert!(registry.find_tool("mcp__schema-audit__exclusive").is_none());
         assert!(registry.find_tool("mcp__schema-audit__search").is_some());
     }
 

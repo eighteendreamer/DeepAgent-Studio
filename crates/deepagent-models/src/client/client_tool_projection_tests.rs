@@ -81,6 +81,50 @@ async fn p2_sdk_projection_and_budget_match_dispatched_tools() {
 }
 
 #[tokio::test]
+async fn portable_tool_errors_identify_the_wire_path_before_transport() {
+    for (mode, path) in [
+        (WireMode::Responses, "parameters"),
+        (WireMode::ChatCompletions, "function.parameters"),
+        (WireMode::Messages, "input_schema"),
+    ] {
+        let capture = Arc::new(Capture::default());
+        let client = ModelClient::new(
+            capture.clone(),
+            ModelConfig::deepseek("fixture").with_wire_mode(mode),
+        );
+        let request = ResponseRequest::new(
+            "fixture",
+            vec![deepagent_core::message::Message::user("demo")],
+        )
+        .with_tools(vec![crate::ToolSchema::function(
+            "lookup",
+            "private description",
+            serde_json::json!({"type":"object","oneOf":[{"required":["x"]},{"required":["y"]}]}),
+        )]);
+        let projected = client
+            .project_request_tools(&request)
+            .err()
+            .expect("preflight");
+        let sent = crate::protocol::codec_for(mode)
+            .encode_body(&client, request.with_max_output_tokens(512))
+            .unwrap_err();
+        for err in [projected, sent] {
+            let detail = err.to_string();
+            for expected in [
+                crate::protocol::codec_for(mode).name(),
+                "lookup",
+                path,
+                "oneOf",
+            ] {
+                assert!(detail.contains(expected), "{detail}");
+            }
+            assert!(!detail.contains("private description"));
+        }
+        assert!(capture.0.lock().unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
 async fn h219_tool_projection_matches_actual_adapter_for_both_protocols_and_defaults() {
     for mode in [WireMode::Responses, WireMode::ChatCompletions] {
         for cancelled in [false, true] {

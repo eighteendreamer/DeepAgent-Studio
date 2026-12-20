@@ -8,6 +8,10 @@ pub(super) struct MessagesCodec;
 
 #[async_trait::async_trait]
 impl WireCodec for MessagesCodec {
+    fn parameter_path(&self) -> &'static str {
+        "input_schema"
+    }
+
     fn tool_contract(&self, mut policy: crate::ToolProtocol) -> crate::ToolProtocol {
         policy.native_search = false;
         policy.namespaces = false;

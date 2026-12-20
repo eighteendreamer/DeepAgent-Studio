@@ -43,27 +43,7 @@ pub(crate) fn validate_responses_wire(request: &ResponseRequest) -> Result<()> {
     request.validate_image_roles(WireMode::Responses)?;
     request.validate_tool_image_resolution()?;
     crate::tool_choice::validate_host_tool_choice(request.tool_choice.as_ref(), &request.tools)?;
-    validate_tools(&request.tools)
-}
-
-fn validate_tools(tools: &[ToolSchema]) -> Result<()> {
-    crate::chat::validate_function_tool_schemas(tools)?;
-    // The host only has a free-form execution contract for apply_patch.
-    let mut names = std::collections::BTreeSet::new();
-    for (index, tool) in tools.iter().enumerate() {
-        if tool.kind == "custom" && tool.function.name != "apply_patch" {
-            return Err(CoreError::invalid(format!(
-                "tools[{index}]: unsupported custom tool name"
-            )));
-        }
-        if matches!(tool.kind.as_str(), "function" | "custom") && !names.insert(&tool.function.name)
-        {
-            return Err(CoreError::invalid(format!(
-                "tools[{index}]: duplicate tool name"
-            )));
-        }
-    }
-    Ok(())
+    ResponsesCodec.validate_tools(&request.tools)
 }
 
 fn prepare(client: &ModelClient, request: &mut ResponseRequest) -> Result<()> {
@@ -78,6 +58,20 @@ fn prepare(client: &ModelClient, request: &mut ResponseRequest) -> Result<()> {
 
 #[async_trait::async_trait]
 impl WireCodec for ResponsesCodec {
+    fn parameter_path(&self) -> &'static str {
+        "parameters"
+    }
+
+    fn validate_native_tool(&self, index: usize, tool: &ToolSchema) -> Result<()> {
+        // The host only has a free-form execution contract for apply_patch.
+        if tool.kind == "custom" && tool.function.name != "apply_patch" {
+            return Err(CoreError::invalid(format!(
+                "tools[{index}]: unsupported custom tool name"
+            )));
+        }
+        Ok(())
+    }
+
     fn media_contract(&self) -> MediaContract {
         MediaContract {
             files: FilesApi::OpenAi,
@@ -208,7 +202,7 @@ impl WireCodec for ResponsesCodec {
         tools: &[ToolSchema],
         policy: crate::ToolProtocol,
     ) -> Result<Vec<serde_json::Value>> {
-        validate_tools(tools)?;
+        self.validate_tools(tools)?;
         request::planned_tools(tools, policy, false)?
             .iter()
             .map(|t| Ok(serde_json::to_value(t)?))

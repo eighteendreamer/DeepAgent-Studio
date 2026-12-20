@@ -136,13 +136,10 @@ pub(crate) fn project_request_with_auto(
 }
 
 pub(crate) fn project_tools(tools: &[ToolSchema]) -> Result<Vec<ToolUnion>> {
-    crate::chat::validate_function_tool_schemas(tools)?;
+    crate::protocol::codec_for(crate::WireMode::Messages).validate_tools(tools)?;
     tools
         .iter()
         .map(|tool| {
-            if tool.kind != "function" {
-                return Err(invalid("Messages supports function tool schemas only"));
-            }
             Ok(ToolUnion::Custom(Tool {
                 name: tool.function.name.clone(),
                 description: Some(tool.function.description.clone()),

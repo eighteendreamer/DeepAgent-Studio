@@ -1,6 +1,6 @@
 //! Chat domain request and typed SDK semantic projection. The SDK owns wire encoding/decoding.
 use crate::{
-    chat::{validate_function_tool_schemas, ReasoningEffort, ThinkingToggle, ToolSchema},
+    chat::{ReasoningEffort, ThinkingToggle, ToolSchema},
     stream::{DeltaObserver, ModelStreamEvent},
     FinishReason, Response, Usage,
 };
@@ -129,13 +129,7 @@ impl ChatCompletionRequest {
         if let Some(value) = &self.response_format {
             normalize_response_format(value)?;
         }
-        if self.tools.iter().any(|tool| tool.kind != "function") {
-            return Err(CoreError::invalid(
-                "Chat Completions supports function tools only",
-            ));
-        }
-        validate_function_tool_schemas(&self.tools)?;
-        Ok(())
+        crate::protocol::codec_for(crate::WireMode::ChatCompletions).validate_tools(&self.tools)
     }
 
     fn validate_tool_choice(&self) -> Result<()> {
@@ -231,7 +225,8 @@ pub(crate) fn normalize_response_format(value: &serde_json::Value) -> Result<ser
     Ok(serde_json::to_value(typed)?)
 }
 pub(crate) fn chat_tools_to_wire(tools: &[ToolSchema]) -> Result<Vec<serde_json::Value>> {
-    request::project_tools(tools)?
+    crate::protocol::codec_for(crate::WireMode::ChatCompletions).validate_tools(tools)?;
+    request::project_tools(tools)
         .into_iter()
         .map(|tool| Ok(serde_json::to_value(tool)?))
         .collect()

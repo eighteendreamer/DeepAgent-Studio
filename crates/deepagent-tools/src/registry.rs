@@ -44,7 +44,43 @@ pub fn validate_tool_name(name: &str) -> Result<()> {
 /// the object-root check and compiler invocation in one place so registration,
 /// invocation and provider-boundary validation cannot drift apart.
 pub fn validate_tool_schema(name: &str, parameters: &serde_json::Value) -> Result<()> {
-    compile_tool_schema(name, parameters).map(|_| ())
+    compile_tool_schema(name, parameters)?;
+    // The shared function catalog publishes object arguments. Constraints on
+    // individual properties (including unions) remain intact. Never rewrite
+    // a remote tool by dropping constraints on the whole argument object.
+    if parameters.get("type").is_some_and(|ty| ty != "object") {
+        return Err(CoreError::invalid(format!(
+            "invalid schema for tool '{name}': /type must be object"
+        )));
+    }
+    if let Some(keyword) = ["oneOf", "anyOf", "allOf"]
+        .into_iter()
+        .find(|key| parameters.get(key).is_some())
+    {
+        return Err(CoreError::invalid(format!(
+            "invalid schema for tool '{name}': /{keyword} is not a portable function argument root"
+        )));
+    }
+    if parameters.get("additionalProperties") == Some(&serde_json::Value::Bool(false))
+        && parameters.get("patternProperties").is_none()
+    {
+        if let Some(required) = parameters
+            .get("required")
+            .and_then(serde_json::Value::as_array)
+        {
+            for (i, field) in required.iter().enumerate() {
+                if field
+                    .as_str()
+                    .is_some_and(|key| parameters["properties"].get(key).is_none())
+                {
+                    return Err(CoreError::invalid(format!(
+                        "invalid schema for tool '{name}': /required/{i} is undeclared in closed /properties"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Validate one invocation against a model-facing JSON Schema.
@@ -462,6 +498,9 @@ mod tests {
             serde_json::json!(true),
             serde_json::json!(false),
             serde_json::json!({"type": "not-a-json-schema-type"}),
+            serde_json::json!({"type":"object","additionalProperties":false,"required":["unknown"]}),
+            serde_json::json!({"type":"array","items":{"type":"string"}}),
+            serde_json::json!({"type":"object","oneOf":[{"required":["query"]},{"required":["pattern"]}]}),
         ];
 
         for (index, parameters) in invalid.into_iter().enumerate() {
@@ -482,7 +521,7 @@ mod tests {
         let schema = serde_json::json!({
             "type": "object",
             "properties": {
-                "query": {"type": "string", "minLength": 1},
+                "query": {"type": "string", "minLength": 1, "anyOf":[{"const":"ok"},{"const":"other"}]},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 20}
             },
             "required": ["query"],
