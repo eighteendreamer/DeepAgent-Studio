@@ -801,7 +801,13 @@ impl RuntimeService {
         let Some(ledger) = self.ledger.as_ref() else {
             return Ok(());
         };
-        let installed = self.active_root.join(&artifact.dest_subdir);
+        let installed = if artifact.archive == ArchiveKind::Raw && artifact.files.is_empty() {
+            self.active_root
+                .join(&artifact.dest_subdir)
+                .join(&artifact.file_name)
+        } else {
+            self.active_root.join(&artifact.dest_subdir)
+        };
         let Some(relative) = installed.strip_prefix(ledger.root()).ok() else {
             return Err(CoreError::invalid(format!(
                 "cannot record runtime install outside the data root: {}",
@@ -1323,13 +1329,21 @@ impl RuntimeService {
         let dir = self
             .recorded_path(id)
             .unwrap_or_else(|| self.active_root.join(&artifact.dest_subdir));
-        let probe = dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
+        let probe = if dir.is_file() {
+            dir.clone()
+        } else {
+            dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe))
+        };
         if !probe.exists() {
             return Ok(false);
         }
         // For raw single-file artifacts, only remove the file; for zip/tar and
         // multi-file installs, remove the whole destination directory.
-        if !artifact.files.is_empty() || artifact.archive != ArchiveKind::Raw {
+        if dir.is_file() {
+            std::fs::remove_file(&dir).map_err(|error| {
+                CoreError::Other(format!("remove runtime file {}: {error}", dir.display()))
+            })?;
+        } else if !artifact.files.is_empty() || artifact.archive != ArchiveKind::Raw {
             std::fs::remove_dir_all(&dir).map_err(|error| {
                 CoreError::Other(format!(
                     "remove runtime directory {}: {error}",
@@ -1530,11 +1544,17 @@ impl RuntimeService {
         }
         // Install.
         let dest_dir = self.active_root.join(&artifact.dest_subdir);
+        let staged_dir = staging.join("payload-dir");
         let install_result = match artifact.archive {
-            ArchiveKind::Zip => extract_zip_into(&tmp, &dest_dir),
-            ArchiveKind::TarGz => extract_tar_gz_into(&tmp, &dest_dir),
-            ArchiveKind::TarXz => extract_tar_xz_into(&tmp, &dest_dir),
-            ArchiveKind::Raw => copy_raw(&tmp, &dest_dir, &artifact.file_name),
+            ArchiveKind::Zip => extract_zip_into(&tmp, &staged_dir),
+            ArchiveKind::TarGz => extract_tar_gz_into(&tmp, &staged_dir),
+            ArchiveKind::TarXz => extract_tar_xz_into(&tmp, &staged_dir),
+            ArchiveKind::Raw => {
+                let stage_file = staging.join("payload");
+                std::fs::copy(&tmp, &stage_file)
+                    .map(|_| ())
+                    .map_err(|error| CoreError::Other(format!("stage runtime file: {error}")))
+            }
             ArchiveKind::Installer => run_installer_silent(&tmp, &dest_dir),
             ArchiveKind::Msi => {
                 let package = tmp.clone();
@@ -1565,6 +1585,39 @@ impl RuntimeService {
             ArchiveKind::TarGzBundle => Err(CoreError::invalid("tar bundle requires pinned parts")),
         };
         install_result?;
+        if artifact.archive == ArchiveKind::Raw && artifact.files.is_empty() {
+            let destination = dest_dir.join(&artifact.file_name);
+            replace_managed_file(
+                &staging.join("payload"),
+                &destination,
+                &self.active_root,
+                || self.record_install(entry, artifact, downloaded_url, Some(&actual)),
+            )?;
+            return self
+                .status(id)
+                .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
+        }
+        if matches!(
+            artifact.archive,
+            ArchiveKind::Zip | ArchiveKind::TarGz | ArchiveKind::TarXz
+        ) {
+            let probe = staged_dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
+            if !probe.exists() {
+                return Err(CoreError::Other(format!(
+                    "runtime install finished but probe was not found: {}",
+                    probe.display()
+                )));
+            }
+            crate::plugin_service::replace_managed_dir(
+                &staged_dir,
+                &dest_dir,
+                &self.active_root,
+                || self.record_install(entry, artifact, downloaded_url, Some(&actual)),
+            )?;
+            return self
+                .status(id)
+                .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
+        }
         let probe = dest_dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
         let probe_found = if is_installer {
             probe.is_file()
@@ -2387,12 +2440,41 @@ fn extract_zip_member(zip_path: &Path, dest_dir: &Path, file_name: &str) -> Resu
     Ok(())
 }
 
-/// Copy a raw downloaded file into `dest_dir` under `file_name`.
-fn copy_raw(src: &Path, dest_dir: &Path, file_name: &str) -> Result<()> {
-    std::fs::create_dir_all(dest_dir)
-        .map_err(|e| CoreError::Other(format!("create dest dir: {e}")))?;
-    std::fs::copy(src, dest_dir.join(file_name))
-        .map_err(|e| CoreError::Other(format!("copy runtime file: {e}")))?;
+fn replace_managed_file(
+    stage: &Path,
+    destination: &Path,
+    install_root: &Path,
+    accept: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let parent = destination
+        .parent()
+        .ok_or_else(|| CoreError::invalid("runtime destination has no parent"))?;
+    if !parent.starts_with(install_root) {
+        return Err(CoreError::invalid(
+            "runtime destination is outside install root",
+        ));
+    }
+    std::fs::create_dir_all(parent)
+        .map_err(|e| CoreError::Other(format!("create runtime destination: {e}")))?;
+    let backup = destination.with_extension("deepagent-backup");
+    let had_previous = destination.exists();
+    if had_previous {
+        std::fs::rename(destination, &backup)
+            .map_err(|e| CoreError::Other(format!("backup runtime file: {e}")))?;
+    }
+    if let Err(error) = std::fs::rename(stage, destination)
+        .map_err(|e| CoreError::Other(format!("activate runtime file: {e}")))
+        .and_then(|_| accept())
+    {
+        let _ = std::fs::remove_file(destination);
+        if had_previous {
+            let _ = std::fs::rename(&backup, destination);
+        }
+        return Err(error);
+    }
+    if had_previous {
+        let _ = std::fs::remove_file(backup);
+    }
     Ok(())
 }
 
@@ -4310,6 +4392,10 @@ fn main() {{
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join(&entry.probe), b"installed").unwrap();
         assert!(svc.list()[0].installed);
-        assert_eq!(svc.catalog(), list, "catalog must not resolve installations");
+        assert_eq!(
+            svc.catalog(),
+            list,
+            "catalog must not resolve installations"
+        );
     }
 }

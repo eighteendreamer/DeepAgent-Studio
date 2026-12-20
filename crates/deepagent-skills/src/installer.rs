@@ -48,6 +48,16 @@ impl SkillInstaller {
     /// loads. Deleting the previous version up front meant a failed copy left the
     /// user with neither the old nor the new skill.
     pub fn install_dir(&self, source: impl AsRef<Path>) -> Result<Skill> {
+        self.install_dir_with_accept(source, |_, _| Ok(()))
+    }
+
+    /// Install and run an acceptance callback while the previous version is
+    /// still retained for rollback.
+    pub(crate) fn install_dir_with_accept(
+        &self,
+        source: impl AsRef<Path>,
+        accept: impl FnOnce(&crate::SkillMeta, &Path) -> Result<()>,
+    ) -> Result<Skill> {
         let source = source.as_ref();
         let skill_md = source.join(SKILL_FILE);
         if !skill_md.is_file() {
@@ -63,23 +73,16 @@ impl SkillInstaller {
         let id = parsed.meta.id.clone();
 
         let staging = self.staging_dir(&id)?;
-        let result = (|| -> Result<()> {
+        let result = (|| {
             copy_tree(source, &staging)?;
             loader::load_skill_dir(&staging, SkillOrigin::Installed)?
                 .ok_or_else(|| CoreError::invalid("staged skill failed to load"))?;
-            self.swap_in(&staging, &id)
+            self.swap_in_with_accept(&staging, &id, accept)
         })();
-        if let Err(error) = result {
+        if result.is_err() {
             let _ = std::fs::remove_dir_all(&staging);
-            return Err(error);
         }
-
-        // Reload from the installed location so resource paths are correct.
-        let installed_root = self.root.join(&id);
-        let mut installed = loader::load_skill_dir(&installed_root, SkillOrigin::Installed)?
-            .ok_or_else(|| CoreError::other("installed skill failed to reload"))?;
-        installed.resources = loader::scan_resources(&installed_root);
-        Ok(installed)
+        result
     }
 
     /// A private staging directory inside the managed root, so the swap is a same
@@ -105,33 +108,64 @@ impl SkillInstaller {
 
     /// Move the staged directory onto `<root>/<id>`, dropping the previous
     /// version only once the new one is in place.
-    fn swap_in(&self, staging: &Path, id: &str) -> Result<()> {
+    fn swap_in_with_accept(
+        &self,
+        staging: &Path,
+        id: &str,
+        accept: impl FnOnce(&crate::SkillMeta, &Path) -> Result<()>,
+    ) -> Result<Skill> {
         let destination = self.root.join(id);
-        if destination.exists() {
-            let retired = staging.with_file_name(format!("replaced-{id}"));
-            std::fs::rename(&destination, &retired).map_err(|e| {
-                CoreError::other(format!(
-                    "set aside existing skill {id} at {}: {e}",
-                    retired.display()
-                ))
-            })?;
-            std::fs::rename(staging, &destination).map_err(|error| {
-                // Put the old version back rather than leave the root without it.
-                let _ = std::fs::rename(&retired, &destination);
-                CoreError::other(format!(
-                    "commit staged skill {id} to {}: {error}",
-                    destination.display()
-                ))
-            })?;
-            let _ = std::fs::remove_dir_all(&retired);
-            return Ok(());
+        let retired = staging.with_file_name(format!(
+            "previous-{}",
+            staging.file_name().unwrap().to_string_lossy()
+        ));
+        let upgrade = destination
+            .try_exists()
+            .map_err(|e| CoreError::other(format!("inspect skill {id}: {e}")))?;
+        if upgrade {
+            std::fs::rename(&destination, &retired)
+                .map_err(|e| CoreError::other(format!("set aside existing skill {id}: {e}")))?;
         }
-        std::fs::rename(staging, &destination).map_err(|e| {
-            CoreError::other(format!(
-                "move staged skill {id} to {}: {e}",
-                destination.display()
-            ))
-        })
+        let restore = |error: CoreError| {
+            if upgrade {
+                if let Err(e) = std::fs::rename(&retired, &destination) {
+                    return CoreError::other(format!(
+                        "{error}, restore from {} failed: {e}",
+                        retired.display()
+                    ));
+                }
+            }
+            error
+        };
+        std::fs::rename(staging, &destination)
+            .map_err(|e| restore(CoreError::other(format!("activate skill {id}: {e}"))))?;
+        let result = (|| {
+            let mut skill = loader::load_skill_dir(&destination, SkillOrigin::Installed)?
+                .ok_or_else(|| CoreError::other("installed skill failed to reload"))?;
+            if skill.meta.id != id {
+                return Err(CoreError::invalid("installed skill id changed"));
+            }
+            skill.resources = loader::scan_resources(&destination);
+            accept(&skill.meta, &destination)?;
+            Ok(skill)
+        })();
+        match result {
+            Ok(skill) => {
+                if upgrade {
+                    let _ = std::fs::remove_dir_all(&retired);
+                }
+                Ok(skill)
+            }
+            Err(error) => {
+                std::fs::rename(&destination, staging).map_err(|e| {
+                    CoreError::other(format!(
+                        "{error}, withdraw skill {id} failed: {e}, backup location {}",
+                        retired.display()
+                    ))
+                })?;
+                Err(restore(error))
+            }
+        }
     }
 
     /// The directory an installed skill occupies.

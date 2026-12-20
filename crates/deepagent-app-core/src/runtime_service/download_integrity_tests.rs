@@ -17,6 +17,31 @@ fn ledger(root: &Path) -> LedgerStore {
 }
 
 #[tokio::test]
+async fn failed_ledger_write_restores_raw_file_and_preserves_siblings() {
+    for upgrade in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let models = root.path().join("runtimes/speech/models");
+        std::fs::create_dir_all(&models).unwrap();
+        if upgrade {
+            std::fs::write(models.join("model.bin"), b"old").unwrap();
+        }
+        std::fs::write(models.join("other.bin"), b"sibling").unwrap();
+        std::fs::write(ledger(root.path()).path(), b"invalid json").unwrap();
+        let svc = service(root.path(), b"new", raw_entry(Some(sha256_of(b"new"))));
+        let err = svc
+            .install("test-model", noop_progress())
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("parse ledger"), "{err}");
+        assert_eq!(
+            std::fs::read(models.join("model.bin")).ok(),
+            upgrade.then(|| b"old".to_vec())
+        );
+        assert_eq!(std::fs::read(models.join("other.bin")).unwrap(), b"sibling");
+    }
+}
+
+#[tokio::test]
 async fn unpinned_download_records_actual_hash_after_successful_install() {
     let root = tempfile::tempdir().unwrap();
     let svc = service(root.path(), b"abc", raw_entry(None));

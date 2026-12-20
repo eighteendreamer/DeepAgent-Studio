@@ -141,7 +141,16 @@ impl SkillManager {
 
     /// Install a skill from a prepared source directory and register it live.
     pub fn install(&mut self, source: impl AsRef<std::path::Path>) -> Result<SkillMeta> {
-        let skill = self.installer.install_dir(source)?;
+        self.install_with_accept(source, |_, _| Ok(()))
+    }
+
+    /// Publish the skill only after the host has persisted its installation.
+    pub fn install_with_accept(
+        &mut self,
+        source: impl AsRef<std::path::Path>,
+        accept: impl FnOnce(&SkillMeta, &std::path::Path) -> Result<()>,
+    ) -> Result<SkillMeta> {
+        let skill = self.installer.install_dir_with_accept(source, accept)?;
         let meta = skill.meta.clone();
         self.registry.register(skill);
         Ok(meta)

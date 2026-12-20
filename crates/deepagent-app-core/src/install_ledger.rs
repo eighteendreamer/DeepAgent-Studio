@@ -118,16 +118,55 @@ impl LedgerEntry {
 /// not "absolute" yet still resolves off the drive root.
 fn resolve_relative(root: &Path, relative: &str, id: &str) -> Result<PathBuf> {
     let candidate = Path::new(relative);
-    if candidate.has_root()
+    if relative.is_empty()
+        || candidate.has_root()
         || candidate
             .components()
-            .any(|part| matches!(part, Component::ParentDir))
+            .any(|part| !matches!(part, Component::Normal(_)))
     {
         return Err(CoreError::invalid(format!(
             "ledger entry {id} is not rooted in the data directory: {relative}"
         )));
     }
     Ok(root.join(candidate))
+}
+
+/// Validate every existing component, including junctions on Windows.
+pub(crate) fn check_asset_path(root: &Path, path: &Path) -> Result<()> {
+    let relative = path
+        .strip_prefix(root)
+        .map_err(|_| CoreError::invalid("asset outside managed root"))?;
+    if relative.as_os_str().is_empty() {
+        return Err(CoreError::invalid("refusing to remove the managed root"));
+    }
+    let mut current = root.to_path_buf();
+    for part in relative.components() {
+        let Component::Normal(name) = part else {
+            return Err(CoreError::invalid("invalid asset path"));
+        };
+        #[cfg(windows)]
+        if name.to_string_lossy().ends_with(['.', ' ']) || name.to_string_lossy().contains(':') {
+            return Err(CoreError::invalid("ambiguous Windows asset path"));
+        }
+        current.push(name);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if crate::plugin_storage::is_link(&meta) => {
+                return Err(CoreError::invalid(format!(
+                    "linked asset path: {}",
+                    current.display()
+                )))
+            }
+            Ok(_) => (),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+            Err(e) => {
+                return Err(CoreError::Persistence(format!(
+                    "inspect {}: {e}",
+                    current.display()
+                )))
+            }
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

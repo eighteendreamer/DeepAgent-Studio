@@ -109,7 +109,7 @@ pub(crate) fn tree(root: &Path) -> Result<BTreeMap<PathBuf, bool>> {
     Ok(entries)
 }
 
-fn is_link(meta: &Metadata) -> bool {
+pub(crate) fn is_link(meta: &Metadata) -> bool {
     #[cfg(windows)]
     {
         use std::os::windows::fs::MetadataExt;

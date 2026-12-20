@@ -7,7 +7,7 @@
 //!
 //! Two scopes, because the user's data and the program's assets are different
 //! things:
-//! - [`uninstall_installed`] removes every recorded asset. Sessions, uploaded
+//! - [`uninstall_installed`] removes recorded application assets. Sessions, uploaded
 //!   attachments, recordings and the knowledge vault survive.
 //! - [`purge`] additionally drops the database and the managed tree. The OS
 //!   keychain entry is left alone on purpose: removing it needs the same unlock
@@ -20,7 +20,9 @@ use deepagent_core::error::Result;
 
 use crate::atomic_file::{remove_dir_all_with_retry, remove_file_with_retry};
 use crate::data_root::{UserPaths, DATABASE_FILE};
-use crate::install_ledger::{InstallKind, LedgerEntry, LedgerStore};
+use crate::install_ledger::{
+    check_asset_path, InstallKind, InstallLedger, InstallSourceKind, LedgerEntry, LedgerStore,
+};
 
 /// One thing the uninstaller removed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,80 +57,140 @@ fn store(target: &UserPaths) -> LedgerStore {
     LedgerStore::at(target.root.clone(), target.install_ledger())
 }
 
-/// Everything the ledger says this program installed, in deletion order.
-pub fn plan(target: &UserPaths) -> Result<Vec<LedgerEntry>> {
-    Ok(store(target)
-        .read()?
-        .uninstall_order()
-        .into_iter()
-        .cloned()
-        .collect())
+/// Self-referencing records come from adopting plugins that predate the ledger.
+fn user_owned(entry: &LedgerEntry) -> bool {
+    entry.source.kind == InstallSourceKind::Authored
+        || (entry.kind == InstallKind::Plugin
+            && entry.source.kind == InstallSourceKind::Dir
+            && Path::new(&entry.source.spec).ends_with(&entry.path))
 }
 
-/// Delete every recorded asset. The database and the user's own files stay.
-pub fn uninstall_installed(target: &UserPaths) -> Result<UninstallOutcome> {
-    let ledger = store(target);
-    let entries = ledger
-        .read()?
-        .uninstall_order()
-        .into_iter()
-        .cloned()
-        .collect::<Vec<_>>();
-    let mut outcome = UninstallOutcome::default();
-    for entry in entries {
-        remove_entry(target, &ledger, entry, &mut outcome);
-    }
-    Ok(outcome)
-}
-
-fn remove_entry(
+/// A skipped user asset is expected. A malformed ownership claim is a refusal.
+fn candidate(
     target: &UserPaths,
-    ledger: &LedgerStore,
-    entry: LedgerEntry,
-    outcome: &mut UninstallOutcome,
-) {
-    let path = match entry.absolute_path(&target.root) {
-        Ok(path) => path,
-        Err(error) => {
-            outcome.refused.push((entry.id.clone(), error.to_string()));
-            return;
-        }
-    };
+    state: &InstallLedger,
+    entry: &LedgerEntry,
+) -> std::result::Result<Option<LedgerEntry>, String> {
+    let mut entry = entry.clone();
+    let mut path = entry
+        .absolute_path(&target.root)
+        .map_err(|e| e.to_string())?;
+    if user_owned(&entry)
+        || (entry.kind == InstallKind::Cache && entry.id == "artifacts" && path == target.artifacts)
+    {
+        return Ok(None);
+    }
     if let Some(reason) = protected_reason(target, &path) {
-        outcome.refused.push((entry.id.clone(), reason));
-        return;
+        return Err(reason);
     }
-    let removal = if path.is_dir() {
-        remove_dir_all_with_retry(&path).map_err(|error| error.to_string())
-    } else if path.is_file() {
-        remove_file_with_retry(&path).map_err(|error| error.to_string())
-    } else {
-        // Already gone. The record is what is left to clean, and nothing is
-        // reported as removed — that would claim a deletion that did not happen.
-        if let Err(error) = ledger.forget(entry.kind, &entry.id) {
-            outcome.failed.push((entry.id, format!("record: {error}")));
+    if entry.kind == InstallKind::Runtime && path == target.runtimes.join("speech/models") {
+        // Older releases recorded only the shared directory for Whisper models.
+        let file = match entry.id.as_str() {
+            "whisper-base" => "ggml-base.bin",
+            "whisper-small" => "ggml-small.bin",
+            _ => return Err("unrecognized owner of shared model directory".into()),
+        };
+        path.push(file);
+        entry.path = path
+            .strip_prefix(&target.root)
+            .unwrap()
+            .display()
+            .to_string();
+    }
+    let allowed = match entry.kind {
+        InstallKind::Cache => [
+            &target.cache,
+            &target.vision_cache,
+            &target.tool_results,
+            &target.builtin_plugins,
+        ]
+        .contains(&&path),
+        InstallKind::Plugin => path.parent() == Some(target.plugins.as_path()),
+        InstallKind::Skill => path.parent() == Some(target.skills_marketplace.as_path()),
+        InstallKind::Runtime | InstallKind::Sdk => {
+            path.starts_with(&target.runtimes)
+                && !target.runtimes.join("speech/models").starts_with(&path)
         }
-        return;
+        InstallKind::McpPayload => path != target.mcp && path.starts_with(&target.mcp),
     };
-    match removal {
-        Ok(()) => {
-            // The asset is gone, so its record goes with it. Losing the record is
-            // reported but does not undo the deletion.
-            if let Err(error) = ledger.forget(entry.kind, &entry.id) {
-                outcome
-                    .failed
-                    .push((entry.id.clone(), format!("record: {error}")));
-            }
-            outcome.removed.push(RemovedItem {
-                id: entry.id,
-                kind: entry.kind,
-                path,
-            });
-        }
-        Err(error) => outcome
-            .failed
-            .push((entry.id, format!("{}: {error}", path.display()))),
+    if !allowed {
+        return Err(format!(
+            "outside the managed {} scope: {}",
+            entry.kind.as_str(),
+            path.display()
+        ));
     }
+    check_asset_path(&target.root, &path).map_err(|e| e.to_string())?;
+    for other in state.entries.iter().filter(|other| user_owned(other)) {
+        let protected = other
+            .absolute_path(&target.root)
+            .map_err(|e| e.to_string())?;
+        if path.starts_with(&protected) || protected.starts_with(&path) {
+            return Err(format!("overlaps user asset {}", other.id));
+        }
+    }
+    Ok(Some(entry))
+}
+
+/// Preview only paths eligible for normal removal.
+pub fn plan(target: &UserPaths) -> Result<Vec<LedgerEntry>> {
+    let state = store(target).read()?;
+    Ok(state.uninstall_order().into_iter().filter_map(|entry| {
+        candidate(target, &state, entry).map_err(|reason| tracing::warn!(id = %entry.id, %reason, "refused uninstall preview entry")).ok().flatten()
+    }).collect())
+}
+
+pub fn uninstall_installed(target: &UserPaths) -> Result<UninstallOutcome> {
+    let store = store(target);
+    if !store
+        .path()
+        .try_exists()
+        .map_err(|e| deepagent_core::error::CoreError::Persistence(e.to_string()))?
+    {
+        return Ok(UninstallOutcome::default());
+    }
+    store.with_locked(|state| {
+        let mut outcome = UninstallOutcome::default();
+        let mut forgotten = Vec::new();
+        for original in state.uninstall_order() {
+            let entry = match candidate(target, state, original) {
+                Ok(Some(entry)) => entry,
+                Ok(None) => continue,
+                Err(reason) => {
+                    outcome.refused.push((original.id.clone(), reason));
+                    continue;
+                }
+            };
+            let path = entry.absolute_path(&target.root)?;
+            match remove_asset(&path) {
+                Ok(removed) => {
+                    forgotten.push(original.clone());
+                    if removed {
+                        outcome.removed.push(RemovedItem {
+                            id: entry.id,
+                            kind: entry.kind,
+                            path,
+                        });
+                    }
+                }
+                Err(error) => outcome
+                    .failed
+                    .push((entry.id, format!("{}: {error}", path.display()))),
+            }
+        }
+        state.entries.retain(|entry| !forgotten.contains(entry));
+        Ok(outcome)
+    })
+}
+
+fn remove_asset(path: &Path) -> std::io::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => remove_dir_all_with_retry(path)?,
+        Ok(_) => remove_file_with_retry(path)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    Ok(true)
 }
 
 /// Why a path must never be deleted by an uninstall, even if a record claims it.
@@ -143,7 +205,10 @@ fn protected_reason(target: &UserPaths, path: &Path) -> Option<String> {
     {
         return Some(format!("{} holds the session history", path.display()));
     }
-    if path.starts_with(&target.attachments) || path.starts_with(&target.recordings) {
+    if path.starts_with(&target.attachments)
+        || path.starts_with(&target.recordings)
+        || path.starts_with(&target.artifacts)
+    {
         return Some(format!("{} is the user's own files", path.display()));
     }
     None
@@ -152,8 +217,10 @@ fn protected_reason(target: &UserPaths, path: &Path) -> Option<String> {
 /// Drop the recorded assets, then the database and the managed tree.
 pub fn purge(target: &UserPaths) -> Result<UninstallOutcome> {
     let mut outcome = uninstall_installed(target)?;
+    if !outcome.is_clean() {
+        return Ok(outcome);
+    }
     let ledger = store(target);
-    let ledger_path = ledger.path().to_path_buf();
     let mut targets = vec![
         target.files.clone(),
         target.database.clone(),
@@ -164,27 +231,40 @@ pub fn purge(target: &UserPaths) -> Result<UninstallOutcome> {
             .database
             .with_file_name(format!("{DATABASE_FILE}-shm")),
         target.runtime_logs.clone(),
-        ledger_path.clone(),
-        ledger.lock_path().to_path_buf(),
-        ledger.owner_path().to_path_buf(),
+        target
+            .runtime_logs
+            .with_file_name(format!("{}-wal", crate::data_root::RUNTIME_LOG_FILE)),
+        target
+            .runtime_logs
+            .with_file_name(format!("{}-shm", crate::data_root::RUNTIME_LOG_FILE)),
     ];
     targets.retain(|path| path != &target.root);
     for path in targets {
-        // Report only a real deletion: claiming a file that was never there was
-        // purged would make the summary lie about what happened.
-        if !path.exists() {
+        if let Err(error) = check_asset_path(&target.root, &path) {
+            outcome.refused.push(("purge".into(), error.to_string()));
             continue;
         }
-        let removal = if path.is_dir() {
-            remove_dir_all_with_retry(&path).map_err(|error| error.to_string())
-        } else {
-            remove_file_with_retry(&path).map_err(|error| error.to_string())
-        };
-        match removal {
-            Ok(()) => outcome.purged.push(path),
+        match remove_asset(&path) {
+            Ok(true) => outcome.purged.push(path),
+            Ok(false) => (),
             Err(error) => outcome
                 .failed
-                .push(("purge".to_string(), format!("{}: {error}", path.display()))),
+                .push(("purge".into(), format!("{}: {error}", path.display()))),
+        }
+    }
+    // Keep ownership metadata for surviving personal plugins and failed operations.
+    if outcome.is_clean() && ledger.path().is_file() {
+        ledger.prune_missing()?;
+        if ledger.entries()?.is_empty() {
+            for path in [ledger.path(), ledger.owner_path(), ledger.lock_path()] {
+                match remove_asset(path) {
+                    Ok(true) => outcome.purged.push(path.to_path_buf()),
+                    Ok(false) => (),
+                    Err(e) => outcome
+                        .failed
+                        .push(("purge".into(), format!("{}: {e}", path.display()))),
+                }
+            }
         }
     }
     Ok(outcome)
@@ -265,6 +345,29 @@ mod tests {
     }
 
     #[test]
+    fn user_assets_survive_preview_and_uninstall_with_legacy_records() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (paths, ledger) = fixture(tmp.path());
+        let mut authored = entry("mine", InstallKind::Plugin, "plugins/installed/mine");
+        authored.source.kind = InstallSourceKind::Authored;
+        std::fs::create_dir(paths.plugins.join("mine")).unwrap();
+        std::fs::write(paths.plugins.join("mine/code"), b"work").unwrap();
+        std::fs::write(paths.artifacts.join("art"), b"art").unwrap();
+        ledger.record(authored).unwrap();
+        let mut legacy = entry("artifacts", InstallKind::Cache, "files/artifacts");
+        legacy.source.kind = InstallSourceKind::Bundled;
+        ledger.record(legacy).unwrap();
+        let preview = plan(&paths).unwrap();
+        let result = uninstall_installed(&paths).unwrap();
+        assert!(result.is_clean());
+        assert!(paths.artifacts.join("art").is_file());
+        assert!(paths.plugins.join("mine/code").is_file());
+        assert_eq!(preview.len(), 3);
+        assert_eq!(result.removed.len(), preview.len());
+        assert!(ledger.entries().unwrap().iter().any(|e| e.id == "mine"));
+    }
+
+    #[test]
     fn caches_are_deleted_before_installed_assets() {
         let tmp = tempfile::tempdir().unwrap();
         let (paths, _) = fixture(tmp.path());
@@ -320,17 +423,10 @@ mod tests {
         let outcome = uninstall_installed(&paths).unwrap();
         assert!(outcome.is_clean());
         assert!(
-            !outcome
-                .removed
-                .iter()
-                .any(|item| item.id == "demo@personal"),
+            !outcome.removed.iter().any(|item| item.id == "demo"),
             "a file that was already gone is not reported as removed"
         );
-        assert!(!ledger
-            .entries()
-            .unwrap()
-            .iter()
-            .any(|e| e.id == "demo@personal"));
+        assert!(!ledger.entries().unwrap().iter().any(|e| e.id == "demo"));
     }
 
     #[test]

@@ -32,11 +32,23 @@ pub fn record_managed_dirs(target: &UserPaths) -> Result<()> {
         InstallKind, InstallSource, InstallSourceKind, LedgerEntry, LedgerStore,
     };
     let ledger = LedgerStore::at(target.root.clone(), target.install_ledger());
+    // Earlier releases registered original canvas media as disposable cache.
+    // Retire only that metadata, leaving all document references intact.
+    ledger.with_locked(|state| {
+        state.entries.retain(|entry| {
+            !(entry.kind == InstallKind::Cache
+                && entry.id == "artifacts"
+                && entry.source.kind == InstallSourceKind::Bundled
+                && entry
+                    .absolute_path(&target.root)
+                    .is_ok_and(|path| path == target.artifacts))
+        });
+        Ok(())
+    })?;
     let managed = [
         ("cache", target.cache.as_path()),
         ("vision-cache", target.vision_cache.as_path()),
         ("tool-results", target.tool_results.as_path()),
-        ("artifacts", target.artifacts.as_path()),
         ("builtin-plugins", target.builtin_plugins.as_path()),
     ];
     for (id, path) in managed {
@@ -1146,12 +1158,12 @@ mod tests {
         let store =
             crate::install_ledger::LedgerStore::at(target.root.clone(), target.install_ledger());
         let entries = store.entries().unwrap();
-        assert_eq!(entries.len(), 5, "a restart must not stack the records");
+        assert_eq!(entries.len(), 4, "a restart must not stack the records");
         assert!(entries
             .iter()
             .all(|entry| entry.kind == crate::install_ledger::InstallKind::Cache));
         let ids: Vec<&str> = entries.iter().map(|entry| entry.id.as_str()).collect();
-        for expected in ["cache", "vision-cache", "tool-results", "artifacts"] {
+        for expected in ["cache", "vision-cache", "tool-results", "builtin-plugins"] {
             assert!(ids.contains(&expected), "{expected} missing from {ids:?}");
         }
         assert_eq!(

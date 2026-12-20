@@ -282,9 +282,13 @@ impl SkillsService {
     /// Install a skill from an already-downloaded/unpacked source directory.
     pub fn install_from_dir(&mut self, source: impl AsRef<std::path::Path>) -> Result<SkillDto> {
         let source = source.as_ref().to_path_buf();
-        let meta = self.manager.install(&source)?;
+        let ledger = self.ledger.as_ref();
+        let meta = self
+            .manager
+            .install_with_accept(&source, |meta, installed| {
+                Self::record_install(ledger, meta, installed, &source)
+            })?;
         self.catalog_snapshot = None;
-        self.record_install(&meta, &source);
         let triggers = self
             .manager
             .registry()
@@ -294,34 +298,37 @@ impl SkillsService {
         Ok(SkillDto::from_meta(&meta, triggers))
     }
 
-    /// Note where the skill came from, so an uninstall can report and remove it
-    /// without guessing. Losing this record must not undo a good install.
-    fn record_install(&self, meta: &deepagent_skills::SkillMeta, source: &Path) {
-        let (Some(ledger), Some(roots)) = (self.ledger.as_ref(), self.roots.as_ref()) else {
-            return;
+    fn record_install(
+        ledger: Option<&LedgerStore>,
+        meta: &deepagent_skills::SkillMeta,
+        installed: &Path,
+        source: &Path,
+    ) -> Result<()> {
+        let Some(ledger) = ledger else {
+            return Ok(());
         };
-        let installed = roots.marketplace.join(&meta.id);
         let Some(relative) = installed.strip_prefix(ledger.root()).ok() else {
-            tracing::warn!(path = %installed.display(), "installed skill is outside the data root");
-            return;
+            return Err(CoreError::invalid(format!(
+                "installed skill is outside the data root: {}",
+                installed.display()
+            )));
         };
-        let result = ledger.record(crate::install_ledger::LedgerEntry {
-            id: meta.id.clone(),
-            kind: crate::install_ledger::InstallKind::Skill,
-            version: meta.version.clone(),
-            source: crate::install_ledger::InstallSource {
-                kind: crate::install_ledger::InstallSourceKind::Dir,
-                spec: source.display().to_string(),
-            },
-            path: relative.display().to_string(),
-            sidecars: Vec::new(),
-            sha256: None,
-            installed_at: String::new(),
-            last_updated: None,
-        });
-        if let Err(error) = result {
-            tracing::warn!(skill_id = %meta.id, %error, "could not record the installed skill");
-        }
+        ledger
+            .record(crate::install_ledger::LedgerEntry {
+                id: meta.id.clone(),
+                kind: crate::install_ledger::InstallKind::Skill,
+                version: meta.version.clone(),
+                source: crate::install_ledger::InstallSource {
+                    kind: crate::install_ledger::InstallSourceKind::Dir,
+                    spec: source.display().to_string(),
+                },
+                path: relative.display().to_string(),
+                sidecars: Vec::new(),
+                sha256: None,
+                installed_at: String::new(),
+                last_updated: None,
+            })
+            .map(|_| ())
     }
 
     /// Install a skill from a temporary directory (typically returned by
@@ -959,6 +966,37 @@ mod tests {
         // Total: 6 distinct ids (only-builtin, only-installed, only-user,
         // only-workspace, shared, override-me).
         assert_eq!(list.len(), 6);
+    }
+
+    #[test]
+    fn failed_skill_record_keeps_previous_files_and_registry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = crate::data_root::UserPaths::under(tmp.path());
+        paths.ensure_dirs().unwrap();
+        let source = tmp.path().join("download/demo");
+        let mut svc = SkillsService::open_v2(SkillsRoots {
+            builtin: tmp.path().join("builtin"),
+            user: paths.skills_user.clone(),
+            marketplace: paths.skills_marketplace.clone(),
+            workspace: None,
+        })
+        .unwrap()
+        .with_state_root(tmp.path());
+        let manifest = source.join("SKILL.md");
+        write(&manifest, "---\nname: Demo\ndescription: old\n---\nOld");
+        svc.install_from_dir(&source).unwrap();
+        std::fs::write(paths.install_ledger(), b"corrupt").unwrap();
+        write(&manifest, "---\nname: Demo\ndescription: new\n---\nNew");
+        assert!(svc.install_from_dir(&source).is_err());
+        assert_eq!(
+            svc.manager.registry().get("demo").unwrap().meta.description,
+            "old"
+        );
+        assert!(
+            std::fs::read_to_string(paths.skills_marketplace.join("demo/SKILL.md"))
+                .unwrap()
+                .ends_with("Old")
+        );
     }
 
     #[test]

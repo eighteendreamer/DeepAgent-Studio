@@ -1142,15 +1142,20 @@ impl PluginService {
 
         let id = plugin_id(&slug, PluginOrigin::Personal.as_str());
         let mut state = self.load_state()?;
+        let previous_state = state.clone();
         state.enabled.insert(id.clone(), true);
         self.save_state(&state)?;
-        self.record_install(
+        if let Err(error) = self.record_install(
             &id,
             Some("0.1.0"),
             &target,
             InstallSourceKind::Authored,
             &target,
-        )?;
+        ) {
+            let _ = remove_dir_all_with_retry(&target);
+            let _ = self.save_state(&previous_state);
+            return Err(error);
+        }
         self.invalidate_plugin_caches();
         self.read(&id)?
             .ok_or_else(|| CoreError::other(format!("created plugin {id} was not discoverable")))
@@ -1209,40 +1214,53 @@ impl PluginService {
                 .ok_or_else(|| CoreError::not_found(format!("plugin {id}")));
         }
 
-        commit_plugin_directory(source, &destination, &self.roots.personal, &name)?;
-        let content_hash = plugin_directory_content_hash(&destination)?;
-
         let id = plugin_id(&name, PluginOrigin::Personal.as_str());
-        let mut state = self.load_state()?;
-        let previous = state.installed.get(&id).cloned();
-        let should_refresh_health = mark_plugin_health_stale_for_install(
-            &mut state,
-            &id,
-            previous.as_ref(),
-            manifest.version.as_deref(),
-            Some(content_hash.as_str()),
-        );
-        state.enabled.entry(id.clone()).or_insert(true);
-        state.installed.insert(
-            id.clone(),
-            InstalledPluginState {
-                version: manifest.version.clone(),
-                install_path: destination.display().to_string(),
-                installed_at: previous
-                    .as_ref()
-                    .map(|installed| installed.installed_at.clone())
-                    .unwrap_or_else(now_string),
-                last_updated: previous.as_ref().map(|_| now_string()),
-                content_hash: Some(content_hash),
-            },
-        );
-        self.save_state(&state)?;
-        self.record_install(
-            &id,
-            manifest.version.as_deref(),
-            &destination,
-            InstallSourceKind::Dir,
+        let mut should_refresh_health = false;
+        commit_plugin_directory_with_accept(
             source,
+            &destination,
+            &self.roots.personal,
+            &name,
+            || {
+                let content_hash = plugin_directory_content_hash(&destination)?;
+                let mut state = self.load_state()?;
+                let previous_state = state.clone();
+                let previous = state.installed.get(&id).cloned();
+                should_refresh_health = mark_plugin_health_stale_for_install(
+                    &mut state,
+                    &id,
+                    previous.as_ref(),
+                    manifest.version.as_deref(),
+                    Some(content_hash.as_str()),
+                );
+                state.enabled.entry(id.clone()).or_insert(true);
+                state.installed.insert(
+                    id.clone(),
+                    InstalledPluginState {
+                        version: manifest.version.clone(),
+                        install_path: destination.display().to_string(),
+                        installed_at: previous
+                            .as_ref()
+                            .map(|installed| installed.installed_at.clone())
+                            .unwrap_or_else(now_string),
+                        last_updated: previous.as_ref().map(|_| now_string()),
+                        content_hash: Some(content_hash),
+                    },
+                );
+                if let Err(error) = self.save_state(&state).and_then(|_| {
+                    self.record_install(
+                        &id,
+                        manifest.version.as_deref(),
+                        &destination,
+                        InstallSourceKind::Dir,
+                        source,
+                    )
+                }) {
+                    let _ = self.save_state(&previous_state);
+                    return Err(error);
+                }
+                Ok(())
+            },
         )?;
         self.invalidate_plugin_caches();
         if should_refresh_health {
@@ -5142,18 +5160,19 @@ pub(crate) fn copy_dir(source: &Path, destination: &Path) -> Result<()> {
     Ok(())
 }
 
-fn commit_plugin_directory(
+fn commit_plugin_directory_with_accept(
     source: &Path,
     destination: &Path,
     install_root: &Path,
     label: &str,
+    accept: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
     let stage = create_plugin_staging_dir(install_root, label)?;
     let result = (|| {
         copy_dir(source, &stage)?;
         load_plugin_manifest(&stage)?
             .ok_or_else(|| CoreError::invalid("staged plugin manifest not found"))?;
-        replace_plugin_dir(&stage, destination, install_root)
+        replace_managed_dir(&stage, destination, install_root, accept)
     })();
     if result.is_err() {
         let _ = remove_dir_all_with_retry(&stage);
@@ -7092,6 +7111,32 @@ rl.on('line', (line) => {
             roots.personal.join("ghost").is_dir(),
             "a refused uninstall deletes nothing"
         );
+    }
+
+    #[test]
+    fn failed_plugin_record_restores_files_and_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = roots(tmp.path());
+        let source = tmp.path().join("source");
+        write_plugin_with_version(&source, "demo", "1.0.0");
+        let svc = PluginService::new(roots.clone(), tmp.path().join("app-data"));
+        svc.install_from_dir(&source).unwrap();
+        let before = svc.load_state().unwrap();
+        std::fs::write(svc.ledger.path(), b"corrupt").unwrap();
+        std::fs::write(source.join("new"), b"new").unwrap();
+        assert!(svc.install_from_dir(&source).is_err());
+        assert!(!roots.personal.join("demo/new").exists());
+        assert_eq!(svc.load_state().unwrap(), before);
+        assert!(svc
+            .create_plugin(CreatePluginDraftDto {
+                name: "Work".into(),
+                description: None,
+                directory: None,
+                category: None
+            })
+            .is_err());
+        assert!(!roots.personal.join("work").exists());
+        assert_eq!(svc.load_state().unwrap(), before);
     }
 
     #[test]
