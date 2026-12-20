@@ -225,7 +225,12 @@ pub struct ResponseAudioTranscriptDoneEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseCreatedEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub response: Response,
 }
 
@@ -247,7 +252,12 @@ pub struct ResponseInProgressEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseCompletedEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub response: Response,
 }
 
@@ -265,7 +275,12 @@ pub struct ResponseIncompleteEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseOutputItemAddedEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub output_index: u32,
     /// The output item that was added. For reasoning items, `encrypted_content`
     /// may be incomplete while the item is in progress. Use the reasoning item
@@ -276,15 +291,30 @@ pub struct ResponseOutputItemAddedEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseOutputItemDoneEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub output_index: u32,
     pub item: OutputItem,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseContentPartAddedEvent {
-    pub sequence_number: u64,
-    pub item_id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub item_id: Option<String>,
     pub output_index: u32,
     pub content_index: u32,
     pub part: OutputContent,
@@ -292,8 +322,18 @@ pub struct ResponseContentPartAddedEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct ResponseContentPartDoneEvent {
-    pub sequence_number: u64,
-    pub item_id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub item_id: Option<String>,
     pub output_index: u32,
     pub content_index: u32,
     pub part: OutputContent,
@@ -301,8 +341,18 @@ pub struct ResponseContentPartDoneEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct ResponseTextDeltaEvent {
-    pub sequence_number: u64,
-    pub item_id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub item_id: Option<String>,
     pub output_index: u32,
     pub content_index: u32,
     pub delta: String,
@@ -312,8 +362,18 @@ pub struct ResponseTextDeltaEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct ResponseTextDoneEvent {
-    pub sequence_number: u64,
-    pub item_id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub item_id: Option<String>,
     pub output_index: u32,
     pub content_index: u32,
     pub text: String,
@@ -340,7 +400,12 @@ pub struct ResponseRefusalDoneEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct ResponseFunctionCallArgumentsDeltaEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub item_id: String,
     pub output_index: u32,
     pub delta: String,
@@ -350,7 +415,12 @@ pub struct ResponseFunctionCallArgumentsDeltaEvent {
 pub struct ResponseFunctionCallArgumentsDoneEvent {
     /// <https://github.com/64bit/async-openai/issues/472>
     pub name: Option<String>,
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub item_id: String,
     pub output_index: u32,
     pub arguments: String,
@@ -422,7 +492,12 @@ pub struct ResponseReasoningSummaryPartDoneEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct ResponseReasoningSummaryTextDeltaEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub item_id: String,
     pub output_index: u32,
     pub summary_index: u32,
@@ -431,7 +506,12 @@ pub struct ResponseReasoningSummaryTextDeltaEvent {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct ResponseReasoningSummaryTextDoneEvent {
-    pub sequence_number: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub sequence_number: Option<u64>,
     pub item_id: String,
     pub output_index: u32,
     pub summary_index: u32,

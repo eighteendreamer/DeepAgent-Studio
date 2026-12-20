@@ -45,7 +45,12 @@ fn nonblank(value: &str) -> Result<&str> {
 }
 pub(super) fn identity(item: &sdk::OutputItem) -> Result<(Option<&str>, &'static str)> {
     Ok(match item {
-        sdk::OutputItem::Message(v) => (Some(nonblank(&v.id)?), "message"),
+        sdk::OutputItem::Message(v) => {
+            let id =
+                v.id.as_deref()
+                    .ok_or_else(|| invalid("missing message identity"))?;
+            (Some(nonblank(id)?), "message")
+        }
         sdk::OutputItem::Reasoning(v) => (v.id.as_deref(), "reasoning"),
         sdk::OutputItem::FunctionCall(v) => {
             nonblank(&v.call_id)?;
@@ -126,19 +131,53 @@ impl Items {
         Ok(slot)
     }
 
+    fn text_slot(&mut self, index: u32, id: Option<&str>, reasoning: bool) -> Result<&mut Slot> {
+        // Only a previously announced message can bind text by output index alone.
+        if id.is_none()
+            && !matches!(
+                self.slots.get(&index).and_then(|s| s.item.as_ref()),
+                Some(sdk::OutputItem::Message(_))
+            )
+        {
+            return Err(invalid("text without an announced message identity"));
+        }
+        self.slot(
+            index,
+            id,
+            Some(if reasoning { "reasoning" } else { "message" }),
+        )
+    }
+
+    pub fn content_part(
+        &mut self,
+        index: u32,
+        id: Option<&str>,
+        part: sdk::OutputContent,
+        done_index: Option<u32>,
+    ) -> Result<()> {
+        let (text, reasoning) = match part {
+            sdk::OutputContent::OutputText(part) => (part.text, false),
+            _ if id.is_none() => return Err(invalid("missing non-text part identity")),
+            sdk::OutputContent::Refusal(part) => (part.refusal, false),
+            sdk::OutputContent::ReasoningText(part) => (part.text, true),
+        };
+        if let Some(part_index) = done_index {
+            self.text_done(index, id, part_index, &text, reasoning)
+        } else {
+            self.text_slot(index, id, reasoning)?;
+            Ok(())
+        }
+    }
+
     pub fn text(
         &mut self,
         index: u32,
-        id: &str,
+        id: Option<&str>,
         part: u32,
         text: &str,
         reasoning: bool,
     ) -> Result<()> {
-        let slot = self.slot(
-            index,
-            Some(id),
-            Some(if reasoning { "reasoning" } else { "message" }),
-        )?;
+        let slot = self.text_slot(index, id, reasoning)?;
         if slot.done {
             return Err(invalid("text delta after item completion"));
         }
@@ -153,16 +192,12 @@ impl Items {
     pub fn text_done(
         &mut self,
         index: u32,
-        id: &str,
+        id: Option<&str>,
         part: u32,
         text: &str,
         reasoning: bool,
     ) -> Result<()> {
-        let slot = self.slot(
-            index,
-            Some(id),
-            Some(if reasoning { "reasoning" } else { "message" }),
-        )?;
+        let slot = self.text_slot(index, id, reasoning)?;
         let parts = if reasoning {
             &mut slot.reasoning
         } else {

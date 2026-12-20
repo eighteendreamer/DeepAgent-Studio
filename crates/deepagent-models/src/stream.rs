@@ -91,7 +91,9 @@ impl ResponseAccumulator {
             return Err(items::invalid("event after terminal"));
         }
         let (number, kind) = metadata::header(&event);
-        let (_, gap) = self.sequence.accept(number)?;
+        let gap = self
+            .sequence
+            .accept(number, matches!(event, E::ResponseCreated(_)))?;
         let lifecycle = match &event {
             E::ResponseCreated(v) => Some(&v.response),
             E::ResponseInProgress(v) => Some(&v.response),
@@ -102,6 +104,11 @@ impl ResponseAccumulator {
             _ => None,
         };
         if let Some(v) = lifecycle {
+            // Numbered streams retain the original lifecycle contract. The compact
+            // format omits timestamps together with numbering from response.created.
+            if number.is_some() && v.created_at.is_none() {
+                return Err(missing_stream_field("created_at"));
+            }
             if v.id.trim().is_empty() || v.model.trim().is_empty() || v.object != "response" {
                 return Err(CoreError::provider(
                     None,
@@ -137,7 +144,7 @@ impl ResponseAccumulator {
                     .as_deref()
                     .and_then(metadata::diagnostic_identifier),
             ),
-            sequence_number: Some(number),
+            sequence_number: number,
             sequence_gap: gap,
             item_id: safe(item_id),
             item_type,
@@ -155,18 +162,33 @@ impl ResponseAccumulator {
                 self.items.item(v.output_index, v.item, true, observer)?
             }
             E::ResponseOutputTextDelta(v) => {
-                self.items
-                    .text(v.output_index, &v.item_id, v.content_index, &v.delta, false)?;
+                self.items.text(
+                    v.output_index,
+                    v.item_id.as_deref(),
+                    v.content_index,
+                    &v.delta,
+                    false,
+                )?;
                 observer.on_event(ModelStreamEvent::ContentDelta { text: v.delta });
             }
             E::ResponseRefusalDelta(v) => {
-                self.items
-                    .text(v.output_index, &v.item_id, v.content_index, &v.delta, false)?;
+                self.items.text(
+                    v.output_index,
+                    Some(&v.item_id),
+                    v.content_index,
+                    &v.delta,
+                    false,
+                )?;
                 observer.on_event(ModelStreamEvent::ContentDelta { text: v.delta });
             }
             E::ResponseReasoningTextDelta(v) => {
-                self.items
-                    .text(v.output_index, &v.item_id, v.content_index, &v.delta, true)?;
+                self.items.text(
+                    v.output_index,
+                    Some(&v.item_id),
+                    v.content_index,
+                    &v.delta,
+                    true,
+                )?;
                 observer.on_event(ModelStreamEvent::ReasoningDelta { text: v.delta });
             }
             E::ResponseReasoningSummaryTextDelta(v) => {
@@ -188,45 +210,38 @@ impl ResponseAccumulator {
                     true,
                 )?;
             }
-            E::ResponseOutputTextDone(v) => {
-                self.items
-                    .text_done(v.output_index, &v.item_id, v.content_index, &v.text, false)?
-            }
+            E::ResponseOutputTextDone(v) => self.items.text_done(
+                v.output_index,
+                v.item_id.as_deref(),
+                v.content_index,
+                &v.text,
+                false,
+            )?,
             E::ResponseRefusalDone(v) => self.items.text_done(
                 v.output_index,
-                &v.item_id,
+                Some(&v.item_id),
                 v.content_index,
                 &v.refusal,
                 false,
             )?,
-            E::ResponseReasoningTextDone(v) => {
+            E::ResponseReasoningTextDone(v) => self.items.text_done(
+                v.output_index,
+                Some(&v.item_id),
+                v.content_index,
+                &v.text,
+                true,
+            )?,
+            E::ResponseContentPartAdded(v) => {
                 self.items
-                    .text_done(v.output_index, &v.item_id, v.content_index, &v.text, true)?
+                    .content_part(v.output_index, v.item_id.as_deref(), v.part, None)?
             }
-            E::ResponseContentPartAdded(_) | E::ResponseOutputTextAnnotationAdded(_) => {}
-            E::ResponseContentPartDone(v) => match v.part {
-                sdk::OutputContent::OutputText(part) => self.items.text_done(
-                    v.output_index,
-                    &v.item_id,
-                    v.content_index,
-                    &part.text,
-                    false,
-                )?,
-                sdk::OutputContent::Refusal(part) => self.items.text_done(
-                    v.output_index,
-                    &v.item_id,
-                    v.content_index,
-                    &part.refusal,
-                    false,
-                )?,
-                sdk::OutputContent::ReasoningText(part) => self.items.text_done(
-                    v.output_index,
-                    &v.item_id,
-                    v.content_index,
-                    &part.text,
-                    true,
-                )?,
-            },
+            E::ResponseContentPartDone(v) => self.items.content_part(
+                v.output_index,
+                v.item_id.as_deref(),
+                v.part,
+                Some(v.content_index),
+            )?,
+            E::ResponseOutputTextAnnotationAdded(_) => {}
             E::ResponseFunctionCallArgumentsDelta(v) => self.items.arguments(
                 v.output_index,
                 &v.item_id,
@@ -347,7 +362,6 @@ impl ResponseAccumulator {
         Ok(())
     }
     pub fn finish(self) -> Result<Response> {
-        self.sequence.ensure_valid()?;
         if self.failed {
             return Err(CoreError::other("Responses stream failed"));
         }
@@ -369,6 +383,13 @@ impl ResponseAccumulator {
             self.raw_usage,
         ))
     }
+}
+fn missing_stream_field(field: &'static str) -> CoreError {
+    CoreError::provider(
+        None,
+        Some("sdk_decode_error".into()),
+        format!("SDK response decoding failed: missing required field {field}"),
+    )
 }
 fn project_usage(value: &sdk::ResponseUsage) -> Result<Usage> {
     let cached_tokens = value

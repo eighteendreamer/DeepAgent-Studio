@@ -382,6 +382,55 @@
  }
  
  #[derive(Debug, Deserialize, Serialize, Clone, PartialEq, Default)]
+@@ -1371,14 +1408,29 @@
+ #[cfg_attr(feature = "openapi", schema(as = async_openai::CreateChatCompletionStreamResponse))]
+ pub struct CreateChatCompletionStreamResponse {
+     /// A unique identifier for the chat completion. Each chunk has the same ID.
+-    pub id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub id: Option<String>,
+     /// A list of chat completion choices. Can contain more than one elements if `n` is greater than 1. Can also be empty for the last chunk if you set `stream_options: {"include_usage": true}`.
+     pub choices: Vec<ChatChoiceStream>,
+ 
+     /// The Unix timestamp (in seconds) of when the chat completion was created. Each chunk has the same timestamp.
+-    pub created: u32,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub created: Option<u32>,
+     /// The model to generate the completion.
+-    pub model: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub model: Option<String>,
+     /// The service tier used for processing the request. This field is only included if the `service_tier` parameter is specified in the request.
+     pub service_tier: Option<ServiceTier>,
+     /// This fingerprint represents the backend configuration that the model runs with.
+--- a/async-openai/src/types/mod.rs
++++ b/async-openai/src/types/mod.rs
+@@ -146,3 +146,13 @@
+ 
+ #[cfg(feature = "decision-types")]
+ pub mod decisions;
++
++/// With serde(default), absence stays None but an explicit null or wrong type is invalid.
++#[cfg(any(feature = "chat-completion-types", feature = "response-types"))]
++fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
++where
++    D: serde::Deserializer<'de>,
++    T: serde::Deserialize<'de>,
++{
++    T::deserialize(deserializer).map(Some)
++}
 --- a/async-openai/src/types/responses/impls.rs
 +++ b/async-openai/src/types/responses/impls.rs
 @@ -1055,7 +1055,15 @@
@@ -429,7 +478,26 @@
  }
  
  /// Role of messages in the API.
-@@ -972,6 +982,11 @@
+@@ -402,7 +412,7 @@
+ ///
+ /// Both InputMessage and OutputMessage have `type: "message"`, so we use an untagged
+ /// enum to distinguish them based on their structure:
+-/// - OutputMessage: role=assistant, required id & status fields
++/// - OutputMessage: role=assistant, optional id & status fields
+ /// - InputMessage: role=user/system/developer, content is `Vec<ContentType>`, optional id/status
+ ///
+ /// Note: EasyInputMessage is NOT included here - it's a separate variant in `InputItem`,
+@@ -410,8 +420,7 @@
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ #[serde(untagged)]
+ pub enum MessageItem {
+-    /// An output message from the model (role: assistant, has required id & status).
+-    /// This must come first as it has the most specific structure (required id and status fields).
++    /// An output message from the model (role: assistant).
+     Output(OutputMessage),
+ 
+     /// A structured input message (role: user/system/developer, content is `Vec<ContentType>`).
+@@ -972,6 +981,11 @@
      /// more](https://platform.openai.com/docs/guides/safety-best-practices#safety-identifiers).
      #[serde(skip_serializing_if = "Option::is_none")]
      pub safety_identifier: Option<String>,
@@ -441,7 +509,57 @@
  
      /// Specifies the processing type used for serving the request.
      /// - If set to 'auto', then the request will be processed with the service tier configured in the Project settings. Unless otherwise configured, the Project will use 'default'.
-@@ -3328,6 +3343,7 @@
+@@ -1910,6 +1924,7 @@
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct OutputTextContent {
+     /// The annotations of the text output.
++    #[serde(default)]
+     pub annotations: Vec<Annotation>,
+     pub logprobs: Option<Vec<LogProb>>,
+     /// The text output from the model.
+@@ -1987,7 +2002,12 @@
+     /// The content of the output message.
+     pub content: Vec<OutputMessageContent>,
+     /// The unique ID of the output message.
+-    pub id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub id: Option<String>,
+     /// The role of the output message. Always `assistant`.
+     pub role: AssistantRole,
+     /// Labels this assistant message as intermediate commentary (`commentary`) or
+@@ -1996,7 +2016,12 @@
+     pub phase: Option<MessagePhase>,
+     /// The status of the message input. One of `in_progress`, `completed`, or
+     /// `incomplete`. Populated when input items are returned via API.
+-    pub status: OutputStatus,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub status: Option<OutputStatus>,
+     ///// The type of the output message. Always `message`.
+     //pub r#type: MessageType,
+ }
+@@ -3022,7 +3047,12 @@
+     pub conversation: Option<Conversation>,
+ 
+     /// Unix timestamp (in seconds) when this Response was created.
+-    pub created_at: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub created_at: Option<u64>,
+ 
+     /// Unix timestamp (in seconds) of when this Response was completed.
+     /// Only present when the status is `completed`.
+@@ -3328,6 +3358,7 @@
      /// The name of the custom tool being called.
      pub name: String,
      /// The unique ID of the custom tool call in the OpenAI platform.
@@ -461,7 +579,17 @@
      /// Emitted when the model response is complete.
      #[serde(rename = "response.completed")]
      ResponseCompleted(ResponseCompletedEvent),
-@@ -226,6 +229,16 @@
+@@ -222,10 +225,25 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseCreatedEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
      pub response: Response,
  }
  
@@ -478,7 +606,188 @@
  #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
  pub struct ResponseInProgressEvent {
      pub sequence_number: u64,
-@@ -746,6 +759,7 @@
+@@ -234,7 +252,12 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseCompletedEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub response: Response,
+ }
+ 
+@@ -252,7 +275,12 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseOutputItemAddedEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub output_index: u32,
+     /// The output item that was added. For reasoning items, `encrypted_content`
+     /// may be incomplete while the item is in progress. Use the reasoning item
+@@ -263,15 +291,30 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseOutputItemDoneEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub output_index: u32,
+     pub item: OutputItem,
+ }
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseContentPartAddedEvent {
+-    pub sequence_number: u64,
+-    pub item_id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub item_id: Option<String>,
+     pub output_index: u32,
+     pub content_index: u32,
+     pub part: OutputContent,
+@@ -279,8 +322,18 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+ pub struct ResponseContentPartDoneEvent {
+-    pub sequence_number: u64,
+-    pub item_id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub item_id: Option<String>,
+     pub output_index: u32,
+     pub content_index: u32,
+     pub part: OutputContent,
+@@ -288,8 +341,18 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ResponseTextDeltaEvent {
+-    pub sequence_number: u64,
+-    pub item_id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub item_id: Option<String>,
+     pub output_index: u32,
+     pub content_index: u32,
+     pub delta: String,
+@@ -299,8 +362,18 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ResponseTextDoneEvent {
+-    pub sequence_number: u64,
+-    pub item_id: String,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub item_id: Option<String>,
+     pub output_index: u32,
+     pub content_index: u32,
+     pub text: String,
+@@ -327,7 +400,12 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ResponseFunctionCallArgumentsDeltaEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub item_id: String,
+     pub output_index: u32,
+     pub delta: String,
+@@ -337,7 +415,12 @@
+ pub struct ResponseFunctionCallArgumentsDoneEvent {
+     /// <https://github.com/64bit/async-openai/issues/472>
+     pub name: Option<String>,
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub item_id: String,
+     pub output_index: u32,
+     pub arguments: String,
+@@ -409,7 +492,12 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ResponseReasoningSummaryTextDeltaEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub item_id: String,
+     pub output_index: u32,
+     pub summary_index: u32,
+@@ -418,7 +506,12 @@
+ 
+ #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
+ pub struct ResponseReasoningSummaryTextDoneEvent {
+-    pub sequence_number: u64,
++    #[serde(
++        default,
++        deserialize_with = "crate::types::present",
++        skip_serializing_if = "Option::is_none"
++    )]
++    pub sequence_number: Option<u64>,
+     pub item_id: String,
+     pub output_index: u32,
+     pub summary_index: u32,
+@@ -746,6 +839,7 @@
      ResponseShellCallOutputContentDoneStreamingEvent => "response.shell_call_output_content.done",
      ResponseCreatedEvent => "response.created",
      ResponseInProgressEvent => "response.in_progress",
@@ -486,7 +795,7 @@
      ResponseCompletedEvent => "response.completed",
      ResponseFailedEvent => "response.failed",
      ResponseIncompleteEvent => "response.incomplete",
-@@ -811,6 +825,7 @@
+@@ -811,6 +905,7 @@
              Self::ResponseShellCallOutputContentDone(event) => event.event_type(),
              Self::ResponseCreated(event) => event.event_type(),
              Self::ResponseInProgress(event) => event.event_type(),

@@ -416,6 +416,93 @@ async fn sdk_metadata_requires_identity_sequence_and_object_payload() {
 }
 
 #[tokio::test]
+async fn sparse_text_events_use_the_announced_message_without_inventing_sequence() {
+    let mut start = created();
+    let mut end = terminal("completed", json!([message("answer")]));
+    for event in [&mut start, &mut end] {
+        event.as_object_mut().unwrap().remove("sequence_number");
+        event["response"]
+            .as_object_mut()
+            .unwrap()
+            .remove("created_at");
+    }
+    let part = json!({"type":"output_text","text":"answer"});
+    end["response"]["output"][0]["content"] = json!([part]);
+    let added = json!({"type":"response.output_item.added","output_index":0,
+        "item":{"type":"message","id":"msg-p2","role":"assistant","status":"in_progress","content":[]}});
+    let delta = json!({"type":"response.output_text.delta","output_index":0,"content_index":0,"delta":"answer"});
+    let done =
+        json!({"type":"response.content_part.done","output_index":0,"content_index":0,"part":part});
+    let f = fixture(vec![
+        start.clone(),
+        added.clone(),
+        delta.clone(),
+        done,
+        end.clone(),
+    ])
+    .await;
+    let mut seen = Seen::default();
+    let req = || ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]);
+    let result = client(&f)
+        .stream_response_observed(req(), &mut seen)
+        .await
+        .unwrap();
+    assert_eq!(result.output_text_projection(), "answer");
+    assert_eq!(result.usage.unwrap().total_tokens, 12);
+    assert_eq!(
+        seen.0
+            .iter()
+            .filter(|e| matches!(
+                e,
+                ModelStreamEvent::ResponseStreamEvent {
+                    sequence_number: None,
+                    sequence_gap: None,
+                    ..
+                }
+            ))
+            .count(),
+        5
+    );
+    let mut conflict = delta.clone();
+    conflict["item_id"] = json!("other");
+    let mut null_id = delta.clone();
+    null_id["item_id"] = Value::Null;
+    let mut numbered = end.clone();
+    numbered["sequence_number"] = json!(1);
+    for events in [
+        vec![start.clone(), delta, end.clone()],
+        vec![start.clone(), added.clone(), null_id, end.clone()],
+        vec![start.clone(), added, conflict, end.clone()],
+        vec![start.clone(), numbered],
+        vec![created(), end.clone()],
+        vec![start.clone(), start, end],
+    ] {
+        let f = fixture(events).await;
+        assert!(client(&f).stream_response(req()).await.is_err());
+    }
+}
+
+#[test]
+fn sparse_nonstream_message_preserves_missing_metadata_and_requires_text() {
+    use async_openai::types::responses::Response;
+    let mut body = terminal(
+        "completed",
+        json!([{"type":"message","role":"assistant",
+        "content":[{"type":"output_text","text":"answer"}]}]),
+    )["response"]
+        .take();
+    let decoded: Response = serde_json::from_value(body.clone()).unwrap();
+    let output = &serde_json::to_value(decoded).unwrap()["output"][0];
+    assert!(output.get("id").is_none() && output.get("status").is_none());
+    assert_eq!(output["content"][0]["text"], "answer");
+    body["output"][0]["content"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("text");
+    assert!(serde_json::from_value::<Response>(body).is_err());
+}
+
+#[tokio::test]
 async fn sdk_text_deltas_terminal_and_usage_reach_existing_observer_once() {
     let fixture = fixture(vec![
         json!({"type":"response.output_text.delta","sequence_number":1,
@@ -476,6 +563,53 @@ async fn failed_terminal_accounts_usage_without_success_event() {
 fn function(id: &str, call: &str, arguments: &str) -> Value {
     json!({"type":"function_call","id":id,"call_id":call,"name":"read_file",
         "arguments":arguments,"status":"completed"})
+}
+
+#[tokio::test]
+async fn sparse_tool_stream_still_requires_stable_item_and_call_identity() {
+    let mut start = created();
+    let item = function("tool-a", "call-a", "{}");
+    let mut end = terminal("completed", json!([item]));
+    for event in [&mut start, &mut end] {
+        event.as_object_mut().unwrap().remove("sequence_number");
+    }
+    let added = json!({"type":"response.output_item.added","output_index":0,
+        "item":function("tool-a", "call-a", "")});
+    let args = json!({"type":"response.function_call_arguments.done","output_index":0,
+        "item_id":"tool-a","arguments":"{}"});
+    let mut missing = args.clone();
+    missing.as_object_mut().unwrap().remove("item_id");
+    let mut moved = args.clone();
+    moved["output_index"] = json!(1);
+    let unbound_text = json!({"type":"response.output_text.delta","output_index":0,
+        "content_index":0,"delta":"wrong slot"});
+    let mut changed = end.clone();
+    changed["response"]["output"][0]["call_id"] = json!("other");
+    for (event, terminal, valid) in [
+        (args.clone(), end.clone(), true),
+        (missing, end.clone(), false),
+        (moved, end.clone(), false),
+        (unbound_text, end, false),
+        (args, changed, false),
+    ] {
+        let f = fixture(vec![start.clone(), added.clone(), event, terminal]).await;
+        let mut seen = Seen::default();
+        let result = client(&f)
+            .stream_response_observed(
+                ResponseRequest::new("p2-fixture", vec![Message::user("synthetic")]),
+                &mut seen,
+            )
+            .await;
+        assert_eq!(result.is_ok(), valid);
+        assert_eq!(
+            seen.0
+                .iter()
+                .filter(|e| matches!(e, ModelStreamEvent::ToolCallCompleted { .. }))
+                .count(),
+            usize::from(valid)
+        );
+        assert_eq!(f.requests().len(), 1);
+    }
 }
 
 #[tokio::test]

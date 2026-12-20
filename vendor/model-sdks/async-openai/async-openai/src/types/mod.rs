@@ -146,3 +146,13 @@ pub mod content_provenance_checks;
 
 #[cfg(feature = "decision-types")]
 pub mod decisions;
+
+/// With serde(default), absence stays None but an explicit null or wrong type is invalid.
+#[cfg(any(feature = "chat-completion-types", feature = "response-types"))]
+fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    T::deserialize(deserializer).map(Some)
+}

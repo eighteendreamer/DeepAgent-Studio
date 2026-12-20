@@ -1,7 +1,7 @@
 //! Metadata from typed SDK variants; no wire fields are parsed here.
 use async_openai::types::responses::ResponseStreamEvent as E;
-pub(super) fn header(event: &E) -> (u64, &'static str) {
-    match event {
+pub(super) fn header(event: &E) -> (Option<u64>, &'static str) {
+    let (number, kind) = match event {
         E::CompactionCompacting(v) => (v.sequence_number, "response.compaction.compacting"),
         E::ResponseAudioDelta(v) => (v.sequence_number, "response.audio.delta"),
         E::ResponseAudioDone(v) => (v.sequence_number, "response.audio.done"),
@@ -9,25 +9,27 @@ pub(super) fn header(event: &E) -> (u64, &'static str) {
             (v.sequence_number, "response.audio.transcript.delta")
         }
         E::ResponseAudioTranscriptDone(v) => (v.sequence_number, "response.audio.transcript.done"),
-        E::ResponseCreated(v) => (v.sequence_number, "response.created"),
+        E::ResponseCreated(v) => return (v.sequence_number, "response.created"),
         E::ResponseInProgress(v) => (v.sequence_number, "response.in_progress"),
         E::ResponseMetadata(v) => (v.sequence_number, "response.metadata"),
-        E::ResponseCompleted(v) => (v.sequence_number, "response.completed"),
+        E::ResponseCompleted(v) => return (v.sequence_number, "response.completed"),
         E::ResponseFailed(v) => (v.sequence_number, "response.failed"),
         E::ResponseIncomplete(v) => (v.sequence_number, "response.incomplete"),
-        E::ResponseOutputItemAdded(v) => (v.sequence_number, "response.output_item.added"),
-        E::ResponseOutputItemDone(v) => (v.sequence_number, "response.output_item.done"),
-        E::ResponseContentPartAdded(v) => (v.sequence_number, "response.content_part.added"),
-        E::ResponseContentPartDone(v) => (v.sequence_number, "response.content_part.done"),
-        E::ResponseOutputTextDelta(v) => (v.sequence_number, "response.output_text.delta"),
-        E::ResponseOutputTextDone(v) => (v.sequence_number, "response.output_text.done"),
+        E::ResponseOutputItemAdded(v) => return (v.sequence_number, "response.output_item.added"),
+        E::ResponseOutputItemDone(v) => return (v.sequence_number, "response.output_item.done"),
+        E::ResponseContentPartAdded(v) => {
+            return (v.sequence_number, "response.content_part.added")
+        }
+        E::ResponseContentPartDone(v) => return (v.sequence_number, "response.content_part.done"),
+        E::ResponseOutputTextDelta(v) => return (v.sequence_number, "response.output_text.delta"),
+        E::ResponseOutputTextDone(v) => return (v.sequence_number, "response.output_text.done"),
         E::ResponseRefusalDelta(v) => (v.sequence_number, "response.refusal.delta"),
         E::ResponseRefusalDone(v) => (v.sequence_number, "response.refusal.done"),
         E::ResponseFunctionCallArgumentsDelta(v) => {
-            (v.sequence_number, "response.function_call_arguments.delta")
+            return (v.sequence_number, "response.function_call_arguments.delta")
         }
         E::ResponseFunctionCallArgumentsDone(v) => {
-            (v.sequence_number, "response.function_call_arguments.done")
+            return (v.sequence_number, "response.function_call_arguments.done")
         }
         E::ResponseFileSearchCallInProgress(v) => {
             (v.sequence_number, "response.file_search_call.in_progress")
@@ -54,10 +56,10 @@ pub(super) fn header(event: &E) -> (u64, &'static str) {
             (v.sequence_number, "response.reasoning_summary_part.done")
         }
         E::ResponseReasoningSummaryTextDelta(v) => {
-            (v.sequence_number, "response.reasoning_summary_text.delta")
+            return (v.sequence_number, "response.reasoning_summary_text.delta")
         }
         E::ResponseReasoningSummaryTextDone(v) => {
-            (v.sequence_number, "response.reasoning_summary_text.done")
+            return (v.sequence_number, "response.reasoning_summary_text.done")
         }
         E::ResponseReasoningTextDelta(v) => (v.sequence_number, "response.reasoning_text.delta"),
         E::ResponseReasoningTextDone(v) => (v.sequence_number, "response.reasoning_text.done"),
@@ -140,7 +142,8 @@ pub(super) fn header(event: &E) -> (u64, &'static str) {
         E::ResponseShellCallOutputContentDone(v) => {
             (v.sequence_number, "response.shell_call_output_content.done")
         }
-    }
+    };
+    (Some(number), kind)
 }
 pub(super) fn diagnostic_identifier(value: &str) -> Option<String> {
     (!value.is_empty()
@@ -164,7 +167,7 @@ pub(super) fn detail(event: &E) -> (Option<String>, Option<String>, Option<usize
             (id, Some(kind), None)
         }
         E::ResponseOutputTextDelta(v) => (
-            Some(v.item_id.as_str()),
+            v.item_id.as_deref(),
             Some("message"),
             Some(v.delta.chars().count()),
         ),

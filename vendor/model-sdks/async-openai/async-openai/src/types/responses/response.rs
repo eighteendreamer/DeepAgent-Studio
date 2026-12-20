@@ -412,7 +412,7 @@ pub enum InputItem {
 ///
 /// Both InputMessage and OutputMessage have `type: "message"`, so we use an untagged
 /// enum to distinguish them based on their structure:
-/// - OutputMessage: role=assistant, required id & status fields
+/// - OutputMessage: role=assistant, optional id & status fields
 /// - InputMessage: role=user/system/developer, content is `Vec<ContentType>`, optional id/status
 ///
 /// Note: EasyInputMessage is NOT included here - it's a separate variant in `InputItem`,
@@ -420,8 +420,7 @@ pub enum InputItem {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum MessageItem {
-    /// An output message from the model (role: assistant, has required id & status).
-    /// This must come first as it has the most specific structure (required id and status fields).
+    /// An output message from the model (role: assistant).
     Output(OutputMessage),
 
     /// A structured input message (role: user/system/developer, content is `Vec<ContentType>`).
@@ -1925,6 +1924,7 @@ pub struct ResponseLogProb {
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Default)]
 pub struct OutputTextContent {
     /// The annotations of the text output.
+    #[serde(default)]
     pub annotations: Vec<Annotation>,
     pub logprobs: Option<Vec<LogProb>>,
     /// The text output from the model.
@@ -2002,7 +2002,12 @@ pub struct OutputMessage {
     /// The content of the output message.
     pub content: Vec<OutputMessageContent>,
     /// The unique ID of the output message.
-    pub id: String,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub id: Option<String>,
     /// The role of the output message. Always `assistant`.
     pub role: AssistantRole,
     /// Labels this assistant message as intermediate commentary (`commentary`) or
@@ -2011,7 +2016,12 @@ pub struct OutputMessage {
     pub phase: Option<MessagePhase>,
     /// The status of the message input. One of `in_progress`, `completed`, or
     /// `incomplete`. Populated when input items are returned via API.
-    pub status: OutputStatus,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub status: Option<OutputStatus>,
     ///// The type of the output message. Always `message`.
     //pub r#type: MessageType,
 }
@@ -3037,7 +3047,12 @@ pub struct Response {
     pub conversation: Option<Conversation>,
 
     /// Unix timestamp (in seconds) when this Response was created.
-    pub created_at: u64,
+    #[serde(
+        default,
+        deserialize_with = "crate::types::present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub created_at: Option<u64>,
 
     /// Unix timestamp (in seconds) of when this Response was completed.
     /// Only present when the status is `completed`.

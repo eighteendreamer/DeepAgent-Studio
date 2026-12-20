@@ -91,6 +91,9 @@ impl ChatCompletionAccumulator {
         chunk: sdk::CreateChatCompletionStreamResponse,
         observer: &mut dyn DeltaObserver,
     ) -> Result<()> {
+        // Only a usage-only trailer may omit the identity of a finished choice.
+        let trailer =
+            chunk.choices.is_empty() && chunk.usage.is_some() && self.finish_reason.is_some();
         // Account a reported usage snapshot even if subsequent semantic validation fails.
         if let Some(value) = chunk.usage {
             let usage = project_usage(&value)?;
@@ -99,17 +102,29 @@ impl ChatCompletionAccumulator {
             self.usage = Some(usage);
             self.raw_usage = Some(raw);
         }
-        if chunk.id.trim().is_empty()
-            || chunk.model.trim().is_empty()
-            || chunk.object != "chat.completion.chunk"
-        {
+        if chunk.object != "chat.completion.chunk" || (!trailer && chunk.created.is_none()) {
             return Err(invalid());
         }
-        let identity = (chunk.id, chunk.model);
-        if self.identity.as_ref().is_some_and(|old| old != &identity) {
-            return Err(invalid());
+        match &self.identity {
+            Some((id, model)) => {
+                if chunk.id.as_ref().map_or(!trailer, |v| v != id)
+                    || chunk.model.as_ref().map_or(!trailer, |v| v != model)
+                {
+                    return Err(invalid());
+                }
+            }
+            None => {
+                let id = chunk
+                    .id
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or_else(invalid)?;
+                let model = chunk
+                    .model
+                    .filter(|v| !v.trim().is_empty())
+                    .ok_or_else(invalid)?;
+                self.identity = Some((id, model));
+            }
         }
-        self.identity = Some(identity);
         observer.on_event(ModelStreamEvent::ResponseStreamEvent {
             event_type: "chat.completion.chunk".into(),
             response_id: None,

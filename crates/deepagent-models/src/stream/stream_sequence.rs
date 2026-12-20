@@ -2,37 +2,35 @@
 use deepagent_core::error::{CoreError, Result};
 
 #[derive(Debug, Default)]
-pub(super) struct Sequence {
-    last: Option<u64>,
-    invalid: bool,
+pub(super) enum Sequence {
+    #[default]
+    Initial,
+    Numbered(u64),
+    Unnumbered,
 }
 
 impl Sequence {
-    pub(super) fn accept(&mut self, current: u64) -> Result<(u64, Option<u64>)> {
-        if self.invalid {
-            return Err(invalid_sequence(self.last, None));
-        }
-        let gap = if let Some(last) = self.last {
-            if current <= last {
-                self.invalid = true;
-                return Err(invalid_sequence(self.last, Some(current)));
+    pub(super) fn accept(&mut self, current: Option<u64>, created: bool) -> Result<Option<u64>> {
+        // A stream can opt out only at its opening event. Never synthesize provider
+        // sequence numbers or allow a numbered request to lose its ordering checks.
+        match (&*self, current) {
+            (Self::Initial, None) if created => {
+                *self = Self::Unnumbered;
+                Ok(None)
             }
-            // The official contract guarantees monotonicity, not contiguity.
-            // Preserve the number of unseen positions as a diagnostic, without
-            // inventing a provider replay/resume or deduplication protocol.
-            Some(current - last - 1).filter(|gap| *gap > 0)
-        } else {
-            None
-        };
-        self.last = Some(current);
-        Ok((current, gap))
-    }
-
-    pub(super) fn ensure_valid(&self) -> Result<()> {
-        if self.invalid {
-            Err(invalid_sequence(self.last, None))
-        } else {
-            Ok(())
+            (Self::Unnumbered, None) if !created => Ok(None),
+            (Self::Initial, Some(n)) => {
+                *self = Self::Numbered(n);
+                Ok(None)
+            }
+            (Self::Numbered(last), Some(n)) if n > *last => {
+                let gap = n - last - 1;
+                *self = Self::Numbered(n);
+                Ok((gap > 0).then_some(gap))
+            }
+            (_, None) => Err(super::missing_stream_field("sequence_number")),
+            (Self::Numbered(last), _) => Err(invalid_sequence(Some(*last), current)),
+            _ => Err(invalid_sequence(None, current)),
         }
     }
 }
@@ -41,6 +39,6 @@ fn invalid_sequence(previous: Option<u64>, received: Option<u64>) -> CoreError {
     CoreError::provider(
         None,
         Some("invalid_response_sequence".into()),
-        format!("Responses sequence_number must be an unsigned integer and strictly increase within each physical request; previous={previous:?}, received={received:?}"),
+        format!("Responses sequence numbers must strictly increase or be absent throughout a stream starting with response.created; previous={previous:?}, received={received:?}"),
     )
 }

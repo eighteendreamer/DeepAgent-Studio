@@ -87,6 +87,33 @@ async fn sdk_must_distinguish_chat_eof_from_done() {
 }
 
 #[tokio::test]
+async fn sparse_usage_tail_requires_a_finished_identified_choice() {
+    let tail = json!({"object":"chat.completion.chunk","choices":[],"usage":usage()["usage"]});
+    let stop = chunk(json!({"content":"answer"}), json!("stop"));
+    let f = serve(vec![stop.clone(), tail.clone()], true).await;
+    let response = client(&f).stream_response(request()).await.unwrap();
+    assert_eq!(response.output_text_projection(), "answer");
+    assert_eq!(response.usage.unwrap().total_tokens, 12);
+    assert_eq!(f.requests().len(), 1);
+
+    let mut conflict = tail.clone();
+    conflict["id"] = json!("another");
+    let mut missing = stop.clone();
+    missing.as_object_mut().unwrap().remove("id");
+    for events in [
+        vec![tail.clone(), stop.clone()],
+        vec![chunk(json!({}), Value::Null), tail.clone(), stop.clone()],
+        vec![stop.clone(), conflict],
+        vec![stop, json!({"object":"chat.completion.chunk","choices":[]})],
+        vec![missing, tail],
+    ] {
+        let f = serve(events, true).await;
+        assert!(client(&f).stream_response(request()).await.is_err());
+        assert_eq!(f.requests().len(), 1);
+    }
+}
+
+#[tokio::test]
 async fn malformed_envelope_is_rejected_without_permissive_fallback() {
     let f = serve(
         vec![json!({"choices":[{"delta":{"content":"bad"},"finish_reason":"stop"}]})],

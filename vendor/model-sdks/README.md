@@ -18,6 +18,8 @@
 
 | 本地变化 | P0 缺口 | 测试/删除条件 |
 | --- | --- | --- |
+| O Chat 流式分片可缺 id、model、created | 2026-12-20 离线回放 28 个只有 usage 的尾包，锁定 SDK 在 finish_reason 后报缺 id。用 Option 保留缺席，显式 null 和类型错误仍拒绝 | chat_sdk_http 的 sparse_usage_tail 只允许已确认身份和结束原因的空 choices 用量尾包省略元数据，仍检查显式身份和 [DONE]。上游提供等价可选字段后删除 |
+| O Responses 的 created_at、输出消息 id/status 可缺，缺 annotations 按空列表处理 | 10 份非流式响应缺消息元数据，20 份流式响应没有时间戳和事件序号。仅在样本覆盖的创建、完成、输出项、内容片段、文本、摘要文本和函数参数事件上允许省略序号，文本和内容片段可缺 item_id。缺席与显式 null 分开处理 | responses_sdk_http 的 sparse 用例和 responses_sequence_contract。Harness 只允许以 response.created 开始且全程无序号的流省略时间戳，按已声明的消息索引绑定缺失的文本引用。编号流保留时间戳和单调性校验。流式消息身份、工具参数事件 item_id、调用身份、终态仍校验。上游支持同等类型后删除并回放三协议 |
 | A Models::ModelInfo 增加可选容量、输入模态和 effort 元数据 | P5 真实 HTTP 红测证明锁定 SDK 丢弃系统已有目录字段，且 Models::list 无 BYOT 入口；只补 SDK 类型，不在宿主二次解析响应 | management_sdk_http 原生目录字段与数据映射回归；上游覆盖相同可选字段后删除本地扩展 |
 | A ModelInfo 增加可选 supports_tools 和受限的 tool_protocol | P5 本地目录扩展。management_sdk_http 的 p5_catalog 用例复现 Messages SDK 丢失工具开关及预算。仅接收布尔开关、工具引用、更新方式和三项数值限制 | 上游列表支持同等元数据后移除，复跑三协议目录、工具投影和撤回测试 |
 | A ModelInfo 增加可选 deepagent_metering.remote_input_count 声明 | P3.5 本地扩展。management_sdk_http 的 p35_discovery 用例复现锁定 SDK 丢失声明，列表没有自定义解码入口。仅映射布尔值，计数仍由原有 messages.count_tokens 发送 | 上游支持同等列表扩展后删除，复跑声明缺失、刷新撤回、计数和协议隔离测试 |
