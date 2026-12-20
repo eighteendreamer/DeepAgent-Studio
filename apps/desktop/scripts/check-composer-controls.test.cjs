@@ -187,6 +187,25 @@ function activeModel(modelName, providerId = "provider") {
 }
 const modelId = model => JSON.stringify([model.providerId, model.modelName]);
 
+test("missing credentials keep the selected route visible but cannot change model or effort", async () => {
+  const chosen = { ...activeModel("same", "a"), hasApiKey: false };
+  const missing = { ...activeModel("same", "b"), hasApiKey: false };
+  const available = { ...activeModel("same", "c"), hasApiKey: true };
+  const host = settingsHost({
+    getHarnessModelSelection: async () => chosen,
+    listActiveHarnessModels: async () => [chosen, missing, available],
+  });
+  host.render(); host.reads[0].resolve(settings); await tick();
+  assert.equal(host.render().selectedModel, modelId(chosen));
+  assert.equal(host.render().modelOptions[0].hasApiKey, false);
+  host.render().chooseThinking("high");
+  host.render().chooseModel(modelId(missing));
+  await tick();
+  assert.equal(host.writes.length, 0);
+  host.render().chooseModel(modelId(available));
+  assert.equal(host.writes.length, 1);
+});
+
 for (const count of [2, 200, 2000]) {
   test(`saved model restores independently of a delayed ${count}-model catalog, without writes`, async () => {
     const catalog = deferred(), selection = deferred();

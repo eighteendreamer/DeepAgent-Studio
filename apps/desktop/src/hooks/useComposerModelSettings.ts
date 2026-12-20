@@ -46,6 +46,7 @@ function selectedEffortForModel(
 }
 
 export interface ComposerModelOption {
+  hasApiKey?: boolean;
   id: string;
   label: string;
   modelName: string;
@@ -65,6 +66,7 @@ function optionId(model: HarnessActiveModelView): string {
 function optionFromActive(model: HarnessActiveModelView): ComposerModelOption {
   return {
     id: optionId(model),
+    hasApiKey: model.hasApiKey,
     label: model.displayName || model.modelName,
     modelName: model.modelName,
     providerId: model.providerId,
@@ -242,7 +244,7 @@ export function useComposerModelSettings() {
   };
 
   const chooseModel = (value: string) => {
-    if (!optionsRef.current.some(option => option.id === value)
+    if (!optionsRef.current.some(option => option.id === value && option.hasApiKey !== false)
       || value === (pending.current.model?.value ?? acceptedModel.current)) return;
     pending.current.model = { value, revision: ++revision.current };
     delete pending.current.effort;
@@ -255,7 +257,7 @@ export function useComposerModelSettings() {
     const level = value === "none" ? "off" : value;
     const model = pending.current.model?.value ?? acceptedModel.current;
     const option = optionsRef.current.find(candidate => candidate.id === model);
-    if (!model || !option) return;
+    if (!model || !option || option.hasApiKey === false) return;
     if (level === "auto" && !modelSupportsThinking(option)) return;
     if (level === "off" && option.thinkingDisable) {
       // Models without reasoning controls expose the single Off choice.

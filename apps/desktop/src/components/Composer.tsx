@@ -661,6 +661,7 @@ export function Composer({
 
       if (commandName === "model" && (firstSpace >= 0 || exactArgCommand)) {
         const choices = activeModelOptions
+          .filter(model => model.hasApiKey !== false)
           .filter((model) => `${model.modelName} ${model.providerLabel}`.toLowerCase().includes(argQuery))
           .map((model) => ({
             id: `slash-arg.model.${model.id}`,
@@ -683,7 +684,7 @@ export function Composer({
           { id: "high", title: "high", description: "高推理强度", category: "推理强度" },
           { id: "max", title: "max", description: "最高推理强度", category: "推理强度" },
         ]
-          .filter(opt => activeModelOptions.find(model => model.id === selectedModel)?.thinkingLevels.includes(opt.id))
+          .filter(opt => activeModelOptions.find(model => model.id === selectedModel && model.hasApiKey !== false)?.thinkingLevels.includes(opt.id))
           .filter((opt) => opt.title.includes(argQuery) || opt.description.includes(argQuery))
           .map((opt) => ({
             ...opt,
@@ -1024,9 +1025,15 @@ export function Composer({
     }
     const isStandaloneSlash = petDescription !== null || (slashTitles.has(draftText.split(/\s+/, 1)[0]) &&
       selectedSkills.length === 0 && selectedMentions.length === 0 && attachments.length === 0);
-    if (!selectedModel && (petDescription !== null || !(mode === null ? draftText.startsWith("/") : isStandaloneSlash))) {
-      message.warning(t(activeModelOptions.length ? "composer.chooseModelBeforeSend" : "composer.noModels"));
-      return;
+    if (petDescription !== null || !(mode === null ? draftText.startsWith("/") : isStandaloneSlash)) {
+      if (!selectedModel) {
+        message.warning(t(activeModelOptions.length ? "composer.chooseModelBeforeSend" : "composer.noModels"));
+        return;
+      }
+      if (modelOptions.find(model => model.id === selectedModel)?.hasApiKey === false) {
+        message.warning(t("composer.configureModelKey"));
+        return;
+      }
     }
     const mentions: ComposerMention[] = [...selectedMentions];
     if (!isStandaloneSlash) {

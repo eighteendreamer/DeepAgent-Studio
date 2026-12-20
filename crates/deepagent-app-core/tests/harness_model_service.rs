@@ -838,6 +838,35 @@ fn activated_models_report_their_effective_protocol_and_endpoint() {
 }
 
 #[test]
+fn active_and_saved_model_report_only_their_own_connection_credentials() {
+    let (service, _) = service_with_models_response(r#"{"data":[{"id":"m-a"}]}"#);
+    for id in ["alpha", "beta"] {
+        service
+            .save_provider(input(id, Some("fixture-key")))
+            .unwrap();
+        futures_block_on(service.fetch_models(id)).unwrap();
+        service.set_model_active(id, "m-a", true).unwrap();
+    }
+    assert!(service.select_model("alpha", "m-a").unwrap().has_api_key);
+    service.clear_credentials().unwrap();
+    assert!(!service.selected_model().unwrap().unwrap().has_api_key);
+    service
+        .save_provider(input("beta", Some("restored")))
+        .unwrap();
+    let models = service.active_models().unwrap();
+    assert_eq!(models.len(), 2);
+    for model in models {
+        assert_eq!(model.has_api_key, model.provider_id == "beta");
+        assert!(!serde_json::to_string(&model).unwrap().contains("restored"));
+    }
+    service
+        .save_provider(input("alpha", Some("restored")))
+        .unwrap();
+    service.save_provider(input("alpha", Some("  "))).unwrap();
+    assert!(service.selected_model().unwrap().unwrap().has_api_key);
+}
+
+#[test]
 fn active_model_thinking_uses_the_registry_contract_before_legacy_effort() {
     let (service, _, db) = legacy_provider_service();
     let capability = serde_json::json!({

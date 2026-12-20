@@ -7,6 +7,7 @@ import { MorphingMenuShell } from "./ui/MorphingMenuShell";
 import { HoverInfo } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
+import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./shadcn/dialog";
 import { message } from "./message";
 import { getPetPreferences, isPetAwake, listenPet, nativePet, updatePet, type Preferences } from "../pet/api";
 
@@ -28,6 +29,7 @@ type Props = {
  * rapid reopen. Keep the real button rather than cloning its outer container. */
 export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false }: Props) {
   const { t } = useTranslation();
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [open, setOpen] = useState(false);
   const [petPreferences, setPetPreferences] = useState<Preferences>();
   const [petBusy, setPetBusy] = useState(false);
@@ -92,7 +94,7 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
         <div
           {...{ [MENU_ITEM_ATTR]: "logout" }}
           className={cn(SETTINGS_MENU.row, MOTION.fast)}
-          onClick={() => run(onLogout)}
+          onClick={() => run(() => setConfirmLogout(true))}
         >
           <LogOut className={SETTINGS_MENU.icon} />
           {t("sidebar.logout")}
@@ -101,7 +103,20 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
     </div>
   );
 
-  return <MorphingMenuShell
+  return <>
+    <Dialog open={confirmLogout} onOpenChange={setConfirmLogout}>
+      <DialogContent className="max-w-sm p-5" aria-label={t("sidebar.logout")}>
+        <DialogTitle>{t("sidebar.logout")}</DialogTitle>
+        <DialogDescription className="my-4">{t("sidebar.logoutWarning")}</DialogDescription>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => setConfirmLogout(false)}>{t("sidebar.cancelLogout")}</Button>
+          <Button variant="destructive" onClick={() => { setConfirmLogout(false); onLogout(); }}>
+            {t("sidebar.confirmLogout")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    <MorphingMenuShell
     open={open} onOpenChange={setOpen} layoutId={`sidebar-settings-${layoutId}`}
     className={compact ? undefined : "w-full"} triggerLayout={compact ? "inline" : "block"}
     panelClassName="w-[224px]" panelAlign="left" panelPlacement="above" zIndex={200}
@@ -116,5 +131,6 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
         {!compact && <span className="ml-0.5">{t("sidebar.settings")}</span>}
       </Button>
     </HoverInfo>}
-  >{menuContent}</MorphingMenuShell>;
+  >{menuContent}</MorphingMenuShell>
+  </>;
 }

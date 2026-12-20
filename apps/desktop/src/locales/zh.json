@@ -368,6 +368,9 @@
       "confirm": "归档"
     },
     "loginApi": "已通过 API 密钥登录",
+    "logoutWarning": "退出后将清除本机所有 Harness 连接保存的 API 密钥。模型配置和对话记录会保留，下次使用需重新填写密钥。",
+    "cancelLogout": "取消",
+    "confirmLogout": "清除密钥并退出",
     "logout": "退出登录"
   },
   "remote": {
@@ -1967,6 +1970,8 @@
     "noMatchingModels": "没有匹配的模型",
     "backToThinking": "返回推理强度",
     "noModels": "请先在设置 → 模型中添加并启用模型。",
+    "missingModelKey": "缺少密钥",
+    "configureModelKey": "请在设置的模型页面为当前连接配置 API 密钥，或切换到已配置的连接。",
     "chooseModelBeforeSend": "请先选择对话模型。",
     "modelSwitched": "已切换模型：{{model}}",
     "modelSwitchFailed": "切换模型失败",

@@ -36,6 +36,7 @@ type ThinkingOption = {
 
 
 export type ModelOption = {
+  hasApiKey?: boolean;
   id: string;
   label: string;
   providerLabel: string;
@@ -111,7 +112,7 @@ function ModelList({ models, selectedModel, switching, noModelsLabel, onChooseMo
   const selectedProvider = groups.some(group => group.id === provider) ? provider : null;
   const visible = groups.filter(group => group.items.length && (!selectedProvider || group.id === selectedProvider));
   const expanded = (id: string) => !!selectedProvider || !(needle ? searchCollapsed : collapsed).has(id);
-  const choices = visible.flatMap(group => expanded(group.id) ? group.items : []);
+  const choices = visible.flatMap(group => expanded(group.id) ? group.items : []).filter(model => model.hasApiKey !== false);
   const count = groups.reduce((sum, group) => sum + group.items.length, 0);
   const current = choices.find(model => model.id === cursor);
   useEffect(() => {
@@ -185,12 +186,14 @@ function ModelList({ models, selectedModel, switching, noModelsLabel, onChooseMo
           const selected = model.id === selectedModel;
           const reasoning = model.thinkingLevels?.some(level => level !== "off" && level !== "none");
           return <Button key={model.id} variant="ghost" size="sm" data-menu-item={model.id}
+            disabled={model.hasApiKey === false}
             aria-pressed={selected} aria-busy={switching || undefined} data-cursor={cursor === model.id}
             title={model.label === model.modelName ? model.label : `${model.label} · ${model.modelName}`}
             onClick={() => onChooseModel(model.id)}
             className={cn("h-[34px] w-full justify-start gap-2 rounded-lg pr-2 text-left text-[13px] font-normal hover:bg-hover-bg",
               selectedProvider ? "pl-2" : "pl-7", selected && "bg-ui-tint font-medium", cursor === model.id && "bg-sidebar-highlight")}>
             <span className="min-w-0 flex-1 truncate">{model.label}</span>
+            {model.hasApiKey === false && <span className="shrink-0 text-xs">{t("composer.missingModelKey")}</span>}
             {model.contextWindow > 0 && <span className="shrink-0 text-[11px] tabular-nums text-text-secondary">{formatTokens(model.contextWindow)}</span>}
             {reasoning && <Brain aria-label={t("composer.selectThinking")} className="size-3.5 text-text-secondary" />}
             <Check className={cn("size-3.5", !selected && "invisible")} />
@@ -282,7 +285,9 @@ export function ModelThinkingSelector({
     ? hasReasoning
     : supportedLevels.has(option.id)
       && (option.id !== "off" || canDisableThinking));
-  const pillModel = selectedOption?.label || (selectedModel ? selectedModel : selectModelLabel);
+  const pillModel = selectedOption?.hasApiKey === false
+    ? `${t("composer.missingModelKey")} · ${selectedOption.label}`
+    : selectedOption?.label || (selectedModel ? selectedModel : selectModelLabel);
 
   useEffect(() => {
     if (open) {

@@ -61,6 +61,8 @@ pub struct HarnessProviderInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveModelView {
+    #[serde(default)]
+    pub has_api_key: bool,
     pub provider_id: String,
     pub provider_channel: String,
     pub provider_logo: String,
@@ -784,10 +786,19 @@ impl HarnessModelService {
     /// Activated models under enabled providers, for the chat model list.
     pub fn active_models(&self) -> Result<Vec<ActiveModelView>> {
         self.db.ensure_bundled_model_catalog()?;
+        let mut credentials = std::collections::HashMap::new();
         self.db
             .active_harness_models()?
             .into_iter()
-            .map(|(provider, model)| self.active_view(provider, model))
+            .map(|(provider, model)| {
+                let has_api_key = match credentials.entry(provider.api_key_ref.clone()) {
+                    std::collections::hash_map::Entry::Occupied(entry) => *entry.get(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        *entry.insert(self.has_api_key(&provider)?)
+                    }
+                };
+                self.active_view(provider, model, has_api_key)
+            })
             .collect()
     }
 
@@ -811,7 +822,8 @@ impl HarnessModelService {
         if !provider.enabled || !model.active {
             return Err(CoreError::invalid("harness model is not active"));
         }
-        let mut view = self.active_view(provider, model)?;
+        let has_api_key = self.has_api_key(&provider)?;
+        let mut view = self.active_view(provider, model, has_api_key)?;
         let route =
             crate::harness_model_resolver::resolve_active_model(&self.db, provider_id, model_name)?;
         let auto = effort.is_none_or(|value| value == "auto");
@@ -891,7 +903,8 @@ impl HarnessModelService {
         if !provider.enabled || !model.active {
             return Ok(None);
         }
-        let mut view = self.active_view(provider, model)?;
+        let has_api_key = self.has_api_key(&provider)?;
+        let mut view = self.active_view(provider, model, has_api_key)?;
         let route = crate::harness_model_resolver::resolve_active_model(
             &self.db,
             &selection.provider_id,
@@ -929,8 +942,15 @@ impl HarnessModelService {
             .find(|provider| provider.id == provider_id))
     }
 
+    fn has_api_key(&self, provider: &HarnessProvider) -> Result<bool> {
+        Ok(self
+            .secrets
+            .get(&provider.api_key_ref)?
+            .is_some_and(|key| !key.trim().is_empty()))
+    }
+
     fn view(&self, provider: HarnessProvider) -> Result<HarnessProviderView> {
-        let has_api_key = self.secrets.get(&provider.api_key_ref)?.is_some();
+        let has_api_key = self.has_api_key(&provider)?;
         Ok(HarnessProviderView {
             id: provider.id,
             channel: provider.channel,
@@ -949,6 +969,7 @@ impl HarnessModelService {
         &self,
         provider: HarnessProvider,
         model: HarnessModel,
+        has_api_key: bool,
     ) -> Result<ActiveModelView> {
         let capability =
             crate::harness_model_resolver::registry_capability(&self.db, &provider, &model)?;
@@ -962,6 +983,7 @@ impl HarnessModelService {
             .map(|effort| effort.label().to_owned());
         let effective_context_window = capability.working_window();
         Ok(ActiveModelView {
+            has_api_key,
             reasoning_effort: None,
             default_reasoning_effort,
             protocol: model.protocol.unwrap_or_else(|| provider.protocol.clone()),

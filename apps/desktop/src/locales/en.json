@@ -368,6 +368,9 @@
       "confirm": "Archive"
     },
     "loginApi": "Logged in via API Key",
+    "logoutWarning": "Signing out removes all saved Harness API keys from this device. Your model settings and conversations remain. You will need to enter your keys again.",
+    "cancelLogout": "Cancel",
+    "confirmLogout": "Clear keys and sign out",
     "logout": "Logout"
   },
   "remote": {
@@ -1968,6 +1971,8 @@
     "noMatchingModels": "No matching models",
     "backToThinking": "Back to reasoning effort",
     "noModels": "Add and enable a model in Settings → Models first.",
+    "missingModelKey": "Missing key",
+    "configureModelKey": "Add an API key for this connection in Settings → Models or switch to a configured connection.",
     "chooseModelBeforeSend": "Select a model before sending a message.",
     "modelSwitched": "Switched model: {{model}}",
     "modelSwitchFailed": "Failed to switch model",

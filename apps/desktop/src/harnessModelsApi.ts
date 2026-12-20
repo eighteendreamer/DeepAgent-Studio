@@ -96,6 +96,7 @@ export interface HarnessCatalogModel {
 }
 
 export interface HarnessActiveModelView {
+  hasApiKey?: boolean;
   providerId: string;
   providerChannel: string;
   providerLogo: string;
