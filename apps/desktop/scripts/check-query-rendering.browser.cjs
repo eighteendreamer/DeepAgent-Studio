@@ -47,6 +47,7 @@ async function main(){
     const relative='apps/desktop/src/components/'+file;frozen.set(path.join(repo,relative).replaceAll('\\','/'),execFileSync('git',['show','f2abc65b:'+relative],{cwd:repo,encoding:'utf8'}));
   }
   const api=`
+    export async function searchHarnessModelCatalog(){return []}
     export async function listHarnessProviders(){return [{id:'fixture',channel:'合成服务商',enabled:true,hasApiKey:true,revision:1}]}
     export async function listHarnessModels(){return Array.from({length:window.__modelCount},(_,i)=>({providerId:'fixture',modelName:'model-'+i,displayName:'合成模型 '+i,contextWindow:128000,outputLimit:8192,active:false,thinkingLevels:[],thinkingDistinct:[],thinkingDisable:false}))}
     export const HARNESS_PROTOCOLS=['responses'];export const HARNESS_THINKING_LEVELS=[];export const HARNESS_BALANCE_KINDS=['none'];
@@ -62,11 +63,11 @@ async function main(){
   let browser;const results=[],errors=[];
   try{
     const executablePath=[process.env['ProgramFiles(x86)'],process.env.ProgramFiles].filter(Boolean).map(dir=>path.join(dir,'Microsoft/Edge/Application/msedge.exe')).find(fs.existsSync);
-    browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});page.setDefaultTimeout(120000);page.on('pageerror',e=>errors.push(e.message));
+    browser=await chromium.launch({headless:true,...(executablePath?{executablePath}:{})});const page=await browser.newPage({viewport:{width:1440,height:1000},reducedMotion:'reduce'});page.setDefaultTimeout(120000);page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)});
     await page.goto(server.resolvedUrls.local[0]+path.relative(root,path.join(output,'index.html')).replaceAll('\\','/'));
     await page.locator('[data-perf-ready]').waitFor({state:'attached'});
     await page.evaluate(()=>{window.__queryLongTasks=[];new PerformanceObserver(list=>window.__queryLongTasks.push(...list.getEntries().map(entry=>entry.duration))).observe({type:'longtask'})});
-    for(let sample=0;sample<samples;sample++)for(const count of baseline?[1000]:[1000,10000])for(const mode of ['sidebar','chat','models']){
+    for(let sample=0;sample<samples;sample++)for(const count of baseline?[1000]:[1000,10000])for(const mode of process.argv.includes('--sidebar-only')?['sidebar']:['sidebar','chat','models']){
       const start=performance.now();await page.evaluate(({mode,count})=>window.__scenario(mode,count),{mode,count});
       await page.locator('[data-perf-ready="'+mode+'"][data-perf-count="'+count+'"]').waitFor();
       const selector=mode==='sidebar'?'[data-session-id]':mode==='chat'?'[data-timeline-turn]':'[data-model-name]';await page.locator(selector).first().waitFor();
@@ -95,6 +96,27 @@ async function main(){
       results.push(row);console.log(JSON.stringify(row));await page.evaluate(()=>window.__scenario('empty',0));await page.locator('[data-perf-ready="empty"]').waitFor();
     }
     if(!baseline){
+      for (const count of [48,49,149,1000,10000]) {
+        await page.evaluate(n=>window.__scenario('sidebar',n),count);
+        const list=page.locator('.app-conversation-sidebar .custom-scrollbar');
+        await page.locator('[data-session-id="s0"]').waitFor();
+        const gaps=await list.evaluate(async el=>{
+          const gaps=[];
+          for(const fraction of [1,0,0.65,0,1,0]){
+            el.scrollTop=(el.scrollHeight-el.clientHeight)*fraction;
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const box=el.getBoundingClientRect();
+            if(!Array.from(el.querySelectorAll('.sidebar-session-row')).some(row=>{
+              const r=row.getBoundingClientRect();
+              return r.bottom>box.top && r.top<box.bottom;
+            })) gaps.push(fraction);
+          }
+          return gaps;
+        });
+        assert.deepEqual(gaps,[],`blank sidebar frame at ${count} sessions`);
+        await page.evaluate(()=>window.__scenario('empty',0));
+        await page.locator('[data-perf-ready="empty"]').waitFor();
+      }
       await page.evaluate(()=>{window.__scenario('sidebar',1000)});await page.locator('[data-session-id]').first().waitFor();
       await page.evaluate(()=>window.__groupSessions());
       await page.locator('.sidebar-project-title').getByText('合成项目',{exact:true}).waitFor();

@@ -1,4 +1,5 @@
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { virtualListOffsets, virtualListRange } from "./virtualListLayout";
 
 export interface VirtualListPosition {
@@ -40,9 +41,10 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
   // A filter/provider change has a new saved position. Do not let the old
   // viewport's clamp effect overwrite its reset before the scroll read commits.
   const viewportTop = viewport.position === position ? viewport.top : position.top;
-  const range = virtualListRange(offsets, viewportTop, viewport.height, estimatedHeight * 3);
   const externalScroll = scrollContainer !== undefined;
-  const outsideViewport = externalScroll && (viewportTop + viewport.height < 0 || viewportTop > offsets[keys.length]);
+  const overscan = externalScroll ? Math.max(estimatedHeight * 3, viewport.height / 2) : estimatedHeight * 3;
+  const range = virtualListRange(offsets, viewportTop, viewport.height, overscan);
+  const outsideViewport = externalScroll && (viewportTop + viewport.height < -overscan || viewportTop > offsets[keys.length] + overscan);
 
   useLayoutEffect(() => {
     const live = new Set(keys);
@@ -61,6 +63,16 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
       setViewport(previous => previous.position === position && previous.top === top && previous.height === container.clientHeight ? previous : { position, top, height: container.clientHeight });
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(read); };
+    // A scrollbar jump can skip the entire mounted window. Commit the new
+    // sidebar rows before paint, keeping small scrolls batched as usual.
+    const scroll = () => {
+      if (externalScroll && Math.abs(container.getBoundingClientRect().top - root.getBoundingClientRect().top - position.top) >= container.clientHeight / 2) {
+        if (frame) cancelAnimationFrame(frame);
+        flushSync(read);
+      } else {
+        schedule();
+      }
+    };
     const resize = () => {
       if (position.width !== container.clientWidth) {
         position.width = container.clientWidth;
@@ -74,13 +86,13 @@ function VirtualListInner<T>({ items, itemKey, renderItem, estimatedHeight, item
     if (!externalScroll) container.scrollTop = position.top;
     read();
     resize();
-    container.addEventListener("scroll", schedule, { passive: true });
+    container.addEventListener("scroll", scroll, { passive: true });
     const observer = new ResizeObserver(resize);
     observer.observe(container);
     if (externalScroll) observer.observe(root);
     return () => {
       if (!externalScroll) position.top = container.scrollTop;
-      container.removeEventListener("scroll", schedule);
+      container.removeEventListener("scroll", scroll);
       observer.disconnect();
       if (frame) cancelAnimationFrame(frame);
     };

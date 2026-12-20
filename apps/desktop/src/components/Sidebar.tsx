@@ -483,7 +483,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
   };
 
   const renderSessionList = (items: SessionSummary[], group: string, topLevel = false) => {
-    if (items.length <= 48) return items.map(session => renderSessionItem(session, topLevel));
+    if (items.length <= 150) return items.map(session => renderSessionItem(session, topLevel));
     let position = listPositions.current.get(group);
     if (!position) {
       position = { filter: "", top: 0, width: 0, heights: new Map() };
