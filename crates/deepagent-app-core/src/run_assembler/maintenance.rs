@@ -39,7 +39,14 @@ const RESTORE: &str = "self_backup_restore";
 const CHECK: &str = "self_update_check";
 const DOWNLOAD: &str = "self_update_download";
 const INSTALL: &str = "self_update_install";
-const ACTIONS: [(&str,&str);7] = [
+const CONFIG_SET: &str = "self_config_set";
+const CONFIG_EXPORT: &str = "self_config_export";
+const CONFIG_IMPORT: &str = "self_config_import";
+const CONFIG_RESET: &str = "self_config_reset";
+const RESOURCE_INSTALL: &str = "self_resource_install";
+const RESOURCE_UNINSTALL: &str = "self_resource_uninstall";
+const RESOURCE_REPAIR: &str = "self_resource_repair";
+const ACTIONS: [(&str,&str);14] = [
     (LIST,"列出本机最近 50 个恢复点，默认全局。仅明确要求时选择当前可信项目。"),
     (CREATE,"创建本机加密备份。默认全局，包含偏好、模型选择、MCP 和清单。project 仅备份当前可信项目的 MCP。"),
     (VALIDATE,"用 backup_id 校验本机备份、范围和模型可用性，不启动服务。"),
@@ -47,6 +54,13 @@ const ACTIONS: [(&str,&str);7] = [
     (CHECK,"通过桌面官方更新源检查 DeepAgent Studio 更新或查询已下载的更新。失败时不得报告为无更新。"),
     (DOWNLOAD,"用 self_update_check 返回的 update_id 下载并验证签名，不安装。"),
     (INSTALL,"仅用户明确要求安装时，使用已下载的 update_id 发起单次审批。安装可能立即退出桌面程序。"),
+    (CONFIG_SET,"按脱敏白名单修改系统设置。先说明作用域和变更，再请求单次审批并回读验证。"),
+    (CONFIG_EXPORT,"导出脱敏的系统设置快照。不会包含 API Key、Token、Cookie、私有提示词或文件内容。"),
+    (CONFIG_IMPORT,"导入脱敏的系统设置快照。只接受 self_config_export 返回的白名单字段，覆盖前自动保留现状。"),
+    (CONFIG_RESET,"恢复系统设置的默认值。不会删除 MCP、资源、私有提示词或用户数据，修改前自动创建恢复点。"),
+    (RESOURCE_INSTALL,"安装一个受管资源。资源 ID 必须来自 self_resource_list，下载、校验、安装后回读状态。"),
+    (RESOURCE_UNINSTALL,"卸载一个受管资源。只操作资源注册表记录的托管路径，不接受路径或命令。"),
+    (RESOURCE_REPAIR,"重新下载并校验一个受管资源，替换损坏的托管副本并回读状态。"),
 ];
 struct Host {
     settings: Arc<SettingsService>,
@@ -118,6 +132,9 @@ fn registry(host: Arc<Host>) -> impl Iterator<Item = Arc<dyn Tool>> {
         if name.starts_with("self_update_") && host.updater.is_none() {
             return None;
         }
+        if name.starts_with("self_resource_") && host.runtime.is_none() {
+            return None;
+        }
         Some(Arc::new(Action {
             host: host.clone(),
             name,
@@ -166,6 +183,28 @@ impl Action {
             id(args, "update_id")?;
             size += 1;
         }
+        if matches!(self.name, CONFIG_SET | CONFIG_IMPORT) {
+            if !object
+                .get("config")
+                .is_some_and(|value| value.is_object() && !value.as_object().unwrap().is_empty())
+            {
+                return Err(invalid());
+            }
+            size += 1;
+        }
+        if matches!(
+            self.name,
+            RESOURCE_INSTALL | RESOURCE_UNINSTALL | RESOURCE_REPAIR
+        ) {
+            let resource_id = object
+                .get("resource_id")
+                .and_then(Value::as_str)
+                .ok_or_else(invalid)?;
+            if resource_id.trim().is_empty() || resource_id.len() > 160 {
+                return Err(invalid());
+            }
+            size += 1;
+        }
         if size != object.len() {
             return Err(invalid());
         }
@@ -208,6 +247,106 @@ impl Action {
                 _ => Err(invalid()),
             };
         }
+        if self.name.starts_with("self_config_") {
+            return match self.name {
+                CONFIG_EXPORT => Ok(json!({
+                    "state":"exported",
+                    "config":h.settings.management_config()?,
+                    "sensitiveFieldsExcluded":true
+                })),
+                CONFIG_SET | CONFIG_IMPORT => {
+                    let _ = self.consume(&args, &ctx)?;
+                    let before = h.settings.management_config()?;
+                    let rollback = h.settings.create_point(&h.global, h.inventory(false)?)?;
+                    let config = args.get("config").ok_or_else(invalid)?;
+                    let after = h.settings.apply_management_config(config)?;
+                    if before == after {
+                        return Ok(json!({
+                            "state":"unchanged",
+                            "backup_id":rollback["backup"]["backup_id"],
+                            "config":after,
+                            "verified":true
+                        }));
+                    }
+                    let verified = h.settings.management_config()?;
+                    if verified != after {
+                        return Err(CoreError::other(
+                            "configuration read-back verification failed",
+                        ));
+                    }
+                    Ok(json!({
+                        "state":"updated",
+                        "backup_id":rollback["backup"]["backup_id"],
+                        "config":verified,
+                        "verified":true
+                    }))
+                }
+                CONFIG_RESET => {
+                    let _ = self.consume(&args, &ctx)?;
+                    let before = h.settings.management_config()?;
+                    let backup = h.settings.create_point(&h.global, h.inventory(false)?)?;
+                    let after = h.settings.reset_management_config()?;
+                    let verified = h.settings.management_config()?;
+                    if verified != after {
+                        return Err(CoreError::other(
+                            "configuration reset read-back verification failed",
+                        ));
+                    }
+                    Ok(json!({
+                        "state":"reset",
+                        "backup_id":backup["backup"]["backup_id"],
+                        "changed":before != verified,
+                        "config":verified,
+                        "verified":true
+                    }))
+                }
+                _ => Err(invalid()),
+            };
+        }
+        if matches!(
+            self.name,
+            RESOURCE_INSTALL | RESOURCE_UNINSTALL | RESOURCE_REPAIR
+        ) {
+            let _ = self.consume(&args, &ctx)?;
+            let runtime = h.runtime.as_ref().ok_or_else(invalid)?;
+            let resource_id = args["resource_id"].as_str().ok_or_else(invalid)?;
+            let result = match self.name {
+                RESOURCE_UNINSTALL => {
+                    let removed = runtime.uninstall(resource_id)?;
+                    json!({"state":if removed {"uninstalled"} else {"unchanged"},"resource_id":resource_id})
+                }
+                RESOURCE_INSTALL | RESOURCE_REPAIR => {
+                    let progress: Arc<crate::runtime_service::ProgressFn> = Arc::new(|_, _| {});
+                    let status = runtime.install(resource_id, progress).await?;
+                    json!({"state":if self.name == RESOURCE_REPAIR {"repaired"} else {"installed"},
+                        "resource_id":resource_id,"status":serde_json::to_value(status)?})
+                }
+                _ => return Err(invalid()),
+            };
+            let observed = runtime
+                .inspect_managed_resources()?
+                .into_iter()
+                .find(|row| row["id"].as_str() == Some(resource_id))
+                .ok_or_else(|| CoreError::invalid("resource disappeared from managed registry"))?;
+            let state = observed["state"].as_str().unwrap_or("unknown");
+            let verified = match self.name {
+                RESOURCE_UNINSTALL => matches!(state, "missing"),
+                RESOURCE_INSTALL | RESOURCE_REPAIR => {
+                    matches!(
+                        state,
+                        "file_present" | "directory_present" | "current" | "update"
+                    )
+                }
+                _ => false,
+            };
+            if !verified {
+                return Err(CoreError::other("resource read-back verification failed"));
+            }
+            let mut result = result;
+            result["observed"] = observed;
+            result["verified"] = Value::Bool(true);
+            return Ok(result);
+        }
         let updater = h.updater.as_ref().ok_or_else(invalid)?;
         self.consume(&args, &ctx)?;
         if self.name == CHECK {
@@ -246,15 +385,21 @@ impl Tool for Action {
         let field = match self.name {
             VALIDATE | RESTORE => Some("backup_id"),
             DOWNLOAD | INSTALL => Some("update_id"),
+            CONFIG_SET | CONFIG_IMPORT => Some("config"),
+            RESOURCE_INSTALL | RESOURCE_UNINSTALL | RESOURCE_REPAIR => Some("resource_id"),
             _ => None,
         };
         if let Some(field) = field {
-            properties[field] = json!({"type":"string","maxLength":36});
+            properties[field] = if matches!(field, "config") {
+                json!({"type":"object","additionalProperties":true})
+            } else {
+                json!({"type":"string","maxLength":160})
+            };
             required.push(field);
         }
         let read = PermissionSet::read_only();
         let (risk, required_permissions) = match self.name {
-            LIST | VALIDATE => (RiskLevel::Safe, read),
+            LIST | VALIDATE | CONFIG_EXPORT => (RiskLevel::Safe, read),
             CHECK => (RiskLevel::High, read.with(Permission::Network)),
             DOWNLOAD => (
                 RiskLevel::High,
@@ -280,7 +425,7 @@ impl Tool for Action {
         self.validate(args)?;
         let mut restore = None;
         let prompt = match self.name {
-            LIST | VALIDATE => return Ok(None),
+            LIST | VALIDATE | CONFIG_EXPORT => return Ok(None),
             CREATE | RESTORE => {
                 let (mcp, project) = self.scope(args)?;
                 let area = if project {
@@ -300,6 +445,29 @@ impl Tool for Action {
                 }
             }
             CHECK => "访问桌面官方更新源检查版本".into(),
+            CONFIG_SET | CONFIG_IMPORT => {
+                let fields = args["config"]
+                    .as_object()
+                    .map(|object| object.keys().cloned().collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default();
+                format!("修改本机脱敏系统设置字段：{fields}，修改后回读验证")
+            }
+            CONFIG_RESET => {
+                restore = None;
+                "恢复本机系统设置默认值，先创建加密恢复点并保留 MCP、资源和私有数据".into()
+            }
+            RESOURCE_INSTALL => format!(
+                "安装受管资源 {}，下载并校验后回读资源状态",
+                args["resource_id"].as_str().unwrap_or("unknown")
+            ),
+            RESOURCE_UNINSTALL => format!(
+                "卸载受管资源 {}，仅删除注册表记录的托管内容并回读确认",
+                args["resource_id"].as_str().unwrap_or("unknown")
+            ),
+            RESOURCE_REPAIR => format!(
+                "重新下载、校验并替换受管资源 {}，完成后回读状态",
+                args["resource_id"].as_str().unwrap_or("unknown")
+            ),
             _ => {
                 let requested = id(args, "update_id")?;
                 let info = self

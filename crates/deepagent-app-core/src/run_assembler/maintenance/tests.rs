@@ -48,9 +48,23 @@ fn seed(mcp: &McpService) {
 async fn encrypted_roundtrip_preserves_access_and_undo_is_restorable() {
     let h = Arc::new(host());
     let tools = all(h.clone());
-    assert_eq!(tools.len(), 4);
+    assert_eq!(tools.len(), 8);
     seed(&h.global);
     h.settings.set_welcome_name("PRIVATE_OLD").unwrap();
+    let exported = tools[CONFIG_EXPORT].invoke(json!({})).await.unwrap();
+    assert!(exported.ok);
+    assert!(exported.value["sensitiveFieldsExcluded"].as_bool() == Some(true));
+    assert!(!exported.value.to_string().contains("PRIVATE_"));
+    let changed = approved(&tools[CONFIG_SET], json!({"config":{"language":"english"}})).await;
+    assert!(changed.ok && changed.value["verified"].as_bool() == Some(true));
+    assert_eq!(h.settings.load().unwrap().unwrap().language, "english");
+    let imported = approved(
+        &tools[CONFIG_IMPORT],
+        json!({"config":exported.value["config"].clone()}),
+    )
+    .await;
+    assert!(imported.ok && imported.value["verified"].as_bool() == Some(true));
+    assert_eq!(h.settings.load().unwrap().unwrap().language, "");
     let created = approved(&tools[CREATE], json!({})).await;
     assert!(created.ok);
     let args = json!({"backup_id":created.value["backup"]["backup_id"]});
@@ -213,7 +227,7 @@ async fn update_failure_is_not_current_and_install_needs_a_fresh_single_approval
     h.updater = Some(updater.clone());
     let h = Arc::new(h);
     let tools = all(h.clone());
-    assert_eq!(tools.len(), 7);
+    assert_eq!(tools.len(), 11);
     assert_eq!(
         approved(&tools[CHECK], json!({})).await.value["state"],
         "up_to_date"

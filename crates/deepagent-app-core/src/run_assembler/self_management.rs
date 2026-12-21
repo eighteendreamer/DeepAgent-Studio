@@ -4,7 +4,7 @@ use super::{prepared_chat::PreparedChatEnvironment, RunAssembler};
 use crate::plugin_runtime::PluginRuntimeProjection;
 use crate::runtime_service::inspection::inspect_storage;
 use crate::tool_runtime::MainRunToolset;
-use crate::{McpService, RuntimeService, SandboxBackendKind};
+use crate::{McpService, RuntimeService, SandboxBackendKind, SettingsService};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::{PermissionSet, RiskLevel, Tool, ToolDescriptor, ToolOutput};
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ enum Query {
 }
 
 const QUERIES: [(Query, &str, &str); 7] = [
-    (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. For MCP 安装、配置、更新、删除、连接测试 use self_mcp_search and self_mcp_resolve, then the returned action. For 系统更新 use self_update_check, self_update_download and self_update_install separately. For 本机备份恢复 use self_backup_list, self_backup_create, self_backup_validate, self_backup_restore. Never infer installation or changes from a query or use shell as a fallback."),
+    (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. For MCP 安装、配置、更新、删除、连接测试 use self_mcp_search and self_mcp_resolve, then the returned action. For 系统更新 use self_update_check, self_update_download and self_update_install separately. For 配置变更 use self_config_set, self_config_export, self_config_import and self_config_reset. For 资源变更 use self_resource_install, self_resource_uninstall and self_resource_repair. For 本机备份恢复 use self_backup_list, self_backup_create, self_backup_validate, self_backup_restore. Never infer installation or changes from a query or use shell as a fallback."),
     (Query::Capabilities,"self_capabilities", "查看本轮可发现的工具与自管理能力。List run tools and read-only management capabilities. Visibility does not authorize execution."),
     (Query::Config,"self_config_get", "查询系统设置、全局偏好、当前生效配置、来源和作用域。Read effective model, permissions, sandbox and tool search settings."),
     (Query::Mcp,"self_mcp_list", "列出 MCP 服务、启用状态、来源、冲突及本轮连接状态。List configured MCP servers and run snapshot without connecting."),
@@ -36,6 +36,7 @@ pub(super) struct Inspection(Arc<OnceLock<State>>);
 
 struct State {
     db: Arc<deepagent_persistence::Database>,
+    settings: Arc<SettingsService>,
     config: Value,
     capabilities: Value,
     mcp: Option<Arc<McpService>>,
@@ -100,6 +101,7 @@ impl Inspection {
         self.0
             .set(State {
                 db: host.db.clone(),
+            settings: host.settings.clone(),
                 config: json!({
                     "globalPreferences": config.global_preferences,
                     "effectiveRun": effective_config(config),
@@ -108,6 +110,8 @@ impl Inspection {
                     "initiallyVisible": initial, "deferredAtStart": deferred,
                     "selfManagement": if tools.registry.get("self_mcp_resolve").is_some() {"mcp_single_approval"} else {"read_only"}, "authorization": "checked_at_invocation",
                     "backups":tools.registry.get("self_backup_create").is_some(), "desktopUpdates":tools.registry.get("self_update_check").is_some(),
+                    "configManagement":tools.registry.get("self_config_set").is_some(),
+                    "resourceManagement":tools.registry.get("self_resource_install").is_some(),
                 }),
                 mcp: host.mcp.clone(),
                 project_mcp,
@@ -279,6 +283,8 @@ impl State {
                         )
                     })
                     .unwrap_or(Value::Null);
+                config["managedSettings"] =
+                    self.settings.management_config().unwrap_or(Value::Null);
                 config
             }
             Query::Mcp => self.servers(),

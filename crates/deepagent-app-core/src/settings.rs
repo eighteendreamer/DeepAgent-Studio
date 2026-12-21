@@ -856,6 +856,105 @@ fn migrate_persisted_reasoning(value: &mut serde_json::Value) -> usize {
 }
 
 impl SettingsService {
+    /// Fields exposed to the self-management plane. Secrets, hooks, custom
+    /// instructions and other private payloads intentionally stay outside
+    /// this contract.
+    const MANAGEMENT_FIELDS: &'static [&'static str] = &[
+        "approval_policy",
+        "sandbox_mode",
+        "terminal_shell",
+        "composer",
+        "permission_rules",
+        "browser",
+        "responses",
+        "verification_policy",
+        "web_search",
+        "tool_search_mode",
+        "tool_search_auto_threshold_chars",
+        "skill_catalog_enabled",
+        "workspace_tools_enabled",
+        "skill_catalog_char_budget",
+        "skill_install_ai_review_enabled",
+        "skill_install_ai_review_model",
+        "permission_preset_visibility",
+        "autocompact_reserve_tokens",
+        "context_headroom_tokens",
+        "language",
+        "output_style",
+        "execution_features",
+    ];
+
+    fn management_value(settings: &AppSettings) -> Result<serde_json::Value> {
+        let mut value = serde_json::to_value(settings)?;
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| CoreError::other("settings serializer must produce an object"))?;
+        object.retain(|key, _| Self::MANAGEMENT_FIELDS.contains(&key.as_str()));
+        Ok(value)
+    }
+
+    /// Return a JSON-safe, non-secret settings snapshot for the AI and UI.
+    pub(crate) fn management_config(&self) -> Result<serde_json::Value> {
+        Self::management_value(&self.load()?.unwrap_or_default())
+    }
+
+    /// Apply a JSON snapshot or patch while preserving fields outside the
+    /// self-management contract.
+    pub(crate) fn apply_management_config(
+        &self,
+        input: &serde_json::Value,
+    ) -> Result<serde_json::Value> {
+        let patch = input
+            .as_object()
+            .ok_or_else(|| CoreError::invalid("configuration must be an object"))?;
+        if patch.is_empty() {
+            return Err(CoreError::invalid("configuration cannot be empty"));
+        }
+        if patch
+            .keys()
+            .any(|key| !Self::MANAGEMENT_FIELDS.contains(&key.as_str()))
+        {
+            return Err(CoreError::invalid(
+                "configuration contains unsupported or sensitive fields",
+            ));
+        }
+        let saved = self.update_settings(|settings| {
+            let mut merged = serde_json::to_value(settings.clone())?;
+            let object = merged
+                .as_object_mut()
+                .ok_or_else(|| CoreError::other("settings serializer must produce an object"))?;
+            object.extend(patch.clone());
+            *settings = serde_json::from_value(merged)
+                .map_err(|_| CoreError::invalid("configuration has an invalid value"))?;
+            Ok(())
+        })?;
+        Self::management_value(&saved)
+    }
+
+    /// Reset only the managed, non-secret fields. Private hooks, memories and
+    /// unknown future fields remain untouched.
+    pub(crate) fn reset_management_config(&self) -> Result<serde_json::Value> {
+        let defaults = serde_json::to_value(AppSettings::default())?;
+        let saved = self.update_settings(|settings| {
+            let mut merged = serde_json::to_value(settings.clone())?;
+            let object = merged
+                .as_object_mut()
+                .ok_or_else(|| CoreError::other("settings serializer must produce an object"))?;
+            let default_object = defaults
+                .as_object()
+                .ok_or_else(|| CoreError::other("settings defaults must be an object"))?;
+            for key in Self::MANAGEMENT_FIELDS {
+                if let Some(value) = default_object.get(*key) {
+                    object.insert((*key).to_owned(), value.clone());
+                }
+            }
+            *settings = serde_json::from_value(merged)
+                .map_err(|_| CoreError::invalid("could not reset configuration"))?;
+            Ok(())
+        })?;
+        Self::management_value(&saved)
+    }
+
     /// Build the service from a shared database, an HTTP transport (reaches
     /// DeepSeek for discovery), and a secret store (holds the API key).
     pub fn new(
