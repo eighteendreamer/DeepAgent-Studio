@@ -111,7 +111,7 @@ pub(super) struct MainRunPreparationRequest<'a> {
     pub(super) lsp_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) terminal_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(super) policy: crate::settings::ApprovalPolicy,
-    pub(super) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
+    pub(super) main_only_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(super) base: ToolRegistryBuildRequest<'a>,
     pub(super) sub_base: ToolRegistryBuildRequest<'a>,
     #[cfg(all(
@@ -179,7 +179,7 @@ impl RunAssembler<'_> {
             lsp_tool: request.lsp_tool,
             terminal_tools: request.terminal_tools,
             policy: request.policy,
-            computer_tools: request.computer_tools,
+            main_only_tools: request.main_only_tools,
             base: request.base,
             mcp: self.mcp.as_deref(),
             plugin_projection: request.plugin_projection,

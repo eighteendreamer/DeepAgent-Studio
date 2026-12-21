@@ -267,7 +267,7 @@ impl RunAssembler<'_> {
                 run_config: &environment.config,
                 permission_rules: prepared.configuration.permission_rules.clone(),
                 project_hooks: None,
-                plugin_projection: prepared.plugin_projection.as_ref(),
+                plugin_projection: prepared.plugin_projection.as_deref(),
                 plugins: self.plugins.clone(),
                 root: &root,
                 sink,

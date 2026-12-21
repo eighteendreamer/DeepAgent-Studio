@@ -550,14 +550,25 @@ impl McpService {
         overlay: McpConfig,
         sources: &BTreeMap<String, PluginMcpServerSource>,
     ) -> Result<Vec<EffectiveMcpServer>> {
-        let state = self.load_state()?;
+        Ok(Self::merge_plugin_entries(
+            &self.load_state()?,
+            overlay,
+            sources,
+        ))
+    }
+
+    fn merge_plugin_entries(
+        state: &McpState,
+        overlay: McpConfig,
+        sources: &BTreeMap<String, PluginMcpServerSource>,
+    ) -> Vec<EffectiveMcpServer> {
         let user_names = state
             .config
             .servers
             .keys()
             .map(|name| normalized_mcp_name(name))
             .collect::<BTreeSet<_>>();
-        let mut entries = Self::user_entries(&state);
+        let mut entries = Self::user_entries(state);
         let mut active_names = entries
             .iter()
             .map(|entry| normalized_mcp_name(&entry.dto.name))
@@ -594,7 +605,47 @@ impl McpService {
                 config: server,
             });
         }
-        Ok(entries)
+        entries
+    }
+
+    /// Inspect all three sources without preparing a transport. Unlike the
+    /// legacy editor, do not report a malformed document as an empty list.
+    pub(crate) fn inspection_entries(
+        &self,
+        plugins: Option<&crate::plugin_runtime::PluginRuntimeProjection>,
+    ) -> Result<Vec<McpServerDto>> {
+        let state = DocumentStore::new(&self.db)
+            .get(MCP_COLLECTION, MCP_ID)?
+            .map(|doc| serde_json::from_str::<McpState>(&doc.body))
+            .transpose()?
+            .unwrap_or_default();
+        let entries = match plugins {
+            Some(p) => {
+                Self::merge_plugin_entries(&state, p.mcp_config.clone(), &p.mcp_server_sources)
+            }
+            None => Self::user_entries(&state),
+        };
+        let mut rows = entries.into_iter().map(|e| e.dto).collect::<Vec<_>>();
+        for (name, server) in self.builtin_config()?.servers {
+            let shadowed = rows
+                .iter()
+                .any(|s| s.source == "user" && s.name == name && s.enabled);
+            if !shadowed {
+                for row in rows
+                    .iter_mut()
+                    .filter(|s| s.source == "plugin" && s.name == name && s.enabled)
+                {
+                    row.enabled = false;
+                    row.conflict = Some("built-in MCP has priority".into());
+                }
+            }
+            let mut row = McpServerDto::from_config(&name, &server, !shadowed);
+            row.source = "builtin".into();
+            row.read_only = true;
+            row.conflict = shadowed.then(|| "user MCP has priority".into());
+            rows.push(row);
+        }
+        Ok(rows)
     }
 
     /// List all configured servers as DTOs (sorted by name).

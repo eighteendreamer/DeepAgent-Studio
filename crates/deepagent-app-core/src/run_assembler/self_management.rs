@@ -1,0 +1,455 @@
+//! Host-owned read-only views. Admission binds metadata once. Only an explicit
+//! tool invocation reads live inventory, and no tool accepts paths or commands.
+use super::{prepared_chat::PreparedChatEnvironment, RunAssembler};
+use crate::plugin_runtime::PluginRuntimeProjection;
+use crate::runtime_service::inspection::inspect_storage;
+use crate::tool_runtime::MainRunToolset;
+use crate::{McpService, RuntimeService, SandboxBackendKind};
+use deepagent_core::error::{CoreError, Result};
+use deepagent_tools::{PermissionSet, RiskLevel, Tool, ToolDescriptor, ToolOutput};
+use serde_json::{json, Value};
+use std::sync::{Arc, OnceLock};
+
+#[derive(Clone, Copy)]
+enum Query {
+    Status,
+    Capabilities,
+    Config,
+    Mcp,
+    Resources,
+    Diagnosis,
+    Storage,
+}
+
+const QUERIES: [(Query, &str, &str); 7] = [
+    (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. Never infer installation or changes from a query."),
+    (Query::Capabilities,"self_capabilities", "查看本轮可发现的工具与自管理能力。List run tools and read-only management capabilities. Visibility does not authorize execution."),
+    (Query::Config,"self_config_get", "查询系统设置、全局偏好、当前生效配置、来源和作用域。Read effective model, permissions, sandbox and tool search settings."),
+    (Query::Mcp,"self_mcp_list", "列出 MCP 服务、启用状态、来源、冲突及本轮连接状态。List configured MCP servers and run snapshot without connecting."),
+    (Query::Resources,"self_resource_list", "查询托管资源、工作区工具、Node.js、Python、模型、驱动和下载状态。List managed resources. Presence does not verify usability or system PATH."),
+    (Query::Diagnosis,"self_diagnosis_run", "系统诊断、排障。Passive checks for settings, MCP, storage and incomplete resources. No repairs, network or binary probes."),
+    (Query::Storage,"self_storage_inspect", "查看应用存储、运行时、缓存、附件占用和磁盘可用空间。Inspect storage usage in bytes. No cleanup."),
+];
+
+#[derive(Clone, Default)]
+pub(super) struct Inspection(Arc<OnceLock<State>>);
+
+struct State {
+    db: Arc<deepagent_persistence::Database>,
+    config: Value,
+    capabilities: Value,
+    mcp: Option<Arc<McpService>>,
+    plugins: Option<Arc<PluginRuntimeProjection>>,
+    run_servers: Vec<Value>,
+    runtime: Option<Arc<RuntimeService>>,
+}
+
+impl Inspection {
+    pub(super) fn for_local_run(
+        mode: Option<&str>,
+        backend: Option<SandboxBackendKind>,
+    ) -> Option<Self> {
+        // Like other host metadata, this does not need a local shell. Never
+        // substitute the host for a remote project or a separate Windows VM.
+        (mode != Some("remote") && backend != Some(SandboxBackendKind::WindowsSandbox))
+            .then(Self::default)
+    }
+
+    pub(super) fn tools(&self) -> impl Iterator<Item = Arc<dyn Tool>> + '_ {
+        QUERIES.iter().map(|&(query, name, description)| {
+            Arc::new(SelfTool {
+                inspection: self.clone(),
+                query,
+                name,
+                description,
+            }) as Arc<dyn Tool>
+        })
+    }
+
+    pub(super) fn bind(
+        &self,
+        host: &RunAssembler<'_>,
+        prepared: &PreparedChatEnvironment,
+        tools: &MainRunToolset,
+    ) -> Result<()> {
+        let config = &prepared.configuration;
+        let initial = tools
+            .manifest
+            .tools
+            .iter()
+            .map(|t| &t.function.name)
+            .collect::<Vec<_>>();
+        let deferred = tools
+            .manifest
+            .deferred_tool_names
+            .iter()
+            .filter(|name| !initial.contains(name))
+            .collect::<Vec<_>>();
+        let run_servers = tools
+            .lifecycle
+            .iter()
+            .map(|r| {
+                json!({
+                    "name": r.server_id, "status": r.status,
+                    "toolCount": r.tool_count, "degraded": r.degradation_code.is_some()
+                })
+            })
+            .collect();
+        self.0
+            .set(State {
+                db: host.db.clone(),
+                config: json!({
+                    "globalPreferences": config.global_preferences,
+                    "effectiveRun": effective_config(config),
+                }),
+                capabilities: json!({
+                    "initiallyVisible": initial, "deferredAtStart": deferred,
+                    "selfManagement": "read_only", "authorization": "checked_at_invocation",
+                }),
+                mcp: host.mcp.clone(),
+                plugins: prepared.plugin_projection.clone(),
+                run_servers,
+                runtime: host
+                    .runtime_broker
+                    .as_ref()
+                    .map(|broker| broker.service().clone()),
+            })
+            .map_err(|_| CoreError::invalid("inspection already bound"))
+    }
+}
+
+fn effective_config(config: &super::execution_config::ResolvedExecutionConfig) -> Value {
+    let mut result: Value = [
+        "resolutionStatus",
+        "provider",
+        "model",
+        "protocol",
+        "reasoningEffort",
+        "modelOverrideApplied",
+        "permissionProfile",
+        "sandboxBackend",
+        "projectTrusted",
+        "sources",
+        "loadErrorCount",
+        "toolSearch",
+    ]
+    .into_iter()
+    .map(|key| (key.to_owned(), config.snapshot[key].clone()))
+    .collect();
+    // A layer can declare a preference without winning precedence or being
+    // trusted to grant access. Never expose arbitrary keys, values or paths.
+    if let Some(sources) = result["sources"].as_array_mut() {
+        for (source, layer) in sources.iter_mut().zip(&config.environment.config.layers) {
+            let declared = [
+                "provider",
+                "model",
+                "reasoning_effort",
+                "reasoningEffort",
+                "permission_profile",
+                "permissionProfile",
+                "permission_preset",
+                "active_permission_preset",
+                "approval_policy",
+                "approvalPolicy",
+                "sandbox_mode",
+                "sandboxMode",
+                "permissions",
+                "permission_rules",
+            ]
+            .into_iter()
+            .filter(|key| !layer.value[*key].is_null())
+            .collect::<Vec<_>>();
+            source["declaredFields"] = json!(declared);
+        }
+    }
+    result
+}
+
+impl State {
+    fn servers(&self) -> Value {
+        let Some(mcp) = &self.mcp else {
+            return json!({"state":"service_unavailable"});
+        };
+        let list = mcp.inspection_entries(self.plugins.as_deref());
+        // Configuration can change after admission. Keep the actual run catalog
+        // separate, including servers since removed or shadowed by a conflict.
+        let Ok(list) = list else {
+            return json!({"state":"read_failed","runSnapshot":self.run_servers});
+        };
+        let servers = list.into_iter().map(|server| json!({
+            "name":server.name,"transport":server.transport,"enabled":server.enabled,
+            "source":server.source,"pluginId":server.source_plugin_id,
+            "scope":match server.source.as_str() {"builtin"=>"builtin", "plugin"=>"plugin_overlay", _=>"user_global"},
+            "readOnly":server.read_only,"conflict":server.conflict.is_some(),
+        })).collect::<Vec<_>>();
+        json!({"state":"available","configured":servers,"runSnapshot":self.run_servers,
+            "absentFromRun":"connection_unknown"})
+    }
+
+    fn resources(&self) -> Value {
+        let Some(runtime) = &self.runtime else {
+            return json!({"state":"service_unavailable"});
+        };
+        match runtime.inspect_managed_resources() {
+            Ok(items) => json!({"state":"available","scope":"managed_only","resources":items,
+                "workspaceToolsEnabled":runtime.workspace_tools_enabled(),"verification":"metadata_only_no_execution_or_PATH"}),
+            Err(_) => json!({"state":"read_failed"}),
+        }
+    }
+
+    fn storage(&self) -> Value {
+        let paths = crate::data_root::UserPaths::under(self.db.data_root());
+        let mut categories = json!({});
+        for (name, path) in [
+            ("cache", paths.cache),
+            ("attachments", paths.attachments),
+            ("recordings", paths.recordings),
+            ("toolResults", paths.tool_results),
+            ("plugins", paths.plugin_state_root),
+            ("skills", paths.skills),
+            ("database", paths.database),
+            ("runtimeLogs", paths.runtime_logs),
+        ] {
+            if let Ok(relative) = path.strip_prefix(self.db.data_root()) {
+                categories[name] = inspect_storage(self.db.data_root(), relative);
+            }
+        }
+        categories["managedRuntimes"] = self
+            .runtime
+            .as_ref()
+            .map(|r| r.inspect_managed_storage())
+            .unwrap_or_else(|| json!({"state":"service_unavailable"}));
+        json!({"scope":"selected_app_categories","categories":categories,
+            "dataVolumeAvailableBytes":fs2::available_space(self.db.data_root()).ok()})
+    }
+
+    fn diagnosis(&self) -> Value {
+        let servers = self.servers();
+        let resources = self.resources();
+        let config = &self.config["effectiveRun"];
+        let affected = |items: &Value, key: &str, predicate: fn(&Value) -> bool| {
+            items.as_array().map(|rows| {
+                rows.iter()
+                    .filter(|r| predicate(r))
+                    .map(|r| r[key].clone())
+                    .collect::<Vec<_>>()
+            })
+        };
+        json!({"mode":"passive", "configuration":config["resolutionStatus"],"configurationLoadErrors":config["loadErrorCount"],
+            "mcp":servers["state"],"mcpConflicts":affected(&servers["configured"],"name",|s|s["conflict"]==true),
+            "mcpDegradedInRun":affected(&servers["runSnapshot"],"name",|s|s["status"]!="ready" || s["degraded"]==true),
+            "managedResources":resources["state"], "incompleteResources":affected(&resources["resources"],"id",|r|r["state"]=="incomplete" && r["downloadActive"]!=true),
+            "unknownResources":affected(&resources["resources"],"id",|r|r["state"]=="unknown"),
+            "dataVolumeAvailableBytes":fs2::available_space(self.db.data_root()).ok(),
+            "notChecked":["credentials","connectivity","executable_versions","integrity","system_PATH"]})
+    }
+
+    fn query(&self, query: Query) -> Value {
+        match query {
+            Query::Status => {
+                let run = &self.config["effectiveRun"];
+                json!({"product":"DeepAgent Studio","coreVersion":env!("CARGO_PKG_VERSION"),
+                    "os":std::env::consts::OS,"arch":std::env::consts::ARCH,"scope":"local_main_run",
+                    "model":run["model"],"provider":run["provider"],"permissionProfile":run["permissionProfile"],
+                    "sandboxBackend":run["sandboxBackend"],"mcpService":self.mcp.is_some(),"resourceService":self.runtime.is_some(),
+                    "readOnlyQueries":QUERIES.iter().map(|q|q.1).collect::<Vec<_>>()})
+            }
+            Query::Capabilities => self.capabilities.clone(),
+            Query::Config => {
+                let mut config = self.config.clone();
+                // The UI getter can seed defaults and access the secret store.
+                // Project only identifiers from the existing read-only query.
+                config["activeModelsNow"] = self
+                    .db
+                    .active_harness_models()
+                    .map(|rows| {
+                        Value::Array(
+                            rows.into_iter()
+                                .map(|(provider, model)| {
+                                    json!({
+                                        "provider":provider.id, "model":model.model_name,
+                                    })
+                                })
+                                .collect(),
+                        )
+                    })
+                    .unwrap_or(Value::Null);
+                config
+            }
+            Query::Mcp => self.servers(),
+            Query::Resources => self.resources(),
+            Query::Diagnosis => self.diagnosis(),
+            Query::Storage => self.storage(),
+        }
+    }
+}
+
+struct SelfTool {
+    inspection: Inspection,
+    query: Query,
+    name: &'static str,
+    description: &'static str,
+}
+
+#[async_trait::async_trait]
+impl Tool for SelfTool {
+    fn descriptor(&self) -> ToolDescriptor {
+        ToolDescriptor {
+            name: self.name.into(),
+            description: self.description.into(),
+            parameters: json!({"type":"object","properties":{},"additionalProperties":false}),
+            risk: RiskLevel::Safe,
+            required_permissions: PermissionSet::read_only(),
+        }
+    }
+    async fn invoke(&self, arguments: Value) -> Result<ToolOutput> {
+        if !arguments.as_object().is_some_and(|o| o.is_empty()) {
+            return Ok(ToolOutput::failure(
+                "self-management queries accept no arguments",
+            ));
+        }
+        let state = self.inspection.0.clone();
+        let query = self.query;
+        tokio::task::spawn_blocking(move || {
+            state
+                .get()
+                .map(|s| ToolOutput::success(s.query(query)))
+                .ok_or_else(|| CoreError::invalid("inspection not bound"))
+        })
+        .await
+        .map_err(|_| CoreError::other("inspection failed"))?
+    }
+    fn should_defer(&self) -> bool {
+        !self.always_load()
+    }
+    fn always_load(&self) -> bool {
+        matches!(self.query, Query::Status)
+    }
+    fn discovery_source(&self) -> Option<&str> {
+        Some("self_management / DeepAgent Studio 系统管理")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::run_assembler::{HarnessRunOverrides, PreparedChatContents};
+    use crate::{ChatService, MemorySecretStore, SettingsService};
+    use deepagent_core::clock::SystemClock;
+    use deepagent_models::transport::MockTransport;
+    use deepagent_persistence::Database;
+
+    #[tokio::test]
+    async fn main_only_queries_require_read_permission_and_reject_extra_input() {
+        let workspace = tempfile::tempdir().unwrap();
+        let project_settings = workspace.path().join(".deepagent");
+        std::fs::create_dir(&project_settings).unwrap();
+        std::fs::write(
+            project_settings.join("settings.local.json"),
+            r#"{"sandboxMode":"read_only","PRIVATE_KEY":"PRIVATE_VALUE"}"#,
+        )
+        .unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let transport = Arc::new(MockTransport::with_get_json("{}"));
+        let settings = Arc::new(SettingsService::new(
+            db.clone(),
+            transport.clone(),
+            Arc::new(MemorySecretStore::new()),
+        ));
+        settings.set_workspace_tools_enabled(false).unwrap();
+        let session = deepagent_session::Session::create(&db, &SystemClock, None)
+            .unwrap()
+            .id()
+            .to_string();
+        let chat = ChatService::new(db, settings.clone(), transport, workspace.path());
+        let prepared = chat
+            .run_assembler()
+            .prepare_chat_run(
+                "inspection-test",
+                &session,
+                HarnessRunOverrides::default(),
+                None,
+                None,
+            )
+            .unwrap();
+        let PreparedChatContents::Model(run) = prepared.contents else {
+            panic!("expected model run")
+        };
+        let registry = &run.tools.tools.toolset.registry;
+        let read = PermissionSet::read_only();
+        for (_, name, _) in QUERIES {
+            assert!(run.tools.tools.sub_registry.get(name).is_none());
+            assert!(registry.check(name, &PermissionSet::empty(), true).is_err());
+            assert!(registry.check(name, &read, false).is_ok());
+            assert!(registry
+                .validate_invocation(name, json!({"path":"../outside","action":"install"}))
+                .is_err());
+        }
+        settings.set_workspace_tools_enabled(true).unwrap();
+        let inspect = |name| registry.invoke(name, json!({}), &read, false);
+        let config = inspect("self_config_get").await.unwrap().value;
+        assert_eq!(config["globalPreferences"]["workspaceToolsEnabled"], false);
+        assert_eq!(
+            config["effectiveRun"]["permissionProfile"]["approvalPolicy"],
+            run.environment.configuration.snapshot["permissionProfile"]["approvalPolicy"]
+        );
+        assert!(config["effectiveRun"].get("inputHash").is_none());
+        assert!(config["effectiveRun"]["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| {
+                s["scope"] == "ProjectLocal" && s["declaredFields"] == json!(["sandboxMode"])
+            }));
+        assert!(!config.to_string().contains("PRIVATE_"));
+        for name in ["self_resource_list", "self_mcp_list"] {
+            assert_eq!(
+                inspect(name).await.unwrap().value["state"],
+                "service_unavailable"
+            );
+        }
+        assert!(Inspection::for_local_run(Some("remote"), None).is_none());
+        assert!(
+            Inspection::for_local_run(None, Some(SandboxBackendKind::WindowsSandbox)).is_none()
+        );
+    }
+
+    #[test]
+    fn mcp_inventory_preserves_origins_and_conflicts_without_raw_configuration() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join(".mcp.json"),
+            r#"{"mcpServers":{"builtin":{"command":"PRIVATE_CMD"}}}"#,
+        )
+        .unwrap();
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let service = Arc::new(
+            McpService::new(db.clone()).with_builtin_mcp(root.path().into(), root.path().into()),
+        );
+        service.upsert(serde_json::from_value(json!({"name":"overlap","transport":"stdio","enabled":false,
+            "command":"PRIVATE_CMD","args":["PRIVATE_ARG"],"env":{"TOKEN":"PRIVATE_ENV"},"cwd":"PRIVATE_CWD"})).unwrap()).unwrap();
+        let plugins = PluginRuntimeProjection {
+            mcp_config: deepagent_mcp::McpConfig::parse(
+                r#"{"mcpServers":{"overlap":{"command":"PRIVATE_PLUGIN"}}}"#,
+            )
+            .unwrap(),
+            ..Default::default()
+        };
+        let state = State {
+            db,
+            config: Value::Null,
+            capabilities: Value::Null,
+            mcp: Some(service),
+            plugins: Some(Arc::new(plugins)),
+            runtime: None,
+            run_servers: vec![json!({"name":"previous","status":"recovering"})],
+        };
+        let output = state.servers();
+        assert!(!output.to_string().contains("PRIVATE"));
+        assert_eq!(output["configured"][0]["enabled"], false);
+        assert_eq!(output["configured"][1]["scope"], "plugin_overlay");
+        assert_eq!(output["configured"][1]["conflict"], true);
+        assert_eq!(output["configured"][2]["scope"], "builtin");
+        assert_eq!(state.diagnosis()["mcpDegradedInRun"], json!(["previous"]));
+    }
+}

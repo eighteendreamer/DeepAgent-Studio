@@ -405,7 +405,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
                 "prepare-only-run",
             ),
             policy: crate::settings::ApprovalPolicy::FullAccess,
-            computer_tools: vec![
+            main_only_tools: vec![
                 Arc::new(MainOnlyComputer("computer")),
                 Arc::new(MainOnlyComputer("computer_browser")),
             ],

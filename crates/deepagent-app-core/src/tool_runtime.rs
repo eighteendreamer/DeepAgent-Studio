@@ -831,7 +831,7 @@ where
     pub(crate) lsp_tool: Option<Arc<dyn Tool>>,
     pub(crate) terminal_tools: Vec<Arc<dyn Tool>>,
     pub(crate) policy: crate::settings::ApprovalPolicy,
-    pub(crate) computer_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
+    pub(crate) main_only_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) base: ToolRegistryBuildRequest<'a>,
     pub(crate) mcp: Option<&'a McpService>,
     pub(crate) plugin_projection: Option<&'a PluginRuntimeProjection>,
@@ -922,7 +922,7 @@ where
     {
         registry.register(tool)?;
     }
-    for tool in request.computer_tools {
+    for tool in request.main_only_tools {
         registry.register(tool)?;
     }
     #[cfg(all(

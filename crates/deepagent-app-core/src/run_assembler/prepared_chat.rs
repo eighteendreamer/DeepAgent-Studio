@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 pub(super) struct PreparedChatEnvironment {
     pub(super) configuration: super::execution_config::ResolvedExecutionConfig,
     pub(super) project_trusted: bool,
-    pub(super) plugin_projection: Option<crate::plugin_runtime::PluginRuntimeProjection>,
+    pub(super) plugin_projection: Option<Arc<crate::plugin_runtime::PluginRuntimeProjection>>,
     pub(super) plugin_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
 }
 
@@ -246,12 +246,12 @@ impl RunAssembler<'_> {
             .map(|plugins| plugins.ready_snapshot());
         let plugin_projection = plugin_snapshot
             .as_ref()
-            .map(|(projection, _)| projection.clone());
-        self.sync_plugin_skill_snapshot(plugin_projection.as_ref())?;
+            .map(|(projection, _)| Arc::new(projection.clone()));
+        self.sync_plugin_skill_snapshot(plugin_projection.as_deref())?;
         let configuration = self.resolve_execution_config(
             root,
             overrides,
-            plugin_projection.as_ref(),
+            plugin_projection.as_deref(),
             plugin_snapshot
                 .as_ref()
                 .map(|(_, registry)| registry.clone()),
@@ -412,26 +412,34 @@ impl RunAssembler<'_> {
         } else {
             Vec::new()
         };
+        let mut main_only_tools = self.service.plugin_tools_for_run(
+            prepared
+                .plugin_projection
+                .as_ref()
+                .map(|projection| projection.contributions.as_slice())
+                .unwrap_or_default(),
+            session_id,
+            run_id,
+            environment.policy,
+            effective_env_mode != Some("remote")
+                && !matches!(
+                    environment.sandbox_backend,
+                    Some(SandboxBackendKind::Sandboxie | SandboxBackendKind::WindowsSandbox)
+                ),
+            accepts_tool_images,
+        );
+        let inspection = self_management::Inspection::for_local_run(
+            effective_env_mode,
+            environment.sandbox_backend,
+        );
+        if let Some(inspection) = &inspection {
+            main_only_tools.extend(inspection.tools());
+        }
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
             lsp_tool,
             terminal_tools,
             policy: environment.policy,
-            computer_tools: self.service.plugin_tools_for_run(
-                prepared
-                    .plugin_projection
-                    .as_ref()
-                    .map(|projection| projection.contributions.as_slice())
-                    .unwrap_or_default(),
-                session_id,
-                run_id,
-                environment.policy,
-                effective_env_mode != Some("remote")
-                    && !matches!(
-                        environment.sandbox_backend,
-                        Some(SandboxBackendKind::Sandboxie | SandboxBackendKind::WindowsSandbox)
-                    ),
-                accepts_tool_images,
-            ),
+            main_only_tools,
             browser_tool,
             pet_tool,
             goal_tool,
@@ -448,7 +456,7 @@ impl RunAssembler<'_> {
             ),
             base,
             sub_base,
-            plugin_projection: prepared.plugin_projection.as_ref(),
+            plugin_projection: prepared.plugin_projection.as_deref(),
             plugin_registry: prepared.plugin_registry.clone(),
             discovered: discovered.clone(),
             search_mode,
@@ -479,7 +487,7 @@ impl RunAssembler<'_> {
         context["skillCatalogHash"] = tools.toolset.skill_catalog_hash.clone().into();
         context["pluginProjectionHash"] = prepared
             .plugin_projection
-            .as_ref()
+            .as_deref()
             .map(crate::run_capabilities::capability_hash)
             .transpose()?
             .into();
@@ -499,6 +507,9 @@ impl RunAssembler<'_> {
             policy,
         )?
         .prepare(run_id, session_id)?;
+        if let Some(inspection) = inspection {
+            inspection.bind(self, prepared, &tools.toolset)?;
+        }
         observe_phase("capability_snapshot");
         // Keep diagnostic I/O outside the disjoint preparation spans, including
         // when this registry is prepared at admission rather than in the worker.

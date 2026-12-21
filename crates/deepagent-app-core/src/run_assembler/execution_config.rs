@@ -11,6 +11,7 @@ pub(super) struct ResolvedExecutionConfig {
     pub(super) browser_requires_approval: bool,
     pub(super) model_plan: Result<Option<RunModelPlan>>,
     pub(super) snapshot: Value,
+    pub(super) global_preferences: Value,
     pub(super) project_trusted: bool,
     pub(super) search_mode: deepagent_builtins::ToolSearchMode,
     pub(super) search_threshold: usize,
@@ -177,6 +178,20 @@ impl RunAssembler<'_> {
                 .as_ref()
                 .is_some_and(|s| s.browser.require_approval),
             model_plan,
+            global_preferences: settings
+                .as_ref()
+                .map(|s| {
+                    json!({
+                        "workspaceToolsEnabled": s.workspace_tools_enabled,
+                        "skillCatalogEnabled": s.skill_catalog_enabled,
+                        "skillInstallAiReviewEnabled": s.skill_install_ai_review_enabled,
+                        "browserRequiresApproval": s.browser.require_approval,
+                        "terminalShell": s.terminal_shell,
+                        "approvalPolicy": s.approval_policy.label(),
+                        "sandboxMode": s.sandbox_mode.label(),
+                    })
+                })
+                .unwrap_or_default(),
             snapshot,
             project_trusted: trusted,
             search_mode,

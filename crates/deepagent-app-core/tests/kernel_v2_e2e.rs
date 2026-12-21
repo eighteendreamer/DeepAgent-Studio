@@ -211,6 +211,9 @@ mod sampling;
 #[path = "kernel_v2_e2e/memory_surface.rs"]
 mod memory_surface;
 
+#[path = "kernel_v2_e2e/self_management.rs"]
+mod self_management;
+
 #[path = "kernel_v2_e2e/run_capabilities.rs"]
 mod run_capabilities;
 

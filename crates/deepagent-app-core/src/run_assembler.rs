@@ -78,6 +78,7 @@ use prepared_tools::MainRunPreparationRequest;
 mod execution_config;
 mod integration_validation;
 mod prepared_chat;
+mod self_management;
 mod session_end;
 pub(crate) use integration_validation::GitValidationRun;
 pub use prepared_chat::PreparedChatRun;
@@ -929,7 +930,7 @@ impl<'a> RunAssembler<'a> {
             run_config: &run_config,
             permission_rules: effective_permission_rules.clone(),
             project_hooks,
-            plugin_projection: plugin_projection.as_ref(),
+            plugin_projection: plugin_projection.as_deref(),
             plugins: self.plugins.clone(),
             root: &root,
             sink: sink.clone(),
@@ -1206,7 +1207,7 @@ impl<'a> RunAssembler<'a> {
             root: &root,
             sandbox_mode,
             permission_rules: &effective_permission_rules,
-            plugin_projection: plugin_projection.as_ref(),
+            plugin_projection: plugin_projection.as_deref(),
             mcp_instructions_block: mcp_instructions_block.as_deref(),
             mcp_instructions_entries: Some(&mcp_instructions_entries),
             tool_manifest: &tool_manifest,

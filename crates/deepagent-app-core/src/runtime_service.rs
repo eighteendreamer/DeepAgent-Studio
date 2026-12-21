@@ -34,6 +34,7 @@ use crate::install_ledger::LedgerStore;
 
 use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
 
+pub(crate) mod inspection;
 mod migration;
 pub use migration::copy_legacy_runtime_dir;
 pub mod language_servers;
