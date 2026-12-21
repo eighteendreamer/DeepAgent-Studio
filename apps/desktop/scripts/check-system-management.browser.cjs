@@ -91,6 +91,11 @@ async function run() {
       const toggle=area.getByRole('switch',{name:'使用托管工具'});
       const ready=enabled=>area.locator('[data-workspace-tools] [role="switch"][aria-checked="'+enabled+'"]:enabled').waitFor();
       await ready(true);
+      // Background status convergence must not put either action button into a
+      // visible loading state. This catches the old 2s polling flicker.
+      await page.waitForTimeout(2200);
+      assert.ok(await button('运行诊断',area).isEnabled());
+      assert.ok(await button('重新安装',area).isEnabled());
       await button('运行诊断',area).click();
       await dialog.getByText('数据库',{exact:true}).waitFor();
       await button('关闭',dialog).click();

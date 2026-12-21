@@ -34,15 +34,18 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
   const sequence = useRef(0);
   const stop = useRef(false);
   const installing = useRef(false);
+  const refreshInFlight = useRef<number | null>(null);
   const tools = report?.tools ?? [];
   const targets = tools.filter(item => item.available && (dialog === "reinstall" || item.managed !== "installed"));
   const bytes = targets.reduce((total, item) => total + item.size_bytes, 0);
   const externalDownload = tools.some(item => item.busy);
   const busy = !!working || externalDownload;
 
-  async function refresh(deep: boolean) {
+  async function refresh(deep: boolean, showBusy = true) {
+    if (!showBusy && refreshInFlight.current !== null) return;
     const request = ++sequence.current;
-    setWorking("check");
+    refreshInFlight.current = request;
+    if (showBusy) setWorking("check");
     setError("");
     try {
       const result = await workspaceToolsReport(deep);
@@ -54,7 +57,8 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
         setError("readFailed");
       }
     } finally {
-      if (sequence.current === request) setWorking(undefined);
+      if (refreshInFlight.current === request) refreshInFlight.current = null;
+      if (showBusy && sequence.current === request) setWorking(undefined);
     }
   }
 
@@ -66,19 +70,19 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
   }, [visible]);
 
   // The self-management tools can change the setting while this page remains
-  // open. Poll the same runtime-owned status used by the toggle so the UI
-  // converges without maintaining a second settings cache in React.
+  // open. Refresh silently so the action buttons do not enter a visible
+  // loading state every time the status converges.
   useEffect(() => {
     if (!visible || installing.current) return;
     const timer = window.setInterval(() => {
-      if (!installing.current && !working) void refresh(false);
+      if (!installing.current) void refresh(false, false);
     }, 2000);
     return () => window.clearInterval(timer);
-  }, [visible, working, dialog]);
+  }, [visible]);
 
   useEffect(() => {
     if (!visible || !externalDownload || working) return;
-    const timer = window.setTimeout(() => void refresh(dialog === "diagnose"), 1800);
+    const timer = window.setTimeout(() => void refresh(dialog === "diagnose", false), 1800);
     return () => window.clearTimeout(timer);
   }, [visible, externalDownload, working, dialog]);
 
