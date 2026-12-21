@@ -75,7 +75,12 @@ fn observe(
 }
 
 impl RuntimeService {
-    pub(crate) fn inspect_managed_resources(&self) -> Result<Vec<Value>> {
+    /// Returns the metadata-only managed-resource inventory for trusted host
+    /// facades such as the desktop system-management page.
+    ///
+    /// This intentionally exposes the existing read-only inspection path
+    /// without exposing runtime mutation APIs.
+    pub fn inspect_managed_resources(&self) -> Result<Vec<Value>> {
         let downloading = self
             .downloads
             .lock()
@@ -121,7 +126,8 @@ impl RuntimeService {
             .collect())
     }
 
-    pub(crate) fn inspect_managed_storage(&self) -> Value {
+    /// Returns metadata-only storage facts for the managed runtime root.
+    pub fn inspect_managed_storage(&self) -> Value {
         inspect_storage(&self.active_root, Path::new("."))
     }
 }

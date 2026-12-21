@@ -530,7 +530,7 @@ impl RunAssembler<'_> {
         )?
         .prepare(run_id, session_id)?;
         if let Some(inspection) = inspection {
-            inspection.bind(self, prepared, &tools.toolset, project_mcp)?;
+            inspection.bind(self, run_id, prepared, &tools.toolset, project_mcp)?;
         }
         observe_phase("capability_snapshot");
         // Keep diagnostic I/O outside the disjoint preparation spans, including

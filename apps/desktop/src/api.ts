@@ -3858,6 +3858,42 @@ export async function workspaceToolsReport(deep = false): Promise<WorkspaceTools
   return invoke<WorkspaceToolsReport>(deep ? "workspace_tools_diagnose" : "workspace_tools_status");
 }
 
+export interface SystemManagementBackup {
+  backup_id: string;
+  createdAt: number;
+  automatic: boolean;
+  scope: "global" | "project";
+}
+
+export interface SystemManagementBackupList {
+  total: number;
+  backups: SystemManagementBackup[];
+}
+
+export async function systemManagementBackupList(): Promise<SystemManagementBackupList> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<SystemManagementBackupList>("system_management_backup_list");
+}
+
+export async function systemManagementBackupCreate(): Promise<Record<string, unknown>> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<Record<string, unknown>>("system_management_backup_create");
+}
+
+export async function systemManagementBackupValidate(backupId: string): Promise<Record<string, unknown>> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<Record<string, unknown>>("system_management_backup_validate", { backupId });
+}
+
+export async function systemManagementBackupRestore(backupId: string): Promise<Record<string, unknown>> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<Record<string, unknown>>("system_management_backup_restore", { backupId });
+}
+
 export async function changeWorkspaceTools(change: { enabled: boolean } | { action: "repair" | "reinstall"; id: string }) {
   const invoke = getInvoke();
   if (!invoke) throw new Error("desktop_required");

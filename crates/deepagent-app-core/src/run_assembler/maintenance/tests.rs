@@ -107,6 +107,37 @@ async fn encrypted_roundtrip_preserves_access_and_undo_is_restorable() {
     assert!(h.global.list().unwrap().is_empty());
 }
 
+#[test]
+fn desktop_recovery_facade_uses_the_same_encrypted_roundtrip() {
+    let h = host();
+    seed(&h.global);
+    h.settings.set_welcome_name("desktop-before").unwrap();
+
+    let created = h
+        .settings
+        .desktop_create_recovery_point(&h.global, json!({"source":"desktop-test"}))
+        .unwrap();
+    let backup_id = created["backup"]["backup_id"].as_str().unwrap();
+    assert_eq!(
+        h.settings.desktop_recovery_points(&h.global).unwrap()["total"],
+        1
+    );
+    assert_eq!(
+        h.settings
+            .desktop_validate_recovery_point(&h.global, backup_id)
+            .unwrap()["state"],
+        "valid"
+    );
+
+    h.settings.set_welcome_name("desktop-after").unwrap();
+    let restored = h
+        .settings
+        .desktop_restore_recovery_point(&h.global, backup_id, json!({}))
+        .unwrap();
+    assert_eq!(restored["state"], "restored");
+    assert_eq!(h.settings.welcome_name().unwrap(), "desktop-before");
+}
+
 #[tokio::test]
 async fn self_config_set_synchronizes_workspace_runtime_state() {
     let mut fixture = host();

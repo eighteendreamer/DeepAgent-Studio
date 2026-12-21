@@ -41,7 +41,16 @@ async function run() {
     plugins:[{name:'settings-observation',enforce:'pre',transform(source,id){
       id=id.replace(/\\/g,'/');
       if(id.endsWith('/src/components/SettingsSidebar.tsx')) return source.replace('const { t } = useTranslation();','window.__audit.sidebarRenders++; const { t } = useTranslation();');
-      if(id.endsWith('/src/components/settings/UsageTrendChart.tsx')) return source.replaceAll('instance.current?.resize();','{const start=performance.now(); instance.current?.resize(); window.__audit.chartResizes++; window.__audit.chartMs+=performance.now()-start;}');
+      if(id.endsWith('/src/components/arc/line-chart/line-chart.tsx')) {
+        const hook = 'new ResizeObserver(read)';
+        assert.ok(source.includes(hook), 'Arc chart resize observer changed');
+        return source.replace(hook, `new ResizeObserver(() => {
+          const start = performance.now();
+          read();
+          window.__audit.chartResizes++;
+          window.__audit.chartMs += performance.now() - start;
+        })`);
+      }
     }}]});
   let browser;
   try {
@@ -61,9 +70,17 @@ async function run() {
       const measure=()=>page.evaluate(async()=>{
         window.__audit={sidebarRenders:0,chartResizes:0,chartMs:0};
         const frames=[],start=performance.now();let last=start;
+        const sidebar = document.querySelector('#fixture-sidebar');
+        let width = sidebar.getBoundingClientRect().width, settledAt = start, duringMotion = 0;
         document.querySelector('[data-toggle]').click();
-        while(performance.now()-start<1100){await new Promise(requestAnimationFrame);const now=performance.now();frames.push(now-last);last=now;}
-        return {...window.__audit,frames:frames.length,slowFrames:frames.filter(ms=>ms>50).length,maxFrame:Math.max(...frames),sidebarWidth:document.querySelector('#fixture-sidebar').getBoundingClientRect().width};
+        while(performance.now()-start<1100){
+          await new Promise(requestAnimationFrame);
+          const now=performance.now();frames.push(now-last);last=now;
+          const next=sidebar.getBoundingClientRect().width;
+          if(next!==width){width=next;settledAt=now;duringMotion=window.__audit.chartResizes;}
+        }
+        return {...window.__audit,settledMs:last-settledAt,afterSettle:window.__audit.chartResizes-duringMotion,
+          frames:frames.length,slowFrames:frames.filter(ms=>ms>50).length,maxFrame:Math.max(...frames),sidebarWidth:width};
       });
       if(process.argv.includes('--profile')) await cdp.send('Tracing.start',{categories:'devtools.timeline,blink.user_timing',transferMode:'ReturnAsStream'});
       const opening=await measure();
@@ -82,8 +99,19 @@ async function run() {
       assert.ok(closing.sidebarWidth<1);
       if(!baseline) {
         assert.ok(opening.sidebarRenders<=2,'unchanged indicator coordinates must not rerender settings navigation');
-        assert.ok(opening.chartResizes<=2,'resize bursts must coalesce after layout settles');
-        assert.equal(await page.locator('.usage-trend-chart svg').first().evaluate(svg=>svg.getBoundingClientRect().width===svg.closest('.usage-trend-chart').clientWidth),true,'chart must match its final container width');
+        for (const sample of [opening, closing, repeated]) {
+          assert.ok(sample.chartResizes > 0, 'the chart must observe changes to the plot');
+          assert.ok(sample.settledMs >= 200, 'sidebar must settle within the measurement interval');
+          assert.ok(sample.afterSettle <= 2, 'resize bursts must coalesce after layout settles');
+        }
+        // Arc reserves a separate grid column for tick labels outside the plot.
+        const widths = await page.locator('.usage-trend-chart [role="slider"] > svg').evaluate(svg => ({
+          svg: svg.getBoundingClientRect().width, plot: svg.parentElement.getBoundingClientRect().width,
+          figure: svg.closest('.usage-trend-chart').getBoundingClientRect().width,
+        }));
+        console.log({widths});
+        assert.ok(widths.plot > 0 && widths.plot < widths.figure && Math.abs(widths.svg - widths.plot) < 0.5,
+          'chart must fill its final plot without covering the value axis');
         const handle=page.getByRole('separator');const box=await handle.boundingBox();
         await page.mouse.move(box.x,box.y+100);await page.mouse.down();await page.mouse.move(box.x-400,box.y+100,{steps:12});await page.mouse.up();
         await page.waitForTimeout(650);

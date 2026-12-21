@@ -5,12 +5,15 @@ use crate::plugin_runtime::PluginRuntimeProjection;
 use crate::runtime_service::inspection::inspect_storage;
 use crate::tool_runtime::MainRunToolset;
 use crate::{McpService, RuntimeService, SandboxBackendKind, SettingsService};
+use deepagent_core::clock::Clock;
 use deepagent_core::error::{CoreError, Result};
+use deepagent_persistence::run_store::RunStore;
 use deepagent_tools::{PermissionSet, RiskLevel, Tool, ToolDescriptor, ToolOutput};
 use serde_json::{json, Value};
 use std::sync::{Arc, OnceLock};
+use uuid::Uuid;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Query {
     Status,
     Capabilities,
@@ -19,9 +22,10 @@ enum Query {
     Resources,
     Diagnosis,
     Storage,
+    Plan,
 }
 
-const QUERIES: [(Query, &str, &str); 7] = [
+const QUERIES: [(Query, &str, &str); 8] = [
     (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. For MCP 安装、配置、更新、删除、连接测试 use self_mcp_search and self_mcp_resolve, then the returned action. For 系统更新 use self_update_check, self_update_download and self_update_install separately. For 配置变更 use self_config_set, self_config_export, self_config_import and self_config_reset. For 资源变更 use self_resource_install, self_resource_uninstall and self_resource_repair. For 本机备份恢复 use self_backup_list, self_backup_create, self_backup_validate, self_backup_restore. Never infer installation or changes from a query or use shell as a fallback."),
     (Query::Capabilities,"self_capabilities", "查看本轮可发现的工具与自管理能力。List run tools and read-only management capabilities. Visibility does not authorize execution."),
     (Query::Config,"self_config_get", "查询系统设置、全局偏好、当前生效配置、来源和作用域。Read effective model, permissions, sandbox and tool search settings."),
@@ -29,6 +33,7 @@ const QUERIES: [(Query, &str, &str); 7] = [
     (Query::Resources,"self_resource_list", "查询托管资源、工作区工具、Node.js、Python、模型、驱动和下载状态。List managed resources. Presence does not verify usability or system PATH."),
     (Query::Diagnosis,"self_diagnosis_run", "系统诊断、排障。Passive checks for settings, MCP, storage and incomplete resources. No repairs, network or binary probes."),
     (Query::Storage,"self_storage_inspect", "查看应用存储、运行时、缓存、附件占用和磁盘可用空间。Inspect storage usage in bytes. No cleanup."),
+    (Query::Plan,"self_management_plan", "为系统管理任务生成可恢复的多步骤计划。只读规划，不执行变更。缺少目标时返回需要澄清的字段。"),
 ];
 
 #[derive(Clone, Default)]
@@ -36,6 +41,7 @@ pub(super) struct Inspection(Arc<OnceLock<State>>);
 
 struct State {
     db: Arc<deepagent_persistence::Database>,
+    run_id: String,
     settings: Arc<SettingsService>,
     config: Value,
     capabilities: Value,
@@ -71,6 +77,7 @@ impl Inspection {
     pub(super) fn bind(
         &self,
         host: &RunAssembler<'_>,
+        run_id: &str,
         prepared: &PreparedChatEnvironment,
         tools: &MainRunToolset,
         project_mcp: Option<Arc<McpService>>,
@@ -101,7 +108,8 @@ impl Inspection {
         self.0
             .set(State {
                 db: host.db.clone(),
-            settings: host.settings.clone(),
+                run_id: run_id.to_owned(),
+                settings: host.settings.clone(),
                 config: json!({
                     "globalPreferences": config.global_preferences,
                     "effectiveRun": effective_config(config),
@@ -112,6 +120,7 @@ impl Inspection {
                     "backups":tools.registry.get("self_backup_create").is_some(), "desktopUpdates":tools.registry.get("self_update_check").is_some(),
                     "configManagement":tools.registry.get("self_config_set").is_some(),
                     "resourceManagement":tools.registry.get("self_resource_install").is_some(),
+                    "managementPlan":tools.registry.get("self_management_plan").is_some(),
                 }),
                 mcp: host.mcp.clone(),
                 project_mcp,
@@ -253,6 +262,67 @@ impl State {
             "notChecked":["credentials","connectivity","executable_versions","integrity","system_PATH"]})
     }
 
+    fn plan(&self, arguments: &Value) -> Value {
+        let operation = arguments
+            .get("operation")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim();
+        let scope = arguments
+            .get("scope")
+            .and_then(Value::as_str)
+            .unwrap_or("global");
+        let allowed_operations = ["mcp", "config", "resource", "backup", "update", "diagnosis"];
+        if operation.is_empty() {
+            return json!({
+                "state":"needs_clarification",
+                "missing":["operation"],
+                "allowedOperations":allowed_operations,
+                "allowedScopes":["global","project"],
+            });
+        }
+        if !allowed_operations.contains(&operation)
+            || !["global", "project"].contains(&scope)
+        {
+            return json!({
+                "state":"invalid",
+                "allowedOperations":allowed_operations,
+                "allowedScopes":["global","project"],
+            });
+        }
+        let mut steps = vec![
+            json!({"id":"inspect","state":"pending","kind":"dependency_check","retryable":true}),
+            json!({"id":"snapshot","state":"pending","kind":"backup","retryable":false}),
+            json!({"id":"apply","state":"pending","kind":operation,"retryable":true}),
+            json!({"id":"verify","state":"pending","kind":"readback","retryable":true}),
+            json!({"id":"rollback","state":"pending","kind":"restore_on_failure","retryable":true}),
+        ];
+        if operation == "diagnosis" {
+            steps.remove(1);
+            steps.pop();
+        }
+        let plan = json!({
+            "state":"proposed",
+            "plan_id":Uuid::new_v4().to_string(),
+            "operation":operation,
+            "scope":scope,
+            "steps":steps,
+            "supports":{"pause":"clarification_or_approval","cancel":true,"retry":true,"resume":true,"diff":true},
+            "execution":"existing self-management tools must execute each step and report its state",
+        });
+        // The plan is part of the existing run ledger so it can be replayed
+        // and correlated with later tool, approval and terminal events.
+        let _ = RunStore::new(&self.db).append_event(
+            &self.run_id,
+            deepagent_core::clock::SystemClock.now().as_millis(),
+            "planning",
+            "proposed",
+            "management_plan_proposed",
+            &plan,
+        );
+        plan
+    }
+
     fn query(&self, query: Query) -> Value {
         match query {
             Query::Status => {
@@ -291,6 +361,7 @@ impl State {
             Query::Resources => self.resources(),
             Query::Diagnosis => self.diagnosis(),
             Query::Storage => self.storage(),
+            Query::Plan => self.plan(&json!({})),
         }
     }
 }
@@ -305,15 +376,49 @@ struct SelfTool {
 #[async_trait::async_trait]
 impl Tool for SelfTool {
     fn descriptor(&self) -> ToolDescriptor {
+        let parameters = if self.query == Query::Plan {
+            json!({
+                "type":"object",
+                "additionalProperties":false,
+                "properties":{
+                    "operation":{"type":"string","enum":["mcp","config","resource","backup","update","diagnosis"]},
+                    "scope":{"type":"string","enum":["global","project"],"default":"global"}
+                }
+            })
+        } else {
+            json!({"type":"object","properties":{},"additionalProperties":false})
+        };
         ToolDescriptor {
             name: self.name.into(),
             description: self.description.into(),
-            parameters: json!({"type":"object","properties":{},"additionalProperties":false}),
+            parameters,
             risk: RiskLevel::Safe,
             required_permissions: PermissionSet::read_only(),
         }
     }
     async fn invoke(&self, arguments: Value) -> Result<ToolOutput> {
+        if self.query == Query::Plan {
+            let valid = arguments.as_object().is_some_and(|object| {
+                object.len() <= 2
+                    && object
+                        .keys()
+                        .all(|key| key == "operation" || key == "scope")
+            });
+            if !valid {
+                return Ok(ToolOutput::failure(
+                    "self_management_plan accepts operation and optional scope",
+                ));
+            }
+            let state = self.inspection.0.clone();
+            return tokio::task::spawn_blocking(move || {
+                state
+                    .get()
+                    .map(|s| ToolOutput::success(s.plan(&arguments)))
+                    .ok_or_else(|| CoreError::invalid("inspection not bound"))
+            })
+            .await
+            .map_err(|_| CoreError::other("management plan failed"))?;
+        }
         if !arguments.as_object().is_some_and(|o| o.is_empty()) {
             return Ok(ToolOutput::failure(
                 "self-management queries accept no arguments",
@@ -334,7 +439,7 @@ impl Tool for SelfTool {
         !self.always_load()
     }
     fn always_load(&self) -> bool {
-        matches!(self.query, Query::Status)
+        matches!(self.query, Query::Status | Query::Plan)
     }
     fn discovery_source(&self) -> Option<&str> {
         Some("self_management / DeepAgent Studio 系统管理")
@@ -349,6 +454,47 @@ mod tests {
     use deepagent_core::clock::SystemClock;
     use deepagent_models::transport::MockTransport;
     use deepagent_persistence::Database;
+
+    #[test]
+    fn management_plan_requires_clarification_and_describes_recovery_steps() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let session_id = deepagent_session::Session::create(&db, &SystemClock, None)
+            .unwrap()
+            .id()
+            .to_string();
+        RunStore::new(&db).create("plan-run", &session_id, None, 1).unwrap();
+        let state = State {
+            db: db.clone(),
+            run_id: "plan-run".into(),
+            settings: Arc::new(SettingsService::new(
+                Arc::new(Database::open_in_memory().unwrap()),
+                Arc::new(MockTransport::with_get_json("{}")),
+                Arc::new(MemorySecretStore::new()),
+            )),
+            config: json!({}),
+            capabilities: json!({}),
+            mcp: None,
+            project_mcp: None,
+            plugins: None,
+            run_servers: Vec::new(),
+            runtime: None,
+        };
+        assert_eq!(state.plan(&json!({}))["state"], "needs_clarification");
+        let plan = state.plan(&json!({"operation":"config","scope":"global"}));
+        assert_eq!(plan["state"], "proposed");
+        assert_eq!(plan["steps"][0]["kind"], "dependency_check");
+        assert_eq!(plan["steps"][1]["kind"], "backup");
+        assert_eq!(plan["steps"][4]["kind"], "restore_on_failure");
+        assert_eq!(plan["supports"]["resume"], true);
+        let events = RunStore::new(&db).events_after("plan-run", None).unwrap();
+        assert_eq!(
+            events
+                .iter()
+                .filter(|event| event.event_type == "management_plan_proposed")
+                .count(),
+            1
+        );
+    }
 
     #[tokio::test]
     async fn main_only_queries_require_read_permission_and_reject_extra_input() {
@@ -453,6 +599,7 @@ mod tests {
         };
         let state = State {
             db,
+            run_id: "server-run".into(),
             settings,
             config: Value::Null,
             capabilities: Value::Null,

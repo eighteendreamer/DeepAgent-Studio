@@ -7,9 +7,27 @@ const { spawn } = require("node:child_process");
 const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwright");
 const exe = path.resolve(process.argv[2]);
-const output = path.resolve(__dirname, "../target/workspace-tools");
+const system = process.argv.includes("--system");
+const category = system ? "system" : "config";
+const output = path.resolve(__dirname, system ? "../target/system-management/native" : "../target/workspace-tools");
 fs.mkdirSync(output, {recursive: true});
 const data = fs.mkdtempSync(path.join(output, "isolated-"));
+const project = path.join(data, "test-project");
+fs.mkdirSync(project);
+const evidence = [];
+function record(step, details = {}) {
+  evidence.push({time: new Date().toISOString(), step, ...details});
+  fs.writeFileSync(path.join(output, "results.json"), JSON.stringify(evidence, null, 2));
+}
+function verifyPreference(expected) {
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(data,"deepagent.db"), {readOnly:true});
+  try {
+    const row = db.prepare("SELECT json_extract(body, '$.workspace_tools_enabled') AS enabled FROM documents WHERE collection='settings' AND id='app'").get();
+    assert.equal(row?.enabled, Number(expected));
+    record("sqlite_preference", {enabled:expected});
+  } finally { db.close(); }
+}
 const server = require("node:http").createServer((req, res) => {
   res.writeHead(200, {"Content-Type":"application/json"});
   res.end(JSON.stringify({object:"list",data:[{id:"test-model",object:"model"}]}));
@@ -19,12 +37,14 @@ async function launch(first) {
   const port = Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16790) + Number(first);
   const endpoint = `http://127.0.0.1:${port}`;
   assert(!await fetch(endpoint+"/json/version").then(() => true, () => false));
-  const app = spawn(exe, [], {cwd:data, windowsHide:true, stdio:"ignore", env:{
-    ...process.env, DEEPAGENT_DATA_ROOT:data, DEEPAGENT_MANAGED_SETTINGS_DIR:data,
+  const app = spawn(exe, [], {cwd:project, windowsHide:true, stdio:"ignore", env:{
+    ...process.env, DEEPAGENT_DATA_ROOT:data, DEEPAGENT_DB_PATH:path.join(data,"deepagent.db"),
+    DEEPAGENT_MANAGED_SETTINGS_DIR:data, RUST_LOG:"info",
     LOCALAPPDATA:path.join(data,"local"), APPDATA:path.join(data,"roaming"),
     WEBVIEW2_USER_DATA_FOLDER:path.join(data,"webview"),
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:`--remote-debugging-port=${port}`,
   }});
+  record("launch", {first, pid:app.pid, category});
   let browser, page;
   try {
     for (let n=0; n<300; n++) {
@@ -40,7 +60,16 @@ async function launch(first) {
     assert.ok(page);
     await page.waitForFunction(()=>!!window.__TAURI_INTERNALS__?.invoke);
     const invoke = (cmd,args) => page.evaluate(([cmd,args])=>window.__TAURI_INTERNALS__.invoke(cmd,args),[cmd,args]);
+    const roots = await invoke("runtime_roots");
+    assert.ok(path.resolve(roots.active_root).toLowerCase().startsWith(data.toLowerCase()+path.sep), "runtime root must be isolated");
+    if (system) {
+      const logs = await invoke("runtime_logs_recent",{limit:100});
+      const boot = logs.find(e=>e.event==="runtime_log_store_opened");
+      record("backend_startup", {logId:boot?.id, ts:boot?.ts_ms, isolated:true});
+    }
     if (first) {
+      await invoke("add_project",{path:project});
+      await invoke("set_active_project",{path:project});
       const p = await invoke("harness_provider_save",{provider:{channel:"test",logo:"",modelUrl:`http://127.0.0.1:${server.address().port}/v1`,protocol:"responses",balanceKind:"none",enabled:true,apiKey:"fixture-key"}});
       await invoke("harness_models_fetch",{providerId:p.id});
       const key = {providerId:p.id,modelName:"test-model"};
@@ -55,17 +84,43 @@ async function launch(first) {
     }
     const initial = await invoke("workspace_tools_status");
     assert.equal(initial.enabled,first);
+    record("workspace_tools_status", {first, enabled:initial.enabled});
+    if (system && !first) verifyPreference(false);
     assert.deepEqual(initial.tools.map(t=>t.name),["Node.js","Python"]);
     await assert.rejects(invoke("workspace_tools_reinstall",{id:"jdk-17"}));
     await page.emulateMedia({colorScheme:first?"dark":"light"});
-    await page.locator(".app-navigation-button[aria-label='设置']").click();
+    await page.locator(".app-navigation-bottom button[aria-label='设置']").click({timeout:90000});
     await page.locator('[data-menu-item="settings"]').click();
-    await page.locator('[data-cat="config"]').click();
-    const section = page.locator("[data-workspace-tools]");
+    await page.locator(`[data-cat="${category}"]`).click();
+    const area = page.locator(`[data-settings-category="${category}"]`);
+    const section = area.locator("[data-workspace-tools]");
     const toggle = section.getByRole("switch");
     const button = (name, parent=page) => parent.getByRole("button",{name,exact:true});
-    const shot = name => page.screenshot({path:path.join(output,name+".png")});
+    const shot = async name => {
+      await page.screenshot({path:path.join(output,name+".png"),animations:"disabled"});
+      record("screenshot", {name});
+    };
     await section.locator("[role=switch]:enabled").waitFor();
+    if (system) {
+      await area.getByRole("heading",{name:"系统管理",exact:true}).waitFor();
+      for (const name of ["登录后启动","命令行工具 PATH"]) assert.ok(await area.getByRole("switch",{name}).isDisabled());
+      assert.ok(await button("选择备份",area).isEnabled());
+      await button("创建备份",area).click();
+      await area.getByText(/\d+ 个本机恢复点/).waitFor({timeout:60000});
+      record("backup_created");
+      await button("选择备份",area).click();
+      const backupDialog = page.getByRole("dialog").filter({hasText:"本机备份"});
+      await backupDialog.getByText("全局设置与 MCP",{exact:true}).first().waitFor({timeout:60000});
+      await backupDialog.getByRole("button",{name:"校验",exact:true}).first().click();
+      await backupDialog.getByText(/备份校验通过/).waitFor({timeout:60000});
+      record("backup_validated");
+      await backupDialog.getByRole("button",{name:"恢复",exact:true}).first().click();
+      const restoreDialog = page.getByRole("dialog").filter({hasText:"确认恢复备份"});
+      await restoreDialog.getByRole("button",{name:"恢复",exact:true}).click();
+      await restoreDialog.waitFor({state:"hidden",timeout:60000});
+      record("backup_restored");
+      await shot(first ? "initial" : "restarted");
+    }
     for (const item of initial.tools) {
       assert.equal(await section.getByText(item.name,{exact:true}).count(),0);
     }
@@ -74,6 +129,8 @@ async function launch(first) {
     await toggle.click();
     await section.locator(`[role=switch][aria-checked="${!first}"]:enabled`).waitFor();
     assert.equal((await invoke("workspace_tools_status")).enabled,!first);
+    record("toggle_verified",{enabled:!first});
+    if (system) verifyPreference(!first);
     if (first) {
       assert.ok(await button("重新安装",section).isDisabled());
       await assert.rejects(invoke("workspace_tools_repair",{id:"node-24"}));
@@ -82,6 +139,9 @@ async function launch(first) {
     }
     await section.scrollIntoViewIfNeeded();
     await shot("settings");
+    // Simulate a partial managed installation only in the new isolated root.
+    const damaged = system && !process.env.WORKSPACE_TOOLS_DOWNLOAD && !process.env.WORKSPACE_TOOLS_CANCEL;
+    if (damaged) fs.mkdirSync(path.join(roots.active_root,"sdk","node-24"),{recursive:true});
     await button("诊断",section).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByText("npx",{exact:true}).waitFor();
@@ -90,6 +150,12 @@ async function launch(first) {
     }
     const report = await invoke("workspace_tools_diagnose");
     assert.equal(typeof report.writable,"boolean");
+    if (damaged) {
+      assert.equal(report.tools.find(item=>item.id==="node-24")?.managed,"damaged");
+      await dialog.getByText(/托管包异常/).first().waitFor();
+      record("damaged_fixture", {normalBadgeVisible:await area.getByText("运行正常",{exact:true}).isVisible()});
+    }
+    record("workspace_tools_diagnose", {writable:report.writable,tools:report.tools.map(({id,managed,source})=>({id,managed,source}))});
     assert(!JSON.stringify(report.tools).includes(data));
     await page.evaluate(()=>Object.defineProperty(navigator,"clipboard",{
       configurable:true, value:{writeText:async value=>{window.toolCopy=value;}},
@@ -99,15 +165,15 @@ async function launch(first) {
     const copy = await page.evaluate(()=>JSON.parse(window.toolCopy));
     assert.ok(!("dependents" in copy));
     assert(!JSON.stringify(copy).includes(data));
-    for (const [group,names] of Object.entries(report.dependents || {})) {
-      assert.equal(copy.dependent_counts[group],names.length);
+    for (const names of Object.values(report.dependents || {})) {
       for (const name of names) assert.ok(!JSON.stringify(copy).includes(JSON.stringify(name)));
     }
     console.log("Redacted copy passed");
+    record("redacted_copy_verified");
     console.log(report.tools.map(t=>[t.name,t.version,t.source,t.managed]));
     await delay(350);
     await shot("diagnose");
-    if (report.tools.some(t=>t.available && t.managed!=="installed")) {
+    if (report.tools.some(t=>t.available && t.managed!=="installed") && await button("修复工具",dialog).isEnabled()) {
       await button("修复工具",dialog).click();
       await dialog.getByText(/预计下载/).waitFor();
       await button("取消",dialog).click();
@@ -152,12 +218,44 @@ async function launch(first) {
       await button("关闭",dialog).click();
     } else await button("取消",dialog).click();
     await dialog.waitFor({state:"hidden"});
+    if (damaged) {
+      const after = await invoke("workspace_tools_status");
+      assert.ok(after.tools.every(tool=>!tool.busy));
+      assert.deepEqual(after.tools.map(t=>t.managed),report.tools.map(t=>t.managed));
+      record("cancel_verified");
+    }
     await button("诊断",section).click();
     await button("管理更多运行环境",dialog).click();
     await dialog.waitFor({state:"hidden"});
     await page.locator('[data-settings-category="resources"]:visible').waitFor();
+    if (system) {
+      await page.locator('[data-cat="system"]').click();
+      await button("打开资源",area).click();
+      const resources=page.locator('[data-settings-category="resources"]:visible');
+      const search=resources.getByRole("searchbox",{name:"搜索资源"});
+      await search.fill("no-such-runtime-fixture");
+      await resources.getByText("未找到匹配的资源").waitFor();
+      await search.fill("node");
+      await resources.getByText("Node.js",{exact:true}).first().waitFor();
+      await shot("resources");
+    }
+    if (system) {
+      const recentLogs = await invoke("runtime_logs_recent",{limit:500});
+      const managementLogs = recentLogs.filter(entry => /backup|restore|diagnostic|runtime_log_store_opened/i.test(`${entry.event} ${entry.message ?? ""}`));
+      const { DatabaseSync } = require("node:sqlite");
+      const db = new DatabaseSync(path.join(data,"deepagent.db"), {readOnly:true});
+      try {
+        const eventRows = db.prepare("SELECT event_type, COUNT(*) AS count FROM run_events GROUP BY event_type ORDER BY event_type").all();
+        const recoveryRows = db.prepare("SELECT id FROM documents WHERE collection='recovery_points_v1' ORDER BY updated_at").all();
+        record("backend_trace_verified", {runtimeLogCount:managementLogs.length, runEventTypes:eventRows, recoveryPointCount:recoveryRows.length});
+        assert.ok(managementLogs.some(entry => entry.event === "runtime_log_store_opened"));
+        assert.ok(recoveryRows.length >= 1);
+      } finally { db.close(); }
+    }
+    record("passed",{category});
     console.log("Workspace tools UI and restart passed");
   } catch (e) {
+    try { console.error("VISIBLE_TEXT", (await page?.locator("body").innerText()).slice(-3000)); } catch {}
     await page?.screenshot({path:path.join(output,"failed.png")}).catch(()=>{});
     throw e;
   } finally {

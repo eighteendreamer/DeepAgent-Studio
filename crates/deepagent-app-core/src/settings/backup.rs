@@ -85,6 +85,44 @@ fn preferences(body: Option<&str>) -> Result<Value> {
 }
 
 impl SettingsService {
+    /// Desktop settings uses the same recovery-point implementation as the
+    /// self-management tools. The UI only supplies an explicit button
+    /// confirmation and never receives the encrypted payload.
+    pub fn desktop_recovery_points(&self, mcp: &McpService) -> Result<Value> {
+        self.recovery_points(mcp)
+    }
+
+    /// Create a local recovery point for the desktop settings page.
+    pub fn desktop_create_recovery_point(
+        &self,
+        mcp: &McpService,
+        inventory: Value,
+    ) -> Result<Value> {
+        self.create_point(mcp, inventory)
+    }
+
+    /// Validate a recovery point before the desktop restore confirmation.
+    pub fn desktop_validate_recovery_point(
+        &self,
+        mcp: &McpService,
+        id: &str,
+    ) -> Result<Value> {
+        self.validate_point(mcp, id)
+    }
+
+    /// Restore a recovery point after the user confirms in the desktop UI.
+    /// The same stale-state and atomicity checks used by the agent tool remain
+    /// active. The encrypted snapshot never crosses the Tauri boundary.
+    pub fn desktop_restore_recovery_point(
+        &self,
+        mcp: &Arc<McpService>,
+        id: &str,
+        inventory: Value,
+    ) -> Result<Value> {
+        let plan = self.plan_restore(mcp, id)?;
+        self.restore_point(mcp, plan, inventory, &deepagent_tools::ToolExecutionContext::default())
+    }
+
     fn current(&self, mcp: &McpService) -> Result<Current> {
         let store = DocumentStore::new(&self.db);
         let read = |collection, id| {
