@@ -129,7 +129,11 @@ impl RunAssembler<'_> {
             .mcp
             .as_ref()
             .map(|mcp| {
-                crate::mcp_runtime::runtime_snapshot(mcp, plugin_registry)
+                let project = (trusted
+                    && environment.allows_mcp_management(self.sandboxie_executor.is_some()))
+                .then(|| mcp.project_service(&root))
+                .transpose()?;
+                crate::mcp_runtime::runtime_snapshot(mcp, project.as_deref(), plugin_registry)
                     .map(|snapshot| snapshot.generation)
             })
             .transpose()?;

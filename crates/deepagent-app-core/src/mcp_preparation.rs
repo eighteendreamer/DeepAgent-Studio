@@ -11,6 +11,15 @@ use tokio::sync::Semaphore;
 mod server_startup;
 use server_startup::ServerSlot;
 
+/// A successful handshake owned by the edit until publication. Dropping an
+/// uncommitted edit retires only its private process, never the live server.
+pub(super) struct StagedServer {
+    name: String,
+    fingerprint: String,
+    slot: Arc<ServerSlot>,
+    registry: Arc<McpRegistry>,
+}
+
 #[cfg(test)]
 #[path = "mcp_preparation/h47_tests.rs"]
 mod h47_tests;
@@ -25,11 +34,22 @@ mod h137_tests;
 
 struct ReadyFingerprints {
     configs: BTreeMap<String, String>,
+    project_names: BTreeSet<String>,
     /// Opaque publication identity, independent of secret/environment values.
     generation: String,
 }
 
 impl ReadyFingerprints {
+    fn reserve_project_names(&mut self, state: &McpState) {
+        self.project_names = state
+            .config
+            .servers
+            .keys()
+            .filter(|name| state.enabled.get(*name).copied().unwrap_or(true))
+            .cloned()
+            .collect();
+    }
+
     fn advance(&mut self) {
         self.generation = deepagent_core::id::EventId::new().to_string();
     }
@@ -45,6 +65,7 @@ pub(super) struct McpPreparation {
     cancelled: Mutex<deepagent_runtime::CancellationTree>,
     local: Arc<Semaphore>,
     remote: Arc<Semaphore>,
+    project_started: std::sync::atomic::AtomicBool,
     payload_verified: std::sync::atomic::AtomicBool,
     payload_change_generation: AtomicU64,
     payload_lock: AsyncMutex<()>,
@@ -61,6 +82,7 @@ impl Default for McpPreparation {
             ready: RwLock::new(Arc::new(McpRegistry::new())),
             ready_fingerprints: RwLock::new(ReadyFingerprints {
                 configs: BTreeMap::new(),
+                project_names: BTreeSet::new(),
                 generation: deepagent_core::id::EventId::new().to_string(),
             }),
             active_fingerprint: Mutex::new(None),
@@ -68,6 +90,7 @@ impl Default for McpPreparation {
             cancelled: Mutex::new(Default::default()),
             local: Arc::new(Semaphore::new(2)),
             remote: Arc::new(Semaphore::new(4)),
+            project_started: Default::default(),
             payload_verified: std::sync::atomic::AtomicBool::new(false),
             payload_change_generation: AtomicU64::new(0),
             payload_lock: AsyncMutex::new(()),
@@ -78,18 +101,71 @@ impl Default for McpPreparation {
     }
 }
 
+impl McpPreparation {
+    pub(super) fn reserve_project_names(&mut self, state: &McpState) {
+        self.ready_fingerprints
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .reserve_project_names(state);
+    }
+}
+
+pub(crate) struct HostSnapshot {
+    pub(crate) registry: Arc<McpRegistry>,
+    pub(crate) configs: BTreeMap<String, McpServerConfig>,
+    pub(crate) generation: String,
+    pub(crate) project_names: BTreeSet<String>,
+}
+
 impl McpService {
+    pub(super) async fn stage_server(
+        &self,
+        name: &str,
+        cfg: McpServerConfig,
+    ) -> Result<(StagedServer, usize)> {
+        let mut config = self
+            .prepare_runtime_config(McpConfig {
+                servers: BTreeMap::from([(name.to_owned(), cfg)]),
+            })
+            .await?;
+        let cfg = config
+            .servers
+            .remove(name)
+            .ok_or_else(|| CoreError::invalid("missing MCP server"))?;
+        let fingerprint = serde_json::to_string(&cfg)?;
+        let slot = self.new_server_slot(name, cfg, fingerprint.clone(), false);
+        let registry = slot.wait(None).await?;
+        let count = registry.all_tools().len();
+        if count == 0 {
+            return Err(CoreError::invalid("MCP server returned no usable tools"));
+        }
+        Ok((
+            StagedServer {
+                name: name.into(),
+                fingerprint,
+                slot,
+                registry,
+            },
+            count,
+        ))
+    }
+
     /// Persist configuration and withdraw changed capabilities before returning.
     /// Serialize with host preparation so an older job cannot republish them.
     /// Already-admitted runs retain their own frozen client Arcs.
-    pub(super) fn persist_user_state(&self, state: &McpState) -> Result<()> {
+    pub(super) fn publish_state(
+        &self,
+        state: &McpState,
+        expected: &management::Revision,
+        staged: Option<StagedServer>,
+    ) -> Result<()> {
         let mut active = self
             .preparation
             .active_fingerprint
             .lock()
             .unwrap_or_else(|p| p.into_inner());
-        let previous = self.load_state()?;
-        let changed = previous
+        let previous = expected.state()?;
+        let mut changed = previous
             .config
             .servers
             .keys()
@@ -101,8 +177,29 @@ impl McpService {
             })
             .cloned()
             .collect::<BTreeSet<_>>();
+        if let Some(candidate) = &staged {
+            changed.insert(candidate.name.clone());
+        }
+        let mut ready = (*self.live_ready_registry()).clone();
+        ready.retain_servers(|name| !changed.contains(name));
+        if let Some(candidate) = &staged {
+            ready.extend_ready(&candidate.registry)?;
+        }
         let body = serde_json::to_string(state)?;
-        DocumentStore::new(&self.db).put(MCP_COLLECTION, MCP_ID, &body, None, SystemClock.now())?;
+        let store = DocumentStore::new(&self.db);
+        if !store.compare_exchange_bodies(
+            &[deepagent_persistence::document_store::DocumentBodyChange {
+                collection: MCP_COLLECTION,
+                id: &self.document_id,
+                expected: expected.body.as_deref(),
+                body: &body,
+            }],
+            SystemClock.now(),
+        )? {
+            return Err(CoreError::invalid(
+                "MCP configuration changed; reload before saving",
+            ));
+        }
         if changed.is_empty() {
             return Ok(());
         }
@@ -149,11 +246,26 @@ impl McpService {
             .write()
             .unwrap_or_else(|p| p.into_inner());
         *active = None;
-        let mut ready = (*self.live_ready_registry()).clone();
-        ready.retain_servers(|name| !changed.contains(name));
+        if self.project_root.is_some() {
+            fingerprints.reserve_project_names(state);
+        }
         fingerprints
             .configs
             .retain(|name, _| !changed.contains(name));
+        if let Some(candidate) = staged {
+            let previous = self
+                .preparation
+                .slots
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .insert(candidate.name.clone(), candidate.slot);
+            if let Some(previous) = previous {
+                previous.retire();
+            }
+            fingerprints
+                .configs
+                .insert(candidate.name, candidate.fingerprint);
+        }
         fingerprints.advance();
         *self
             .preparation
@@ -277,9 +389,7 @@ impl McpService {
     /// The configuration identities and callable clients form one generation.
     /// Writers retain fingerprints through registry publication in this lock
     /// order. Never project a new config beside an older callable registry.
-    pub(crate) fn ready_runtime_snapshot(
-        &self,
-    ) -> Result<(Arc<McpRegistry>, BTreeMap<String, McpServerConfig>, String)> {
+    pub(crate) fn ready_runtime_snapshot(&self) -> Result<HostSnapshot> {
         let fingerprints = self
             .preparation
             .ready_fingerprints
@@ -297,7 +407,12 @@ impl McpService {
             .iter()
             .map(|(name, fingerprint)| Ok((name.clone(), serde_json::from_str(fingerprint)?)))
             .collect::<Result<BTreeMap<_, _>>>()?;
-        Ok((registry, configs, fingerprints.generation.clone()))
+        Ok(HostSnapshot {
+            registry,
+            configs,
+            generation: fingerprints.generation.clone(),
+            project_names: fingerprints.project_names.clone(),
+        })
     }
 
     pub(super) fn cached_status(&self, name: &str) -> McpConnectionStatusDto {
@@ -472,7 +587,7 @@ impl McpService {
         retry_failed: bool,
         managed: bool,
     ) -> Result<Arc<McpRegistry>> {
-        let status_identity = if managed {
+        let status_identity = if managed || self.project_root.is_some() {
             None
         } else {
             Some(self.status_identity(name, &cfg).await?)
@@ -511,20 +626,7 @@ impl McpService {
                 if let Some(previous) = slots.remove(name) {
                     previous.retire();
                 }
-                let semaphore = if matches!(cfg.effective_type(), Ok(TransportType::Stdio)) {
-                    self.preparation.local.clone()
-                } else {
-                    self.preparation.remote.clone()
-                };
-                let slot = ServerSlot::start(
-                    name.to_owned(),
-                    cfg,
-                    fingerprint,
-                    semaphore,
-                    managed,
-                    #[cfg(test)]
-                    self.preparation.startup_attempts.clone(),
-                );
+                let slot = self.new_server_slot(name, cfg, fingerprint, managed);
                 slots.insert(name.to_owned(), slot.clone());
                 slot
             }
@@ -548,6 +650,29 @@ impl McpService {
             }
         }
         result
+    }
+
+    fn new_server_slot(
+        &self,
+        name: &str,
+        cfg: McpServerConfig,
+        fingerprint: String,
+        managed: bool,
+    ) -> Arc<ServerSlot> {
+        let semaphore = if matches!(cfg.effective_type(), Ok(TransportType::Stdio)) {
+            self.preparation.local.clone()
+        } else {
+            self.preparation.remote.clone()
+        };
+        ServerSlot::start(
+            name.to_owned(),
+            cfg,
+            fingerprint,
+            semaphore,
+            managed,
+            #[cfg(test)]
+            self.preparation.startup_attempts.clone(),
+        )
     }
 
     fn cache_preparation_failure(&self, name: &str, fingerprint: &str, error: String) {
@@ -664,6 +789,17 @@ impl McpService {
         }
     }
 
+    pub(crate) fn ensure_project_preparation(self: &Arc<Self>) {
+        if tokio::runtime::Handle::try_current().is_ok()
+            && !self
+                .preparation
+                .project_started
+                .swap(true, Ordering::AcqRel)
+        {
+            self.start_preparation();
+        }
+    }
+
     /// Start configured user servers independently of the bundled payload.
     /// Slow bundle verification cannot delay other servers or conversation.
     pub fn start_preparation(self: &Arc<Self>) {
@@ -693,6 +829,9 @@ impl McpService {
         // Resolve and fingerprint the effective host config before scheduling
         // work. Repeated callers with the same environment/config share the
         // current preparation instead of cancelling and restarting it.
+        if self.check_management_access().is_err() {
+            return;
+        }
         let state = match self.load_state() {
             Ok(state) => state,
             Err(error) => {
@@ -700,6 +839,9 @@ impl McpService {
                 return;
             }
         };
+        if self.project_root.is_some() && state.config.servers.is_empty() {
+            return;
+        }
         let mut config = McpConfig {
             servers: state
                 .config
@@ -896,7 +1038,13 @@ mod tests {
         let generation = service.preparation.generation.load(Ordering::Acquire);
         let cancelled = deepagent_runtime::CancellationTree::new();
         *service.preparation.cancelled.lock().unwrap() = cancelled.clone();
-        service.save_state(&service.load_state().unwrap()).unwrap();
+        service
+            .publish_state(
+                &service.load_state().unwrap(),
+                &service.revision().unwrap(),
+                None,
+            )
+            .unwrap();
         assert_eq!(
             service.preparation.generation.load(Ordering::Acquire),
             generation

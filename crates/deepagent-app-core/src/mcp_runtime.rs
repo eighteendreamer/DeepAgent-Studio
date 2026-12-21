@@ -74,9 +74,28 @@ fn split_guide(text: &str) -> Option<(&str, &str)> {
 }
 
 /// Read ready host snapshots only; no configuration I/O or startup awaits.
+#[cfg(test)]
 pub(crate) fn attach_mcp_tools(
     registry: &mut ToolRegistry,
     service: Option<&McpService>,
+    plugin_projection: Option<&PluginRuntimeProjection>,
+    plugin_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
+    image_store: Option<Arc<dyn deepagent_mcp::adapter::McpImageStore>>,
+) -> Result<McpRuntimeTools> {
+    attach_scoped_mcp_tools(
+        registry,
+        service,
+        None,
+        plugin_projection,
+        plugin_registry,
+        image_store,
+    )
+}
+
+pub(crate) fn attach_scoped_mcp_tools(
+    registry: &mut ToolRegistry,
+    service: Option<&McpService>,
+    project: Option<&McpService>,
     plugin_projection: Option<&PluginRuntimeProjection>,
     plugin_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
     image_store: Option<Arc<dyn deepagent_mcp::adapter::McpImageStore>>,
@@ -90,7 +109,7 @@ pub(crate) fn attach_mcp_tools(
         configs,
         generation,
         plugin_servers,
-    } = runtime_snapshot(mcp, plugin_registry)?;
+    } = runtime_snapshot(mcp, project, plugin_registry)?;
     let full = mcp_registry.server_instructions();
     let guides: BTreeMap<_, Arc<str>> = full
         .iter()
@@ -205,16 +224,35 @@ pub(crate) struct McpReadySnapshot {
 
 pub(crate) fn runtime_snapshot(
     mcp: &McpService,
+    project: Option<&McpService>,
     plugins: Option<Arc<deepagent_mcp::McpRegistry>>,
 ) -> Result<McpReadySnapshot> {
-    let (registry, configs, generation) = mcp.ready_runtime_snapshot()?;
-    let mut ready = (*registry).clone();
+    let host = mcp.ready_runtime_snapshot()?;
+    let mut configs = host.configs;
+    let mut generation = host.generation;
+    let mut ready = (*host.registry).clone();
     ready.retain_servers(|name| configs.contains_key(name));
+    let mut reserved = BTreeSet::new();
+    if let Some(project) = project {
+        let scoped = project.ready_runtime_snapshot()?;
+        reserved = scoped.project_names;
+        if !reserved.is_empty() {
+            // Never silently route a project call to a different server while
+            // the project's own connection is starting or unavailable.
+            ready.retain_servers(|name| !reserved.contains(name));
+            configs.retain(|name, _| !reserved.contains(name));
+            ready.extend_ready(&scoped.registry)?;
+            configs.extend(scoped.configs);
+            generation.push_str(&format!(":project:{}", scoped.generation));
+        }
+    }
     let mut plugin_servers = BTreeSet::new();
     if let Some(plugins) = plugins {
         let mut plugins = (*plugins).clone();
         let user_names = ready.server_names();
-        plugins.retain_servers(|name| !user_names.iter().any(|user| user == name));
+        plugins.retain_servers(|name| {
+            !reserved.contains(name) && !user_names.iter().any(|user| user == name)
+        });
         if let Err(error) = ready.extend_ready(&plugins) {
             tracing::warn!(%error, "MCP plugin snapshot conflict; excluding plugin capabilities from this run");
         } else {

@@ -627,3 +627,135 @@ async fn h47_unrelated_view_keeps_the_real_startup_timeout_and_caches_its_failur
     assert_echo(&b, "b", "b1").await;
     b.close_all().await.unwrap();
 }
+
+#[tokio::test]
+async fn self_mcp_verified_publication_is_scoped_atomic_and_reopens() {
+    let fixture = GatedServers::new();
+    let other = tempfile::tempdir().unwrap();
+    let host = service();
+    let trust = crate::TrustService::new(host.db.clone());
+    trust.set_trusted(fixture.root.path()).unwrap();
+    let project = host.project_service(fixture.root.path()).unwrap();
+    let other_project = host.project_service(other.path()).unwrap();
+    let ctx = deepagent_tools::ToolExecutionContext::default();
+    let dto = |label: &str| McpServerDto::from_config("demo", &fixture.config(label), true);
+    fixture.open("old");
+    assert_eq!(
+        project
+            .apply_verified(
+                &project.revision().unwrap(),
+                "demo",
+                Some(&dto("old")),
+                &ctx
+            )
+            .await
+            .unwrap(),
+        Some(1)
+    );
+    let frozen = project.ready_registry();
+    assert_echo(&frozen, "demo", "old").await;
+    assert!(host.list().unwrap().is_empty());
+    assert!(other_project.list().unwrap().is_empty());
+    let attach = |scope: Option<&McpService>| {
+        let mut tools = deepagent_tools::ToolRegistry::new();
+        crate::mcp_runtime::attach_scoped_mcp_tools(
+            &mut tools,
+            Some(&host),
+            scope,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        tools.get("mcp__demo__echo").is_some()
+    };
+    assert!(attach(Some(&project)));
+    assert!(!attach(None));
+    assert!(!attach(Some(&other_project)));
+    let old = project.revision().unwrap();
+    let mut bad = dto("bad");
+    bad.command = Some("deepagent-no-such-fixture".into());
+    assert!(project
+        .apply_verified(&old, "demo", Some(&bad), &ctx)
+        .await
+        .is_err());
+    assert!(project.revision().unwrap() == old);
+    assert_echo(&project.ready_registry(), "demo", "old").await;
+    for label in ["cancelled", "stale"] {
+        let edit = project.clone();
+        let token = ctx.child();
+        let cancel = token.cancellation_token();
+        let candidate = dto(label);
+        let revision = project.revision().unwrap();
+        let task = tokio::spawn(async move {
+            edit.apply_verified(&revision, "demo", Some(&candidate), &token)
+                .await
+        });
+        fixture.entered(label).await;
+        if label == "cancelled" {
+            cancel.cancel();
+        } else {
+            let mut manual = dto("manual");
+            manual.enabled = false;
+            manual.name = "manual".into();
+            project.upsert(manual).unwrap();
+            fixture.open(label);
+        }
+        assert!(task.await.unwrap().is_err());
+        assert_echo(&project.ready_registry(), "demo", "old").await;
+    }
+    assert!(project.get("manual").unwrap().is_some());
+    assert_eq!(fixture.starts("old"), 1);
+    fixture.open("new");
+    project
+        .apply_verified(
+            &project.revision().unwrap(),
+            "demo",
+            Some(&dto("new")),
+            &ctx,
+        )
+        .await
+        .unwrap();
+    assert_echo(&frozen, "demo", "old").await;
+    assert_echo(&project.ready_registry(), "demo", "new").await;
+    let reopened = McpService::new(host.db.clone())
+        .project_service(fixture.root.path())
+        .unwrap();
+    fixture.open("global");
+    host.apply_verified(
+        &host.revision().unwrap(),
+        "demo",
+        Some(&dto("global")),
+        &ctx,
+    )
+    .await
+    .unwrap();
+    assert!(attach(None));
+    assert!(
+        !attach(Some(&reopened)),
+        "a pending project server must mask the global deployment"
+    );
+    reopened.ensure_project_preparation();
+    let restored = ready(&reopened, "demo", "new").await;
+    assert_echo(&restored, "demo", "new").await;
+    assert_eq!(fixture.starts("new"), 2);
+    let revision = project.revision().unwrap();
+    trust.set_untrusted(fixture.root.path()).unwrap();
+    assert!(project
+        .apply_verified(&revision, "demo", None, &ctx)
+        .await
+        .is_err());
+    trust.set_trusted(fixture.root.path()).unwrap();
+    project
+        .apply_verified(&revision, "demo", None, &ctx)
+        .await
+        .unwrap();
+    assert!(
+        attach(Some(&project)),
+        "removing the project override restores the global deployment"
+    );
+    assert_echo(&host.ready_registry(), "demo", "global").await;
+    assert!(project.get("demo").unwrap().is_none());
+    frozen.close_all().await.unwrap();
+    restored.close_all().await.unwrap();
+}

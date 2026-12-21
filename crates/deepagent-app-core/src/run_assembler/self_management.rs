@@ -22,7 +22,7 @@ enum Query {
 }
 
 const QUERIES: [(Query, &str, &str); 7] = [
-    (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. Never infer installation or changes from a query."),
+    (Query::Status,"self_status", "查询 DeepAgent Studio 自身系统状态、当前模型和权限。For read-only details use self_config_get, self_mcp_list, self_resource_list, self_diagnosis_run, self_storage_inspect or self_capabilities. If hidden, use tool_search with select:<tool name>. For MCP 安装、配置、更新、删除、连接测试 use self_mcp_search and self_mcp_resolve, then the returned action. Never infer installation or changes from a query or use shell as a fallback."),
     (Query::Capabilities,"self_capabilities", "查看本轮可发现的工具与自管理能力。List run tools and read-only management capabilities. Visibility does not authorize execution."),
     (Query::Config,"self_config_get", "查询系统设置、全局偏好、当前生效配置、来源和作用域。Read effective model, permissions, sandbox and tool search settings."),
     (Query::Mcp,"self_mcp_list", "列出 MCP 服务、启用状态、来源、冲突及本轮连接状态。List configured MCP servers and run snapshot without connecting."),
@@ -39,6 +39,7 @@ struct State {
     config: Value,
     capabilities: Value,
     mcp: Option<Arc<McpService>>,
+    project_mcp: Option<Arc<McpService>>,
     plugins: Option<Arc<PluginRuntimeProjection>>,
     run_servers: Vec<Value>,
     runtime: Option<Arc<RuntimeService>>,
@@ -71,6 +72,7 @@ impl Inspection {
         host: &RunAssembler<'_>,
         prepared: &PreparedChatEnvironment,
         tools: &MainRunToolset,
+        project_mcp: Option<Arc<McpService>>,
     ) -> Result<()> {
         let config = &prepared.configuration;
         let initial = tools
@@ -104,9 +106,10 @@ impl Inspection {
                 }),
                 capabilities: json!({
                     "initiallyVisible": initial, "deferredAtStart": deferred,
-                    "selfManagement": "read_only", "authorization": "checked_at_invocation",
+                    "selfManagement": if tools.registry.get("self_mcp_resolve").is_some() {"mcp_single_approval"} else {"read_only"}, "authorization": "checked_at_invocation",
                 }),
                 mcp: host.mcp.clone(),
+                project_mcp,
                 plugins: prepared.plugin_projection.clone(),
                 run_servers,
                 runtime: host
@@ -170,7 +173,8 @@ impl State {
         let Some(mcp) = &self.mcp else {
             return json!({"state":"service_unavailable"});
         };
-        let list = mcp.inspection_entries(self.plugins.as_deref());
+        let list =
+            super::self_mcp::inventory(mcp, self.project_mcp.as_deref(), self.plugins.as_deref());
         // Configuration can change after admission. Keep the actual run catalog
         // separate, including servers since removed or shadowed by a conflict.
         let Ok(list) = list else {
@@ -179,7 +183,7 @@ impl State {
         let servers = list.into_iter().map(|server| json!({
             "name":server.name,"transport":server.transport,"enabled":server.enabled,
             "source":server.source,"pluginId":server.source_plugin_id,
-            "scope":match server.source.as_str() {"builtin"=>"builtin", "plugin"=>"plugin_overlay", _=>"user_global"},
+            "scope":match server.source.as_str() {"builtin"=>"builtin", "plugin"=>"plugin_overlay", "project"=>"project", _=>"user_global"},
             "readOnly":server.read_only,"conflict":server.conflict.is_some(),
         })).collect::<Vec<_>>();
         json!({"state":"available","configured":servers,"runSnapshot":self.run_servers,
@@ -440,6 +444,7 @@ mod tests {
             config: Value::Null,
             capabilities: Value::Null,
             mcp: Some(service),
+            project_mcp: None,
             plugins: Some(Arc::new(plugins)),
             runtime: None,
             run_servers: vec![json!({"name":"previous","status":"recovering"})],

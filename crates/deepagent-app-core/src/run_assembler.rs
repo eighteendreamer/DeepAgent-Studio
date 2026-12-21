@@ -79,6 +79,7 @@ mod execution_config;
 mod integration_validation;
 mod prepared_chat;
 mod self_management;
+mod self_mcp;
 mod session_end;
 pub(crate) use integration_validation::GitValidationRun;
 pub use prepared_chat::PreparedChatRun;

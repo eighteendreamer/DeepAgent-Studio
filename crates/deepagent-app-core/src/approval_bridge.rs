@@ -86,7 +86,7 @@ impl ApprovalScope {
         ) {
             return vec![Self::SingleCall];
         }
-        if tool == crate::settings::WORKSPACE_BROWSER_TOOL {
+        if tool == crate::settings::WORKSPACE_BROWSER_TOOL || tool.starts_with("self_mcp_") {
             return vec![Self::SingleCall];
         }
         #[cfg(all(
@@ -599,10 +599,7 @@ impl ApprovalGate for ChannelApprovalGate {
         // UI: a grant for this tool this process (`a`), or a standing allowance
         // for this command prefix (`p`). This is the only place a prompt is
         // suppressed, so policy handling stays in `PolicyGate` above it.
-        if request.tool != "computer_control_authorize"
-            && request.tool != "computer"
-            && request.tool != "computer_browser"
-            && request.tool != crate::settings::WORKSPACE_BROWSER_TOOL
+        if ApprovalScope::offers(ApprovalScope::ToolSession, &request.tool, None)
             && self.pending.grants().contains(&request.tool, &request.risk)
         {
             tracing::debug!(
@@ -807,6 +804,16 @@ mod tests {
         // The UI was notified with a unified DTO.
         assert_eq!(seen.lock().unwrap()[0].tool, "bash");
         assert!(seen.lock().unwrap()[0].arguments.contains("git push"));
+    }
+
+    #[test]
+    fn self_mcp_actions_require_single_call_approval() {
+        for action in ["add", "update", "remove", "test"] {
+            assert_eq!(
+                ApprovalScope::offered(&format!("self_mcp_{action}"), None),
+                vec![ApprovalScope::SingleCall]
+            );
+        }
     }
 
     #[test]

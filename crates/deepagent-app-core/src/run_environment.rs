@@ -23,6 +23,15 @@ pub(crate) struct RunEnvironment {
 }
 
 impl RunEnvironment {
+    pub(crate) fn allows_mcp_management(&self, legacy_sandbox: bool) -> bool {
+        self.sandbox_mode != SandboxMode::ReadOnly
+            && match self.sandbox_backend {
+                Some(SandboxBackendKind::Direct) => true,
+                Some(_) => false,
+                None => !legacy_sandbox || self.local_execution_mode == LocalExecutionMode::Direct,
+            }
+    }
+
     pub(crate) fn resolve(
         config: RunConfigOverlay,
         base_profile: EffectivePermissionProfile,
@@ -196,6 +205,16 @@ mod tests {
             )
             .unwrap();
             assert_eq!(environment.sandbox_backend, Some(expected));
+            assert_eq!(
+                environment.allows_mcp_management(true),
+                expected == SandboxBackendKind::Direct
+            );
+            let mut isolated = environment;
+            isolated.sandbox_backend = Some(SandboxBackendKind::WindowsSandbox);
+            assert!(!isolated.allows_mcp_management(false));
+            isolated.sandbox_backend = Some(SandboxBackendKind::Direct);
+            isolated.sandbox_mode = SandboxMode::ReadOnly;
+            assert!(!isolated.allows_mcp_management(false));
         }
     }
 

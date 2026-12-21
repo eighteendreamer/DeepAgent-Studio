@@ -108,6 +108,7 @@ impl PlanExecutor for RunToolServices {
 }
 
 pub(super) struct MainRunPreparationRequest<'a> {
+    pub(super) project_mcp: Option<&'a crate::McpService>,
     pub(super) lsp_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     pub(super) terminal_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(super) policy: crate::settings::ApprovalPolicy,
@@ -182,6 +183,7 @@ impl RunAssembler<'_> {
             main_only_tools: request.main_only_tools,
             base: request.base,
             mcp: self.mcp.as_deref(),
+            project_mcp: request.project_mcp,
             plugin_projection: request.plugin_projection,
             plugin_registry: request.plugin_registry,
             task_runner: services.clone(),

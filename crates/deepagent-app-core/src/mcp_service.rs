@@ -27,6 +27,8 @@ use crate::plugin_runtime::PluginMcpServerSource;
 use crate::runtime_service::{RuntimeKind, RuntimePreference, RuntimeRequirement};
 use crate::{ProjectService, RuntimeBroker};
 
+#[path = "mcp_management.rs"]
+pub(crate) mod management;
 #[path = "mcp_preparation.rs"]
 mod preparation;
 #[path = "mcp_status.rs"]
@@ -286,6 +288,9 @@ pub struct McpConnectionStatusDto {
 /// UI-facing MCP server management.
 pub struct McpService {
     db: Arc<Database>,
+    document_id: String,
+    project_root: Option<PathBuf>,
+    project_services: std::sync::Mutex<BTreeMap<PathBuf, Arc<McpService>>>,
     runtime: Option<Arc<RuntimeBroker>>,
     projects: Option<Arc<ProjectService>>,
     builtin_mcp_root: Option<PathBuf>,
@@ -302,6 +307,9 @@ impl McpService {
         let status_feed = Arc::new(status_feed::StatusFeed::load(&db));
         Self {
             db,
+            document_id: MCP_ID.into(),
+            project_root: None,
+            project_services: Default::default(),
             runtime: None,
             projects: None,
             builtin_mcp_root: None,
@@ -391,14 +399,17 @@ impl McpService {
 
     async fn prepare_runtime_config(&self, mut config: McpConfig) -> Result<McpConfig> {
         let projects = self.projects.clone();
+        let pinned_root = self.project_root.clone();
         let runtime = self.runtime.clone();
         let builtin_data_path = self.builtin_mcp_data.clone();
         let db = self.db.clone();
         tokio::task::spawn_blocking(move || {
-            let project_root = projects
-                .as_ref()
-                .and_then(|projects| projects.active().ok().flatten())
-                .map(std::path::PathBuf::from);
+            let project_root = pinned_root.or_else(|| {
+                projects
+                    .as_ref()
+                    .and_then(|projects| projects.active().ok().flatten())
+                    .map(std::path::PathBuf::from)
+            });
             let environment = runtime
                 .as_ref()
                 .map(|runtime| runtime.build_process_environment(project_root.as_deref()))
@@ -406,12 +417,29 @@ impl McpService {
             let builtin_data = builtin_data_path
                 .as_ref()
                 .map(|path| path.display().to_string());
+            let npx_root = db
+                .data_root()
+                .join("cache")
+                .join("mcp-npx")
+                .display()
+                .to_string();
             // Expand placeholders before resolving plugin-declared requirements.
             config.expand_with(&|var| {
+                #[cfg(windows)]
+                if var == "DEEPAGENT_MCP_NPX_PATH" {
+                    let path = environment
+                        .get("PATH")
+                        .cloned()
+                        .or_else(|| std::env::var("PATH").ok())?;
+                    let windows = PathBuf::from(std::env::var_os("SystemRoot")?);
+                    return management::npx_path(&path, &windows);
+                }
                 if var == "DEEPAGENT_PROJECT_ROOT" {
                     project_root.as_ref().map(|root| root.display().to_string())
                 } else if var == "DEEPAGENT_MCP_DATA" {
                     builtin_data.clone()
+                } else if var == deepagent_mcp::config::NPX_CACHE_ROOT_ENV {
+                    Some(npx_root.clone())
                 } else {
                     environment
                         .get(var)
@@ -425,11 +453,7 @@ impl McpService {
                     // The transport preserves explicit NPM_CONFIG_CACHE overrides.
                     server.env.insert(
                         deepagent_mcp::config::NPX_CACHE_ROOT_ENV.into(),
-                        db.data_root()
-                            .join("cache")
-                            .join("mcp-npx")
-                            .display()
-                            .to_string(),
+                        npx_root.clone(),
                     );
                 }
                 let preference = server
@@ -520,14 +544,10 @@ impl McpService {
 
     fn load_state(&self) -> Result<McpState> {
         let store = DocumentStore::new(&self.db);
-        match store.get(MCP_COLLECTION, MCP_ID)? {
+        match store.get(MCP_COLLECTION, &self.document_id)? {
             Some(doc) => Ok(serde_json::from_str(&doc.body).unwrap_or_default()),
             None => Ok(McpState::default()),
         }
-    }
-
-    fn save_state(&self, state: &McpState) -> Result<()> {
-        self.persist_user_state(state)
     }
 
     fn user_entries(state: &McpState) -> Vec<EffectiveMcpServer> {
@@ -615,7 +635,7 @@ impl McpService {
         plugins: Option<&crate::plugin_runtime::PluginRuntimeProjection>,
     ) -> Result<Vec<McpServerDto>> {
         let state = DocumentStore::new(&self.db)
-            .get(MCP_COLLECTION, MCP_ID)?
+            .get(MCP_COLLECTION, &self.document_id)?
             .map(|doc| serde_json::from_str::<McpState>(&doc.body))
             .transpose()?
             .unwrap_or_default();
@@ -687,32 +707,35 @@ impl McpService {
             return Err(CoreError::invalid("MCP server name must not be empty"));
         }
         let cfg = dto.to_config()?;
-        let mut state = self.load_state()?;
+        let revision = self.revision()?;
+        let mut state = revision.state()?;
         state.config.servers.insert(dto.name.clone(), cfg);
         state.enabled.insert(dto.name.clone(), dto.enabled);
-        self.save_state(&state)?;
+        self.publish_state(&state, &revision, None)?;
         Ok(dto)
     }
 
     /// Remove a server by name. Returns whether it existed.
     pub fn remove(&self, name: &str) -> Result<bool> {
-        let mut state = self.load_state()?;
+        let revision = self.revision()?;
+        let mut state = revision.state()?;
         let existed = state.config.servers.remove(name).is_some();
         state.enabled.remove(name);
         if existed {
-            self.save_state(&state)?;
+            self.publish_state(&state, &revision, None)?;
         }
         Ok(existed)
     }
 
     /// Enable / disable a server. Returns whether it existed.
     pub fn set_enabled(&self, name: &str, enabled: bool) -> Result<bool> {
-        let mut state = self.load_state()?;
+        let revision = self.revision()?;
+        let mut state = revision.state()?;
         if !state.config.servers.contains_key(name) {
             return Ok(false);
         }
         state.enabled.insert(name.to_string(), enabled);
-        self.save_state(&state)?;
+        self.publish_state(&state, &revision, None)?;
         Ok(true)
     }
 

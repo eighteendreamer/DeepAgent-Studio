@@ -432,10 +432,31 @@ impl RunAssembler<'_> {
             effective_env_mode,
             environment.sandbox_backend,
         );
+        let manage = inspection.is_some()
+            && environment.allows_mcp_management(self.sandboxie_executor.is_some());
+        let project_mcp = self
+            .mcp
+            .as_ref()
+            .filter(|_| manage && prepared.project_trusted)
+            .map(|mcp| mcp.project_service(root))
+            .transpose()?;
+        if let Some(project) = &project_mcp {
+            project.ensure_project_preparation();
+        }
         if let Some(inspection) = &inspection {
             main_only_tools.extend(inspection.tools());
         }
+        if let Some(mcp) = self.mcp.as_ref().filter(|_| manage) {
+            main_only_tools.extend(self_mcp::tools(
+                mcp.clone(),
+                project_mcp.clone(),
+                prepared.plugin_projection.clone(),
+                base.question_responder.clone(),
+                self.workflow_http.clone(),
+            ));
+        }
         let tools = self.prepare_main_run_tools(MainRunPreparationRequest {
+            project_mcp: project_mcp.as_deref(),
             lsp_tool,
             terminal_tools,
             policy: environment.policy,
@@ -508,7 +529,7 @@ impl RunAssembler<'_> {
         )?
         .prepare(run_id, session_id)?;
         if let Some(inspection) = inspection {
-            inspection.bind(self, prepared, &tools.toolset)?;
+            inspection.bind(self, prepared, &tools.toolset, project_mcp)?;
         }
         observe_phase("capability_snapshot");
         // Keep diagnostic I/O outside the disjoint preparation spans, including

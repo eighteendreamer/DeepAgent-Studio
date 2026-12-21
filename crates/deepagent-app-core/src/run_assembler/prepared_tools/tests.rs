@@ -368,6 +368,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
     };
     let prepared = assembler
         .prepare_main_run_tools(MainRunPreparationRequest {
+            project_mcp: None,
             lsp_tool: Some(Arc::new(deepagent_builtins::lsp_tools::LspTool::new(
                 deepagent_builtins::WorkspaceRoot::new(root.path()),
                 Arc::new(

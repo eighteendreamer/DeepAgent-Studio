@@ -13,7 +13,7 @@ use deepagent_tools::{
 };
 
 use crate::knowledge_service::KnowledgeService;
-use crate::mcp_runtime::attach_mcp_tools;
+use crate::mcp_runtime::attach_scoped_mcp_tools;
 use crate::mcp_service::McpService;
 use crate::office_service::OfficeService;
 use crate::plugin_runtime::PluginRuntimeProjection;
@@ -834,6 +834,7 @@ where
     pub(crate) main_only_tools: Vec<Arc<dyn deepagent_tools::Tool>>,
     pub(crate) base: ToolRegistryBuildRequest<'a>,
     pub(crate) mcp: Option<&'a McpService>,
+    pub(crate) project_mcp: Option<&'a McpService>,
     pub(crate) plugin_projection: Option<&'a PluginRuntimeProjection>,
     pub(crate) plugin_registry: Option<Arc<deepagent_mcp::McpRegistry>>,
     pub(crate) task_runner: R,
@@ -899,9 +900,10 @@ where
     {
         crate::wasm_tools::register_wasm_tools(&mut registry, &wasm_tools_root)?;
     }
-    let mcp_runtime = attach_mcp_tools(
+    let mcp_runtime = attach_scoped_mcp_tools(
         &mut registry,
         request.mcp,
+        request.project_mcp,
         request.plugin_projection,
         request.plugin_registry,
         Some(image_store),
