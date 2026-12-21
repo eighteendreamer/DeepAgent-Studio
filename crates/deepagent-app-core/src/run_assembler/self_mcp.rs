@@ -216,7 +216,10 @@ impl Manager {
                     .collect::<Vec<_>>(),
             ));
         }
-        if args.get("scope").is_none() {
+        // Providers can fill optional enum fields even when the user supplied
+        // no scope. Resolve both choices together for ambiguous installations.
+        let ask_scope = args.get("scope").is_none() || candidates.len() > 1;
+        if ask_scope {
             questions.push(question("作用域", WHERE, &["仅当前项目", "所有项目"]));
         }
         let answers = if questions.is_empty() {
@@ -228,14 +231,14 @@ impl Manager {
                 .map_err(|_| CoreError::other("MCP question unavailable"))?
                 .ok_or_else(|| CoreError::invalid("MCP selection declined; stop"))?
         };
-        let scope = match (
-            args["scope"].as_str(),
-            answers.get(WHERE).map(String::as_str),
-        ) {
-            (Some(s), _) => s,
-            (None, Some("仅当前项目")) => "project",
-            (None, Some("所有项目")) => "global",
-            _ => return Err(CoreError::invalid("explicit MCP scope required")),
+        let scope = if ask_scope {
+            match answers.get(WHERE).map(String::as_str) {
+                Some("仅当前项目") => "project",
+                Some("所有项目") => "global",
+                _ => return Err(CoreError::invalid("explicit MCP scope required")),
+            }
+        } else {
+            text(args, "scope")?
         };
         let service = match scope {
             "global" => self.global.clone(),
@@ -442,7 +445,7 @@ impl Tool for ManagementTool {
                     "type":"object", "required":["operation"], "additionalProperties":false,
                     "properties":{
                         "operation":{"type":"string","enum":["add","update","test","remove"]},
-                        "scope":{"type":"string","enum":["project","global"]},
+                        "scope":{"type":"string","enum":["project","global"],"description":"Omit unless the user explicitly selected a scope. A multi-candidate selection always asks the user to confirm scope."},
                         "name":{"type":"string","description":"Saved name. Required except for add."},
                         "search_id":{"type":"string","description":"From self_mcp_search for add/update"}
                     }

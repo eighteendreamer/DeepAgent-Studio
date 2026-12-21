@@ -60,8 +60,10 @@ async fn ambiguity_is_resolved_by_the_human_and_approval_is_bound() {
         .unwrap()
         .value;
     assert!(!search.to_string().contains("PRIVATE"));
+    // A real desktop model supplied "project" despite being asked to let
+    // the user choose. The answer on the scope card must win.
     let plan = tools[RESOLVE]
-        .invoke(json!({"operation":"add","search_id":search["search_id"]}))
+        .invoke(json!({"operation":"add","scope":"project","search_id":search["search_id"]}))
         .await
         .unwrap()
         .value;
