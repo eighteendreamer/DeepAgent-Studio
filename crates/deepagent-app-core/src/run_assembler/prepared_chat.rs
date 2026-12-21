@@ -447,6 +447,7 @@ impl RunAssembler<'_> {
             main_only_tools.extend(inspection.tools());
         }
         if let Some(mcp) = self.mcp.as_ref().filter(|_| manage) {
+            main_only_tools.extend(maintenance::tools(self, mcp.clone(), project_mcp.clone()));
             main_only_tools.extend(self_mcp::tools(
                 mcp.clone(),
                 project_mcp.clone(),

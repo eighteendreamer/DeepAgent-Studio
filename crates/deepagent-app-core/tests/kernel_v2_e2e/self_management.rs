@@ -388,3 +388,112 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line=
         );
     }
 }
+
+#[derive(Default)]
+struct BackupScript(AtomicUsize);
+
+#[async_trait]
+impl ModelScript for BackupScript {
+    async fn respond(self: Arc<Self>, request: TransportRequest) -> Result<reqwest_sdk::Response> {
+        let body: Value = serde_json::from_str(&request.body).unwrap();
+        assert!(!body.to_string().contains("PRIVATE_RECOVERY"));
+        let input = &body["input"];
+        let backup =
+            || json!({"backup_id":result_id(input,"backup_id").expect("missing recovery point")});
+        let events = match self.0.fetch_add(1, Ordering::SeqCst) {
+            0 => response_function_call(
+                "find",
+                "tool_search",
+                json!({"query":"select:self_backup_list,self_backup_create,self_backup_validate,self_backup_restore","max_results":8}),
+            ),
+            1 => response_function_call("backup", "self_backup_create", json!({})),
+            2 => response_function_call("list", "self_backup_list", json!({})),
+            3 => response_function_call("validate", "self_backup_validate", backup()),
+            4 => response_function_call("decline", "self_backup_restore", backup()),
+            _ => response_text("已备份并验证，恢复已取消。"),
+        };
+        kernel_http::answer(&events)
+    }
+}
+
+#[tokio::test]
+async fn maintenance_chat_enforces_single_approval_and_keeps_snapshot_out_of_events() {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        Arc::new(MockTransport::with_get_json(
+            r#"{"data":[{"id":"deepseek-v4-flash","object":"model","owned_by":"deepseek"}]}"#,
+        )),
+        Arc::new(MemorySecretStore::new()),
+    ));
+    crate::registry_fixture::configure(&settings, "synthetic-key")
+        .await
+        .unwrap();
+    settings
+        .set_tool_search_mode(deepagent_builtins::ToolSearchMode::Enabled)
+        .unwrap();
+    settings
+        .set_active_permission_preset(PermissionPreset::FullAccess)
+        .unwrap();
+    let mcp = Arc::new(McpService::new(db.clone()));
+    mcp.upsert(serde_json::from_value(json!({"name":"fixture","enabled":false,"transport":"stdio","command":"PRIVATE_RECOVERY_CMD","env":{"SECRET":"PRIVATE_RECOVERY_TOKEN"}})).unwrap()).unwrap();
+    let chat = ChatService::new(
+        db,
+        settings.clone(),
+        scripted(BackupScript::default()),
+        root.path(),
+    )
+    .with_mcp(mcp);
+    let run = "maintenance-approval";
+    let decisions = Arc::new(Mutex::new(Vec::new()));
+    let seen = decisions.clone();
+    let approvals = chat.clone();
+    let live = settings.clone();
+    tokio::time::timeout(
+        std::time::Duration::from_secs(45),
+        chat.run_in_session(
+            "请创建一个全局备份并验证，恢复前先问我。",
+            None,
+            None,
+            None,
+            vec![],
+            None,
+            false,
+            Some(run),
+            |_| {},
+            move |request| {
+                assert_eq!(request.scopes, vec!["single_call"]);
+                assert!(!request.reason.contains("PRIVATE_RECOVERY"));
+                let allow = request.tool == "self_backup_create";
+                if !allow {
+                    live.set_welcome_name("edited").unwrap();
+                }
+                seen.lock().unwrap().push(request.tool);
+                assert!(approvals
+                    .resolve_approval(&request.call_id, allow, "fixture")
+                    .unwrap());
+            },
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(
+        *decisions.lock().unwrap(),
+        ["self_backup_create", "self_backup_restore"]
+    );
+    assert_eq!(settings.welcome_name().unwrap(), "edited");
+    let events = chat.run_events(run, None).unwrap();
+    assert!(!events
+        .iter()
+        .any(|e| e.data.to_string().contains("PRIVATE_RECOVERY")));
+    for id in ["backup", "list", "validate"] {
+        assert!(
+            events.iter().any(|e| e.event_type == "tool_completed"
+                && e.data["call_id"] == id
+                && e.data["ok"] == true),
+            "{id}"
+        );
+    }
+}

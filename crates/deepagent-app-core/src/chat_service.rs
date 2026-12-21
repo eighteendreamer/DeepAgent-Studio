@@ -130,6 +130,7 @@ pub struct ChatService {
     /// Optional MCP server manager: when set, enabled MCP servers are connected
     /// at run time and their tools registered into the runtime tool registry.
     mcp: Option<Arc<crate::mcp_service::McpService>>,
+    pub(crate) updater: Option<Arc<dyn crate::run_assembler::DesktopUpdater>>,
     /// Optional plugin manager: when set, enabled plugins contribute runtime
     /// overlays for skills, MCP servers, hooks, slash commands, and agents.
     plugins: Option<Arc<crate::plugin_service::PluginService>>,
@@ -363,6 +364,7 @@ impl ChatService {
             bash_allow: default_bash_allow(),
             coordinator,
             mcp: None,
+            updater: None,
             plugins: None,
             projects: None,
             knowledge: None,
@@ -1071,6 +1073,12 @@ impl ChatService {
     /// servers are connected and their tools live-registered on each run.
     pub fn with_mcp(mut self, mcp: Arc<crate::mcp_service::McpService>) -> Self {
         self.mcp = Some(mcp);
+        self
+    }
+
+    /// The host owns the update source, signature checks and installer.
+    pub fn with_updater(mut self, updater: Arc<dyn crate::run_assembler::DesktopUpdater>) -> Self {
+        self.updater = Some(updater);
         self
     }
 

@@ -78,6 +78,49 @@ impl Revision {
 }
 
 impl McpService {
+    pub(crate) const GLOBAL_BACKUP_KEY: &'static str = MCP_ID;
+
+    pub(crate) fn backup_key(&self) -> &str {
+        &self.document_id
+    }
+
+    pub(crate) fn backup_body(&self) -> Result<Option<String>> {
+        self.check_management_access()?;
+        let revision = self.revision()?;
+        revision.state()?;
+        Ok(revision.body)
+    }
+
+    pub(crate) fn validate_backup(body: Option<String>) -> Result<usize> {
+        Ok(Revision { body }.state()?.config.servers.len())
+    }
+
+    pub(crate) fn restore_backup(
+        self: &Arc<Self>,
+        prior: Option<String>,
+        saved: Option<String>,
+        changes: &[deepagent_persistence::document_store::DocumentBodyChange<'_>],
+        deletes: &[deepagent_persistence::document_store::DocumentBodyDelete<'_>],
+    ) -> Result<usize> {
+        self.check_management_access()?;
+        let expected = Revision { body: prior };
+        let before = expected.state()?;
+        let mut target = Revision { body: saved }.state()?;
+        let mut disabled = 0;
+        // Restoring data grants no authority to launch a previously removed
+        // command, connect to a different endpoint or re-enable a server.
+        for (name, server) in &target.config.servers {
+            if before.config.servers.get(name) != Some(server)
+                || before.enabled.get(name) == Some(&false)
+            {
+                target.enabled.insert(name.clone(), false);
+                disabled += 1;
+            }
+        }
+        self.publish_state_with(&target, &expected, None, changes, deletes)?;
+        Ok(disabled)
+    }
+
     pub(crate) fn project_service(&self, root: &Path) -> Result<Arc<Self>> {
         let root = root
             .canonicalize()

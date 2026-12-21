@@ -1639,6 +1639,7 @@ fn normalized_web_search_settings(mut settings: WebSearchSettings) -> WebSearchS
     settings
 }
 
+pub(crate) mod backup;
 #[path = "settings/persistence.rs"]
 mod persistence;
 

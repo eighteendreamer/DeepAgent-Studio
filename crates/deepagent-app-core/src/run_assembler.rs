@@ -77,13 +77,16 @@ mod prepared_tools;
 use prepared_tools::MainRunPreparationRequest;
 mod execution_config;
 mod integration_validation;
+mod maintenance;
 mod prepared_chat;
 mod self_management;
 mod self_mcp;
 mod session_end;
 pub(crate) use integration_validation::GitValidationRun;
+pub use maintenance::{DesktopUpdater, UpdateInfo};
 pub use prepared_chat::PreparedChatRun;
 use prepared_chat::{PreparedChatContents, PreparedChatTools};
+pub use uuid::Uuid as UpdateId;
 
 use crate::chat_service::InvokedSkillMap;
 use crate::cost_service::CostService;

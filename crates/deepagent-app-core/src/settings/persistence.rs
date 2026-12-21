@@ -17,7 +17,7 @@ fn invalid_document(error: serde_json::Error) -> CoreError {
     ))
 }
 
-fn decode(body: &str) -> Result<(serde_json::Value, AppSettings, usize)> {
+pub(super) fn decode(body: &str) -> Result<(serde_json::Value, AppSettings, usize)> {
     let mut stored: serde_json::Value = serde_json::from_str(body).map_err(invalid_document)?;
     if !stored.is_object() {
         return Err(CoreError::Persistence(

@@ -159,6 +159,19 @@ impl McpService {
         expected: &management::Revision,
         staged: Option<StagedServer>,
     ) -> Result<()> {
+        self.publish_state_with(state, expected, staged, &[], &[])
+    }
+
+    // Restore must commit the rollback index and preferences in the same
+    // transaction as MCP, before withdrawing the old live capabilities.
+    pub(super) fn publish_state_with(
+        &self,
+        state: &McpState,
+        expected: &management::Revision,
+        staged: Option<StagedServer>,
+        changes: &[deepagent_persistence::document_store::DocumentBodyChange<'_>],
+        deletes: &[deepagent_persistence::document_store::DocumentBodyDelete<'_>],
+    ) -> Result<()> {
         let mut active = self
             .preparation
             .active_fingerprint
@@ -187,15 +200,14 @@ impl McpService {
         }
         let body = serde_json::to_string(state)?;
         let store = DocumentStore::new(&self.db);
-        if !store.compare_exchange_bodies(
-            &[deepagent_persistence::document_store::DocumentBodyChange {
-                collection: MCP_COLLECTION,
-                id: &self.document_id,
-                expected: expected.body.as_deref(),
-                body: &body,
-            }],
-            SystemClock.now(),
-        )? {
+        let mut batch = changes.to_vec();
+        batch.push(deepagent_persistence::document_store::DocumentBodyChange {
+            collection: MCP_COLLECTION,
+            id: &self.document_id,
+            expected: expected.body.as_deref(),
+            body: &body,
+        });
+        if !store.compare_exchange_bodies_and_delete(&batch, deletes, SystemClock.now())? {
             return Err(CoreError::invalid(
                 "MCP configuration changed; reload before saving",
             ));

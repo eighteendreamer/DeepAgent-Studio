@@ -86,7 +86,11 @@ impl ApprovalScope {
         ) {
             return vec![Self::SingleCall];
         }
-        if tool == crate::settings::WORKSPACE_BROWSER_TOOL || tool.starts_with("self_mcp_") {
+        if tool == crate::settings::WORKSPACE_BROWSER_TOOL
+            || tool.starts_with("self_mcp_")
+            || tool.starts_with("self_backup_")
+            || tool.starts_with("self_update_")
+        {
             return vec![Self::SingleCall];
         }
         #[cfg(all(
@@ -804,6 +808,27 @@ mod tests {
         // The UI was notified with a unified DTO.
         assert_eq!(seen.lock().unwrap()[0].tool, "bash");
         assert!(seen.lock().unwrap()[0].arguments.contains("git push"));
+    }
+
+    #[test]
+    fn maintenance_approvals_never_offer_a_session_grant() {
+        for tool in [
+            "self_backup_create",
+            "self_backup_restore",
+            "self_update_check",
+            "self_update_download",
+            "self_update_install",
+        ] {
+            assert_eq!(
+                ApprovalScope::offered(tool, None),
+                vec![ApprovalScope::SingleCall]
+            );
+            assert!(!ApprovalScope::offers(
+                ApprovalScope::ToolSession,
+                tool,
+                None
+            ));
+        }
     }
 
     #[test]

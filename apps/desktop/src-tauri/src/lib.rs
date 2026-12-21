@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+mod chat_update;
 mod computer_control;
 mod cron_lifecycle;
 mod desktop_notifications;
@@ -8987,6 +8988,7 @@ pub fn run() {
                         Arc::new(ReqwestTransport::new()),
                         workspace_root.clone(),
                     )
+                    .with_updater(Arc::new(chat_update::Updater::new(app.handle().clone())))
                     .with_desktop_browser_tool(move |session, images| {
                         browser.tool(&browser_app, &browser_attachments, session, images)
                     })
