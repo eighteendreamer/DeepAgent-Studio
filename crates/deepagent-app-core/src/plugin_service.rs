@@ -2031,12 +2031,17 @@ impl PluginService {
 
     fn host_backed_validation_errors(
         &self,
-        _plugin: &LoadedPlugin,
+        plugin: &LoadedPlugin,
         manifest: &PluginManifest,
         counts: PluginComponentCounts,
     ) -> Vec<String> {
         let mut errors = Vec::new();
-        let app_components = host_app_components(manifest);
+        // Validate the same legacy cards and page contributions as the launcher.
+        let app_components = load_plugin_app_entries(&plugin.id, &plugin.name, manifest)
+            .into_iter()
+            .map(|app| app.component)
+            .filter(|name| name.starts_with("builtin:") || name.starts_with("tauri:"))
+            .collect::<BTreeSet<_>>();
         let app_component_set = app_components
             .iter()
             .map(|component| host_component_name(component))
@@ -3724,16 +3729,6 @@ fn host_command_binding(command: &str) -> Option<&'static HostCommandBinding> {
         .find(|binding| binding.command == command)
 }
 
-fn host_app_components(manifest: &PluginManifest) -> Vec<String> {
-    let mut components = Vec::new();
-    for value in manifest.paths.app_paths.iter().filter_map(read_json_file) {
-        collect_host_app_components(&value, &mut components);
-    }
-    components.sort();
-    components.dedup();
-    components
-}
-
 fn host_command_ids(manifest: &PluginManifest) -> Vec<String> {
     let mut command_ids = Vec::new();
     for path in &manifest.paths.commands {
@@ -3939,31 +3934,6 @@ fn is_markdown_file(path: &Path) -> bool {
         .and_then(|ext| ext.to_str())
         .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "md" | "mdx"))
         .unwrap_or(false)
-}
-
-fn collect_host_app_components(value: &serde_json::Value, out: &mut Vec<String>) {
-    match value {
-        serde_json::Value::Object(map) => {
-            for (key, value) in map {
-                if key == "component" {
-                    if let Some(component) = value.as_str() {
-                        let component = component.trim();
-                        if component.starts_with("builtin:") || component.starts_with("tauri:") {
-                            out.push(component.to_string());
-                        }
-                    }
-                    continue;
-                }
-                collect_host_app_components(value, out);
-            }
-        }
-        serde_json::Value::Array(items) => {
-            for value in items {
-                collect_host_app_components(value, out);
-            }
-        }
-        _ => {}
-    }
 }
 
 fn scan_runtime_script_dirs(root: &Path, needs: &mut PluginRuntimeNeeds) {

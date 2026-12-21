@@ -496,7 +496,17 @@ async fn h219_plugin_revocation_keeps_admission_evidence_but_blocks_skill_disclo
         initial["context"]["pluginProjectionHash"],
         next.capability_snapshot()["context"]["pluginProjectionHash"]
     );
-    assert_eq!(
+    // Disabling the only disk-backed skill also removes its resource reader.
+    let has_resource_reader = |snapshot: &serde_json::Value| {
+        snapshot["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|tool| tool["name"] == "skill_resource")
+    };
+    assert!(has_resource_reader(&initial));
+    assert!(!has_resource_reader(next.capability_snapshot()));
+    assert_ne!(
         initial["toolSchemaHash"],
         next.capability_snapshot()["toolSchemaHash"]
     );
