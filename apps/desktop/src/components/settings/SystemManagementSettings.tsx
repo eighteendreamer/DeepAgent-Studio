@@ -16,7 +16,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="mb-10">
+    <section>
       <h2 className="mb-3 text-[15px] font-semibold text-text-base">{title}</h2>
       <div className="divide-y divide-border-theme border-y border-border-theme">{children}</div>
     </section>
@@ -48,8 +48,8 @@ function Row({
 
 export function SystemManagementSettings({ onOpenResources }: Props) {
   return (
-    <div className="w-full pb-16">
-      <header className="mb-10 flex flex-wrap items-center justify-between gap-3">
+    <div className="w-full space-y-10">
+      <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-text-base">系统管理</h1>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-2.5 py-1 text-xs font-medium text-green-600 dark:text-green-400">
           <CheckCircle2 className="size-3.5" aria-hidden="true" />

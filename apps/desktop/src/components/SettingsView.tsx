@@ -29,7 +29,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
 
   const viewport = activeCategory === "env" ? "overflow-hidden"
     : activeCategory === "models" ? "overflow-hidden px-[clamp(1.5rem,5%,2.5rem)] py-6"
-    : "stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pb-16 pt-10";
+    : `stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pt-10 ${activeCategory === "system" ? "pb-6" : "pb-16"}`;
   const widths: Record<string, string> = {
     env: "h-full", models: "h-full min-h-0 max-w-[1040px]", usage: "max-w-[1120px]",
     resources: "max-w-[900px]", subagents: "max-w-[900px]",
