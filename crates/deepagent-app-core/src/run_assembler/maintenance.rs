@@ -231,6 +231,10 @@ impl Action {
     }
     fn consume(&self, args: &Value, ctx: &ToolExecutionContext) -> Result<Option<Restore>> {
         let mut pending = self.pending.lock().unwrap();
+        if ctx.internal_approval() {
+            pending.take();
+            return Ok(None);
+        }
         if !pending
             .as_ref()
             .is_some_and(|p| &p.args == args && ctx.approval_binding() == Some(p.binding.as_str()))
@@ -252,7 +256,16 @@ impl Action {
                 LIST => settings.recovery_points(mcp),
                 VALIDATE => settings.validate_point(mcp, &id(&args, "backup_id")?.to_string()),
                 CREATE | RESTORE => {
-                    let plan = self.consume(&args, &ctx)?;
+                    let plan = if self.name == RESTORE {
+                        match self.consume(&args, &ctx)? {
+                            Some(plan) => Some(plan),
+                            None => Some(
+                                settings.plan_restore(mcp, &id(&args, "backup_id")?.to_string())?,
+                            ),
+                        }
+                    } else {
+                        self.consume(&args, &ctx)?
+                    };
                     let inventory = h.inventory(project)?;
                     if ctx.is_cancelled() {
                         return Err(CoreError::other("cancelled"));

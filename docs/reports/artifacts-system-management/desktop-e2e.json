@@ -1,0 +1,57 @@
+{
+  "startedAt": "2026-12-21T20:15:33.660Z",
+  "steps": [
+    {
+      "name": "diagnosis",
+      "ok": true,
+      "durationMs": 1373,
+      "data": {
+        "text": "系统诊断\n✓\nAPI Key\nselected provider returned 95 model(s)\n!\nWeb search\n2 enabled search engine(s) need configuration; readiness does not verify network availability\n✓\nGit\nBuilt-in libgit2 1.9.8; external Git is optional for native local operations (remote CLI compatibility, worktree lifecycle and hooks may still need it)\n✓\nWorkspace permissions\nread/write check passed in M:\\Code-StoreHouse\\DeepAgent-Studio\\apps\\desktop\\src-tauri\n✓\nDatabase\nSQLite integrity_check ok\n✓\nDisk space\n737.3 GB free near C:\\Users\\Eighteen\\.deepagent\n关闭"
+      }
+    },
+    {
+      "name": "open_resources",
+      "ok": true,
+      "durationMs": 919,
+      "data": {
+        "text": "按需下载资源\n迁移资源\n刷新\n已安装\n0 / 16\n已装资源大小\n0 B\n正在下载\n0 项\n存储位置\nC:\\Users\\Eighteen\\.deepagent\\files\\runtimes\n全部\n16\n已安装\n0\n未安装\n16\n下载中\n0\n运行环境\nNode.js\n\n24.21.0 · 55.0 MB\n\n下载\nPython\n\n3.11.9 · 11.0 MB\n\n下载\nEclipse Temurin JDK\n\n17.0.20+8 · 190.0 MB\n\n下载\nTemurin JDK 25\n\n25.0.5.1 · 134.7 MB\n\n下载\n语言服务\nRust · rust-analyzer\n\n2026-11-30 · 17.3 MB\n\n下载\nTypeScript / JavaScript · Node ≥22.22.2\n\n6.1.0 · 4.8 MB\n\n下载\nPython · Pyright · Node ≥14\n\n1.1.414 · 4.0 MB\n\n下载\nJava · JDT LS · Java ≥25\n\n1.63.0 · 48.8 MB\n\n下载\n语音输入\nWhisper base model\n\nggml-base · 142.0 MB\n\n下载\nWhisper small model\n\nggml-small · 466.0 MB\n\n下载\nWhisper.cpp CLI\n\nv1.9.1 · 8.0 MB\n\n下载\n多媒体与文档\nFFmpeg / FFprobe\n\n9.0.2 · 100.0 MB\n\n下载\nPandoc\n\n3.1.11 · 180.0 MB\n\n下载\nPDFium\n\nchromium/6666 · 12.0 MB\n\n下载\nLibreOffice\n\n26.2.4.2 · 355.3 MB\n\n下载\n其他资源\nCua Driver (DeepAgent)\n\n0.69.0+deepagent.p2.1 · 24.7 MB\n\n下载"
+      }
+    },
+    {
+      "name": "update_check",
+      "ok": true,
+      "durationMs": 5036,
+      "data": {
+        "body": "9\n返回应用\n使用统计\n常规\n外观\n宠物\n配置\n模型\n个性化\n键盘快捷键\n按需下载资源\n系统管理\nMCP 服务器\n钩子\n连接\nGit\n环境\n浏览器\n项目地图调试\n已归档对话\n关于\n电脑操控\n系统管理\n运行正常\n系统集成\n登录后启动\n未配置\n命令行工具 PATH\n未配置\n环境诊断\n使用托管工具\n检查工具\n诊断\n重新安装工具\n重新安装\n系统诊断\n运行诊断\n资源维护\n按需下载资源\n打开资源\n软件更新\nDeepAgent Studio\n检查更新\n备份与迁移\n备份与恢复\n6 个本机恢复点\n创建备份\n选择备份"
+      }
+    },
+    {
+      "name": "backup_create",
+      "ok": true,
+      "durationMs": 623,
+      "data": {
+        "before": "系统管理\n运行正常\n系统集成\n登录后启动\n未配置\n命令行工具 PATH\n未配置\n环境诊断\n使用托管工具\n检查工具\n诊断\n重新安装工具\n重新安装\n系统诊断\n运行诊断\n资源维护\n按需下载资源\n打开资源\n软件更新\nDeepAgent Studio\n检查更新\n备份与迁移\n备份与恢复\n6 个本机恢复点\n创建备份\n选择备份",
+        "after": "系统管理\n运行正常\n系统集成\n登录后启动\n未配置\n命令行工具 PATH\n未配置\n环境诊断\n使用托管工具\n检查工具\n诊断\n重新安装工具\n重新安装\n系统诊断\n运行诊断\n资源维护\n按需下载资源\n打开资源\n软件更新\nDeepAgent Studio\n检查更新\n备份与迁移\n备份与恢复\n7 个本机恢复点\n创建备份\n选择备份"
+      }
+    },
+    {
+      "name": "backup_validate",
+      "ok": true,
+      "durationMs": 304,
+      "data": {
+        "count": 7,
+        "text": "本机备份\n2026/12/22 04:15:41\n全局设置与 MCP\n校验\n恢复\n2026/12/22 04:14:38\n全局设置与 MCP\n校验\n恢复\n2026/12/22 04:13:14\n全局设置与 MCP\n校验\n恢复\n2026/12/21 18:56:25\n全局设置与 MCP\n校验\n恢复\n2026/12/21 18:55:50\n全局设置与 MCP\n校验\n恢复\n2026/12/21 18:39:26\n全局设置与 MCP\n校验\n恢复\n2026/12/21 18:38:50\n全局设置与 MCP\n校验\n恢复\n备份校验通过 · 0 个 MCP\n关闭"
+      }
+    },
+    {
+      "name": "backup_restore_same_snapshot",
+      "ok": true,
+      "durationMs": 478,
+      "data": {
+        "body": "9\n返回应用\n使用统计\n常规\n外观\n宠物\n配置\n模型\n个性化\n键盘快捷键\n按需下载资源\n系统管理\nMCP 服务器\n钩子\n连接\nGit\n环境\n浏览器\n项目地图调试\n已归档对话\n关于\n电脑操控\n系统管理\n运行正常\n系统集成\n登录后启动\n未配置\n命令行工具 PATH\n未配置\n环境诊断\n使用托管工具\n检查工具\n诊断\n重新安装工具\n重新安装\n系统诊断\n运行诊断\n资源维护\n按需下载资源\n打开资源\n软件更新\nDeepAgent Studio\n检查更新\n备份与迁移\n备份与恢复\n8 个本机恢复点\n创建备份\n选择备份\n备份已创建\n备份校验通过\n备份校验通过\n备份已恢复"
+      }
+    }
+  ],
+  "finishedAt": "2026-12-21T20:15:43.238Z",
+  "invokeCalls": []
+}

@@ -381,7 +381,8 @@ impl ManagementTool {
                     let mut pending = m.pending.lock().unwrap();
                     if !pending.as_ref().is_some_and(|plan| {
                         self.matches(plan, &args)
-                            && ctx.approval_binding() == Some(plan.binding.as_str())
+                            && (ctx.internal_approval()
+                                || ctx.approval_binding() == Some(plan.binding.as_str()))
                     }) {
                         return Err(CoreError::invalid("single-use MCP approval required"));
                     }

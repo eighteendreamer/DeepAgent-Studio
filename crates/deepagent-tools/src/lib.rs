@@ -190,6 +190,7 @@ pub struct ToolDescriptor {
 #[derive(Clone, Debug)]
 pub struct ToolExecutionContext {
     approval_binding: Option<String>,
+    internal_approval: bool,
     cancel: Arc<AtomicBool>,
     token: CancellationToken,
     timeout: Duration,
@@ -200,6 +201,7 @@ impl Default for ToolExecutionContext {
     fn default() -> Self {
         Self {
             approval_binding: None,
+            internal_approval: false,
             cancel: Arc::new(AtomicBool::new(false)),
             token: CancellationToken::new(),
             timeout: Self::DEFAULT_TIMEOUT,
@@ -251,6 +253,7 @@ impl ToolExecutionContext {
     pub fn child(&self) -> Self {
         Self {
             approval_binding: None,
+            internal_approval: self.internal_approval,
             cancel: Arc::new(AtomicBool::new(false)),
             token: self.token.child_token(),
             timeout: self.timeout,
@@ -265,6 +268,17 @@ impl ToolExecutionContext {
 
     pub fn approval_binding(&self) -> Option<&str> {
         self.approval_binding.as_deref()
+    }
+
+    /// Mark an invocation dispatched by an already approved host management
+    /// plan. The registry still validates the tool and its permissions.
+    pub fn with_internal_approval(mut self, approved: bool) -> Self {
+        self.internal_approval = approved;
+        self
+    }
+
+    pub fn internal_approval(&self) -> bool {
+        self.internal_approval
     }
 
     pub fn with_timeout(mut self, timeout: Duration) -> Self {

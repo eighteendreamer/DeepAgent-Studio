@@ -903,6 +903,38 @@ impl KnowledgeService {
     }
 
     /// Add a pending draft directly. Returns the draft.
+    /// Add a pending draft without promoting it to active knowledge.
+    ///
+    /// Self-management uses this path for operational lessons. A user can
+    /// review and accept the draft from the existing knowledge UI, so an
+    /// observed outcome never silently becomes an instruction for future runs.
+    pub fn save_draft(&self, draft: KnowledgeDraftDto) -> Result<KnowledgeDto> {
+        let kind = draft
+            .kind
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(EntryKind::parse)
+            .unwrap_or(EntryKind::Note);
+        let scope = parse_scope(draft.scope.as_deref());
+        let now_ms = SystemClock.now().as_millis();
+        let entry = self.mutate(|base| {
+            base.add_draft(
+                KnowledgeDraft {
+                    title: draft.title,
+                    body: draft.body,
+                    kind,
+                    tags: draft.tags,
+                    source_session: draft.source_session,
+                    scope,
+                    tier: draft.tier,
+                    importance: draft.importance,
+                },
+                now_ms,
+            )
+        })?;
+        Ok(KnowledgeDto::from_entry(&entry))
+    }
+
     #[cfg(test)]
     fn add_draft(&self, draft: KnowledgeDraft) -> Result<KnowledgeDto> {
         let now_ms = SystemClock.now().as_millis();

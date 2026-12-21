@@ -78,6 +78,7 @@ use prepared_tools::MainRunPreparationRequest;
 mod execution_config;
 mod integration_validation;
 mod maintenance;
+mod management_plan;
 mod prepared_chat;
 mod self_management;
 mod self_mcp;

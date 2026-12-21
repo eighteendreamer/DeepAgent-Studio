@@ -176,7 +176,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
   };
 
   return (
-    <div className="w-full space-y-10">
+    <div className="w-full space-y-6">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold text-text-base">系统管理</h1>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-green-500/10 px-2.5 py-1 text-xs font-medium text-green-600 dark:text-green-400">

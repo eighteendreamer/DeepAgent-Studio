@@ -102,11 +102,7 @@ impl SettingsService {
     }
 
     /// Validate a recovery point before the desktop restore confirmation.
-    pub fn desktop_validate_recovery_point(
-        &self,
-        mcp: &McpService,
-        id: &str,
-    ) -> Result<Value> {
+    pub fn desktop_validate_recovery_point(&self, mcp: &McpService, id: &str) -> Result<Value> {
         self.validate_point(mcp, id)
     }
 
@@ -120,7 +116,12 @@ impl SettingsService {
         inventory: Value,
     ) -> Result<Value> {
         let plan = self.plan_restore(mcp, id)?;
-        self.restore_point(mcp, plan, inventory, &deepagent_tools::ToolExecutionContext::default())
+        self.restore_point(
+            mcp,
+            plan,
+            inventory,
+            &deepagent_tools::ToolExecutionContext::default(),
+        )
     }
 
     fn current(&self, mcp: &McpService) -> Result<Current> {
