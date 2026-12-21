@@ -74,6 +74,25 @@ struct Host {
     db: Arc<deepagent_persistence::Database>,
 }
 impl Host {
+    fn sync_runtime_settings(&self, config: &Value) {
+        let Some(runtime) = &self.runtime else {
+            return;
+        };
+        if let Some(enabled) = config
+            .get("workspace_tools_enabled")
+            .and_then(Value::as_bool)
+        {
+            let changed = runtime.workspace_tools_enabled() != enabled;
+            runtime.apply_workspace_tools_enabled(enabled);
+            if changed {
+                if let Some(plugins) = &self.plugins {
+                    plugins.workspace_tools_changed();
+                }
+                self.global.start_preparation();
+            }
+        }
+    }
+
     fn inventory(&self, project: bool) -> Result<Value> {
         if project {
             return Ok(json!({}));
@@ -260,6 +279,7 @@ impl Action {
                     let rollback = h.settings.create_point(&h.global, h.inventory(false)?)?;
                     let config = args.get("config").ok_or_else(invalid)?;
                     let after = h.settings.apply_management_config(config)?;
+                    h.sync_runtime_settings(&after);
                     if before == after {
                         return Ok(json!({
                             "state":"unchanged",
@@ -286,6 +306,7 @@ impl Action {
                     let before = h.settings.management_config()?;
                     let backup = h.settings.create_point(&h.global, h.inventory(false)?)?;
                     let after = h.settings.reset_management_config()?;
+                    h.sync_runtime_settings(&after);
                     let verified = h.settings.management_config()?;
                     if verified != after {
                         return Err(CoreError::other(

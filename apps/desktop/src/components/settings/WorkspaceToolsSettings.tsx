@@ -65,6 +65,17 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
     return () => { sequence.current++; };
   }, [visible]);
 
+  // The self-management tools can change the setting while this page remains
+  // open. Poll the same runtime-owned status used by the toggle so the UI
+  // converges without maintaining a second settings cache in React.
+  useEffect(() => {
+    if (!visible || installing.current) return;
+    const timer = window.setInterval(() => {
+      if (!installing.current && !working) void refresh(false);
+    }, 2000);
+    return () => window.clearInterval(timer);
+  }, [visible, working, dialog]);
+
   useEffect(() => {
     if (!visible || !externalDownload || working) return;
     const timer = window.setTimeout(() => void refresh(dialog === "diagnose"), 1800);

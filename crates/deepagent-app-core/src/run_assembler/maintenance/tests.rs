@@ -1,5 +1,5 @@
 use super::*;
-use crate::{MemorySecretStore, SqliteSecretStore, TrustService};
+use crate::{MemorySecretStore, SqliteSecretStore, TrustService, UnavailableDownloader};
 use deepagent_models::transport::MockTransport;
 use deepagent_persistence::{document_store::DocumentStore, Database};
 use std::collections::HashMap;
@@ -106,6 +106,31 @@ async fn encrypted_roundtrip_preserves_access_and_undo_is_restorable() {
     assert_eq!(h.settings.welcome_name().unwrap(), "new");
     assert!(h.global.list().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn self_config_set_synchronizes_workspace_runtime_state() {
+    let mut fixture = host();
+    let root = tempfile::tempdir().unwrap();
+    let runtime = Arc::new(RuntimeService::new(
+        &[root.path().to_owned()],
+        Arc::new(UnavailableDownloader),
+    ));
+    runtime.apply_workspace_tools_enabled(true);
+    fixture.runtime = Some(runtime.clone());
+    let h = Arc::new(fixture);
+    let tools = all(h.clone());
+
+    let changed = approved(
+        &tools[CONFIG_SET],
+        json!({"config":{"workspace_tools_enabled":false}}),
+    )
+    .await;
+
+    assert!(changed.ok);
+    assert_eq!(h.settings.workspace_tools_enabled().unwrap(), false);
+    assert!(!runtime.workspace_tools_enabled());
+}
+
 #[tokio::test]
 async fn restore_is_atomic_on_failure_and_rejects_stale_or_corrupt_inputs() {
     let h = Arc::new(host());

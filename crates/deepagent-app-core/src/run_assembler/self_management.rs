@@ -437,6 +437,11 @@ mod tests {
         let service = Arc::new(
             McpService::new(db.clone()).with_builtin_mcp(root.path().into(), root.path().into()),
         );
+        let settings = Arc::new(SettingsService::new(
+            db.clone(),
+            Arc::new(MockTransport::with_get_json("{}")),
+            Arc::new(MemorySecretStore::new()),
+        ));
         service.upsert(serde_json::from_value(json!({"name":"overlap","transport":"stdio","enabled":false,
             "command":"PRIVATE_CMD","args":["PRIVATE_ARG"],"env":{"TOKEN":"PRIVATE_ENV"},"cwd":"PRIVATE_CWD"})).unwrap()).unwrap();
         let plugins = PluginRuntimeProjection {
@@ -448,6 +453,7 @@ mod tests {
         };
         let state = State {
             db,
+            settings,
             config: Value::Null,
             capabilities: Value::Null,
             mcp: Some(service),

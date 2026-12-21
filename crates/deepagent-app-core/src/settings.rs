@@ -883,6 +883,19 @@ impl SettingsService {
         "output_style",
         "execution_features",
     ];
+    // Responses contains several legacy dynamic maps and arbitrary JSON
+    // values. Those fields may carry prompts, file contents or provider
+    // metadata, so the self-management contract exposes only the scalar
+    // controls that have an explicit product meaning.
+    const MANAGEMENT_RESPONSES_FIELDS: &'static [&'static str] = &[
+        "creativity",
+        "scene",
+        "temperature",
+        "top_p",
+        "max_output_tokens",
+        "top_logprobs",
+        "reasoning_effort",
+    ];
 
     fn management_value(settings: &AppSettings) -> Result<serde_json::Value> {
         let mut value = serde_json::to_value(settings)?;
@@ -890,6 +903,12 @@ impl SettingsService {
             .as_object_mut()
             .ok_or_else(|| CoreError::other("settings serializer must produce an object"))?;
         object.retain(|key, _| Self::MANAGEMENT_FIELDS.contains(&key.as_str()));
+        if let Some(responses) = object
+            .get_mut("responses")
+            .and_then(serde_json::Value::as_object_mut)
+        {
+            responses.retain(|key, _| Self::MANAGEMENT_RESPONSES_FIELDS.contains(&key.as_str()));
+        }
         Ok(value)
     }
 
@@ -917,6 +936,19 @@ impl SettingsService {
             return Err(CoreError::invalid(
                 "configuration contains unsupported or sensitive fields",
             ));
+        }
+        if let Some(responses) = patch.get("responses") {
+            let responses = responses
+                .as_object()
+                .ok_or_else(|| CoreError::invalid("responses configuration must be an object"))?;
+            if responses
+                .keys()
+                .any(|key| !Self::MANAGEMENT_RESPONSES_FIELDS.contains(&key.as_str()))
+            {
+                return Err(CoreError::invalid(
+                    "configuration contains unsupported or sensitive response fields",
+                ));
+            }
         }
         let saved = self.update_settings(|settings| {
             let mut merged = serde_json::to_value(settings.clone())?;
@@ -1860,6 +1892,40 @@ mod tests {
         let secrets = Arc::new(MemorySecretStore::new());
         let svc = SettingsService::new(db, transport_with_models(), secrets.clone());
         (svc, secrets)
+    }
+
+    #[test]
+    fn management_config_redacts_nested_response_payloads_and_rejects_them_on_import() {
+        let (svc, _) = service();
+        let mut settings = AppSettings::default();
+        settings.responses.temperature = Some(0.4);
+        settings.responses.developer.insert(
+            "private_prompt".into(),
+            serde_json::json!("PRIVATE_DEVELOPER"),
+        );
+        settings
+            .responses
+            .ineffective
+            .insert("test_note".into(), serde_json::json!("PRIVATE_NESTED"));
+        settings.responses.text = Some(serde_json::json!({
+            "instructions": "PRIVATE_TEXT"
+        }));
+        svc.save(&settings).unwrap();
+
+        let exported = svc.management_config().unwrap();
+        let temperature = exported["responses"]["temperature"]
+            .as_f64()
+            .expect("temperature should be numeric");
+        assert!((temperature - 0.4).abs() < 1e-6);
+        assert!(exported["responses"].get("developer").is_none());
+        assert!(exported["responses"].get("ineffective").is_none());
+        assert!(exported["responses"].get("text").is_none());
+        assert!(!exported.to_string().contains("PRIVATE_"));
+
+        let rejected = svc.apply_management_config(&serde_json::json!({
+            "responses": {"ineffective": {"test_note": "PRIVATE_NESTED"}}
+        }));
+        assert!(rejected.is_err());
     }
 
     #[tokio::test]
