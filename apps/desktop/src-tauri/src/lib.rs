@@ -9272,6 +9272,7 @@ pub fn run() {
             computer_control::computer_revoke,
             pet::pet_get_state,
             pet::pet_prepare_assets,
+            pet::pet_download_character,
             pet::pet_install_custom,
             pet::pet_discard_preview,
             pet::pet_get_preferences,

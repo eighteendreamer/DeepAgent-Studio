@@ -18,6 +18,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const host = window.parent !== window ? window.parent : window;
     export const harness = host.__petHarness ||= {
       catalog, listeners: new Map(), calls: [], created: 0, model: 'DeepSeek', pendingPreferences: [], deferPreferences: false,
+      missingPacks: catalog.characters.slice(1).map(c=>c.id), downloads: [],
       work: {activeRuns:0, pendingApprovals:0, runningActions:0},
       preferences: {enabled:true,sleeping:false,characterId:'blue-maid',size:462,alwaysOnTop:true,followWork:true,bubbles:true},
       emit(name,payload) {for(const listener of this.listeners.get('pet://'+name)||[]) listener({payload});}
@@ -26,7 +27,15 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     export const convertFileSrc = value => '/pet-media/' + value.substring('AUDIT_ROOT/'.length);
     export async function invoke(command, args) {
       harness.calls.push({command,args});
-      if(command==='pet_get_state') return {catalog,preferences:{...harness.preferences},resourceRoot:'AUDIT_ROOT',stageTop:88,stageLeft:208,sizeMin:280,sizeMax:800,visible:true};
+      if(command==='pet_get_state') return {catalog,missingPacks:[...harness.missingPacks],preferences:{...harness.preferences},resourceRoot:'AUDIT_ROOT',stageTop:88,stageLeft:208,sizeMin:280,sizeMax:800,visible:true};
+      if(command==='pet_download_character') {
+        harness.downloads.push(args.id);
+        harness.emit('download',[args.id,37]);
+        await new Promise((resolve,reject)=>harness.transfer={resolve,reject});
+        harness.missingPacks=harness.missingPacks.filter(id=>id!==args.id);
+        harness.emit('catalog');
+        return;
+      }
       if(command==='pet_get_preferences') return {...harness.preferences};
       if(command==='pet_update_preferences') {
         if(harness.deferPreferences) await new Promise((resolve,reject)=>harness.pendingPreferences.push({resolve,reject}));
@@ -109,6 +118,31 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const preview = page.locator('[data-pet-preview]');
     const presented = id => page.waitForFunction(id=>document.querySelector('[data-pet-preview]')?.dataset.presentedPet===id,id);
     await presented('blue-maid');
+    const pendingCard = page.getByRole('button',{name:/GPT 龙娘/});
+    const downloads = () => page.evaluate(()=>window.__petHarness.downloads);
+    assert.deepEqual(await downloads(),[]);
+    assert.equal(await page.locator('button[aria-pressed] img').count(),1);
+    await pendingCard.click();
+    await pendingCard.filter({hasText:'37%'}).waitFor();
+    await page.evaluate(()=>window.__petHarness.transfer.reject(new Error('test download failed')));
+    await page.getByRole('alert').filter({hasText:'test download failed'}).waitFor();
+    await presented('blue-maid');
+    assert.deepEqual(await downloads(),['gpt']);
+    await pendingCard.click();
+    await pendingCard.filter({hasText:'37%'}).waitFor();
+    await card('blue-maid').click();
+    await page.evaluate(()=>window.__petHarness.transfer.resolve());
+    await card('gpt').waitFor();
+    assert.equal(await page.evaluate(()=>window.__petHarness.preferences.characterId),'blue-maid');
+    assert.equal(await page.locator('button[aria-pressed] img').count(),2);
+    await card('gpt').click();
+    await presented('gpt');
+    await card('blue-maid').click();
+    await presented('blue-maid');
+    assert.deepEqual(await downloads(),['gpt','gpt']);
+    // The rest of the playback suite exercises a fully populated cache.
+    await page.evaluate(()=>{const h=window.__petHarness;h.missingPacks=[];h.emit('catalog')});
+    await card('claude').waitFor();
     await page.evaluate(()=>{
       const h=window.__petHarness;h.deferPreferences=true;
       h.beforeSwitchImages=[...document.querySelectorAll('button[aria-pressed] img')];

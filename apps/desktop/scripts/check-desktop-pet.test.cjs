@@ -7,21 +7,39 @@ const ts = require('typescript');
 const root = path.join(__dirname, '../src-tauri/resources/pets/dsh-pet');
 const catalog = require(path.join(root, 'catalog.json'));
 const character = catalog.characters[0];
+const { isOptionalAsset } = require('./prepare-pet-assets.cjs');
+
+test('Tauri ships exactly the maid and shared notices, with one separate pack per optional character', () => {
+  const { bundle } = require('../src-tauri/tauri.conf.json');
+  const { tag, packs } = require('../src-tauri/pet-packs.json');
+  const cwd = path.resolve(__dirname, '../src-tauri');
+  const prefix = 'resources/pets/dsh-pet/';
+  const shipped = bundle.resources.flatMap(pattern => fs.globSync(pattern, { cwd }))
+    .map(file => file.replaceAll('\\', '/')).filter(file => file.startsWith('resources/pets/'));
+  const bundled = catalog.files.filter(file => !isOptionalAsset(file.path));
+  assert.deepEqual(new Set(shipped), new Set([prefix + 'catalog.json', ...bundled.map(f => prefix + f.path)]));
+  assert.equal(tag, `pets-v${catalog.resourceVersion}`);
+  assert.deepEqual(Object.keys(packs).sort(), catalog.characters.slice(1).map(c => c.id).sort());
+  for (const [id, pack] of Object.entries(packs)) {
+    assert.match(pack.sha256, /^[a-f0-9]{64}$/);
+    assert.ok(Number.isSafeInteger(pack.bytes) && pack.bytes > 0, id);
+  }
+});
 
 test('collection artwork is separate from full-canvas first-frame posters', () => {
   const assets = new Set(catalog.files.map(file => file.path));
   for (const pet of catalog.characters) {
     assert.ok(pet.poster && assets.has(pet.poster), pet.id);
     assert.notEqual(pet.thumbnail, pet.poster, pet.id);
+    if (pet.id !== 'blue-maid') {
+      assert.ok(pet.thumbnail.endsWith('/cover.png'), pet.id);
+      assert.ok(assets.has(pet.thumbnail));
+      assert.ok(isOptionalAsset(pet.poster) && isOptionalAsset(pet.thumbnail));
+      continue;
+    }
     const bytes = fs.readFileSync(path.join(root, pet.poster));
     assert.equal(bytes.readUInt32BE(16), pet.canvas.width, pet.id);
     assert.equal(bytes.readUInt32BE(20), pet.canvas.height, pet.id);
-    if (pet.id !== 'blue-maid') {
-      assert.ok(pet.thumbnail.endsWith('/cover.png'), pet.id);
-      const sheet = fs.readFileSync(path.join(root, pet.thumbnail));
-      assert.equal(sheet.readUInt32BE(16), 1536, pet.id);
-      assert.equal(sheet.readUInt32BE(20), 512, pet.id);
-    }
   }
 });
 
@@ -36,7 +54,7 @@ test('the original character, videos, and previews ship with the catalog', () =>
     assert.equal(action.width, character.canvas.width);
     assert.equal(action.height, character.canvas.height);
   }
-  for (const file of catalog.files) {
+  for (const file of catalog.files.filter(file => !isOptionalAsset(file.path))) {
     const data = fs.readFileSync(path.join(root, file.path));
     assert.equal(data.length, file.bytes, file.path);
     assert.equal(crypto.createHash('sha256').update(data).digest('hex'), file.sha256, file.path);
@@ -92,7 +110,7 @@ test('the idle rotation uses existing clips and does not repeat a clip when alte
   assert.equal(idleDelay(1), 90000);
 });
 
-test('all six animated characters have local assets, work states, gestures and movement timing', () => {
+test('all six optional characters have pinned assets, work states, gestures and movement timing', () => {
   assert.deepEqual(catalog.characters.map(c => c.id), ['blue-maid', 'gpt', 'claude', 'gemini', 'glm', 'kimi', 'grok']);
   const assets = new Map(catalog.files.map(file => [file.path, file]));
   for (const pet of catalog.characters.slice(1)) {
@@ -101,9 +119,9 @@ test('all six animated characters have local assets, work states, gestures and m
     for (const file of [pet.thumbnail, ...Object.values(pet.actions).map(a => a.file)]) {
       const entry = assets.get(file);
       assert.ok(entry, file);
-      const data = fs.readFileSync(path.join(root, file));
-      assert.equal(data.length, entry.bytes, file);
-      assert.equal(crypto.createHash('sha256').update(data).digest('hex'), entry.sha256, file);
+      assert.ok(file.startsWith(`ai-pet-7in1/${pet.id}/`));
+      assert.match(entry.sha256, /^[a-f0-9]{64}$/);
+      assert.ok(entry.bytes > 0);
     }
     for (const state of ['idle', 'thinking', 'working', 'waiting', 'success', 'error', 'drag', 'click', 'enter', 'sleep']) {
       const action = resolveAction(pet, state);

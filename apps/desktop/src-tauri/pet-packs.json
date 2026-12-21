@@ -1,0 +1,29 @@
+{
+  "tag": "pets-v1",
+  "packs": {
+    "gpt": {
+      "bytes": 101116771,
+      "sha256": "1fbe10f4917a259d3207b120f13919a2de400de13a011af87b7ad5ca80b838c3"
+    },
+    "claude": {
+      "bytes": 137399790,
+      "sha256": "737dcc168efbec74ca636e6cd4830e1b009725a043744d8ce2e3098177e5658b"
+    },
+    "gemini": {
+      "bytes": 134002848,
+      "sha256": "32336cd50d4030bcc5632e5acb260532a07f4d240fe3a1e9143f2ac0ef96a821"
+    },
+    "glm": {
+      "bytes": 116145449,
+      "sha256": "2bc31a22f0e0ae88519aeec0910e49ba40285cf2e577ea19ec4df9ea97c63264"
+    },
+    "kimi": {
+      "bytes": 117214543,
+      "sha256": "b8f21b284f60b729c9e17b10d2329a6e0983ccf05bea90f60131704d5a4735b8"
+    },
+    "grok": {
+      "bytes": 130940250,
+      "sha256": "01be77d1f7b53ca818d2c33889409daf4975c365a3a91c5042eaa5de8848779c"
+    }
+  }
+}

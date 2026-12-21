@@ -656,6 +656,7 @@
     },
     "actions": "互动动作",
     "actionCount": "{{count}} 个动作",
+    "download": "下载",
     "turnActions": "转身张望",
     "workActions": "工作状态",
     "pouchActions": "钱袋动作",

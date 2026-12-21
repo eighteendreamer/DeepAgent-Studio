@@ -63,7 +63,15 @@
       "resources/mcp/**/*",
       "resources/skills/**/*",
       "resources/sandbox/**/*",
-      "resources/pets/**/*"
+      "resources/pets/dsh-pet/catalog.json",
+      "resources/pets/dsh-pet/*.png",
+      "resources/pets/dsh-pet/*.txt",
+      "resources/pets/dsh-pet/*.md",
+      "resources/pets/dsh-pet/webm/*.webm",
+      "resources/pets/dsh-pet/preview/*.gif",
+      "resources/pets/dsh-pet/ai-pet-7in1/*.md",
+      "resources/pets/dsh-pet/ai-pet-7in1/LICENSE",
+      "resources/pets/dsh-pet/ai-pet-7in1/SOURCE.json"
     ],
     "externalBin": ["binaries/deepagent"],
     "windows": {

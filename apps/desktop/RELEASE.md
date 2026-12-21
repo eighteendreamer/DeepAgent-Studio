@@ -60,6 +60,26 @@ For environments with an HTTP proxy, set either:
 The title-bar update button downloads an update now and installs it silently
 when the app closes.
 
+## Desktop pet packs
+
+The installer includes Blue Maid, the catalog and shared notices. Development
+and installer builds verify these files offline with `pnpm prepare:pets`.
+Selecting an uninstalled character downloads only that character's ZIP.
+
+To prepare a media release, place the six extracted character directories under
+`src-tauri/resources/pets/dsh-pet/ai-pet-7in1/`. From `apps/desktop`, run
+`python scripts/build-pet-packs.py` with Python 3.11 or later. The script checks
+the files against the catalog and writes the ZIP sizes and SHA-256 hashes to
+`src-tauri/pet-packs.json`. Run `pnpm test:pets` and review the index before
+building the client. Debug builds can read the generated ZIPs directly.
+
+Publish `gpt.zip`, `claude.zip`, `gemini.zip`, `glm.zip`, `kimi.zip` and
+`grok.zip` from `target/pet-packs/pets-v1/` as separate assets on the
+`pets-v1` GitHub Release. Keep the attribution and CC BY-NC-SA 4.0 notices
+in each archive. Leave the app installer release marked as Latest, since the
+updater reads `latest.json` there. For changed media, bump the catalog's
+`resourceVersion` and publish under the new tag to preserve older clients.
+
 ## On-demand speech runtimes
 
 Speech models and the `whisper-cli` sidecar are managed runtimes. They must not

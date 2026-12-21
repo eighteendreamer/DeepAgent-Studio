@@ -1,5 +1,4 @@
-// Media preparation follows the existing prebundle flow. Only the pinned videos
-// are fetched; the installed application plays local files and never checks GitHub.
+// Only the maintainer importer fetches individual source videos. Builds verify bundled files offline.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
@@ -81,13 +80,18 @@ async function prepareAssets(assets, destination = root) {
       }
     }
   }));
-  console.log(`[pet-assets] verified ${assets.length} videos; downloaded ${downloaded}`);
+  console.log(`[pet-assets] verified ${assets.length} additional pet videos; downloaded ${downloaded}`);
 }
+
+const isOptionalAsset = file => /^ai-pet-7in1\/[^/]+\//.test(file);
 
 if (require.main === module) {
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));
-  prepareAssets(catalog.files.filter(asset => asset.path.startsWith('ai-pet-7in1/') && asset.path.endsWith('.webm')))
-    .catch(error => { console.error(error); process.exitCode = 1; });
+  const bundled = catalog.files.filter(asset => !isOptionalAsset(asset.path));
+  for (const asset of bundled) {
+    if (!verified(path.join(root, asset.path), asset)) throw new Error(`Invalid bundled pet asset: ${asset.path}`);
+  }
+  console.log(`[pet-assets] verified ${bundled.length} bundled files offline`);
 }
 
-module.exports = { prepareAssets, verified, digest, root };
+module.exports = { prepareAssets, verified, digest, root, isOptionalAsset };

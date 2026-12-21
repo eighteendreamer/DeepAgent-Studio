@@ -60,6 +60,7 @@ fn visible_menu_bounds(
 pub struct PetSnapshot {
     catalog: Catalog,
     assets_ready: bool,
+    missing_packs: Vec<String>,
     resource_root: String,
     preferences: Preferences,
     visible: bool,
@@ -82,6 +83,7 @@ pub struct PetManager {
     interaction: Mutex<Interaction>,
     ready: AtomicBool,
     lifecycle: Mutex<()>,
+    download: Mutex<()>,
     roam: Mutex<Option<motion::Roam>>,
 }
 
@@ -96,16 +98,18 @@ impl PetManager {
     }
 
     fn snapshot(&self, app: &tauri::AppHandle) -> Result<PetSnapshot, String> {
-        let (preferences, catalog, resource_root) = {
+        let (preferences, catalog, resource_root, missing_packs) = {
             let mut store = self.store.lock().map_err(|e| e.to_string())?;
             (
                 store.preferences()?,
                 store.snapshot_assets(),
                 store.root.clone(),
+                store.missing_packs(),
             )
         };
         Ok(PetSnapshot {
             assets_ready: self.assets.ready(),
+            missing_packs,
             preferences,
             catalog,
             resource_root: resource_root.to_string_lossy().into_owned(),
@@ -336,6 +340,36 @@ pub async fn pet_prepare_assets(
     authorize_creation(&window)?;
     crate::resource_read(&app, "pet_prepare_assets", |app| {
         app.state::<PetManager>().assets.install()
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn pet_download_character(
+    app: tauri::AppHandle,
+    window: tauri::Webview,
+    id: String,
+) -> Result<(), String> {
+    authorize_creation(&window)?;
+    crate::resource_read(&app, "pet_download_character", move |app| {
+        let manager = app.state::<PetManager>();
+        let _guard = manager.download.try_lock().map_err(|_| "桌宠正在下载")?;
+        let plan = manager
+            .store
+            .lock()
+            .map_err(|e| e.to_string())?
+            .download_plan(&id)?;
+        if let Some(plan) = plan {
+            report(app, "pet_download_started", &id);
+            if let Err(error) = plan.install(|percent| {
+                let _ = app.emit("pet://download", (&id, percent));
+            }) {
+                report(app, "pet_download_failed", &format!("{id}: {error}"));
+                return Err(error);
+            }
+            report(app, "pet_download_installed", &id);
+        }
+        app.emit("pet://catalog", ()).map_err(|e| e.to_string())
     })
     .await
 }
@@ -635,6 +669,7 @@ pub fn setup(app: &tauri::AppHandle, root: PathBuf) {
         interaction: Mutex::new(Interaction::default()),
         ready: AtomicBool::new(false),
         lifecycle: Mutex::new(()),
+        download: Mutex::new(()),
         roam: Mutex::new(None),
     });
     let app = app.clone();

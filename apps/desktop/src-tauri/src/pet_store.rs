@@ -6,6 +6,9 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+#[path = "pet_packs.rs"]
+mod packs;
+
 pub const MIN_SIZE: u32 = 280;
 pub const MAX_SIZE: u32 = 800;
 
@@ -356,15 +359,16 @@ impl PetStore {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Preferences::default(),
             Err(error) => return Err(format!("读取桌宠配置失败：{error}")),
         };
-        if !self
-            .catalog
-            .characters
-            .iter()
-            .any(|character| character.id == preferences.character_id)
-            && valid_custom_id(&preferences.character_id)
+        if (valid_custom_id(&preferences.character_id)
+            && !self
+                .catalog
+                .characters
+                .iter()
+                .any(|c| c.id == preferences.character_id))
+            || !self.character_ready(&preferences.character_id)
         {
             eprintln!(
-                "pet_selected_custom_pack_unavailable: {}",
+                "pet_selected_pack_unavailable: {}",
                 preferences.character_id
             );
             preferences.character_id = Preferences::default().character_id;
@@ -376,6 +380,9 @@ impl PetStore {
 
     pub fn save(&mut self, preferences: Preferences) -> Result<(), String> {
         preferences.validate(&self.catalog)?;
+        if !self.character_ready(&preferences.character_id) {
+            return Err("请先下载所选桌宠".into());
+        }
         ensure_directory(&self.root)?;
         let file = managed_path(&self.root, "settings.json")?;
         atomic_write(
@@ -391,7 +398,13 @@ impl PetStore {
             root: self.root.clone(),
             source: self.source.clone(),
             relative: format!("{}/{}", self.catalog.pack_id, self.catalog.resource_version),
-            files: self.catalog.files.clone(),
+            files: self
+                .catalog
+                .files
+                .iter()
+                .filter(|file| !packs::optional_asset(file))
+                .cloned()
+                .collect(),
             installed: Default::default(),
         }
     }
@@ -697,7 +710,10 @@ mod tests {
         assert!(installed.starts_with(root));
         assert!(installed.join("catalog.json").is_file());
         assert!(installed.join("character.png").is_file());
-        for asset in &store.catalog.files {
+        assert!(!installed.join("ai-pet-7in1/gpt/webm").exists());
+        assert!(!installed.join("ai-pet-7in1/gpt").exists());
+        assert_eq!(store.missing_packs().len(), 6);
+        for asset in &assets.files {
             assert_eq!(
                 std::fs::metadata(installed.join(&asset.path))
                     .unwrap()
@@ -784,9 +800,17 @@ mod tests {
             ..Default::default()
         }
         .apply(&preferences);
-        store.save(changed.clone()).unwrap();
+        assert!(store.save(changed.clone()).is_err());
+        // A previous version could persist a selection whose videos are now absent.
+        std::fs::write(
+            temp.path().join("settings.json"),
+            serde_json::to_vec(&changed).unwrap(),
+        )
+        .unwrap();
         let mut restarted = PetStore::new(temp.path().into(), PathBuf::new());
-        assert_eq!(restarted.preferences().unwrap(), changed);
+        let restored = restarted.preferences().unwrap();
+        assert_eq!(restored.character_id, "blue-maid");
+        assert_eq!(restored.position, changed.position);
         assert!(restarted
             .catalog
             .characters

@@ -1,6 +1,6 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Check, MessageCircle, Plus, RotateCcw } from "lucide-react";
+import { Check, Download, MessageCircle, Plus, RotateCcw } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { cn } from "../shadcn/utils";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
-import { getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, preparePetAssets, resetPet, updatePet,
+import { downloadPetCharacter, getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, preparePetAssets, resetPet, updatePet,
   type PetSnapshot, type Preferences } from "../../pet/api";
 import { PetPreview } from "../../pet/PetPreview";
 import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
@@ -21,6 +21,8 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const [customize, setCustomize] = useState(false);
   const [size, setSize] = useState("");
   const [load, setLoad] = useState(0);
+  const [download, setDownload] = useState<{ id: string; percent: number }>();
+  const selection = useRef(0);
   const mounted = useRef(true);
   const [preferences] = useState(() => createPetPreferenceQueue({
     write: updatePet,
@@ -65,8 +67,28 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
     catch (reason) { setError(String(reason)); return false; }
   };
   const change = (edit: PetPreferenceEdit) => { setError(""); return preferences.update(edit); };
+  const select = async (id: string, installed: boolean) => {
+    const intent = ++selection.current;
+    if (!installed) {
+      setDownload({ id, percent: 0 });
+      const listener = listenPet<[string, number]>("download", ([key, percent]) => {
+        if (key === id) setDownload({ id, percent });
+      });
+      try {
+        if (!await run(async () => {
+          await listener;
+          await downloadPetCharacter(id);
+        })) return;
+      } finally {
+        void listener.then(unlisten => unlisten(), () => undefined);
+        setDownload(undefined);
+      }
+    }
+    if (mounted.current && selection.current === intent) await change({ characterId: id });
+  };
   const prefs = snapshot?.preferences;
   const pet = snapshot?.catalog.characters.find(item => item.id === prefs?.characterId);
+  const missingPacks = new Set(snapshot?.missingPacks ?? []);
   const awake = isPetAwake(prefs);
   const pixels = Number(size);
   const validSize = snapshot && /^[0-9]+$/.test(size) && pixels >= snapshot.sizeMin && pixels <= snapshot.sizeMax;
@@ -81,7 +103,6 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
           <h1 className="mb-2 text-2xl font-semibold">{t("settings.tabs.pet")}</h1>
-          <p className="text-[13px] text-text-secondary">{t("desktopPet.description")}</p>
         </div>
         {prefs && <Button variant="outline" size="sm" className="mt-0.5 bg-elevated-bg hover:bg-ui-tint"
           onClick={() => void change(current => ({ enabled: !isPetAwake(current) }))}>
@@ -162,15 +183,22 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {snapshot.catalog.characters.map(character => {
             const selected = character.id === pet.id;
+            const installed = !missingPacks.has(character.id);
+            const pending = download?.id === character.id;
             return <Button key={character.id} variant="outline" aria-pressed={selected}
-              onClick={() => void change({ characterId: character.id })}
+              aria-busy={pending} disabled={!installed && !!download}
+              onClick={() => void select(character.id, installed)}
               className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
                 selected && "ring-1 ring-border-theme")}>
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
-              {snapshot.assetsReady === false ? <span className="h-20 w-full bg-hover-bg" /> :
+              {!installed ? <span className="grid size-20 place-items-center rounded-full bg-ui-tint text-text-secondary">
+                <Download aria-hidden="true" size={24} />
+              </span> : snapshot.assetsReady === false ? <span className="h-20 w-full bg-hover-bg" /> :
                 <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />}
               <span className="text-center">{character.name}</span>
-              <span className="text-xs font-normal text-text-secondary">{t("desktopPet.actionCount", { count: Object.keys(character.actions).length })}</span>
+              <span className="text-xs font-normal text-text-secondary">{pending ? `${download.percent}%` : installed
+                ? t("desktopPet.actionCount", { count: Object.keys(character.actions).length })
+                : t("desktopPet.download")}</span>
             </Button>;
           })}
         </div>

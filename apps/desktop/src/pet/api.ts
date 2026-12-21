@@ -40,6 +40,7 @@ export interface PetSnapshot {
   sizeMin: number;
   sizeMax: number;
   visible: boolean;
+  missingPacks?: string[];
 }
 export interface WorkSnapshot { activeRuns: number; pendingApprovals: number; runningActions: number }
 export type WorkState = "idle" | "thinking" | "working" | "waiting";
@@ -50,6 +51,7 @@ export const getPet = () => invoke<PetSnapshot>("pet_get_state");
 let preparing: Promise<void> | undefined;
 export const preparePetAssets = () => preparing ??= invoke<void>("pet_prepare_assets")
   .finally(() => { preparing = undefined; });
+export const downloadPetCharacter = (id: string) => invoke<void>("pet_download_character", { id });
 export const getPetPreferences = () => invoke<Preferences>("pet_get_preferences");
 export const isPetAwake = (preferences?: Preferences) => Boolean(preferences?.enabled && !preferences.sleeping);
 export const updatePet = (patch: Partial<Preferences>) => invoke<Preferences>("pet_update_preferences", { patch });

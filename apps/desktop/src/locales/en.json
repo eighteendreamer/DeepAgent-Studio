@@ -656,6 +656,7 @@
     },
     "actions": "Actions",
     "actionCount": "{{count}} animations",
+    "download": "Download",
     "turnActions": "Looking around",
     "workActions": "Work activity",
     "pouchActions": "Coin pouch",
