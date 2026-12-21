@@ -28,7 +28,8 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
   const visible = useContext(SurfaceVisibility);
   const [report, setReport] = useState<WorkspaceToolsReport>();
   const [dialog, setDialog] = useState<"diagnose" | Action>();
-  const [working, setWorking] = useState<"check" | "save" | "install">();
+  const [working, setWorking] = useState<"save" | "install">();
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<{ id: string; downloaded: number; total?: number | null }>();
   const sequence = useRef(0);
@@ -45,7 +46,7 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
     if (!showBusy && refreshInFlight.current !== null) return;
     const request = ++sequence.current;
     refreshInFlight.current = request;
-    if (showBusy) setWorking("check");
+    if (showBusy) setRefreshing(true);
     setError("");
     try {
       const result = await workspaceToolsReport(deep);
@@ -58,14 +59,14 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
       }
     } finally {
       if (refreshInFlight.current === request) refreshInFlight.current = null;
-      if (showBusy && sequence.current === request) setWorking(undefined);
+      if (showBusy && sequence.current === request) setRefreshing(false);
     }
   }
 
   useEffect(() => {
     if (!visible || installing.current) return;
     setDialog(undefined);
-    void refresh(false);
+    void refresh(false, false);
     return () => { sequence.current++; };
   }, [visible]);
 
@@ -93,8 +94,9 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
       await changeWorkspaceTools({ enabled: !report.enabled });
       await refresh(false);
     } catch {
-      setWorking(undefined);
       message.error(text("saveFailed"));
+    } finally {
+      setWorking(undefined);
     }
   }
 
@@ -161,6 +163,24 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
   }
 
   const check = () => { setDialog("diagnose"); void refresh(true); };
+  const openReinstall = () => {
+    if (!report) {
+      setDialog("diagnose");
+      void refresh(true);
+      return;
+    }
+    if (!report.enabled) {
+      setDialog("diagnose");
+      message.warning(text("disabled"));
+      return;
+    }
+    if (!tools.some(item => item.available)) {
+      setDialog("diagnose");
+      message.warning(text("noAvailable"));
+      return;
+    }
+    setDialog("reinstall");
+  };
   const action = dialog === "repair" || dialog === "reinstall" ? dialog : undefined;
   const selected = (item: Tool) => [item.version, text(`source.${item.source}`)].filter(Boolean).join(" · ");
   const locked = working === "install";
@@ -177,11 +197,11 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
           checked={report?.enabled ?? false} disabled={!report || busy} onChange={toggle}/>
       </Row>
       <Row title={text("check")} detail={<span aria-live="polite">{checkDetail}</span>} compact={compact}>
-        <Button variant="secondary" size="sm" disabled={!!working} onClick={check}><Search size={14}/>{text("diagnose")}</Button>
+        <Button variant="secondary" size="sm" disabled={!!working || refreshing} onClick={check}><Search size={14}/>{text("diagnose")}</Button>
       </Row>
       <Row title={text("reinstallTitle")} detail={text(externalDownload ? "installing" : "reinstallHint")} compact={compact}>
         <Button variant="ghost" size="sm" className="bg-red-500/10 text-red-500 hover:bg-red-500/15"
-          disabled={!report?.enabled || busy || !tools.some(item => item.available)} onClick={() => setDialog("reinstall")}>
+          disabled={busy || refreshing} onClick={openReinstall}>
           <Download size={14}/>{text("reinstall")}
         </Button>
       </Row>
@@ -193,7 +213,7 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
           <DialogDescription>{text(action ? "confirm" : "reportHint")}</DialogDescription>
         </DialogHeader>
         <div className="max-h-[55vh] space-y-3 overflow-y-auto px-6 text-sm">
-          {working === "check" ? <div className="flex items-center gap-2" role="status"><LoaderCircle className="animate-spin" size={16}/>{text("checking")}</div>
+          {refreshing ? <div className="flex items-center gap-2" role="status"><LoaderCircle className="animate-spin" size={16}/>{text("checking")}</div>
           : error ? <p role="alert">{text(error)}</p>
           : action ? <>
             {targets.map(item => <div key={item.id} className="flex justify-between"><span>{item.name} {item.target}</span><span>{mb(item.size_bytes)}</span></div>)}
@@ -233,8 +253,8 @@ export function WorkspaceToolsSettings({ onOpenResources, compact = false }: { o
             <Button variant="ghost" onClick={()=>setDialog(undefined)}>{text(action ? "cancel" : "close")}</Button>
             {action ? <Button disabled={busy || !targets.length || noSpace || report?.writable === false} onClick={()=>void install(action)}><Download size={14}/>{text(action)}</Button>
             : <>
-              <Button variant="outline" disabled={!report || !!working} onClick={copy}><Copy size={14}/>{text("copy")}</Button>
-              <Button variant="outline" disabled={!!working} onClick={check}><RefreshCw size={14}/>{text("repeat")}</Button>
+              <Button variant="outline" disabled={!report || !!working || refreshing} onClick={copy}><Copy size={14}/>{text("copy")}</Button>
+              <Button variant="outline" disabled={!!working || refreshing} onClick={check}><RefreshCw size={14}/>{text("repeat")}</Button>
               {report?.enabled && targets.length > 0 && <Button disabled={busy || !report.writable} onClick={()=>setDialog("repair")}><Wrench size={14}/>{text("repair")}</Button>}
             </>}
           </>}

@@ -1285,6 +1285,7 @@
         "health": { "installed": "托管包可用", "missing": "托管包未安装", "unverified": "旧包缺少校验清单", "damaged": "托管包异常", "unsupported": "当前平台无托管包" },
         "more": "管理更多运行环境",
         "disabled": "已关闭托管工具。现有进程保持不变，依赖托管工具的任务可能无法启动。",
+        "noAvailable": "当前平台没有可用的托管包。",
         "checking": "正在检查运行环境…",
         "readFailed": "无法读取工具状态，点击重试",
         "saveFailed": "设置保存失败，请重试",

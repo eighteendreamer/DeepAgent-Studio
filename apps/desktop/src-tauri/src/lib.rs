@@ -34,6 +34,7 @@ mod remote_terminal;
 mod subagent_manager;
 mod ssh_lifecycle;
 mod system_management;
+mod system_integration;
 
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
@@ -9710,6 +9711,9 @@ pub fn run() {
             system_management::system_management_backup_create,
             system_management::system_management_backup_validate,
             system_management::system_management_backup_restore,
+            system_integration::system_integration_status,
+            system_integration::system_integration_set_startup,
+            system_integration::system_integration_set_path,
             runtime_catalog,
             runtime_roots,
             runtime_migrate_resources,

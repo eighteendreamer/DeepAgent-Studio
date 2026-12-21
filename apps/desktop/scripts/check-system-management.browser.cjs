@@ -27,8 +27,9 @@ const tools = [{id:'node-24', name:'Node.js', capability:'node', target:'24', re
 const resources = tools.map(tool => ({...tool, installed:false, available_for_platform:true}));
 const report = { enabled:true, writable:true, free_bytes:1073741824, companions:{pip:'24.0'}, dependents:{}, tools };
 window.calls = [];
+const integration = { startup_enabled:false, path_enabled:false, path_entry:'C:/fixture/bin', supported:true };
 mockIPC((command,args) => {
-  if (/^(workspace_tools_|runtime_)/.test(command)) window.calls.push(command);
+  if (/^(workspace_tools_|runtime_|system_integration_)/.test(command)) window.calls.push(command);
   switch(command) {
     case 'get_settings': return {configured:true, sandbox_mode:'none'};
     case 'harness_providers_list': return [{id:'test',channel:'Test',enabled:true,hasApiKey:true}];
@@ -40,6 +41,9 @@ mockIPC((command,args) => {
       if(window.failNext){window.failNext=false;throw Error('fixture failure');}
       return structuredClone(report);
     case 'run_doctor': return [{name:'数据库',status:'ok',detail:'可用',fix_hint:null}];
+    case 'system_integration_status': return structuredClone(integration);
+    case 'system_integration_set_startup': integration.startup_enabled=args.enabled; return structuredClone(integration);
+    case 'system_integration_set_path': integration.path_enabled=args.enabled; return structuredClone(integration);
     case 'runtime_roots': return {active_root:'C:/fixture',fallback_roots:[]};
     case 'runtime_catalog': case 'runtime_list': return resources;
     case 'get_usage_statistics': case 'harness_active_models': case 'harness_models_list': return [];
@@ -85,7 +89,12 @@ async function run() {
       await page.locator('[data-menu-item="settings"]').click();
       await select('system');
       for(const name of ['系统管理','系统集成','环境诊断','资源维护','软件更新','备份与迁移']) await area.getByRole('heading',{name,exact:true}).waitFor();
-      for(const name of ['登录后启动','命令行工具 PATH']) assert.ok(await area.getByRole('switch',{name}).isDisabled());
+      for(const name of ['登录后启动','命令行工具 PATH']) {
+        const switchControl = area.getByRole('switch',{name});
+        assert.ok(await switchControl.isEnabled());
+        await switchControl.click();
+        await page.waitForFunction((node) => node?.getAttribute('aria-checked') === 'true', await switchControl.elementHandle());
+      }
       assert.ok(await button('选择备份',area).isEnabled());
       assert.ok(await button('检查更新',area).isEnabled());
       const toggle=area.getByRole('switch',{name:'使用托管工具'});
@@ -103,7 +112,11 @@ async function run() {
       assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,matchMedia('(prefers-color-scheme: dark)').matches]),[width,height,mode==='dark']);
       await fits(area);await shot('system');
       await toggle.click();await ready(false);
-      assert.ok(await button('重新安装',area).isDisabled());
+      assert.ok(await button('重新安装',area).isEnabled());
+      await button('重新安装',area).click();
+      await dialog.getByText('已关闭托管工具。',{exact:false}).waitFor();
+      await button('关闭',dialog).click();
+      await dialog.waitFor({state:'hidden'});
       await select('general');await page.locator('[data-settings-category="general"] h2').first().waitFor();await select('system');await ready(false);
       await toggle.click();await ready(true);
       await button('诊断',area).click();await dialog.getByText('托管包异常',{exact:false}).waitFor();
@@ -125,6 +138,9 @@ async function run() {
       assert.equal(calls.filter(c=>c==='workspace_tools_set_enabled').length,2);
       assert.equal(calls.filter(c=>c==='workspace_tools_diagnose').length,3);
       assert.ok(calls.includes('runtime_list'));
+      assert.ok(calls.includes('system_integration_status'));
+      assert.equal(calls.filter(c=>c==='system_integration_set_startup').length,1);
+      assert.equal(calls.filter(c=>c==='system_integration_set_path').length,1);
       assert.ok(!calls.some(c=>/repair|reinstall|runtime_install|uninstall/.test(c)));
       assert.deepEqual(errors,[]);
       results.push({mode,width,height,ipc:'mock',calls,blockedOrigins:[...blockedOrigins],errors});console.log(JSON.stringify(results.at(-1)));

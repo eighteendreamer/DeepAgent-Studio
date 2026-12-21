@@ -3894,6 +3894,31 @@ export async function systemManagementBackupRestore(backupId: string): Promise<R
   return invoke<Record<string, unknown>>("system_management_backup_restore", { backupId });
 }
 
+export interface SystemIntegrationStatus {
+  startup_enabled: boolean;
+  path_enabled: boolean;
+  path_entry: string;
+  supported: boolean;
+}
+
+export async function systemIntegrationStatus(): Promise<SystemIntegrationStatus> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<SystemIntegrationStatus>("system_integration_status");
+}
+
+export async function setSystemIntegrationStartup(enabled: boolean): Promise<SystemIntegrationStatus> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<SystemIntegrationStatus>("system_integration_set_startup", { enabled });
+}
+
+export async function setSystemIntegrationPath(enabled: boolean): Promise<SystemIntegrationStatus> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("desktop_required");
+  return invoke<SystemIntegrationStatus>("system_integration_set_path", { enabled });
+}
+
 export async function changeWorkspaceTools(change: { enabled: boolean } | { action: "repair" | "reinstall"; id: string }) {
   const invoke = getInvoke();
   if (!invoke) throw new Error("desktop_required");

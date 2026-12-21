@@ -1286,6 +1286,7 @@
         "health": { "installed": "Managed package available", "missing": "No managed package installed", "unverified": "Missing integrity manifest", "damaged": "Managed package failed checks", "unsupported": "No package for this platform" },
         "more": "Manage more runtimes",
         "disabled": "Managed tools are off. Running processes are unaffected. Tasks requiring managed tools may fail to start.",
+        "noAvailable": "No managed package is available for this platform.",
         "checking": "Checking runtimes…",
         "readFailed": "Could not read tool status. Retry",
         "saveFailed": "Could not save preference. Try again.",

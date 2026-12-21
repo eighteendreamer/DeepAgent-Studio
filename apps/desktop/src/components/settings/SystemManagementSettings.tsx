@@ -6,6 +6,10 @@ import {
   systemManagementBackupRestore,
   systemManagementBackupValidate,
   runDoctor,
+  setSystemIntegrationPath,
+  setSystemIntegrationStartup,
+  systemIntegrationStatus,
+  type SystemIntegrationStatus,
   type SystemManagementBackup,
 } from "../../api";
 import type { DiagnosticResult } from "../../types";
@@ -69,6 +73,8 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
   const [diagnosisBusy, setDiagnosisBusy] = useState(false);
   const [update, setUpdate] = useState<AvailableUpdateInfo | null>(null);
   const [updateBusy, setUpdateBusy] = useState<"check" | "download">();
+  const [integration, setIntegration] = useState<SystemIntegrationStatus>();
+  const [integrationBusy, setIntegrationBusy] = useState<"startup" | "path">();
 
   const refreshBackups = async () => {
     setBackupBusy("list");
@@ -85,7 +91,26 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
 
   useEffect(() => {
     void refreshBackups();
+    void systemIntegrationStatus().then(setIntegration).catch(error => {
+      console.error("system integration status failed:", error);
+    });
   }, []);
+
+  const toggleIntegration = async (kind: "startup" | "path", enabled: boolean) => {
+    setIntegrationBusy(kind);
+    try {
+      const next = kind === "startup"
+        ? await setSystemIntegrationStartup(enabled)
+        : await setSystemIntegrationPath(enabled);
+      setIntegration(next);
+      message.success(enabled ? "已启用" : "已关闭");
+    } catch (error) {
+      console.error(`system integration ${kind} failed:`, error);
+      message.error("系统集成设置失败");
+    } finally {
+      setIntegrationBusy(undefined);
+    }
+  };
 
   const createBackup = async () => {
     setBackupBusy("create");
@@ -186,11 +211,15 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       </header>
 
       <Section title="系统集成">
-        <Row icon={MonitorCog} title="登录后启动" status="未配置">
-          <Switch aria-label="登录后启动" checked={false} disabled />
+        <Row icon={MonitorCog} title="登录后启动" status={integration?.startup_enabled ? "已启用" : "未启用"}>
+          <Switch aria-label="登录后启动" checked={integration?.startup_enabled ?? false}
+            disabled={integration?.supported === false || integrationBusy !== undefined}
+            onCheckedChange={enabled => void toggleIntegration("startup", enabled)} />
         </Row>
-        <Row icon={ExternalLink} title="命令行工具 PATH" status="未配置">
-          <Switch aria-label="命令行工具 PATH" checked={false} disabled />
+        <Row icon={ExternalLink} title="命令行工具 PATH" status={integration?.path_enabled ? "已启用" : "未启用"}>
+          <Switch aria-label="命令行工具 PATH" checked={integration?.path_enabled ?? false}
+            disabled={integration?.supported === false || integrationBusy !== undefined}
+            onCheckedChange={enabled => void toggleIntegration("path", enabled)} />
         </Row>
       </Section>
 

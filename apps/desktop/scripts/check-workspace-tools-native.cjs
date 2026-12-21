@@ -103,7 +103,27 @@ async function launch(first) {
     await section.locator("[role=switch]:enabled").waitFor();
     if (system) {
       await area.getByRole("heading",{name:"系统管理",exact:true}).waitFor();
-      for (const name of ["登录后启动","命令行工具 PATH"]) assert.ok(await area.getByRole("switch",{name}).isDisabled());
+      const integrationBefore = await invoke("system_integration_status");
+      for (const name of ["登录后启动","命令行工具 PATH"]) {
+        const control = area.getByRole("switch",{name});
+        assert.ok(await control.isEnabled());
+        if (integrationBefore.supported) {
+          const original = name === "登录后启动" ? integrationBefore.startup_enabled : integrationBefore.path_enabled;
+          const changed = !original;
+          const waitSwitch = async value => {
+            for (let attempt = 0; attempt < 100; attempt++) {
+              if (await control.getAttribute("aria-checked") === String(value)) return;
+              await delay(50);
+            }
+            throw new Error(`${name} did not reach ${value}`);
+          };
+          await control.click();
+          await waitSwitch(changed);
+          await control.click();
+          await waitSwitch(original);
+        }
+      }
+      record("system_integration_ui_verified", {supported: integrationBefore.supported});
       assert.ok(await button("选择备份",area).isEnabled());
       await button("创建备份",area).click();
       await area.getByText(/\d+ 个本机恢复点/).waitFor({timeout:60000});
@@ -132,7 +152,11 @@ async function launch(first) {
     record("toggle_verified",{enabled:!first});
     if (system) verifyPreference(!first);
     if (first) {
-      assert.ok(await button("重新安装",section).isDisabled());
+      assert.ok(await button("重新安装",section).isEnabled());
+      await button("重新安装",section).click();
+      const disabledDialog = page.getByRole("dialog");
+      await disabledDialog.getByText("已关闭托管工具。",{exact:false}).waitFor();
+      await button("关闭",disabledDialog).click();
       await assert.rejects(invoke("workspace_tools_repair",{id:"node-24"}));
       await shot("disabled");
       return;
@@ -144,7 +168,6 @@ async function launch(first) {
     if (damaged) fs.mkdirSync(path.join(roots.active_root,"sdk","node-24"),{recursive:true});
     await button("诊断",section).click();
     const dialog = page.getByRole("dialog");
-    await dialog.getByText("npx",{exact:true}).waitFor();
     for (const item of initial.tools) {
       await dialog.getByText(`${item.name} ${item.requirement}`,{exact:true}).waitFor();
     }
@@ -241,7 +264,7 @@ async function launch(first) {
     }
     if (system) {
       const recentLogs = await invoke("runtime_logs_recent",{limit:500});
-      const managementLogs = recentLogs.filter(entry => /backup|restore|diagnostic|runtime_log_store_opened/i.test(`${entry.event} ${entry.message ?? ""}`));
+      const managementLogs = recentLogs.filter(entry => /backup|restore|diagnostic|system_integration|runtime_log_store_opened/i.test(`${entry.category} ${entry.event} ${entry.message ?? ""}`));
       const { DatabaseSync } = require("node:sqlite");
       const db = new DatabaseSync(path.join(data,"deepagent.db"), {readOnly:true});
       try {
@@ -249,6 +272,11 @@ async function launch(first) {
         const recoveryRows = db.prepare("SELECT id FROM documents WHERE collection='recovery_points_v1' ORDER BY updated_at").all();
         record("backend_trace_verified", {runtimeLogCount:managementLogs.length, runEventTypes:eventRows, recoveryPointCount:recoveryRows.length});
         assert.ok(managementLogs.some(entry => entry.event === "runtime_log_store_opened"));
+        assert.ok(managementLogs.some(entry => entry.category === "system_integration" && entry.event === "status"));
+        if (process.platform === "win32") {
+          assert.ok(managementLogs.some(entry => entry.category === "system_integration" && entry.event === "set_startup"));
+          assert.ok(managementLogs.some(entry => entry.category === "system_integration" && entry.event === "set_path"));
+        }
         assert.ok(recoveryRows.length >= 1);
       } finally { db.close(); }
     }
