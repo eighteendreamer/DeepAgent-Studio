@@ -197,6 +197,9 @@ image = "0.25"
 # app-core `runtimes` feature; rustls so no system OpenSSL is required.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 
+# SDK clients must also work before the host initializes a global TLS provider.
+reqwest-sdk = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["stream", "rustls"] }
+
 # Audio capture for the recording panel (office-agent): cpal for cross-platform
 # microphone input, hound for writing 16kHz mono PCM WAV. Pure Rust.
 cpal = "0.15"

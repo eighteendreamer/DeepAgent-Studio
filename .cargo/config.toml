@@ -1,4 +1,4 @@
 [target.x86_64-pc-windows-msvc]
-# The vendored OpenSSL used by libssh2-sys is built with /MT. Keep every Rust
-# artifact on the same CRT so the final link does not mix LIBCMT and MSVCRT.
+# DeepSeek's tokenizers dependency enables esaxx_fast. esaxx-rs 0.1.10
+# unconditionally builds its C++ code with static_crt(true) on MSVC.
 rustflags = ["-C", "target-feature=+crt-static"]

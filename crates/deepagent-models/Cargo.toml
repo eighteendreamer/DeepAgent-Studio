@@ -17,10 +17,9 @@ http = ["dep:reqwest"]
 # Audited runtime snapshots and narrowly scoped SDK gaps: vendor/model-sdks/README.md.
 async-openai = { path = "../../vendor/model-sdks/async-openai/async-openai", default-features = false, features = ["responses", "chat-completion", "model", "file", "byot", "middleware"] }
 anthropic-sdk = { path = "../../vendor/model-sdks/anthropic-sdk" }
-reqwest-sdk = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["stream", "rustls-no-provider"] }
+reqwest-sdk.workspace = true
 tower = { version = "0.5", features = ["util"] }
 http = { version = "1" }
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 deepagent-core.workspace = true
 deepagent-tools.workspace = true
 async-trait.workspace = true

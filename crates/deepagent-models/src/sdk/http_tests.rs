@@ -21,7 +21,6 @@ async fn success_body_budget_is_enforced_before_any_sse_decoder() {
 
 #[test]
 fn json_request_budget_uses_encoded_bytes_before_network_send() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     for (size, accepted) in [(4usize, true), (5, false)] {
         let request = reqwest_sdk::Client::new()
             .post("http://127.0.0.1/")
@@ -34,7 +33,6 @@ fn json_request_budget_uses_encoded_bytes_before_network_send() {
 
 #[test]
 fn request_size_reports_encoded_body_without_headers_or_credentials() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     let request = reqwest_sdk::Client::new()
         .post("http://127.0.0.1/")
         .header("authorization", "Bearer secret-canary")

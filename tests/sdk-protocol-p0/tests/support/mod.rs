@@ -3,7 +3,6 @@ mod http_fixture;
 pub use http_fixture::*;
 
 pub fn http_client() -> reqwest::Client {
-    let _ = rustls::crypto::ring::default_provider().install_default();
     reqwest::Client::builder()
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())

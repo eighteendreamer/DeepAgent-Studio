@@ -83,6 +83,10 @@ jobs:
       - name: Build
         run: cargo build --workspace --all-targets
 
+      - name: Check Windows CLI linker diagnostics
+        if: runner.os == 'Windows'
+        run: cargo rustc --locked -p deepagent-cli --bin deepagent -- -D linker-messages
+
       - name: Test
         run: cargo test --workspace
 
