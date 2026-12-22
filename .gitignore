@@ -60,6 +60,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+!apps/desktop/.env.development.local
 开发计划.md
 开发提示词.md
 ARCHITECTURE.md
