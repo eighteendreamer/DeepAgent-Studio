@@ -1,4 +1,4 @@
-import { Archive, CheckCircle2, Download, ExternalLink, LoaderCircle, MonitorCog, Package, PlayCircle, RefreshCw, Stethoscope, type LucideIcon } from "lucide-react";
+import { Archive, CheckCircle2, Download, ExternalLink, LoaderCircle, MonitorCog, Package, RefreshCw, Stethoscope, type LucideIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   systemManagementBackupCreate,
@@ -22,7 +22,6 @@ import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown, type Availa
 
 type Props = {
   onOpenResources?: () => void;
-  onOpenOnboarding?: () => void;
 };
 
 function Section({
@@ -63,7 +62,7 @@ function Row({
   );
 }
 
-export function SystemManagementSettings({ onOpenResources, onOpenOnboarding }: Props) {
+export function SystemManagementSettings({ onOpenResources }: Props) {
   const [backups, setBackups] = useState<SystemManagementBackup[]>([]);
   const [backupDialogOpen, setBackupDialogOpen] = useState(false);
   const [selectedBackup, setSelectedBackup] = useState<SystemManagementBackup | null>(null);
@@ -221,15 +220,6 @@ export function SystemManagementSettings({ onOpenResources, onOpenOnboarding }: 
           <Switch aria-label="命令行工具 PATH" checked={integration?.path_enabled ?? false}
             disabled={integration?.supported === false || integrationBusy !== undefined}
             onCheckedChange={enabled => void toggleIntegration("path", enabled)} />
-        </Row>
-      </Section>
-
-      <Section title="初始化">
-        <Row icon={PlayCircle} title="安装与初始化导航">
-          <Button variant="secondary" size="sm" onClick={onOpenOnboarding} disabled={!onOpenOnboarding}>
-            <PlayCircle size={14} aria-hidden="true" />
-            打开导航
-          </Button>
         </Row>
       </Section>
 

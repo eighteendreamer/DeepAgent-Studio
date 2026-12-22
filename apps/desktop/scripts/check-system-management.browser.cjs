@@ -88,8 +88,7 @@ async function run() {
       await page.locator('.app-navigation-bottom button[aria-label="设置"]').click({timeout:120000});
       await page.locator('[data-menu-item="settings"]').click();
       await select('system');
-      for(const name of ['系统管理','系统集成','初始化','环境诊断','资源维护','软件更新','备份与迁移']) await area.getByRole('heading',{name,exact:true}).waitFor();
-      assert.ok(await button('打开导航',area).isEnabled());
+      for(const name of ['系统管理','系统集成','环境诊断','资源维护','软件更新','备份与迁移']) await area.getByRole('heading',{name,exact:true}).waitFor();
       for(const name of ['登录后启动','命令行工具 PATH']) {
         const switchControl = area.getByRole('switch',{name});
         assert.ok(await switchControl.isEnabled());
@@ -135,9 +134,6 @@ async function run() {
       await button('打开资源',area).click();await resources.waitFor();
       await resources.getByRole('searchbox').fill('absent');await resources.getByText('未找到匹配的资源').waitFor();
       await resources.getByRole('searchbox').fill('node');await resources.getByText('Node.js',{exact:true}).waitFor();await shot('resources');
-      await select('system');
-      await button('打开导航',area).click();
-      await page.getByRole('dialog',{name:'初始化向导'}).waitFor();
       const calls=await page.evaluate(()=>window.calls);
       assert.equal(calls.filter(c=>c==='workspace_tools_set_enabled').length,2);
       assert.equal(calls.filter(c=>c==='workspace_tools_diagnose').length,3);

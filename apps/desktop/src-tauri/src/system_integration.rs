@@ -28,8 +28,14 @@ fn cli_directory() -> Result<PathBuf, String> {
 
 #[cfg(windows)]
 fn command_output(program: &str, args: &[&str]) -> Result<std::process::Output, String> {
+    use std::os::windows::process::CommandExt;
+
+    // Registry integration is a background operation. `reg.exe` is a console
+    // subsystem executable, so Windows would otherwise flash a terminal for
+    // every toggle click even though its output is captured below.
     std::process::Command::new(program)
         .args(args)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
         .output()
         .map_err(|error| format!("{program}: {error}"))
 }
