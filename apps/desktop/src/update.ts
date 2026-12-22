@@ -58,7 +58,10 @@ async function checkWithFallbacks(): Promise<Update | null> {
       lastError = error;
     }
   }
-  if (lastError) console.warn("update check failed", lastError);
+  if (lastError) {
+    console.warn("update check failed", lastError);
+    throw lastError;
+  }
   return null;
 }
 

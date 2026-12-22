@@ -1,17 +1,22 @@
 import {
   Atom,
+  AlertCircle,
   Bot,
+  CheckCircle2,
   CircleUser,
   Cog,
   Code2,
   Database,
+  Download,
   ExternalLink,
+  LoaderCircle,
   Monitor,
+  RefreshCw,
   Star,
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { openExternalUrl } from "../../api";
 import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown, getAvailableUpdateInfo, type AvailableUpdateInfo } from "../../update";
@@ -21,6 +26,7 @@ import {
   DialogCloseIcon,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
   DialogTrigger,
@@ -211,35 +217,60 @@ function DeveloperBlock({ developer }: { developer: DeveloperId }) {
 
 export function AboutSettings() {
   const { t } = useTranslation();
-  const [update, setUpdate] = useState<AvailableUpdateInfo | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [downloading, setDownloading] = useState(false);
-  const [messageText, setMessageText] = useState<string | null>(null);
-  useEffect(() => { setUpdate(getAvailableUpdateInfo()); }, []);
+  type UpdateStatus = "idle" | "checking" | "latest" | "available" | "unavailable" | "downloading" | "ready" | "downloadFailed";
+  const [update, setUpdate] = useState<AvailableUpdateInfo | null>(() => getAvailableUpdateInfo());
+  const [updateStatus, setUpdateStatus] = useState<UpdateStatus>(() => getAvailableUpdateInfo() ? "available" : "idle");
+  const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
+  const [updateDialogOpen, setUpdateDialogOpen] = useState(false);
   const checkUpdate = async () => {
-    setChecking(true); setMessageText(null);
-    try { const found = await checkForAvailableUpdateInfo(); setUpdate(found); setMessageText(found ? `发现新版本 ${found.version}` : "当前已是最新版本，或暂时无法连接更新服务"); }
-    catch { setMessageText("更新检查失败，请稍后重试"); }
-    finally { setChecking(false); }
+    setUpdateStatus("checking");
+    setDownloadPercent(null);
+    try {
+      const found = await checkForAvailableUpdateInfo();
+      setUpdate(found);
+      setUpdateStatus(found ? "available" : "latest");
+    } catch {
+      setUpdate(null);
+      setUpdateStatus("unavailable");
+    }
   };
   const downloadUpdate = async () => {
-    setDownloading(true); setMessageText(null);
-    try { const ready = await downloadUpdateForNextShutdown(); setMessageText(ready ? "更新已下载，将在退出应用时安装" : "更新下载失败，请重试"); }
-    finally { setDownloading(false); }
+    setUpdateStatus("downloading");
+    setDownloadPercent(0);
+    const ready = await downloadUpdateForNextShutdown(progress => {
+      if (typeof progress.percent === "number") setDownloadPercent(progress.percent);
+    });
+    setUpdateStatus(ready ? "ready" : "downloadFailed");
+    if (!ready) setDownloadPercent(null);
   };
+  const openUpdateDialog = () => {
+    setUpdateDialogOpen(true);
+    if (updateStatus === "idle" || updateStatus === "unavailable" || updateStatus === "latest") void checkUpdate();
+  };
+  const statusContent = {
+    idle: { title: "检查应用更新", description: "确认当前版本是否为最新版本。", icon: RefreshCw, tone: "text-text-secondary" },
+    checking: { title: "正在检查更新", description: "正在连接更新服务。", icon: LoaderCircle, tone: "text-text-secondary" },
+    latest: { title: "已是最新版本", description: "当前版本无需更新。", icon: CheckCircle2, tone: "text-green-600 dark:text-green-400" },
+    available: { title: `发现新版本 ${update?.version ?? ""}`, description: `当前版本 ${update?.currentVersion ?? t("settings.about.project.version")}`, icon: Download, tone: "text-blue-600 dark:text-blue-400" },
+    unavailable: { title: "无法连接更新服务", description: "请稍后重试。", icon: AlertCircle, tone: "text-amber-600 dark:text-amber-400" },
+    downloading: { title: `正在下载 ${update?.version ?? "更新"}`, description: downloadPercent === null ? "准备下载。" : `下载进度 ${downloadPercent}%`, icon: LoaderCircle, tone: "text-blue-600 dark:text-blue-400" },
+    ready: { title: "更新已准备好", description: "退出应用时自动安装。", icon: CheckCircle2, tone: "text-green-600 dark:text-green-400" },
+    downloadFailed: { title: "更新下载失败", description: "请重新检查更新。", icon: AlertCircle, tone: "text-red-600 dark:text-red-400" },
+  }[updateStatus];
+  const StatusIcon = statusContent.icon;
 
   return (
     <div className="pb-20">
       <section className="border-b border-border-theme pb-10">
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-2xl font-semibold text-text-base">DeepAgent Studio</h1>
-          <span className="text-xs text-text-secondary">{t("settings.about.project.version")}</span>
-        </div>
-        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-lg border border-border-theme bg-elevated-bg px-3 py-2 text-xs text-text-secondary">
-          <span>{update ? `可更新到 ${update.version}` : "软件更新"}</span>
-          <Button size="sm" variant="outline" className="ml-auto h-7" disabled={checking || downloading} onClick={() => void checkUpdate()}>{checking ? "检查中…" : "检查更新"}</Button>
-          {update && <Button size="sm" className="h-7" disabled={checking || downloading} onClick={() => void downloadUpdate()}>{downloading ? "下载中…" : "下载更新"}</Button>}
-          {messageText && <span className="basis-full">{messageText}</span>}
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-text-secondary">{t("settings.about.project.version")}</span>
+            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={updateStatus === "checking" || updateStatus === "downloading"} onClick={openUpdateDialog}>
+              {updateStatus === "checking" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : update ? <Download className="size-3.5" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+              {updateStatus === "checking" ? "检查中" : update ? "更新可用" : "检查更新"}
+            </Button>
+          </div>
         </div>
         <h2 className="mt-8 text-lg font-semibold">{t("settings.about.project.title")}</h2>
         <p className="mt-3 max-w-2xl text-sm leading-6 text-text-secondary">
@@ -261,6 +292,47 @@ export function AboutSettings() {
           </div>
         </div>
       </section>
+
+      <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
+        <DialogContent className="w-[min(420px,calc(100vw-32px))]">
+          <DialogHeader>
+            <div>
+              <DialogTitle>软件更新</DialogTitle>
+              <DialogDescription>{t("settings.about.project.version")}</DialogDescription>
+            </div>
+            <DialogCloseIcon aria-label={t("settings.about.actions.close")}>
+              <X className="h-3.5 w-3.5" />
+            </DialogCloseIcon>
+          </DialogHeader>
+          <div className="px-6 py-7">
+            <div className="flex items-start gap-3 rounded-xl border border-border-theme bg-hover-bg/40 p-4">
+              <StatusIcon className={`mt-0.5 size-5 shrink-0 ${statusContent.tone} ${updateStatus === "checking" || updateStatus === "downloading" ? "animate-spin" : ""}`} aria-hidden="true" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-text-base">{statusContent.title}</p>
+                <p className="mt-1 text-xs text-text-secondary">{statusContent.description}</p>
+              </div>
+            </div>
+            {updateStatus === "downloading" && (
+              <div className="mt-4 h-1.5 overflow-hidden rounded-full bg-hover-bg" aria-label={`下载进度 ${downloadPercent ?? 0}%`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={downloadPercent ?? 0}>
+                <div className="h-full rounded-full bg-text-base transition-[width] duration-200" style={{ width: `${downloadPercent ?? 0}%` }} />
+              </div>
+            )}
+          </div>
+          <DialogFooter className="px-6 pb-6">
+            {(updateStatus === "idle" || updateStatus === "latest" || updateStatus === "unavailable" || updateStatus === "downloadFailed") && (
+              <Button variant="outline" onClick={() => void checkUpdate()}>
+                {updateStatus === "idle" || updateStatus === "latest" ? "检查更新" : "重新检查"}
+              </Button>
+            )}
+            {updateStatus === "available" && (
+              <Button onClick={() => void downloadUpdate()}>
+                <Download className="size-3.5" aria-hidden="true" />
+                下载更新
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <section className="pt-10">
         <h2 className="mb-6 text-lg font-semibold">{t("settings.about.developer.title")}</h2>
