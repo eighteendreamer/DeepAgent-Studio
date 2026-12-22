@@ -141,7 +141,11 @@ fn main() {
         );
         let root = temp.path().join(format!("{variant} folder 深海"));
         let mut phases = Vec::new();
-        let result = run_nsis(&setup, &meta, &root, |p| {
+        let mut case_meta = meta.clone();
+        if variant == "success" {
+            case_meta.files[0].sha256 = "0".repeat(64);
+        }
+        let result = run_nsis(&setup, &case_meta, &root, |p| {
             assert!(p.percent < 100);
             phases.push(p.phase);
         });

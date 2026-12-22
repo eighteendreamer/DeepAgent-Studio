@@ -85,6 +85,22 @@ impl Manifest {
         }
         Ok(())
     }
+
+    /// NSIS is the installation authority. Confirm that every declared file was
+    /// materialized without following links, while leaving post-install binary
+    /// rewriting such as signing to the platform installer.
+    pub fn ensure_files_present(&self, root: &Path) -> Result<(), String> {
+        for file in &self.files {
+            let path = root.join(&file.path);
+            crate::payload::reject_links(&path)?;
+            let actual =
+                fs::metadata(&path).map_err(|e| format!("安装文件缺失 {}：{e}", file.path))?;
+            if !actual.is_file() {
+                return Err(format!("安装文件不是普通文件：{}", file.path));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn hash_file(path: &Path) -> Result<String, String> {
@@ -157,6 +173,12 @@ mod tests {
         assert!(manifest.verify_installation(dir.path()).is_err());
         fs::remove_file(dir.path().join(crate::CLI_EXE)).unwrap();
         assert!(manifest.verify_installation(dir.path()).is_err());
+    }
+    #[test]
+    fn presence_check_allows_platform_post_install_rewriting() {
+        let (dir, manifest) = fixture();
+        fs::write(dir.path().join(crate::MAIN_EXE), b"rewritten").unwrap();
+        assert!(manifest.ensure_files_present(dir.path()).is_ok());
     }
     #[test]
     fn untrusted_manifest_cannot_escape_or_alias_paths() {

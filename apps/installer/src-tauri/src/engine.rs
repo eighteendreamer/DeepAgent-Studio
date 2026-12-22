@@ -1,7 +1,7 @@
 use crate::{payload::Manifest, platform, Progress};
 use std::{path::Path, time::Duration};
 
-/// The same process/wait/verification path is exercised with a real NSIS fixture.
+/// The same process/wait/presence path is exercised with a real NSIS fixture.
 /// The caller owns the extracted payload directory until this returns.
 pub fn run_nsis(
     setup: &Path,
@@ -44,5 +44,5 @@ pub fn run_nsis(
         written_bytes: meta.installed_bytes,
         total_bytes: meta.installed_bytes,
     });
-    meta.verify_installation(root)
+    meta.ensure_files_present(root)
 }

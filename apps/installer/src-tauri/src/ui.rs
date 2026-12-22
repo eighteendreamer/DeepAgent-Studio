@@ -284,14 +284,7 @@ async fn launch_app(app: tauri::AppHandle, state: State<'_, Arc<Installer>>) -> 
             let root = platform::destination(&options.directory)?;
             let exe = root.join(MAIN_EXE);
             crate::payload::reject_links(&exe)?;
-            let expected = meta
-                .files
-                .iter()
-                .find(|f| f.path == MAIN_EXE)
-                .ok_or("主程序未列入安装清单")?;
-            if hash_file(&exe)? != expected.sha256 {
-                return Err("主程序已改变，未执行".into());
-            }
+            meta.ensure_files_present(&root)?;
             let mut child = Command::new(exe)
                 .current_dir(&root)
                 .spawn()
