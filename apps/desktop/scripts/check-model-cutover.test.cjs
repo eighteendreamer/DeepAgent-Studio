@@ -280,7 +280,7 @@ test("the original theme buttons use the shared sweep", () => {
   assert.match(appearance, /onChange={selectTheme}\s+indicatorLayoutId="appearance-theme-mode"/);
 });
 
-test("onboarding inserts sandbox installation before sandbox permissions using Arc Progress and Stepper", () => {
+test("onboarding inserts backend-filtered resource initialization before sandbox permissions", () => {
   const installSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingSandboxInstall.tsx"), "utf8");
   const installAst = ts.createSourceFile("OnboardingSandboxInstall.tsx", installSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let phaseFn;
@@ -306,10 +306,14 @@ test("onboarding inserts sandbox installation before sandbox permissions using A
   assert.equal(phaseFromSandboxStatus({ supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: null, message: "" }), "unavailable");
 
   assert.match(installSource, /from "\.\/arc\/progress\/progress"/);
-  assert.match(installSource, /from "\.\/arc\/stepper\/stepper"/);
-  assert.match(installSource, /sandboxieStatus/);
+  assert.match(installSource, /onboardingResources/);
+  assert.match(installSource, /runtimeInstall/);
+  assert.match(installSource, /runtimeProgressSubscribe/);
   assert.match(installSource, /sandboxieInstall/);
   assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");
-  assert.match(source, /title: t\("onboarding\.install"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
+  assert.match(installSource, /onboarding-resource-timeline/);
+  assert.match(installSource, /data-status=\{resource\.status\}/);
+  assert.match(installSource, /resource\.status === "pending"/);
+  assert.match(source, /title: t\("onboarding\.resourceInit"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /step === 5 \?/);
 });

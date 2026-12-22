@@ -81,7 +81,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     { title: t("onboarding.api"), description: "", icon: Lock },
     { title: t("onboarding.theme"), description: t("onboarding.themeHint"), icon: Monitor },
     { title: t("onboarding.language"), description: t("onboarding.languageHint"), icon: Globe },
-    { title: t("onboarding.install"), description: t("onboarding.installHint"), icon: Package },
+    { title: t("onboarding.resourceInit"), description: t("onboarding.resourceInitHint"), icon: Package },
     { title: t("onboarding.permissions"), description: t("onboarding.permissionsHint"), icon: Shield },
     { title: t("onboarding.mode"), description: t("onboarding.modeHint"), icon: SlidersHorizontal },
   ] as const;

@@ -92,6 +92,7 @@ import type {
   RuntimeLogEntry,
   ScanResult,
   SandboxieStatus,
+  OnboardingResources,
   SessionDetail,
   SessionSearchReport,
   SessionSummary,
@@ -1597,6 +1598,21 @@ export async function sandboxieStatus(): Promise<SandboxieStatus> {
     ready: false,
     box_name: "DeepAgentStudio",
     message: "Sandboxie-Plus status requires the desktop app",
+  };
+}
+
+/** Detect first-run prerequisites. The backend returns only missing resources. */
+export async function onboardingResources(): Promise<OnboardingResources> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<OnboardingResources>("onboarding_resources");
+  return {
+    sandbox: {
+      supported: false,
+      ready: false,
+      box_name: "DeepAgentStudio",
+      message: "资源初始化需要桌面应用",
+    },
+    resources: [],
   };
 }
 

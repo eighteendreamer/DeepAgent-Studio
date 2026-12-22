@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DeepAgent Studio · 初始化向导「沙箱安装与初始化」交互设计稿</title>
+  <title>DeepAgent Studio · 初始化向导「系统资源初始化」交互设计稿</title>
   <style>
     :root {
       --theme-bg: #ffffff;
@@ -297,6 +297,98 @@
       padding: 18px 20px;
       display: grid;
       gap: 18px;
+    }
+
+    /* Arc Timeline style resource stream. The viewport stays fixed while the
+       active item is kept in view and pending work is visually de-emphasized. */
+    .resource-timeline {
+      height: 220px;
+      min-height: 220px;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      padding: 0 6px 0 2px;
+      scrollbar-width: thin;
+      scrollbar-color: var(--border-strong) transparent;
+    }
+    .resource-timeline::-webkit-scrollbar { width: 5px; }
+    .resource-timeline::-webkit-scrollbar-thumb { border-radius: 99px; background: var(--border-strong); }
+    .resource-timeline::-webkit-scrollbar-track { background: transparent; }
+    .timeline-track {
+      position: relative;
+      display: grid;
+      padding: 12px 0;
+    }
+    .timeline-track::before {
+      content: "";
+      position: absolute;
+      left: 13px;
+      top: 26px;
+      bottom: 26px;
+      width: 1px;
+      background: var(--theme-border);
+    }
+    .timeline-item {
+      position: relative;
+      z-index: 1;
+      display: grid;
+      grid-template-columns: 28px minmax(0, 1fr) auto;
+      align-items: center;
+      gap: 10px;
+      min-height: 58px;
+      padding: 6px 0;
+      opacity: 0.56;
+      transition: opacity 180ms var(--ease-standard), transform 180ms var(--ease-standard);
+    }
+    .timeline-item[data-status="ready"] { opacity: 0.88; }
+    .timeline-item[data-status="installing"],
+    .timeline-item[data-status="checking"],
+    .timeline-item[data-status="error"] {
+      opacity: 1;
+      transform: translateX(2px);
+    }
+    .timeline-marker {
+      width: 26px;
+      height: 26px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      background: var(--surface-subtle);
+      color: var(--theme-text-secondary);
+      font-size: 10px;
+      font-weight: 600;
+    }
+    .timeline-item[data-status="ready"] .timeline-marker {
+      border-color: color-mix(in srgb, var(--success) 42%, transparent);
+      background: var(--success-soft);
+      color: var(--success);
+    }
+    .timeline-item[data-status="installing"] .timeline-marker {
+      border-color: var(--theme-fg);
+      background: var(--theme-fg);
+      color: var(--theme-bg);
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--theme-fg) 10%, transparent);
+    }
+    .timeline-item[data-status="error"] .timeline-marker {
+      border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+    .timeline-copy { min-width: 0; }
+    .timeline-title { display: flex; align-items: baseline; gap: 7px; min-width: 0; font-size: 12.5px; font-weight: 500; }
+    .timeline-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .timeline-version { color: var(--theme-text-muted); font-size: 10.5px; font-weight: 400; }
+    .timeline-status { color: var(--theme-text-secondary); font-size: 10.5px; font-weight: 500; white-space: nowrap; }
+    .timeline-item[data-status="ready"] .timeline-status { color: var(--success); }
+    .timeline-item[data-status="installing"] .timeline-status { color: var(--theme-fg); }
+    .timeline-item[data-status="pending"] .timeline-status { color: var(--theme-text-muted); }
+    .timeline-item[data-status="error"] .timeline-status { color: var(--danger); }
+    .timeline-empty {
+      height: 196px;
+      display: grid;
+      place-items: center;
+      color: var(--theme-text-muted);
+      font-size: 11px;
     }
 
     /* Arc Progress (adapted from https://uiarc.dev/r/progress.json) */
@@ -711,7 +803,7 @@
   <!-- Design review toolbar -->
   <header class="proto-bar">
     <div class="proto-group">
-      <span class="proto-badge">交互设计稿 · 沙箱安装与初始化</span>
+      <span class="proto-badge">交互设计稿 · 系统资源初始化</span>
       <button class="proto-btn" data-scenario="fresh" data-active="true">场景 1：首次完整安装</button>
       <button class="proto-btn" data-scenario="installed">场景 2：已安装快速预热</button>
       <button class="proto-btn" data-scenario="error">场景 3：安装/UAC 失败</button>
@@ -751,26 +843,29 @@
       <li><code>01 / 06</code> 连接你的 API</li>
       <li><code>02 / 06</code> 选择系统主题</li>
       <li><code>03 / 06</code> 选择语言</li>
-      <li><strong><code>04 / 06</code> 沙箱安装与初始化（新增）</strong></li>
+      <li><strong><code>04 / 06</code> 系统资源初始化（新增）</strong></li>
       <li><code>05 / 06</code> 沙箱权限（只读 / 项目内读写 / 完全访问）</li>
       <li><code>06 / 06</code> 工作模式（编程 / 日常）</li>
     </ul>
 
-    <h4>2. 选用的 Arc UI 进度组件（uiarc.dev）</h4>
+    <h4>2. 选用的 Arc UI 进度与时间线组件（uiarc.dev）</h4>
     <ul>
       <li><strong><code>@uiarc/progress</code></strong>：顶部主进度条，单弹簧同步驱动填充条与右侧等宽百分比；100% 时平滑出现绿色 <code>✓</code>；安装等待阶段带柔和扫光反馈，不让用户误以为卡死。</li>
-      <li><strong><code>@uiarc/stepper</code>（垂直模式）</strong>：下方 3 阶段细粒度状态轨，真实映射后端链路：
-        <br />① 检测环境（<code>sandboxie_status</code>）
-        <br />② 安装引擎（<code>sandboxie_install</code>，若本机已安装自动标记「已安装」并跳过）
-        <br />③ 初始化隔离盒（<code>sandboxie_initialize</code>，创建 <code>DeepAgentStudio</code> 盒并完成首次预热）</li>
+      <li><strong><code>@uiarc/timeline</code></strong>：固定高度的资源时间线，只展示检测后缺少的系统环境。时间线内部滚动，向导外框保持稳定。</li>
     </ul>
 
     <h4>3. 核心交互节奏与防阻塞策略</h4>
     <ul>
-      <li><strong>进入即自动检测</strong>：切到第 4 步立即静默调 <code>sandboxie_status()</code>。</li>
-      <li><strong>若已安装</strong>：自动续接 <code>sandboxie_initialize()</code> 完成预热，无需用户多点一次，完成后可直接点「下一步」。</li>
-      <li><strong>若未安装且存在内置安装包</strong>：检测完停在就绪态并提示预计会弹出系统权限确认（UAC），用户点击「一键安装并初始化」后再执行 <code>sandboxie_install()</code> → <code>sandboxie_initialize()</code>（避免无提示突然弹 UAC 吓到用户）。</li>
+      <li><strong>进入即自动检测</strong>：切到第 4 步检测系统资源，已存在的 Node、REA 等资源直接复用，缺少的资源进入待初始化状态。</li>
+      <li><strong>用户确认后统一初始化</strong>：检测结束后点击「一键安装并初始化」，按资源顺序处理沙箱、Python 等缺少项，完成后再进入下一步。</li>
       <li><strong>失败 / 拒绝 UAC / 非 Windows</strong>：绝不卡死初始化流程。对应步骤显示具体原因与「重试安装」，底部始终提供「暂不安装，稍后在设置中配置」跳过入口；若跳过或不支持，下一步「沙箱权限」会同步提示当前未启用隔离引擎。</li>
+    </ul>
+
+    <h4>4. 时间线交互</h4>
+    <ul>
+      <li>本机已存在的 Sandboxie-Plus、Node.js、Python 或其他资源不进入时间线。</li>
+      <li>当前安装项保持高亮并自动滚到窗口中部，已完成项正常显示，待执行项降低透明度。</li>
+      <li>失败项保留在原位置并显示失败状态，用户可以直接重试。</li>
     </ul>
   </aside>
 
@@ -849,7 +944,7 @@
         phase: "detecting", // detecting | needs_install | installing | initializing | ready | error | unsupported | skipped
         progress: 12,
         indeterminate: true,
-        progressLabel: "正在检测本机沙箱环境…",
+        progressLabel: "正在检测本机系统资源…",
         steps: [
           { id: "detect", title: "检测沙箱环境", desc: "检查 Windows 平台支持与内置 Sandboxie-Plus 安装包", status: "current", pill: "检测中" },
           { id: "install", title: "安装 Sandboxie-Plus 隔离引擎", desc: "使用应用内置安装包静默部署，仅首次需要", status: "upcoming", pill: "" },
@@ -857,6 +952,12 @@
         ],
         boxName: "DeepAgentStudio",
         installerHint: "内置安装包已就绪",
+        resources: [
+          { id: "sandbox", name: "Sandboxie-Plus", version: "隔离引擎", icon: "S", status: "checking", required: false },
+          { id: "python", name: "Python", version: "3.11", icon: "Py", status: "checking", required: false },
+          { id: "node", name: "Node.js", version: "24.x", icon: "N", status: "checking", required: false },
+          { id: "rea", name: "REA 运行包", version: "内置", icon: "R", status: "checking", required: false },
+        ],
       };
       render();
 
@@ -865,10 +966,11 @@
           state.phase = "unsupported";
           state.progress = 100;
           state.indeterminate = false;
-          state.progressLabel = "当前操作系统无需安装 Sandboxie-Plus";
+          state.progressLabel = "系统资源检测完成";
           state.steps = [
             { id: "detect", title: "检测沙箱环境", desc: "Sandboxie-Plus 仅支持 Windows；当前系统将使用内置权限审批边界", status: "complete", pill: "已完成" },
           ];
+          state.resources = state.resources.map(resource => ({ ...resource, status: "ready", required: false }));
           render();
           return;
         }
@@ -877,10 +979,13 @@
           state.phase = "initializing";
           state.progress = 56;
           state.indeterminate = true;
-          state.progressLabel = "检测到已安装引擎，正在预热隔离盒…";
+          state.progressLabel = "正在初始化已检测到的资源…";
           state.steps[0] = { ...state.steps[0], status: "complete", pill: "已安装", desc: "已定位 C:\\Program Files\\Sandboxie-Plus\\Start.exe" };
           state.steps[1] = { ...state.steps[1], status: "skipped", pill: "已跳过", desc: "本机已存在可用隔离引擎，无需重复安装" };
           state.steps[2] = { ...state.steps[2], status: "current", pill: "预热中", desc: "正在配置 DeepAgentStudio 沙箱策略与首次启动缓存…" };
+          state.resources = state.resources.map(resource => resource.id === "sandbox"
+            ? { ...resource, status: "installing", required: true }
+            : { ...resource, status: "ready", required: false });
           render();
           schedule(() => {
             state.phase = "ready";
@@ -888,6 +993,9 @@
             state.indeterminate = false;
             state.progressLabel = "沙箱环境已就绪，首次运行将零延迟启动";
             state.steps[2] = { ...state.steps[2], status: "complete", pill: "已就绪", desc: "DeepAgentStudio 隔离盒初始化完成" };
+            state.resources = state.resources.map(resource => resource.id === "sandbox"
+              ? { ...resource, status: "ready", required: true }
+              : resource);
             render();
           }, 1250);
           return;
@@ -897,9 +1005,10 @@
         state.phase = "needs_install";
         state.progress = 30;
         state.indeterminate = false;
-        state.progressLabel = "等待安装内置 Sandboxie-Plus（预计耗时 10~20 秒）";
+        state.progressLabel = "检测完成，等待初始化缺少资源";
         state.steps[0] = { ...state.steps[0], status: "complete", pill: "检测完成", desc: "本机尚未安装 Sandboxie-Plus，已找到应用内置安装包" };
         state.steps[1] = { ...state.steps[1], status: "current", pill: "待安装", desc: "点击下方按钮后将静默安装，期间系统可能弹出管理员权限确认（UAC）" };
+        state.resources = state.resources.map(resource => ({ ...resource, status: "pending", required: true }));
         render();
       }, 650);
     }
@@ -909,9 +1018,12 @@
       state.phase = "installing";
       state.progress = 42;
       state.indeterminate = true;
-      state.progressLabel = "正在静默安装 Sandboxie-Plus…";
+      state.progressLabel = "正在初始化系统资源…";
       state.steps[1] = { ...state.steps[1], status: "current", pill: "安装中", desc: "正在部署隔离驱动与工具组件，请在系统弹窗中点击「是」" };
       state.steps[2] = { ...state.steps[2], status: "upcoming", pill: "", desc: "创建 DeepAgentStudio 隔离盒并完成首次策略预热" };
+      state.resources = state.resources.map(resource => resource.id === "sandbox"
+        ? { ...resource, status: "installing", required: true }
+        : resource);
       render();
 
       schedule(() => {
@@ -924,33 +1036,66 @@
           state.phase = "error";
           state.progress = 64;
           state.indeterminate = false;
-          state.progressLabel = "沙箱安装未完成";
+          state.progressLabel = "资源初始化未完成";
           state.steps[1] = {
             ...state.steps[1],
             status: "error",
             pill: "安装失败",
             desc: "未获得管理员授权（UAC 被取消）或安装进程被安全软件拦截。你可以重试，或先跳过并在设置中再安装。",
           };
+          state.resources = state.resources.map(resource => resource.id === "sandbox"
+            ? { ...resource, status: "error", required: true }
+            : resource);
           render();
           return;
         }
 
         state.phase = "initializing";
-        state.progress = 78;
+        state.progress = 70;
         state.indeterminate = true;
-        state.progressLabel = "正在初始化 DeepAgentStudio 隔离盒…";
+        state.progressLabel = "正在初始化 Python…";
         state.steps[1] = { ...state.steps[1], status: "complete", pill: "已安装", desc: "Sandboxie-Plus 静默安装完成" };
-        state.steps[2] = { ...state.steps[2], status: "current", pill: "初始化中", desc: "正在写入隔离规则并预热沙箱服务…" };
+        state.steps[2] = { ...state.steps[2], status: "current", pill: "初始化中", desc: "正在写入隔离规则并准备运行环境…" };
+        state.resources = state.resources.map(resource => {
+          if (resource.id === "sandbox") return { ...resource, status: "ready", required: true };
+          if (resource.id === "python") return { ...resource, status: "installing", required: true };
+          return resource;
+        });
         render();
+
+        schedule(() => {
+          state.progress = 80;
+          state.progressLabel = "正在初始化 Node.js…";
+          state.resources = state.resources.map(resource => {
+            if (resource.id === "python") return { ...resource, status: "ready", required: true };
+            if (resource.id === "node") return { ...resource, status: "installing", required: true };
+            return resource;
+          });
+          render();
+        }, 1100);
+
+        schedule(() => {
+          state.progress = 90;
+          state.progressLabel = "正在校验 REA 运行包…";
+          state.resources = state.resources.map(resource => {
+            if (resource.id === "node") return { ...resource, status: "ready", required: true };
+            if (resource.id === "rea") return { ...resource, status: "installing", required: true };
+            return resource;
+          });
+          render();
+        }, 2200);
 
         schedule(() => {
           state.phase = "ready";
           state.progress = 100;
           state.indeterminate = false;
-          state.progressLabel = "沙箱安装与初始化完成";
-          state.steps[2] = { ...state.steps[2], status: "complete", pill: "已就绪", desc: "DeepAgentStudio 隔离盒已预热完毕，正常使用时可直接执行命令" };
+          state.progressLabel = "系统资源初始化完成";
+          state.steps[2] = { ...state.steps[2], status: "complete", pill: "已就绪", desc: "系统运行环境已准备完成" };
+          state.resources = state.resources.map(resource => resource.id === "rea"
+            ? { ...resource, status: "ready", required: true }
+            : resource);
           render();
-        }, 1200);
+        }, 3300);
       }, 1600);
     }
 
@@ -959,6 +1104,51 @@
       if (step.status === "complete" || step.status === "skipped") return ICON_CHECK;
       if (step.status === "error") return ICON_ALERT;
       return `${index + 1}`;
+    }
+
+    function resourceMarker(resource) {
+      if (resource.status === "installing" || resource.status === "checking") return `<span class="spinner" aria-hidden="true"></span>`;
+      if (resource.status === "ready") return ICON_CHECK;
+      if (resource.status === "error") return ICON_ALERT;
+      return resource.icon;
+    }
+
+    function resourceStatusLabel(status) {
+      return ({
+        checking: "检测中",
+        pending: "待初始化",
+        installing: "处理中",
+        ready: "已就绪",
+        skipped: "不适用",
+        error: "失败",
+      })[status] || status;
+    }
+
+    function renderResources() {
+      const resources = state.resources.filter(resource => resource.required);
+      return `<div class="resource-timeline" role="list" aria-label="系统资源初始化时间线">
+        ${state.phase === "detecting"
+          ? '<div class="timeline-empty">正在检测系统资源</div>'
+          : resources.length === 0
+            ? '<div class="timeline-empty">系统资源已就绪</div>'
+            : `<div class="timeline-track">${resources.map(resource => `
+          <div class="timeline-item" role="listitem" data-status="${resource.status}" ${resource.status === "installing" ? 'aria-current="step"' : ''}>
+            <span class="timeline-marker" aria-hidden="true">${resourceMarker(resource)}</span>
+            <div class="timeline-copy">
+              <div class="timeline-title"><strong>${resource.name}</strong><span class="timeline-version">${resource.version}</span></div>
+            </div>
+            <span class="timeline-status">${resourceStatusLabel(resource.status)}</span>
+          </div>
+        `).join("")}</div>`}
+      </div>`;
+    }
+
+    function focusTimeline() {
+      const viewport = document.querySelector(".resource-timeline");
+      const active = viewport?.querySelector('[data-status="installing"], [data-status="checking"], [data-status="error"]');
+      if (!viewport || !active) return;
+      const target = active.offsetTop - (viewport.clientHeight - active.offsetHeight) / 2;
+      viewport.scrollTo({ top: Math.max(0, target), behavior: "smooth" });
     }
 
     function render() {
@@ -1015,9 +1205,9 @@
         primaryAction = "startInstallFlow()";
         showSkip = true;
       } else if (state.phase === "installing") {
-        primaryLabel = `<span class="spinner"></span>正在安装沙箱…`;
+        primaryLabel = `<span class="spinner"></span>正在初始化资源…`;
       } else if (state.phase === "initializing") {
-        primaryLabel = `<span class="spinner"></span>正在初始化沙箱…`;
+        primaryLabel = `<span class="spinner"></span>正在初始化资源…`;
       } else if (state.phase === "error") {
         primaryLabel = "重试安装";
         primaryAction = "startInstallFlow()";
@@ -1031,8 +1221,8 @@
         <div class="step-count">04 / 06</div>
         <header class="panel-header">
           <div class="emblem">${ICON_SHIELD_BOX}</div>
-          <h1>沙箱安装与初始化</h1>
-          <p>提前完成隔离环境部署与预热，避免开始对话时因首次拉起沙箱造成卡顿。</p>
+          <h1>系统资源初始化</h1>
+          <p>检测并准备运行所需资源。</p>
         </header>
 
         <div class="sandbox-surface">
@@ -1050,28 +1240,10 @@
             </div>
           </div>
 
-          <!-- Arc Vertical Stepper -->
-          <ol class="arc-stepper" aria-label="沙箱安装步骤">
-            ${state.steps.map((s, idx) => `
-              <li class="arc-step" data-status="${s.status}">
-                <div class="arc-step-rail">
-                  <span class="arc-step-marker">${markerGlyph(s, idx)}</span>
-                  <span class="arc-step-line"></span>
-                </div>
-                <div class="arc-step-body">
-                  <div class="arc-step-head">
-                    <span class="arc-step-title">${s.title}</span>
-                    ${s.pill ? `<span class="arc-step-pill">${s.pill}</span>` : ""}
-                  </div>
-                  <div class="arc-step-desc">${s.desc}</div>
-                </div>
-              </li>
-            `).join("")}
-          </ol>
+          ${renderResources()}
 
           <div class="sandbox-meta-note">
-            <span>目标隔离盒：<code>${state.boxName}</code></span>
-            <span>${state.phase === "unsupported" ? "非 Windows 平台" : "本地隔离 · 不上传任何数据"}</span>
+            <span>资源目录：<code>${state.boxName}</code></span>
           </div>
         </div>
 
@@ -1086,6 +1258,7 @@
           </div>
         ` : ""}
       `;
+      requestAnimationFrame(focusTimeline);
     }
 
     window.startInstallFlow = startInstallFlow;

@@ -1401,6 +1401,67 @@ fn sandboxie_status(state: State<'_, AppState>) -> Result<SandboxieStatusDto, St
     Ok(state.sandboxie.status())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct OnboardingResourceDto {
+    id: String,
+    kind: String,
+    name: String,
+    version: String,
+    runtime_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+struct OnboardingResourcesDto {
+    sandbox: SandboxieStatusDto,
+    /// Only resources that are missing and can be initialized are returned.
+    /// Installed or unsupported runtimes stay backend-only.
+    resources: Vec<OnboardingResourceDto>,
+}
+
+#[tauri::command]
+fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
+    let sandbox = state.sandboxie.status();
+    let mut resources = Vec::new();
+
+    if sandbox.supported && !sandbox.ready {
+        resources.push(OnboardingResourceDto {
+            id: "sandboxie-plus".to_string(),
+            kind: "sandbox".to_string(),
+            name: "Sandboxie-Plus".to_string(),
+            version: "隔离引擎".to_string(),
+            runtime_id: None,
+        });
+    }
+
+    for runtime in state.runtime.list() {
+        if runtime.installed || !runtime.available_for_platform {
+            continue;
+        }
+        if !matches!(runtime.capability.as_str(), "node" | "python" | "java") {
+            continue;
+        }
+        resources.push(OnboardingResourceDto {
+            id: runtime.id.clone(),
+            kind: "runtime".to_string(),
+            name: runtime.name,
+            version: runtime.version,
+            runtime_id: Some(runtime.id),
+        });
+    }
+
+    let _ = state.runtime_logs.append(
+        NewRuntimeLogEntry::info("onboarding", "resource_detection")
+            .with_data(serde_json::json!({
+                "missing_count": resources.len(),
+                "missing_ids": resources.iter().map(|resource| resource.id.as_str()).collect::<Vec<_>>(),
+                "sandbox_supported": sandbox.supported,
+                "sandbox_ready": sandbox.ready,
+            })),
+    );
+
+    Ok(OnboardingResourcesDto { sandbox, resources })
+}
+
 #[tauri::command]
 fn sandboxie_initialize(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
     let project_root = state
@@ -9356,6 +9417,7 @@ pub fn run() {
             update_personalization,
             reset_conversation_memories,
             sandboxie_status,
+            onboarding_resources,
             sandboxie_initialize,
             sandboxie_install,
             get_anysearch_api_key,

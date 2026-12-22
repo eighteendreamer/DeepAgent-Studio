@@ -1091,6 +1091,20 @@ export interface SandboxieStatus {
   message: string;
 }
 
+/** Backend-filtered resources required by the first-run initialization step. */
+export interface OnboardingResource {
+  id: string;
+  kind: "sandbox" | "runtime";
+  name: string;
+  version: string;
+  runtime_id: string | null;
+}
+
+export interface OnboardingResources {
+  sandbox: SandboxieStatus;
+  resources: OnboardingResource[];
+}
+
 export type PermissionPreset = "default" | "auto_review" | "full_access";
 
 export interface PermissionPresetVisibility {

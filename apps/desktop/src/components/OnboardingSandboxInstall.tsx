@@ -1,11 +1,17 @@
 import { useTranslation } from "react-i18next";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { LoaderCircle } from "lucide-react";
-import { isTauri, sandboxieInstall, sandboxieStatus } from "../api";
-import type { SandboxieStatus } from "../types";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { AlertCircle, Check, LoaderCircle } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import {
+  isTauri,
+  onboardingResources,
+  runtimeInstall,
+  runtimeProgressSubscribe,
+  sandboxieInstall,
+} from "../api";
+import type { OnboardingResource, SandboxieStatus } from "../types";
 import { Button } from "./arc/button/button";
 import { Progress } from "./arc/progress/progress";
-import { Stepper, type StepperStep } from "./arc/stepper/stepper";
 import { message } from "./message";
 
 export type SandboxInstallPhase =
@@ -24,6 +30,11 @@ export function phaseFromSandboxStatus(status: SandboxieStatus): SandboxInstallP
   return "unavailable";
 }
 
+type ResourceState = OnboardingResource & {
+  status: "pending" | "installing" | "ready" | "error";
+  error?: string;
+};
+
 interface OnboardingSandboxInstallProps {
   status: SandboxieStatus | null;
   onStatusChange: (status: SandboxieStatus) => void;
@@ -32,62 +43,147 @@ interface OnboardingSandboxInstallProps {
   onSkip: () => void;
 }
 
-export function OnboardingSandboxInstall({
-  status,
-  onStatusChange,
-  onBack,
-  onNext,
-  onSkip,
-}: OnboardingSandboxInstallProps) {
-  const { t } = useTranslation();
-  const [phase, setPhase] = useState<SandboxInstallPhase>(() =>
-    status ? phaseFromSandboxStatus(status) : "detecting",
+const ease = [0.22, 1, 0.36, 1] as const;
+
+function resourceDescription(resource: ResourceState, t: (key: string) => string) {
+  if (resource.error) return resource.error;
+  if (resource.kind === "sandbox") return t("onboarding.resourceSandboxDescription");
+  return t("onboarding.resourceRuntimeDescription");
+}
+
+function resourceStatusLabel(resource: ResourceState, t: (key: string) => string) {
+  if (resource.status === "ready") return t("onboarding.resourceReady");
+  if (resource.status === "installing") return t("onboarding.resourceInstalling");
+  if (resource.status === "error") return t("onboarding.resourceError");
+  return t("onboarding.resourcePending");
+}
+
+function ResourceMarker({ resource }: { resource: ResourceState }) {
+  if (resource.status === "ready") return <Check aria-hidden="true" />;
+  if (resource.status === "installing") return <LoaderCircle className="onboarding-resource-spinner" aria-hidden="true" />;
+  if (resource.status === "error") return <AlertCircle aria-hidden="true" />;
+  return <span aria-hidden="true">{resource.kind === "sandbox" ? "S" : resource.name.slice(0, 2)}</span>;
+}
+
+function resourceStatusClass(resource: ResourceState) {
+  return resource.status === "pending" ? " onboarding-resource-pending" : "";
+}
+
+function ResourceTimeline({ resources, t, reducedMotion }: { resources: ResourceState[]; t: (key: string) => string; reducedMotion: boolean }) {
+  const viewportRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    const active = viewport?.querySelector<HTMLElement>('[data-status="installing"], [data-status="error"]');
+    if (!viewport || !active) return;
+    const target = active.offsetTop - (viewport.clientHeight - active.offsetHeight) / 2;
+    viewport.scrollTo({ top: Math.max(0, target), behavior: reducedMotion ? "auto" : "smooth" });
+  }, [resources, reducedMotion]);
+
+  return (
+    <div ref={viewportRef} className="onboarding-resource-timeline" role="list" aria-label={t("onboarding.resourceTimeline")}>
+      {resources.length === 0 ? (
+        <div className="onboarding-resource-empty">{t("onboarding.resourceReady")}</div>
+      ) : (
+        <ol className="onboarding-resource-timeline-list">
+          <AnimatePresence initial={false} mode="popLayout">
+            {resources.map((resource, index) => (
+              <motion.li
+                key={resource.id}
+                layout
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: resource.status === "pending" ? 0.58 : 1, y: 0 }}
+                transition={{ duration: reducedMotion ? 0 : 0.24, ease }}
+                className={`onboarding-resource-timeline-item${resourceStatusClass(resource)}`}
+                data-status={resource.status}
+                role="listitem"
+                aria-current={resource.status === "installing" ? "step" : undefined}
+              >
+                {index < resources.length - 1 && (
+                  <span className="onboarding-resource-connector" aria-hidden="true">
+                    <motion.span
+                      className="onboarding-resource-connector-fill"
+                      animate={{ scaleY: resource.status === "ready" ? 1 : 0 }}
+                      transition={{ duration: reducedMotion ? 0 : 0.28, ease }}
+                    />
+                  </span>
+                )}
+                <motion.span layout className="onboarding-resource-marker" aria-hidden="true">
+                  <ResourceMarker resource={resource} />
+                </motion.span>
+                <div className="onboarding-resource-content">
+                  <div className="onboarding-resource-heading">
+                    <span className="onboarding-resource-title">{resource.name}</span>
+                    <span className="onboarding-resource-version">{resource.version}</span>
+                  </div>
+                  <AnimatePresence initial={false} mode="popLayout">
+                    <motion.div
+                      key={`${resource.id}:${resource.status}:${resource.error ?? ""}`}
+                      className={resource.status === "error" ? "onboarding-resource-description onboarding-resource-error" : "onboarding-resource-description"}
+                      initial={{ opacity: 0, y: 4, filter: "blur(3px)" }}
+                      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                      exit={{ opacity: 0, y: -4, filter: "blur(2px)" }}
+                      transition={{ duration: reducedMotion ? 0 : 0.18, ease }}
+                    >
+                      {resourceDescription(resource, t)}
+                    </motion.div>
+                  </AnimatePresence>
+                </div>
+                <span className="onboarding-resource-status">{resourceStatusLabel(resource, t)}</span>
+              </motion.li>
+            ))}
+          </AnimatePresence>
+        </ol>
+      )}
+    </div>
   );
-  const [progress, setProgress] = useState(() => {
-    if (!status) return 15;
-    const initial = phaseFromSandboxStatus(status);
-    if (initial === "ready" || initial === "unsupported") return 100;
-    if (initial === "unavailable") return 50;
-    return 35;
-  });
+}
+
+export function OnboardingSandboxInstall({ status, onStatusChange, onBack, onNext, onSkip }: OnboardingSandboxInstallProps) {
+  const { t } = useTranslation();
+  const reducedMotion = useReducedMotion() ?? false;
+  const [phase, setPhase] = useState<SandboxInstallPhase>(() => status ? phaseFromSandboxStatus(status) : "detecting");
+  const [resources, setResources] = useState<ResourceState[]>([]);
+  const [progress, setProgress] = useState(() => status?.ready ? 100 : status?.supported === false ? 100 : 15);
   const [errorText, setErrorText] = useState("");
   const mountedRef = useRef(true);
   const installPendingRef = useRef(false);
-  const nudgeTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
-
-  const clearNudgeTimers = useCallback(() => {
-    nudgeTimersRef.current.forEach(clearTimeout);
-    nudgeTimersRef.current = [];
-  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      clearNudgeTimers();
-    };
-  }, [clearNudgeTimers]);
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const runDetect = useCallback(async () => {
     if (installPendingRef.current) return;
     setPhase("detecting");
     setProgress(18);
     setErrorText("");
+    setResources([]);
     if (!isTauri()) {
       setPhase("unsupported");
       setProgress(100);
       return;
     }
     try {
-      const next = await sandboxieStatus();
+      const result = await onboardingResources();
       if (!mountedRef.current) return;
-      onStatusChange(next);
-      const nextPhase = phaseFromSandboxStatus(next);
-      setPhase(nextPhase);
-      setProgress(nextPhase === "ready" || nextPhase === "unsupported" ? 100 : nextPhase === "unavailable" ? 50 : 35);
+      onStatusChange(result.sandbox);
+      const nextResources = result.resources.map(resource => ({ ...resource, status: "pending" as const }));
+      setResources(nextResources);
+      if (!result.sandbox.supported) {
+        setPhase(nextResources.length ? "needs_install" : "unsupported");
+        setProgress(nextResources.length ? 30 : 100);
+      } else if (!nextResources.length) {
+        setPhase("ready");
+        setProgress(100);
+      } else {
+        setPhase("needs_install");
+        setProgress(30);
+      }
     } catch (error) {
       if (!mountedRef.current) return;
-      console.error("sandbox status check failed:", error);
+      console.error("onboarding resource detection failed:", error);
       setPhase("error");
       setProgress(25);
       setErrorText(t("onboarding.checkError"));
@@ -95,143 +191,104 @@ export function OnboardingSandboxInstall({
   }, [onStatusChange, t]);
 
   useEffect(() => {
-    if (!status) {
-      void runDetect();
-    }
-  }, [runDetect, status]);
+    void runDetect();
+  }, [runDetect]);
+
+  const updateResource = useCallback((id: string, update: Partial<ResourceState>) => {
+    setResources(items => items.map(item => item.id === id ? { ...item, ...update } : item));
+  }, []);
 
   const runInstall = useCallback(async () => {
     if (installPendingRef.current) return;
-    if (!isTauri()) {
-      setPhase("unsupported");
+    const pending = resources.filter(resource => resource.status !== "ready");
+    if (!pending.length) {
+      setPhase("ready");
       setProgress(100);
       return;
     }
     installPendingRef.current = true;
-    clearNudgeTimers();
     setPhase("installing");
-    setProgress(52);
     setErrorText("");
-    // Provide smooth progress milestones while the silent Windows installer runs.
-    nudgeTimersRef.current.push(
-      setTimeout(() => { if (mountedRef.current && installPendingRef.current) setProgress(72); }, 900),
-      setTimeout(() => { if (mountedRef.current && installPendingRef.current) setProgress(86); }, 2800),
-    );
+    const total = pending.length;
+    let current: ResourceState | undefined;
     try {
-      const next = await sandboxieInstall();
-      if (!mountedRef.current) return;
-      clearNudgeTimers();
-      onStatusChange(next);
-      if (next.ready) {
-        setPhase("ready");
-        setProgress(100);
-      } else {
-        setPhase("error");
-        setProgress(64);
-        const detail = t("onboarding.incomplete");
-        setErrorText(detail);
-        message.error(detail);
+      for (let index = 0; index < pending.length; index += 1) {
+        current = pending[index];
+        updateResource(current.id, { status: "installing", error: undefined });
+        setProgress(Math.max(35, Math.round((index / total) * 100)));
+        if (current.kind === "sandbox") {
+          const next = await sandboxieInstall();
+          if (!mountedRef.current) return;
+          onStatusChange(next);
+          if (!next.ready) throw new Error(next.message || t("onboarding.incomplete"));
+          updateResource(current.id, { status: "ready" });
+          setProgress(Math.round(((index + 1) / total) * 100));
+          continue;
+        }
+        if (!current.runtime_id) throw new Error(t("onboarding.incomplete"));
+        let stopProgress: (() => void) | undefined;
+        try {
+          stopProgress = await runtimeProgressSubscribe(current.runtime_id, payload => {
+            if (!mountedRef.current || !payload.total) return;
+            const fraction = Math.max(0, Math.min(1, payload.downloaded / payload.total));
+            setProgress(Math.min(99, Math.round(((index + fraction) / total) * 100)));
+          });
+          await runtimeInstall(current.runtime_id);
+        } finally {
+          stopProgress?.();
+        }
+        if (!mountedRef.current) return;
+        updateResource(current.id, { status: "ready" });
+        setProgress(Math.round(((index + 1) / total) * 100));
       }
+      if (!mountedRef.current) return;
+      setPhase("ready");
+      setProgress(100);
     } catch (error) {
       if (!mountedRef.current) return;
-      clearNudgeTimers();
-      console.error("sandbox installation failed:", error);
+      const detail = error instanceof Error && error.message ? error.message : t("onboarding.installFailed");
+      if (current) updateResource(current.id, { status: "error", error: detail });
       setPhase("error");
-      setProgress(64);
-      const detail = t("onboarding.installFailed");
       setErrorText(detail);
       message.error(detail);
     } finally {
       installPendingRef.current = false;
     }
-  }, [clearNudgeTimers, onStatusChange, t]);
+  }, [onStatusChange, resources, t, updateResource]);
 
   const busy = phase === "detecting" || phase === "installing";
   const boxName = status?.box_name || "DeepAgentStudio";
-
   const progressLabel =
-    phase === "detecting" ? t("onboarding.detecting") :
-    phase === "needs_install" ? t("onboarding.needsInstall") :
-    phase === "installing" ? t("onboarding.installing") :
-    phase === "ready" ? t("onboarding.ready") :
+    phase === "detecting" ? t("onboarding.detectingResources") :
+    phase === "needs_install" ? t("onboarding.resourceNeedsInit") :
+    phase === "installing" ? t("onboarding.resourceInstalling") :
+    phase === "ready" ? t("onboarding.resourceInitReady") :
     phase === "unsupported" ? t("onboarding.unsupported") :
     phase === "unavailable" ? t("onboarding.unavailable") :
-    t("onboarding.unfinished");
-
-  const steps: StepperStep[] = phase === "unsupported"
-    ? [{
-        id: "detect",
-        label: t("onboarding.check"),
-        description: t("onboarding.platform"),
-      }]
-    : [
-        {
-          id: "detect",
-          label: t("onboarding.check"),
-          busy: phase === "detecting",
-          error: phase === "error" && !status ? errorText : undefined,
-          description:
-            phase === "detecting" ? t("onboarding.checking") :
-            phase === "ready" ? t("onboarding.found") :
-            phase === "unavailable" ? t("onboarding.missing") :
-            t("onboarding.available"),
-        },
-        {
-          id: "install",
-          label: t("onboarding.installEngine"),
-          busy: phase === "installing",
-          error: phase === "error" && status ? errorText : undefined,
-          description:
-            phase === "ready" ? t("onboarding.automatic") :
-            phase === "installing" ? t("onboarding.deploying") :
-            phase === "unavailable" ? t("onboarding.later") :
-            t("onboarding.once"),
-        },
-      ];
-
-  const stepperCurrent =
-    phase === "detecting" || (phase === "error" && !status) ? 0 :
-    phase === "ready" || phase === "unsupported" ? steps.length :
-    1;
-
-  const showSkip = phase === "needs_install" || phase === "error";
-
-  const handlePrimary = () => {
-    if (phase === "needs_install") {
-      void runInstall();
-    } else if (phase === "error") {
-      if (!status) void runDetect();
-      else void runInstall();
-    } else {
-      onNext();
-    }
-  };
+    errorText || t("onboarding.unfinished");
 
   const primaryLabel =
     phase === "detecting" ? t("onboarding.detectBusy") :
     phase === "installing" ? t("onboarding.installBusy") :
-    phase === "needs_install" ? t("onboarding.installNow") :
-    phase === "error" ? (status ? t("onboarding.retryInstall") : t("onboarding.retryCheck")) :
+    phase === "needs_install" ? t("onboarding.installResources") :
+    phase === "error" ? t("onboarding.retryInstall") :
     phase === "unsupported" || phase === "unavailable" ? t("onboarding.continue") :
     t("onboarding.next");
+
+  const handlePrimary = () => {
+    if (phase === "needs_install" || phase === "error") {
+      if (phase === "error") setResources(items => items.map(item => item.status === "error" ? { ...item, status: "pending", error: undefined } : item));
+      void runInstall();
+    } else if (phase !== "detecting") {
+      onNext();
+    }
+  };
 
   return (
     <div className="onboarding-sandbox-step">
       <div className="onboarding-sandbox-card">
-        <Progress
-          value={progress}
-          label={progressLabel}
-          showValue
-          indeterminate={busy}
-          tone={phase === "error" ? "error" : "default"}
-        />
-        <Stepper
-          orientation="vertical"
-          label={t("onboarding.progress")}
-          completeLabel={t("onboarding.installed")}
-          steps={steps}
-          current={stepperCurrent}
-        />
+        <Progress value={progress} label={progressLabel} showValue indeterminate={busy} tone={phase === "error" ? "error" : "default"} />
+        <ResourceTimeline resources={resources} t={t} reducedMotion={reducedMotion} />
         <div className="onboarding-sandbox-meta">
           <span>{t("onboarding.box")}<code>{boxName}</code></span>
           <span>{phase === "unsupported" ? t("onboarding.builtin") : t("onboarding.installOnce")}</span>
@@ -240,22 +297,15 @@ export function OnboardingSandboxInstall({
 
       <footer className="onboarding-actions">
         <Button variant="secondary" className="onboarding-back" disabled={busy} onClick={onBack}>{t("onboarding.back")}</Button>
-        <Button
-          className="onboarding-primary flex-1"
-          disabled={busy}
-          aria-busy={busy}
-          onClick={handlePrimary}
-        >
+        <Button className="onboarding-primary flex-1" disabled={busy} aria-busy={busy} onClick={handlePrimary}>
           {busy && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}
           {primaryLabel}
         </Button>
       </footer>
 
-      {showSkip && (
+      {(phase === "needs_install" || phase === "error") && (
         <div className="onboarding-sandbox-skip">
-          <Button type="button" variant="ghost" animateLabel={false} disabled={busy} onClick={onSkip}>
-            {t("onboarding.skip")}
-          </Button>
+          <Button type="button" variant="ghost" animateLabel={false} disabled={busy} onClick={onSkip}>{t("onboarding.skip")}</Button>
         </div>
       )}
     </div>
