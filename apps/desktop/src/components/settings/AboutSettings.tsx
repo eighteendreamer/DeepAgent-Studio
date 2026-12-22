@@ -218,7 +218,6 @@ export function AboutSettings() {
   const checkUpdate = async () => {
     if (updateBusy) return;
     setUpdateBusy("checking");
-    message.info("正在检查更新");
     try {
       const found = await checkForAvailableUpdateInfo();
       if (!found) {

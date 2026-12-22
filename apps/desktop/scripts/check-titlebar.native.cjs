@@ -82,7 +82,9 @@ async function main() {
     await page.keyboard.press('Control+,');
     await page.locator('[data-cat="about"]').click();
     await page.getByRole('button', { name: /检查更新|更新可用/ }).click();
-    await page.locator('.message-notice').filter({ hasText: /正在检查更新/ }).waitFor({ timeout: 5000 });
+    const notices = page.locator('.message-notice');
+    await notices.filter({ hasText: /当前已是最新版本|发现新版本|更新检查失败/ }).waitFor({ timeout: 20000 });
+    assert.equal(await notices.filter({ hasText: /正在检查更新/ }).count(), 0);
     assert.equal(await panel.count(), 0, 'checking updates must not open a dialog');
     await checkChrome(page, 'update');
     console.log('PASS', results);
