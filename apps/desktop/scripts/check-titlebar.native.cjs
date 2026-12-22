@@ -85,7 +85,7 @@ async function main() {
     await panel.getByText('软件更新').waitFor();
     await page.waitForTimeout(450);
     const update = await checkChrome(page, 'update');
-    assert.equal(update.panelWidth, 352);
+    assert.equal(update.panelWidth, 300);
     await page.mouse.click(12, update.headerBottom + 12);
     await panel.waitFor({ state: 'hidden' });
     console.log('PASS', results);

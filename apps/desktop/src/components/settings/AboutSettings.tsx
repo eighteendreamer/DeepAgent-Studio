@@ -294,19 +294,19 @@ export function AboutSettings() {
       </section>
 
       <Dialog open={updateDialogOpen} onOpenChange={setUpdateDialogOpen}>
-        <DialogContent className="max-w-[352px]">
-          <DialogHeader>
+        <DialogContent className="max-w-[300px] rounded-xl">
+          <DialogHeader className="gap-3 px-5 py-4">
             <div>
-              <DialogTitle>软件更新</DialogTitle>
+              <DialogTitle className="text-lg">软件更新</DialogTitle>
               <DialogDescription>{t("settings.about.project.version")}</DialogDescription>
             </div>
             <DialogCloseIcon aria-label={t("settings.about.actions.close")}>
               <X className="h-3.5 w-3.5" />
             </DialogCloseIcon>
           </DialogHeader>
-          <div className="px-6">
-            <div className="flex items-start gap-3 rounded-xl border border-border-theme bg-hover-bg/40 p-4">
-              <StatusIcon className={`mt-0.5 size-5 shrink-0 ${statusContent.tone} ${updateStatus === "checking" || updateStatus === "downloading" ? "animate-spin" : ""}`} aria-hidden="true" />
+          <div className="px-5">
+            <div className="flex items-start gap-2.5 rounded-lg border border-border-theme bg-hover-bg/40 p-3">
+              <StatusIcon className={`mt-0.5 size-4 shrink-0 ${statusContent.tone} ${updateStatus === "checking" || updateStatus === "downloading" ? "animate-spin" : ""}`} aria-hidden="true" />
               <div className="min-w-0 break-words">
                 <p className="text-sm font-medium text-text-base">{statusContent.title}</p>
                 <p className="mt-1 text-xs text-text-secondary">{statusContent.description}</p>
@@ -318,7 +318,7 @@ export function AboutSettings() {
               </div>
             )}
           </div>
-          <DialogFooter className="py-5">
+          <DialogFooter className="px-5 py-4">
             {(updateStatus === "idle" || updateStatus === "latest" || updateStatus === "unavailable" || updateStatus === "downloadFailed") && (
               <Button variant="outline" onClick={() => void checkUpdate()}>
                 {updateStatus === "idle" || updateStatus === "latest" ? "检查更新" : "重新检查"}
