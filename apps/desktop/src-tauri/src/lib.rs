@@ -11,7 +11,7 @@
 //! - [`WorkspaceService`] — active-project identity (folder name/path).
 //! - [`TerminalService`] — interactive terminal in the active project dir.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1422,6 +1422,7 @@ struct OnboardingResourcesDto {
 fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
     let sandbox = state.sandboxie.status();
     let mut resources = Vec::new();
+    let mut missing_capabilities = HashSet::new();
 
     if sandbox.supported && !sandbox.ready {
         resources.push(OnboardingResourceDto {
@@ -1438,6 +1439,11 @@ fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResource
             continue;
         }
         if !matches!(runtime.capability.as_str(), "node" | "python" | "java") {
+            continue;
+        }
+        if state.runtime.has_local_capability(&runtime.capability)
+            || !missing_capabilities.insert(runtime.capability.clone())
+        {
             continue;
         }
         resources.push(OnboardingResourceDto {

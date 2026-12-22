@@ -314,6 +314,8 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.match(installSource, /onboarding-resource-timeline/);
   assert.match(installSource, /data-status=\{resource\.status\}/);
   assert.match(installSource, /resource\.status === "pending"/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../../../crates/deepagent-app-core/src/runtime_service.rs"), "utf8"), /pub fn has_local_capability\(/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8"), /has_local_capability\(&runtime\.capability\)/);
   assert.match(source, /title: t\("onboarding\.resourceInit"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /step === 5 \?/);
 });

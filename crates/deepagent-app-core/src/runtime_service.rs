@@ -1053,6 +1053,29 @@ impl RuntimeService {
         .map(|runtime| runtime.executable)
     }
 
+    /// Reports whether a capability exists locally for first-run setup.
+    /// Initialization is presence-based. Version constraints remain owned by
+    /// `resolve_runtime` when a concrete task starts.
+    pub fn has_local_capability(&self, capability: &str) -> bool {
+        let Some(kind) = RuntimeKind::from_capability(capability) else {
+            return false;
+        };
+        let usable = |probe: &Path| self.probes.inspect(probe, &None).is_some();
+
+        for entry in self
+            .catalog_entries()
+            .into_iter()
+            .filter(|entry| entry.capability == capability)
+        {
+            if find_in_system_paths(&entry.probe, &entry.system_probe_paths, &usable).is_some() {
+                return true;
+            }
+        }
+        executables_on_path(kind.command())
+            .into_iter()
+            .any(|candidate| usable(&candidate))
+    }
+
     /// Environment inherited by every DeepAgent-owned local process. Validated
     /// project/user runtimes win, with managed SDKs selected only as fallback.
     /// Selected SDK bins precede rejected shims for shell commands and sibling
@@ -3452,6 +3475,28 @@ fn main() {{
 
     pub(super) fn noop_progress() -> Arc<ProgressFn> {
         Arc::new(|_d, _t| {})
+    }
+
+    #[test]
+    fn local_capability_detection_does_not_require_the_managed_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = compile_fake_runtime(dir.path(), "python", "Python 3.14.10");
+        let mut entry = raw_entry(None);
+        entry.id = "python-3.11".into();
+        entry.name = "Python".into();
+        entry.version = "3.11.9".into();
+        entry.capability = "python".into();
+        entry.probe = executable.file_name().unwrap().to_string_lossy().into_owned();
+        entry.system_probe_paths = vec![dir.path().to_string_lossy().into_owned()];
+        entry.artifacts.clear();
+
+        let service = RuntimeService::with_registry(
+            &[dir.path().join("managed")],
+            Arc::new(UnavailableDownloader),
+            vec![entry],
+        );
+
+        assert!(service.has_local_capability("python"));
     }
 
     // The server never sends the remaining bytes. Cancellation must wake both a
