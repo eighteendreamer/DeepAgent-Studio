@@ -28,7 +28,11 @@ const palettes = {
   light: { a: [0.2145, 0.5587, 0.8347], b: [0.258, 0.2285, 0.173], c: [0.5, 0.5, 0.5], d: [0.3511, 0.9302, 0.6401] },
 } satisfies Record<"light" | "dark", typeof SWEEP.palette>;
 
-const loadSweep = () => import("./glass-sweep");
+// Start loading the animation engine as soon as this feature chunk is evaluated.
+// Waiting for the first click made a cold WebView appear frozen while the large
+// WebGL module was parsed and compiled. Reusing one promise keeps the click path
+// non-blocking after the onboarding panel has rendered.
+const sweepPromise = import("./glass-sweep").catch(() => null);
 
 export function useThemeSweep(theme: ThemeMode, onThemeChange: (theme: ThemeMode) => void) {
   const changing = useRef(false);
@@ -51,7 +55,7 @@ export function useThemeSweep(theme: ThemeMode, onThemeChange: (theme: ThemeMode
       changing.current = false;
       flushSync(() => onThemeChange(next));
     };
-    const sweep = await loadSweep().catch(() => null);
+    const sweep = await sweepPromise;
     const played = sweep && control.isConnected && sweep.sweepPage({
       ...sweep.sweepFrom(control, "center"),
       from: "top",

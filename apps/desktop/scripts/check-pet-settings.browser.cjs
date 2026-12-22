@@ -121,7 +121,9 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const pendingCard = page.getByRole('button',{name:/GPT 龙娘/});
     const downloads = () => page.evaluate(()=>window.__petHarness.downloads);
     assert.deepEqual(await downloads(),[]);
-    assert.equal(await page.locator('button[aria-pressed] img').count(),1);
+    // Every collection card has a bundled cover, including packs that are not
+    // downloaded yet. The full animation remains lazy.
+    assert.equal(await page.locator('button[aria-pressed] img').count(),catalog.characters.length);
     await pendingCard.click();
     await pendingCard.filter({hasText:'37%'}).waitFor();
     await page.evaluate(()=>window.__petHarness.transfer.reject(new Error('test download failed')));
@@ -134,7 +136,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.evaluate(()=>window.__petHarness.transfer.resolve());
     await card('gpt').waitFor();
     assert.equal(await page.evaluate(()=>window.__petHarness.preferences.characterId),'blue-maid');
-    assert.equal(await page.locator('button[aria-pressed] img').count(),2);
+    assert.equal(await page.locator('button[aria-pressed] img').count(),catalog.characters.length);
     await card('gpt').click();
     await presented('gpt');
     await card('blue-maid').click();

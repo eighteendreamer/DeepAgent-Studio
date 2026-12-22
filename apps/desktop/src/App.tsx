@@ -3507,6 +3507,7 @@ export function App() {
                 <SettingsView
                   activeCategoryId={activeSettingsCategory}
                   onOpenResources={() => onSelectSettingsCategory("resources")}
+                  onOpenOnboarding={() => setShowOnboarding(true)}
                   projects={projects}
                   onAddProject={openProjectFolder}
                   visible={view === "settings"}

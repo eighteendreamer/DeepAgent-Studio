@@ -40,6 +40,7 @@ export function preloadSettingsCategory(id: string) {
 
 export type SettingsCategoryProps = {
   onOpenResources?: () => void;
+  onOpenOnboarding?: () => void;
   projects?: Project[];
   onAddProject?: (path: string) => Promise<void>;
   onCreatePet?: () => void;

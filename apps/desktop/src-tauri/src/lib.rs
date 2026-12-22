@@ -8717,9 +8717,20 @@ pub fn run() {
             runtime.apply_workspace_tools_enabled(settings_arc.workspace_tools_enabled()
                 .map_err(|error| format!("read workspace tools preference: {error}"))?);
             plugins.attach_workspace_runtime(runtime.clone());
-            runtime
-                .sync_plugin_resources(&plugins)
-                .map_err(|error| format!("plugin runtime resources: {error}"))?;
+            // Resource synchronization can walk and copy a large plugin tree on
+            // a fresh install. Keep it off Tauri's setup thread so Windows can
+            // paint the splash and the first window while the managed catalog
+            // finishes warming in the background. Chat preparation below runs
+            // the same sync again before a run if this task has not completed.
+            {
+                let warm_runtime = runtime.clone();
+                let warm_plugins = plugins.clone();
+                rt.spawn_blocking(move || {
+                    if let Err(error) = warm_runtime.sync_plugin_resources(&warm_plugins) {
+                        eprintln!("plugin runtime resource warmup failed: {error}");
+                    }
+                });
+            }
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
             let agent_cli = Arc::new(
                 deepagent_app_core::agent_cli::AgentCliService::new(

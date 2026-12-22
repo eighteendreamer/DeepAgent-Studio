@@ -28,7 +28,7 @@ static INDEX: LazyLock<Index> = LazyLock::new(|| {
 pub(super) fn optional_asset(file: &AssetFile) -> bool {
     file.path
         .strip_prefix("ai-pet-7in1/")
-        .is_some_and(|rest| rest.contains('/'))
+        .is_some_and(|rest| rest.contains('/') && !rest.ends_with("/cover.png"))
 }
 
 pub(crate) struct DownloadPlan {

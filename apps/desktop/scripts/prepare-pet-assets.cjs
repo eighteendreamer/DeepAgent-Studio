@@ -83,7 +83,10 @@ async function prepareAssets(assets, destination = root) {
   console.log(`[pet-assets] verified ${assets.length} additional pet videos; downloaded ${downloaded}`);
 }
 
-const isOptionalAsset = file => /^ai-pet-7in1\/[^/]+\//.test(file);
+// Collection covers are intentionally bundled so the settings page can show
+// every character before its full animation pack is downloaded.
+const isOptionalAsset = file => /^ai-pet-7in1\/[^/]+\//.test(file)
+  && !/\/cover\.png$/u.test(file);
 
 if (require.main === module) {
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));

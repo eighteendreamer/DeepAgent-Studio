@@ -9,7 +9,7 @@ const catalog = require(path.join(root, 'catalog.json'));
 const character = catalog.characters[0];
 const { isOptionalAsset } = require('./prepare-pet-assets.cjs');
 
-test('Tauri ships exactly the maid and shared notices, with one separate pack per optional character', () => {
+test('Tauri ships the maid, shared notices, and optional character covers, with one separate pack per optional character', () => {
   const { bundle } = require('../src-tauri/tauri.conf.json');
   const { tag, packs } = require('../src-tauri/pet-packs.json');
   const cwd = path.resolve(__dirname, '../src-tauri');
@@ -34,7 +34,8 @@ test('collection artwork is separate from full-canvas first-frame posters', () =
     if (pet.id !== 'blue-maid') {
       assert.ok(pet.thumbnail.endsWith('/cover.png'), pet.id);
       assert.ok(assets.has(pet.thumbnail));
-      assert.ok(isOptionalAsset(pet.poster) && isOptionalAsset(pet.thumbnail));
+      assert.ok(isOptionalAsset(pet.poster));
+      assert.equal(isOptionalAsset(pet.thumbnail), false, `${pet.id} cover is bundled`);
       continue;
     }
     const bytes = fs.readFileSync(path.join(root, pet.poster));

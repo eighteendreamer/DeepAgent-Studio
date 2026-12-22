@@ -69,6 +69,7 @@
       "resources/pets/dsh-pet/*.md",
       "resources/pets/dsh-pet/webm/*.webm",
       "resources/pets/dsh-pet/preview/*.gif",
+      "resources/pets/dsh-pet/ai-pet-7in1/*/cover.png",
       "resources/pets/dsh-pet/ai-pet-7in1/*.md",
       "resources/pets/dsh-pet/ai-pet-7in1/LICENSE",
       "resources/pets/dsh-pet/ai-pet-7in1/SOURCE.json"

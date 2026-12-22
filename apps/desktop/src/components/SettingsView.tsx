@@ -11,7 +11,7 @@ interface Props extends SettingsCategoryProps {
   visible?: boolean;
 }
 
-export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources }: Props) {
+export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources, onOpenOnboarding }: Props) {
   const { t } = useTranslation();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
@@ -49,6 +49,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
                   <Category
                     categoryTitle={page?.title ?? t(`settings.tabs.${id}`)}
                     onOpenResources={category === "config" || category === "system" ? onOpenResources : undefined}
+                    onOpenOnboarding={category === "system" ? onOpenOnboarding : undefined}
                     projects={category === "env" ? projects : undefined}
                     onAddProject={category === "env" ? onAddProject : undefined}
                     onCreatePet={category === "pet" ? onCreatePet : undefined}

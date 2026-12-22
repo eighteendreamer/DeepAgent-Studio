@@ -186,15 +186,19 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
             const installed = !missingPacks.has(character.id);
             const pending = download?.id === character.id;
             return <Button key={character.id} variant="outline" aria-pressed={selected}
-              aria-busy={pending} disabled={!installed && !!download}
+              aria-busy={pending} disabled={pending}
               onClick={() => void select(character.id, installed)}
-              className={cn("relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
+              className={cn("group relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
                 selected && "ring-1 ring-border-theme")}>
               {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
-              {!installed ? <span className="grid size-20 place-items-center rounded-full bg-ui-tint text-text-secondary">
-                <Download aria-hidden="true" size={24} />
-              </span> : snapshot.assetsReady === false ? <span className="h-20 w-full bg-hover-bg" /> :
-                <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-20 w-full object-contain" />}
+              <span className="relative grid h-20 w-full place-items-center overflow-hidden rounded-lg bg-ui-tint">
+                {snapshot.assetsReady === false && installed
+                  ? <span className="h-full w-full bg-hover-bg" />
+                  : <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-full w-full object-contain" />}
+                {!installed && <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                  <Download aria-hidden="true" size={24} />
+                </span>}
+              </span>
               <span className="text-center">{character.name}</span>
               <span className="text-xs font-normal text-text-secondary">{pending ? `${download.percent}%` : installed
                 ? t("desktopPet.actionCount", { count: Object.keys(character.actions).length })
