@@ -749,7 +749,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       />
 
       {removeProject && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/20 px-4">
+        <div className="app-modal-layer z-[100] flex items-center justify-center bg-black/20 px-4">
           <Panel menu={false} className="w-full max-w-[340px] p-5 shadow-none">
             <div className="text-[15px] font-semibold text-text-base">
               {t("sidebar.removeProjectDialog.title")}
@@ -783,7 +783,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       )}
 
       {archiveProject && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/20 px-4">
+        <div className="app-modal-layer z-[100] flex items-center justify-center bg-black/20 px-4">
           <Panel menu={false} className="w-full max-w-[340px] p-5 shadow-none">
             <div className="text-[15px] font-semibold text-text-base">
               {t("sidebar.archiveProjectDialog.title")}

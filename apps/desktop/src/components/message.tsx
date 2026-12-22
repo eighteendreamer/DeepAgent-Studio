@@ -58,7 +58,7 @@ function MessageHost() {
   }, []);
 
   return (
-    <div className="fixed top-4 inset-x-0 z-[9999] flex flex-col items-center gap-2 pointer-events-none">
+    <div className="fixed top-[calc(var(--app-content-top,0px)+1rem)] inset-x-0 z-[9999] flex flex-col items-center gap-2 pointer-events-none">
       {notices.map((n) => {
         const meta = TYPE_META[n.type];
         return (

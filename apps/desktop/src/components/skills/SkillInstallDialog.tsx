@@ -303,7 +303,7 @@ export function SkillInstallDialog({
   const titleName = source.skill.name;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/30 px-4">
+    <div className="app-modal-layer z-[100] flex items-center justify-center bg-black/30 px-4">
       <div className="w-full max-w-2xl max-h-[90vh] flex flex-col rounded-2xl bg-white shadow-[0_20px_60px_rgba(15,23,42,0.18)] border border-border-theme overflow-hidden">
         {/* Header */}
         <div className="flex items-start justify-between px-6 py-4 border-b border-border-theme">

@@ -351,7 +351,7 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
 
   return <>
     <DialogPrimitive.Overlay asChild forceMount>
-      <motion.div className={styles.overlay} style={{ opacity: backdrop }} />
+      <motion.div className={`app-modal-layer ${styles.overlay}`} style={{ opacity: backdrop }} />
     </DialogPrimitive.Overlay>
     <DialogPrimitive.Content
       asChild
@@ -359,7 +359,12 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
       {...(description ? {} : { "aria-describedby": undefined })}
       onOpenAutoFocus={event => { event.preventDefault(); sheetRef.current?.focus({ preventScroll: true }); }}
       // Radix waits for the click before treating a press as outside. A press on the trigger while the sheet leaves reopens it first, so that press must not close it again.
-      onPointerDownOutside={event => { const { present, at } = presenceChange.current; if (!present || event.detail.originalEvent.timeStamp < at) event.preventDefault(); }}
+      onPointerDownOutside={event => {
+        const { present, at } = presenceChange.current;
+        const target = event.detail.originalEvent.target;
+        if (!present || event.detail.originalEvent.timeStamp < at ||
+            (target instanceof Element && target.closest(".app-titlebar"))) event.preventDefault();
+      }}
     >
       <motion.div ref={sheetRef} className={[styles.sheet, className].filter(Boolean).join(" ")} style={style} data-expanded={expanded ? "" : undefined} onKeyDown={sheetKey}>
         <div className={styles.header} onPointerDown={headerDown} onPointerMove={headerMove} onPointerUp={headerUp} onPointerCancel={headerUp}>

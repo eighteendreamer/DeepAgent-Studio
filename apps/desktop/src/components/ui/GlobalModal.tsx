@@ -118,7 +118,7 @@ export function GlobalModal({
 
   return createPortal(
     <div
-      className={cn("fixed inset-0 flex items-center justify-center px-4", zIndexClass, className)}
+      className={cn("app-modal-layer flex items-center justify-center px-4", zIndexClass, className)}
       onMouseDown={handleShellMouseDown}
     >
       <div

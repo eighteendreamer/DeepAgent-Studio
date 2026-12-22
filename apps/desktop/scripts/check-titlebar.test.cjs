@@ -34,6 +34,7 @@ function host(native = true, label = 'main') {
       if (name === '@tauri-apps/api/window') return { getCurrentWindow: () => current };
       if (name === '@tauri-apps/api/core') return { invoke: async command => calls.push(command) };
       if (name === './decorumTitlebar') return { NAV_ROW_ID: 'decorum-nav-row', isMainWindow: async () => !native || label === 'main' };
+      if (name === '../keyboardShortcuts') return { useKeyboardBindings: () => ({ hint: value => value }) };
       if (name === './shadcn/utils') return { cn: (...values) => values.filter(Boolean).join(' ') };
       if (name === './message') return { message: { error: value => calls.push(`error:${value}`) } };
       return new Proxy({}, { get: (_, name) => String(name) });
@@ -101,4 +102,13 @@ test('session windows retain their system titlebar', async () => {
   const h = host(true, 'session-one'); h.render(); await settle();
   assert.equal(h.render(), null);
   h.dispose();
+});
+
+test('global modal layers start below the titlebar and the titlebar stays above app overlays', () => {
+  const modalSource = fs.readFileSync(path.resolve(__dirname, '../src/components/ui/GlobalModal.tsx'), 'utf8');
+  const stylesSource = fs.readFileSync(path.resolve(__dirname, '../src/styles.css'), 'utf8');
+  assert.match(modalSource, /app-modal-layer flex items-center justify-center/);
+  assert.match(stylesSource, /body:has\(\.app-titlebar\) \{ --app-content-top: var\(--app-titlebar-height\); \}/);
+  assert.match(stylesSource, /\.app-modal-layer \{ position: fixed; inset: var\(--app-content-top, 0px\) 0 0; \}/);
+  assert.match(stylesSource, /\.app-titlebar\s*\{[^}]*z-index:\s*2147483001/);
 });

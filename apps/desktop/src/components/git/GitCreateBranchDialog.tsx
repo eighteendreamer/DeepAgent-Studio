@@ -57,7 +57,7 @@ export function GitCreateBranchDialog({
   const trimmed = value.trim();
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/20 px-4" onMouseDown={onClose}>
+    <div className="app-modal-layer z-[120] flex items-center justify-center bg-black/20 px-4" onMouseDown={onClose}>
       <div
         className="w-full max-w-[460px] overflow-hidden rounded-2xl bg-white shadow-[0_24px_64px_rgba(15,23,42,0.18)]"
         onMouseDown={(event) => event.stopPropagation()}

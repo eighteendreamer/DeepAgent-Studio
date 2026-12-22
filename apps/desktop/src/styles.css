@@ -100,7 +100,14 @@
   overflow: hidden;
 }
 .app-titlebar-spacer { height: var(--app-titlebar-height); }
-.app-titlebar { position: relative; z-index: 100; display: flex; align-items: center; }
+.app-titlebar { position: relative; z-index: 2147483001; display: flex; align-items: center; }
+/* Native-titlebar windows already exclude the caption from the WebView. */
+body:has(.app-titlebar) { --app-content-top: var(--app-titlebar-height); }
+.app-modal-layer { position: fixed; inset: var(--app-content-top, 0px) 0 0; }
+/* Radix temporarily disables pointer events on body. Only window operations
+   stay reachable while a modal blocks application navigation. */
+.app-titlebar :is([data-tauri-drag-region], .app-window-controls) { pointer-events: auto; }
+body:has(.app-modal-layer) .app-titlebar-navigation { pointer-events: none; }
 .app-titlebar-github { height: 26px; min-height: 26px; border-radius: 8px; }
 .app-window-controls { display: flex; height: 100%; }
 .app-window-controls button { width: 46px; height: 100%; padding: 0; border-radius: 0; }
