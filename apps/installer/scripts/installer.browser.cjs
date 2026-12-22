@@ -70,6 +70,8 @@ async function screenshot(page, name) {
     await failed.page.getByRole("button",{name:"立即安装",exact:true}).click();
     await failed.page.waitForFunction(() => window.fixture.release);
     await failed.page.evaluate(() => window.fixture.release());
+    await failed.page.getByRole("heading",{name:"安装失败"}).waitFor();
+    assert.match(await failed.page.getByRole("alert").innerText(), /fixture: NSIS 退出码 7/);
     await failed.page.getByRole("button",{name:"重试安装",exact:true}).waitFor();
     assert.equal(await failed.page.getByRole("button",{name:"立即体验",exact:true}).count(),0);
     assert.equal(await failed.page.evaluate(() => window.fixture.applies),0);
