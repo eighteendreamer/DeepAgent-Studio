@@ -157,7 +157,7 @@ mod tests {
         (
             dir,
             Manifest {
-                version: "0.0.8".into(),
+                version: "1.0.0".into(),
                 setup_sha256: "a".repeat(64),
                 installed_bytes: 21,
                 files: files.into(),

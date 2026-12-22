@@ -110,7 +110,7 @@ fn main() {
         })
         .collect();
     let meta = Manifest {
-        version: "0.0.8".into(),
+        version: "1.0.0".into(),
         setup_sha256: "a".repeat(64),
         installed_bytes: files.iter().map(|f| f.bytes).sum(),
         files,

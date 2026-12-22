@@ -64,7 +64,7 @@ NSIS 夹具验证中文/空格路径、非零退出、缺文件，以及扩展�
 
 ```powershell
 ./apps/installer/scripts/build-bootstrapper.ps1 `
-  -Nsis './apps/desktop/src-tauri/target/release/bundle/nsis/DeepAgent Studio_0.0.8_x64-setup.exe' `
+  -Nsis './apps/desktop/src-tauri/target/release/bundle/nsis/DeepAgent Studio_1.0.0_x64-setup.exe' `
   -NsisScript './apps/desktop/src-tauri/target/release/nsis/x64/installer.nsi'
 ```
 

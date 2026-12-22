@@ -2395,7 +2395,7 @@ dependencies = [
 
 [[package]]
 name = "deepagent-installer"
-version = "0.0.8"
+version = "1.0.0"
 dependencies = [
  "serde",
  "serde_json",

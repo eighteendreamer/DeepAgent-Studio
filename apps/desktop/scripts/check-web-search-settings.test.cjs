@@ -82,7 +82,7 @@ async function mount({ language = "zh", failRead = false, failKeySave = false, a
       if (specifier === "react-i18next") return { useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) };
       if (specifier === "../../api") return api;
       if (specifier === "../message") return { message: { error(value) { failures.push(value); }, success(value) { successes.push(value); } } };
-      if (specifier === "@tauri-apps/api/app") return { getVersion: async () => "0.0.8" };
+      if (specifier === "@tauri-apps/api/app") return { getVersion: async () => "1.0.0" };
       if (specifier.startsWith("./")) {
         const child = [".ts", ".tsx"].map(extension => path.resolve(path.dirname(file), `${specifier}${extension}`))
           .find(candidate => fs.existsSync(candidate));

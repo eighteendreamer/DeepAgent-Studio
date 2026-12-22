@@ -76,7 +76,7 @@ export function App() {
   }
   async function close() { try { await api.closeInstaller(); } catch (e) { setError(String(e)); } }
   const blocked = checking || !environment?.payload_available || environment.installed?.machine || environment.available_bytes < environment.required_bytes;
-  const version = environment?.target_version ?? "0.0.8";
+  const version = environment?.target_version ?? "1.0.0";
 
   return <div className="installer-window">
     <div className="ambient" aria-hidden="true">{[12, 29, 54, 77, 91].map((left, i) => <i key={left} style={{ left: `${left}%`, animationDelay: `${i * -3}s` }} />)}</div>

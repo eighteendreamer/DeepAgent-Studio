@@ -8,7 +8,7 @@ const output = path.resolve(__dirname, "../.tmp/browser");
 fs.mkdirSync(output, { recursive: true });
 const stub = `
 const f = window.fixture;
-export const checkEnvironment = async (directory) => ({directory:directory ?? 'G:\\\\隔离验收\\\\DeepAgent Studio', available_bytes:100*1024**3, required_bytes:700*1024**2, webview_version:'143.0.1.0', installed:null, target_version:'0.0.8',payload_available:!f.noPayload});
+export const checkEnvironment = async (directory) => ({directory:directory ?? 'G:\\\\隔离验收\\\\DeepAgent Studio', available_bytes:100*1024**3, required_bytes:700*1024**2, webview_version:'143.0.1.0', installed:null, target_version:'1.0.0',payload_available:!f.noPayload});
 export const chooseDirectory = async () => 'G:\\\\自定义位置\\\\DeepAgent Studio';
 export const onProgress = async callback => { f.progress = callback; return () => f.progress = null; };
 export const install = async options => { f.installs.push(options); f.progress({phase:'installing',percent:32,written_bytes:200*1024**2,total_bytes:636*1024**2}); await new Promise(resolve => f.release = resolve); if(f.failInstall) throw new Error('fixture: NSIS 退出码 7'); };

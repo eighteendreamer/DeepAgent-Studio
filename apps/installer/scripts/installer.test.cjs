@@ -23,14 +23,14 @@ test("helper builds the requested target; non-Windows packaging stays unchanged"
 });
 
 function nsisSource(root, directive = 'File "${MAINBINARYSRCPATH}"') {
-  return `!define PRODUCTNAME "DeepAgent Studio"\n!define MAINBINARYNAME "deepagent-desktop"\n!define INSTALLMODE "currentUser"\n!define VERSION "0.0.8"\n!define MAINBINARYSRCPATH "${path.join(root, "main.exe")}"\nSection Install\n${directive}\nFile /a "/oname=deepagent.exe" "${path.join(root, "cli.exe")}"\nSectionEnd\n`;
+  return `!define PRODUCTNAME "DeepAgent Studio"\n!define MAINBINARYNAME "deepagent-desktop"\n!define INSTALLMODE "currentUser"\n!define VERSION "1.0.0"\n!define MAINBINARYSRCPATH "${path.join(root, "main.exe")}"\nSection Install\n${directive}\nFile /a "/oname=deepagent.exe" "${path.join(root, "cli.exe")}"\nSectionEnd\n`;
 }
 test("staging uses the actual NSIS file list and digests; malformed/stale packages fail closed", async t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "deepagent-stage-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const name of ["main.exe", "cli.exe", "helper.exe", "nsis.exe"]) fs.writeFileSync(path.join(root, name), "fixture " + name);
   const script = path.join(root, "installer.nsi"); fs.writeFileSync(script, nsisSource(root));
-  const input = { nsis: path.join(root, "nsis.exe"), script, helper: path.join(root, "helper.exe"), output: path.join(root, "out"), version: "0.0.8" };
+  const input = { nsis: path.join(root, "nsis.exe"), script, helper: path.join(root, "helper.exe"), output: path.join(root, "out"), version: "1.0.0" };
   const manifest = await stage(input);
   assert.equal(manifest.files.length, 3); assert.equal(manifest.setup_sha256.length, 64);
   assert.equal(manifest.installed_bytes, manifest.files.reduce((n,f) => n + f.bytes, 0));

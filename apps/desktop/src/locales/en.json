@@ -865,7 +865,7 @@
       "subtitle": "An Agent runtime platform and desktop workspace for DeepSeek.",
       "project": {
         "title": "Project",
-        "version": "Desktop v0.0.8",
+        "version": "Desktop v1.0.0",
         "description": "DeepAgent Studio is more than a chat app: it is a verifiable, replayable Agent runtime platform with context engineering, tool execution, permissions, MCP extensions, and desktop workflows. This system has completed software copyright registration."
       },
       "stack": {
