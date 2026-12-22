@@ -75,7 +75,6 @@ import {
   openSessionInNewWindow,
   openDraftWindow,
   renameSession,
-  openStudioCanvasWindow,
 } from "./api";
 import type { ActiveRun, GoalControl, GoalRunInput, PlanProposal, RuntimeEvent, SessionGoal, SshConnection, StoredRunEvent } from "./api";
 import type {
@@ -3337,7 +3336,6 @@ export function App() {
           onOpenKnowledge={() => navigateFromRail("knowledge")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenDatabase={() => navigateFromRail("database")}
-          onOpenCanvas={() => { void openStudioCanvasWindow().catch(error => message.error(`打开无限画板失败：${String(error)}`)); closeCompactSidebar(); }}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}

@@ -39,7 +39,7 @@ function Fixture(){
   const [view,setView]=useState('start'),[tabs,setTabs]=useState([]),[active,setActive]=useState('new');
   const noop=()=>{};
   return <div className="flex h-screen bg-bg-base text-text-base">
-    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenCanvas={noop} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
+    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
     {view==='database'&&<div className="w-64 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}/></div>}
     {view==='remote'&&<div className="w-60 shrink-0"><RemoteSidebar selected={null} connectRequestId={null} onSelect={noop} onConnectRequestHandled={noop}/></div>}
     <main className="min-w-0 flex-1">{view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type);setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
@@ -68,6 +68,7 @@ async function main() {
     assert.equal(await utilities.count(), 0);
     const more = page.getByRole('button', { name: '其他', exact: true });
     await more.click();
+    assert.equal(await page.locator('[data-nav-surface="canvas"]').count(), 0);
     const panel = page.getByRole('menuitem', { name: '运维面板', exact: true });
     await panel.waitFor();
     assert.equal(await panel.getAttribute('data-nav-surface'), 'remote');

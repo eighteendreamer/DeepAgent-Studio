@@ -27,6 +27,13 @@ test('operations opens the remote workspace and only the database retains a plac
   for (const view of ['start', 'chat']) assert.equal(showProjectSidebar(view), true);
 });
 
+test('the overflow navigation does not expose the standalone canvas route', () => {
+  const rail = read('src/components/AppNavigationRail.tsx');
+  assert.doesNotMatch(rail, /id: "canvas"|onOpenCanvas|Shapes/);
+  assert.doesNotMatch(read('src/locales/zh.json'), /"sidebar"[\s\S]*?"canvas": "无限画布"/);
+  assert.doesNotMatch(read('src/locales/en.json'), /"sidebar"[\s\S]*?"canvas": "Infinite Canvas"/);
+});
+
 test('utilities is a first-party host app exposed through the enabled-plugin projection', () => {
   const root = 'src-tauri/resources/plugins/utilities/';
   const manifest = JSON.parse(read(root + '.codex-plugin/plugin.json'));

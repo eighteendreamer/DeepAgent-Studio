@@ -47,7 +47,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       ${callbacks.map(code => 'const ' + code + ';').join('\n')}
       return <div className="app-workspace" style={{height:'100vh',display:'flex'}}>
         <AppNavigationRail activeSurface={view} onNewChat={()=>void onNewChat()} onHome={()=>navigateTo(activeId,'start')} onOpenSettings={()=>navigateTo(activeId,'settings')}
-          onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={noop} onOpenDatabase={noop} onOpenCanvas={noop} onLogout={noop}/>
+          onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={noop} onOpenDatabase={noop} onLogout={noop}/>
         <div style={{width:280,flexShrink:0}}><Sidebar sessions={sessions} projects={projects} activeId={activeId} activeProjectPath={activeProjectPath}
           onSelect={onSelect} onSelectProject={onSelectProject} onNewChat={onNewChat} onAddProject={noop} onCreateProject={noop} onPinSession={noop} onArchiveSession={noop} onArchiveAllSessions={noop}
           onRemoveProject={noop} onPinProject={noop} onOpenProject={noop} onOpenProjectMap={noop} onEditProject={noop} onAddProjectSection={noop} onArchiveProject={noop} onCollapse={noop}/></div>
