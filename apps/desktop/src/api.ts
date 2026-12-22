@@ -3963,6 +3963,12 @@ export async function runtimeStatus(id: string): Promise<RuntimeStatus | null> {
   return null;
 }
 
+export async function runtimeSetDefault(id: string): Promise<void> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<void>("runtime_set_default", { id });
+  throw new Error("runtime defaults require the desktop app");
+}
+
 export async function runtimeRoots(): Promise<RuntimeRoots> {
   const invoke = getInvoke();
   if (invoke) return invoke<RuntimeRoots>("runtime_roots");

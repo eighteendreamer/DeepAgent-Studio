@@ -1897,6 +1897,10 @@ export interface RuntimeStatus {
   capability: string;
   size_bytes: number;
   installed: boolean;
+  is_default?: boolean;
+  managed_installed?: boolean;
+  system_available?: boolean;
+  system_version?: string | null;
   available_for_platform: boolean;
   checksum_pinned: boolean;
   install_path: string | null;

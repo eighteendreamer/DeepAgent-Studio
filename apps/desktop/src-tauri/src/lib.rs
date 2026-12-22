@@ -7977,6 +7977,11 @@ async fn runtime_status(
     run_blocking(move || Ok(runtime.status(&id))).await
 }
 
+#[tauri::command]
+fn runtime_set_default(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    state.runtime.set_default(&id).map_err(|e| e.to_string())
+}
+
 /// Download + verify + install a managed runtime, emitting `runtime:progress`
 /// events. High-risk (downloads + writes an executable/data file) — the UI
 /// requires explicit user consent before calling this.
@@ -9797,6 +9802,7 @@ pub fn run() {
             runtime_roots,
             runtime_migrate_resources,
             runtime_status,
+            runtime_set_default,
             runtime_install,
             runtime_cancel,
             runtime_uninstall,

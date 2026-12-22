@@ -1,6 +1,6 @@
-import { Download, Ellipsis, FolderOpen, Package, RefreshCw, Search } from "lucide-react";
+import { Check, Download, Ellipsis, FolderOpen, Package, RefreshCw, Search } from "lucide-react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   runtimeCancel,
@@ -10,6 +10,7 @@ import {
   runtimeMigrateResources,
   runtimeProgressSubscribe,
   runtimeRoots,
+  runtimeSetDefault,
   runtimeUninstall,
   PLUGINS_CHANGED_EVENT,
 } from "../../api";
@@ -56,9 +57,27 @@ function unavailableReason(runtime: RuntimeStatus) {
   if (!runtime.available_for_platform) return "当前系统不可用";
 }
 
+function managedInstalled(runtime: RuntimeStatus): boolean {
+  return runtime.managed_installed ?? (runtime.installed && runtime.install_source !== "system" && runtime.install_source !== "fallback");
+}
+
+function systemAvailable(runtime: RuntimeStatus): boolean {
+  return runtime.system_available ?? runtime.install_source === "system";
+}
+
 const filters = ["全部", "已安装", "未安装", "下载中"] as const;
 type ResourceFilter = typeof filters[number];
 const outlineButton = "bg-elevated-bg shadow-none hover:bg-hover-bg";
+
+type RuntimeFamily = {
+  key: string;
+  variants: RuntimeStatus[];
+  selected: RuntimeStatus;
+  managed: RuntimeStatus | null;
+  installed: RuntimeStatus | null;
+  system: RuntimeStatus | null;
+  downloading: boolean;
+};
 
 function formatBytes(bytes: number): string {
   if (bytes === 0) return "0 B";
@@ -78,6 +97,21 @@ function runtimeProgressPercent(progress?: RuntimeProgress): number | null {
   return Math.min(100, Math.round((progress.downloaded / progress.total) * 100));
 }
 
+function mergeRuntimeSelections(items: RuntimeStatus[], current: Record<string, string>) {
+  const next = { ...current };
+  const families = new Map<string, RuntimeStatus[]>();
+  for (const item of items) families.set(item.capability, [...(families.get(item.capability) ?? []), item]);
+  for (const [family, variants] of families) {
+    if (next[family] && variants.some(item => item.id === next[family])) continue;
+    const recommended = [...variants].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
+    next[family] = variants.find(item => item.is_default)?.id
+      ?? variants.find(item => managedInstalled(item))?.id
+      ?? recommended.find(item => systemAvailable(item))?.id
+      ?? recommended[0]?.id;
+  }
+  return next;
+}
+
 export function RuntimeResourceSettings() {
   const { t } = useTranslation();
   const [runtimes, setRuntimes] = useState<RuntimeStatus[]>([]);
@@ -91,6 +125,7 @@ export function RuntimeResourceSettings() {
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   const [uninstallTarget, setUninstallTarget] = useState<RuntimeStatus | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Record<string, string>>({});
   const [filter, setFilter] = useState<ResourceFilter>("全部");
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<Record<string, RuntimeProgress>>({});
@@ -109,6 +144,7 @@ export function RuntimeResourceSettings() {
         if (sequence !== refreshSequence.current) return;
         setUnverified(false);
         setRuntimes(items);
+        setSelectedIds(current => mergeRuntimeSelections(items, current));
         setFailedIds((ids) => new Set([...ids].filter((id) =>
           !items.some((item) => item.id === id && item.installed),
         )));
@@ -128,6 +164,7 @@ export function RuntimeResourceSettings() {
     void runtimeCatalog().then(items => {
       if (sequence !== refreshSequence.current) return;
       setRuntimes(current => current.length ? current : items);
+      setSelectedIds(current => mergeRuntimeSelections(items, current));
       // Give the searchable catalog a paint before running executable probes.
       if (typeof requestAnimationFrame === "function") {
         requestAnimationFrame(() => setTimeout(scan, 0));
@@ -276,16 +313,43 @@ export function RuntimeResourceSettings() {
     }
   };
 
-  const byFilter: Record<ResourceFilter, RuntimeStatus[]> = {
-    全部: runtimes,
-    已安装: unverified ? [] : runtimes.filter((runtime) => runtime.installed),
-    未安装: unverified ? [] : runtimes.filter((runtime) => !runtime.installed && !installingIds.has(runtime.id)),
-    下载中: runtimes.filter((runtime) => installingIds.has(runtime.id)),
+  const setDefaultRuntime = async (runtime: RuntimeStatus) => {
+    try {
+      await runtimeSetDefault(runtime.id);
+      setSelectedIds(current => ({ ...current, [runtime.capability]: runtime.id }));
+      message.success(`${runtime.name} ${runtime.version} 已设为默认版本`);
+      refresh(true);
+    } catch (error) {
+      console.error("runtime_set_default failed:", error);
+      message.error(`${runtime.name} 默认版本设置失败`);
+    }
   };
-  const installedSize = byFilter.已安装.reduce((bytes, runtime) => bytes + (runtime.actual_size_bytes || runtime.size_bytes), 0);
+
+  const families = useMemo<RuntimeFamily[]>(() => {
+    const grouped = new Map<string, RuntimeStatus[]>();
+    for (const runtime of runtimes) grouped.set(runtime.capability, [...(grouped.get(runtime.capability) ?? []), runtime]);
+    return [...grouped.entries()].map(([key, variants]) => {
+      const selected = variants.find(item => item.id === selectedIds[key])
+        ?? variants.find(item => item.is_default)
+        ?? variants.find(item => item.managed_installed)
+        ?? variants.find(item => item.system_available)
+        ?? variants[0];
+      const installed = variants.find(item => managedInstalled(item)) ?? null;
+      const managed = managedInstalled(selected) ? selected : null;
+      const system = variants.find(item => systemAvailable(item)) ?? null;
+      return { key, variants, selected, managed, installed, system, downloading: variants.some(item => installingIds.has(item.id)) };
+    });
+  }, [runtimes, selectedIds, installingIds]);
+  const byFilter: Record<ResourceFilter, RuntimeFamily[]> = {
+    全部: families,
+    已安装: unverified ? [] : families.filter((family) => family.installed !== null),
+    未安装: unverified ? [] : families.filter((family) => !managedInstalled(family.selected) && !family.downloading),
+    下载中: families.filter((family) => family.downloading),
+  };
+  const installedSize = byFilter.已安装.reduce((bytes, family) => bytes + (family.installed?.actual_size_bytes || family.installed?.size_bytes || 0), 0);
   const needle = query.trim().toLowerCase();
-  const visibleRuntimes = byFilter[filter].filter((runtime) =>
-    [runtime.name, runtime.id, runtime.version, resourceVisual(runtime)[0]].some((value) => value.toLowerCase().includes(needle)),
+  const visibleRuntimes = byFilter[filter].filter((family) =>
+    family.variants.some(runtime => [runtime.name, runtime.id, runtime.version, resourceVisual(runtime)[0]].some((value) => value.toLowerCase().includes(needle))),
   );
 
   return (
@@ -310,7 +374,7 @@ export function RuntimeResourceSettings() {
         <dl className="flex flex-wrap items-center gap-x-7 gap-y-3 rounded-xl border border-border-theme bg-elevated-bg px-4 py-3.5 text-[12px] text-text-secondary" aria-label="资源概况">
           <div>
             <dt>已安装</dt>
-            <dd className="mt-0.5 tabular-nums"><strong className="text-lg font-semibold text-text-base">{unverified ? "…" : byFilter.已安装.length}</strong> / {runtimes.length}</dd>
+            <dd className="mt-0.5 tabular-nums"><strong className="text-lg font-semibold text-text-base">{unverified ? "…" : byFilter.已安装.length}</strong> / {families.length}</dd>
           </div>
           <div>
             <dt>已装资源大小</dt>
@@ -360,13 +424,14 @@ export function RuntimeResourceSettings() {
             </div>
           )}
           {groups.map((group) => {
-            const entries = visibleRuntimes.filter((runtime) => resourceVisual(runtime)[0] === group);
+            const entries = visibleRuntimes.filter((family) => resourceVisual(family.selected)[0] === group);
             if (!entries.length) return null;
             return (
               <section key={group} aria-label={group}>
                 <h3 className="mb-2 text-[14px] font-semibold text-text-base">{group}</h3>
                 <ItemGroup className="gap-2">
-                  {entries.map((runtime) => {
+                  {entries.map((family) => {
+                    const runtime = family.selected;
                     const [, logo] = resourceVisual(runtime);
                     const installing = installingIds.has(runtime.id);
                     const unavailable = unavailableReason(runtime);
@@ -377,17 +442,44 @@ export function RuntimeResourceSettings() {
                     const committing = committingIds.has(runtime.id);
                     const canUninstall = runtime.installed && runtime.install_source !== "system" && runtime.install_source !== "fallback";
                     return (
-                      <Item key={runtime.id} variant="outline" size="sm" className="flex-wrap gap-x-3 gap-y-2 rounded-xl bg-elevated-bg sm:px-4">
+                      <Item key={family.key} variant="outline" size="sm" className="flex-wrap gap-x-3 gap-y-2 rounded-xl bg-elevated-bg sm:px-4">
                         <ItemMedia aria-hidden="true" className="size-9 rounded-lg bg-slate-50 p-1.5">
                           {logo ? <img alt="" src={logo} draggable={false} className="size-full object-contain" /> : <Package className="size-5 text-slate-600" />}
                         </ItemMedia>
                         <ItemContent className="min-w-0 flex-1 basis-32 gap-0.5">
                           <ItemTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 font-semibold text-text-base">
                             <span className="min-w-0 break-words">{runtime.name}</span>
-                            {runtime.installed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{runtime.maintenance === "update" || runtime.maintenance === "different" ? "有新版本" : needsMaintenance ? "需要修复" : "已安装"}</span>}
+                            {family.system && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">系统可用</span>}
+                            {family.system && !family.managed && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">系统已安装</span>}
+                            {family.managed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{needsMaintenance ? "有新版本" : "托管已安装"}</span>}
+                            {runtime.is_default && <span className="rounded-full bg-blue-500/10 px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400">默认版本</span>}
                             {failed && <span className="rounded-full bg-red-500/10 px-2 text-[11px] font-medium text-red-600 dark:text-red-400">安装失败</span>}
                           </ItemTitle>
-                          <ItemDescription className="tabular-nums">{runtime.version} · {formatBytes(runtime.size_bytes)}</ItemDescription>
+                          <ItemDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+                            {family.system && <span>系统 {family.system.system_version ?? family.system.version}</span>}
+                            {family.managed && <span>托管 {family.managed.version}</span>}
+                            {family.variants.length > 1 ? (
+                              <DropdownMenu>
+                                <DropdownMenuTrigger asChild>
+                                  <Button variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-[12px] font-medium hover:bg-hover-bg">
+                                    下载版本 {runtime.version}
+                                  </Button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="start" className="min-w-56">
+                              {family.variants.map((variant, index) => (
+                                    <DropdownMenuItem key={variant.id} onSelect={() => setSelectedIds(current => ({ ...current, [family.key]: variant.id }))}>
+                                      <span className="w-4">{variant.id === runtime.id && <Check className="size-3.5" />}</span>
+                                      <span className="flex-1 tabular-nums">{variant.version}</span>
+                                      {variant.is_default && <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-400">默认</span>}
+                                      {index === 0 && !variant.is_default && <span className="rounded bg-hover-bg px-1.5 py-0.5 text-[10px] text-text-secondary">推荐</span>}
+                                      <span className="text-[11px] text-text-secondary">{formatBytes(variant.size_bytes)}</span>
+                                    </DropdownMenuItem>
+                                  ))}
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            ) : <span>{runtime.version}</span>}
+                            <span>{formatBytes(runtime.size_bytes)}</span>
+                          </ItemDescription>
                         </ItemContent>
                         <ItemActions className="ml-auto">
                           {installing ? (
@@ -403,7 +495,7 @@ export function RuntimeResourceSettings() {
                             </Tooltip>
                           ) : unverified ? (
                             <span className="text-xs text-text-secondary">{loading ? "检测中…" : "状态待确认"}</span>
-                          ) : runtime.installed ? (
+                          ) : family.managed ? (
                             <>
                               {needsMaintenance && runtime.install_source === "active" && (
                                 <Button size="sm" variant="outline" className={outlineButton} onClick={() => void installRuntime(runtime)}>
@@ -415,7 +507,7 @@ export function RuntimeResourceSettings() {
                                   <FolderOpen aria-hidden="true" className="size-3.5" />定位文件
                                 </Button>
                               )}
-                              {canUninstall && (
+                              {(canUninstall || ["node", "python", "java"].includes(runtime.capability)) && (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
                                     <Button size="icon" variant="ghost" className="size-8 hover:bg-hover-bg" aria-label={`${runtime.name} 的更多操作`}>
@@ -423,7 +515,10 @@ export function RuntimeResourceSettings() {
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
-                                    <DropdownMenuItem className="text-red-600 data-[highlighted]:bg-hover-bg dark:text-red-400" onSelect={() => setUninstallTarget(runtime)}>卸载…</DropdownMenuItem>
+                                    {canUninstall && <DropdownMenuItem className="text-red-600 data-[highlighted]:bg-hover-bg dark:text-red-400" onSelect={() => setUninstallTarget(runtime)}>卸载…</DropdownMenuItem>}
+                                    {["node", "python", "java"].includes(runtime.capability) && !runtime.is_default && (
+                                      <DropdownMenuItem onSelect={() => void setDefaultRuntime(runtime)}>设为默认版本</DropdownMenuItem>
+                                    )}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
                               )}

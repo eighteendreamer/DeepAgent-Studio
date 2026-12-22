@@ -30,6 +30,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
+use crate::atomic_file::write_file_atomically;
 use crate::install_ledger::LedgerStore;
 
 use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
@@ -455,6 +456,11 @@ pub struct RuntimeService {
     downloads: Mutex<HashMap<String, Arc<RuntimeDownload>>>,
     /// Set by a host that keeps an install ledger (`with_state_root`).
     ledger: Option<LedgerStore>,
+    /// User-selected managed runtime IDs, persisted below the app state root.
+    /// This is deliberately separate from the registry so a registry update
+    /// cannot silently overwrite the user's choice.
+    default_selections: Mutex<BTreeMap<String, String>>,
+    selection_path: Option<PathBuf>,
     probes: RuntimeProbeCache,
     workspace_enabled: std::sync::atomic::AtomicBool,
     workspace_change: Mutex<()>,
@@ -570,10 +576,11 @@ impl RuntimeService {
     /// The registry owns managed SDK pins. Confined code execution must not
     /// independently invent a version or probe project/PATH executables.
     pub(crate) fn managed_requirement(&self, kind: RuntimeKind) -> Result<RuntimeRequirement> {
-        let entry = self
-            .registry
+        let selected_id = self.selected_id(kind);
+        let entries = self.catalog_entries();
+        let entry = entries
             .iter()
-            .find(|entry| entry.id == kind.managed_id())
+            .find(|entry| entry.id == selected_id)
             .ok_or_else(|| {
                 CoreError::invalid("CodeRuntimeUnavailable: managed SDK is not registered")
             })?;
@@ -635,6 +642,8 @@ impl RuntimeService {
             downloader,
             downloads: Mutex::new(HashMap::new()),
             ledger: None,
+            default_selections: Mutex::new(BTreeMap::new()),
+            selection_path: None,
             probes,
             workspace_enabled: std::sync::atomic::AtomicBool::new(true),
             workspace_change: Mutex::new(()),
@@ -650,7 +659,58 @@ impl RuntimeService {
             state_root,
             state_root.join(crate::install_ledger::LEDGER_FILE),
         ));
+        let path = state_root.join("runtime-selections.json");
+        if let Ok(bytes) = std::fs::read(&path) {
+            if let Ok(selections) = serde_json::from_slice::<BTreeMap<String, String>>(&bytes) {
+                if let Ok(mut current) = self.default_selections.lock() {
+                    *current = selections;
+                }
+            }
+        }
+        self.selection_path = Some(path);
         self
+    }
+
+    /// Persist the preferred managed runtime for one capability.
+    ///
+    /// The ID must belong to the capability being selected. This prevents a
+    /// stale UI or malformed IPC request from making Node resolve to a Python
+    /// installation. The selected version may be installed later, so choosing
+    /// a default is independent from downloading it.
+    pub fn set_default(&self, id: &str) -> Result<()> {
+        let entry = self
+            .find_entry(id)
+            .ok_or_else(|| CoreError::invalid("unknown runtime resource"))?;
+        if RuntimeKind::from_capability(&entry.capability).is_none() {
+            return Err(CoreError::invalid(
+                "only executable runtimes support a default version",
+            ));
+        }
+        let mut selections = self
+            .default_selections
+            .lock()
+            .map_err(|_| CoreError::Other("runtime selections lock poisoned".into()))?;
+        selections.insert(entry.capability.clone(), entry.id.clone());
+        if let Some(path) = &self.selection_path {
+            let bytes = serde_json::to_vec_pretty(&*selections).map_err(|error| {
+                CoreError::Persistence(format!("serialize runtime selections: {error}"))
+            })?;
+            write_file_atomically(path, &bytes)?;
+        }
+        Ok(())
+    }
+
+    fn selected_id(&self, kind: RuntimeKind) -> String {
+        self.default_selections
+            .lock()
+            .ok()
+            .and_then(|selections| selections.get(kind.command()).cloned())
+            .filter(|id| {
+                self.registry.iter().any(|entry| {
+                    entry.id == *id && RuntimeKind::from_capability(&entry.capability) == Some(kind)
+                })
+            })
+            .unwrap_or_else(|| kind.managed_id().to_string())
     }
 
     /// Replace resources projected from the currently enabled plugin snapshot.
@@ -866,13 +926,28 @@ impl RuntimeService {
 
     /// Existing user installations, without adopting a managed directory as local.
     pub fn system_resource_dir(&self, id: &str) -> Option<PathBuf> {
+        self.system_resource_info(id).map(|(path, _)| path)
+    }
+
+    fn system_resource_info(&self, id: &str) -> Option<(PathBuf, String)> {
         let entry = self.find_entry(id)?;
         if entry.capability.starts_with("plugin:") {
             return None;
         }
-        let usable = |probe: &Path| entry.probe_is_compatible(probe, &self.probes);
-        find_in_system_paths(&entry.probe, &entry.system_probe_paths, &usable)
-            .or_else(|| find_binary_on_path(&entry.probe, &usable))
+        let inspect = |probe: &Path| {
+            if RuntimeKind::from_capability(&entry.capability).is_some() {
+                self.probes
+                    .inspect(probe, &None)
+                    .map(|runtime| runtime.version)
+            } else {
+                probe.exists().then(|| entry.version.clone())
+            }
+        };
+        let usable = |probe: &Path| inspect(probe).is_some();
+        let directory = find_in_system_paths(&entry.probe, &entry.system_probe_paths, &usable)
+            .or_else(|| find_binary_on_path(&entry.probe, &usable))?;
+        let executable = directory.join(&entry.probe);
+        Some((directory, inspect(&executable)?))
     }
 
     fn installed_location(&self, id: &str) -> Option<(PathBuf, &'static str)> {
@@ -911,7 +986,8 @@ impl RuntimeService {
         }
 
         // Reuse the same usability check for every explicit/PATH candidate.
-        self.system_resource_dir(id).map(|dir| (dir, "system"))
+        self.system_resource_info(id)
+            .map(|(dir, _version)| (dir, "system"))
     }
 
     /// Resolve a capability to its installed runtime dir (Tier R), or `None`
@@ -1201,12 +1277,18 @@ impl RuntimeService {
     }
 
     fn managed_runtime_candidates(&self, kind: RuntimeKind) -> Vec<PathBuf> {
-        self.registry
+        let selected_id = self.selected_id(kind);
+        let mut entries: Vec<_> = self
+            .registry
             .iter()
             .filter(|entry| {
-                entry.id == kind.managed_id()
+                entry.id == selected_id
                     || RuntimeKind::from_capability(&entry.capability) == Some(kind)
             })
+            .collect();
+        entries.sort_by_key(|entry| if entry.id == selected_id { 0 } else { 1 });
+        entries
+            .into_iter()
             .flat_map(|entry| {
                 entry.artifact().into_iter().flat_map(move |artifact| {
                     self.lookup_roots.iter().filter_map(move |root| {
@@ -1272,8 +1354,15 @@ impl RuntimeService {
         } else {
             artifact.map(artifact_integrity_pinned).unwrap_or(false)
         };
+        let managed_installed = installed
+            .as_ref()
+            .is_some_and(|(_, source)| *source != "system");
+        let system_info = self.system_resource_info(&entry.id);
+        let system_available = system_info.is_some();
         let (maintenance, installed_version) = self.maintenance_for(entry, installed.as_ref());
         let actual_size_bytes = installed.as_ref().map(|(path, _)| runtime_path_size(path));
+        let is_default = RuntimeKind::from_capability(&entry.capability)
+            .is_some_and(|kind| self.selected_id(kind) == entry.id);
 
         RuntimeStatusDto {
             id: entry.id.clone(),
@@ -1282,6 +1371,10 @@ impl RuntimeService {
             capability: entry.capability.clone(),
             size_bytes: entry.size_bytes,
             installed: installed.is_some(),
+            is_default,
+            managed_installed,
+            system_available,
+            system_version: system_info.map(|(_, version)| version),
             available_for_platform,
             checksum_pinned,
             install_path: installed
@@ -2835,6 +2928,39 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             "node-v24.21.0-linux-arm64/bin/node",
         ),
     ]);
+    let node_26_artifacts = node_artifacts_for_version(
+        "26.15.1",
+        [
+            "d2547f11d5f9b9d227c73ae32ce7c47ea9acfdf1fe77421268909c5e0c37de1e",
+            "41319cc1ed09ff2ec785fcc23343867d03e9479c5ebed3546a7fa50fb220729a",
+            "e03baed9ebdf74d98987bff133984d3546458ace517fe6669c6e995ff0c61a32",
+            "61736b6519adcc3142aba5a7cffe0763cd750f96b58a27ea4c95f109d9fe6515",
+            "1866b4e5a0116e006cdffd40c32980429760613406df18fa5e8900efd0a662cd",
+            "445cbe20f8dd106dabd470c81bcb0f7758684dac81dc2b68dffcb8af6de927b5",
+        ],
+    );
+    let node_22_artifacts = node_artifacts_for_version(
+        "22.22.2",
+        [
+            "7c93e9d92bf68c07182b471aa187e35ee6cd08ef0f24ab060dfff605fcc1c57c",
+            "380d375cf650c5a7f2ef3ce29ac6ea9a1c9d2ec8ea8e8391e1a34fd543886ab3",
+            "12a6abb9c2902cf48a21120da13f87fde1ed1b71a13330712949e8db818708ba",
+            "db4b275b83736df67533529a18cc55de2549a8329ace6c7bcc68f8d22d3c9000",
+            "978978a635eef872fa68beae09f0aad0bbbae6757e444da80b570964a97e62a3",
+            "b2f3a96f31486bfc365192ad65ced14833ad2a3c2e1bcefec4846902f264fa28",
+        ],
+    );
+    let node_20_artifacts = node_artifacts_for_version(
+        "20.19.5",
+        [
+            "c48159529572a5a947eef2d55d6485dfdc4ce8e67216402e2f6de52ad5d95695",
+            "5010e32f6b40699b27dc5fa1d8bb9d77bdcd55e9f62d2baa5d83833d20fa41c6",
+            "f9cff058f2766d4d0631dc69b5f7f27664b3a42ff186e25ac7e1ac269af7e696",
+            "cfed7503d8d99fbcf2f52e408ec52f616058eb0867b34dbc3437259993ef5cba",
+            "4eba5fbe1fb10753bc06e42f001a91c5cec16798b7764a3e9257adc59af47fe1",
+            "a08b513de673853ca16395ec461a104a99bf0e941ebb7baedb98b30cd221d8cc",
+        ],
+    );
     let python_artifacts = per_platform_pinned([(
         Platform::WindowsX64,
         "https://www.python.org/ftp/python/3.11.9/python-3.11.9-embed-amd64.zip",
@@ -2845,6 +2971,14 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         ArchiveKind::Zip,
         "python.exe",
     )]);
+    let python_313_artifacts = python_artifacts_for_version(
+        "3.13.11",
+        "1ec066fb61ba5e8c73e29e048cd07c26850f74585e3a116005135b31b8004890",
+    );
+    let python_312_artifacts = python_artifacts_for_version(
+        "3.12.10",
+        "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
+    );
     let jdk_artifacts = per_platform_pinned([
         (Platform::WindowsX64, "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jdk_x64_windows_hotspot_17.0.20_8.zip", &[] as &[&str], "418497be5cf585bdd2203d6486a565d66d3f5e992d5630d45104cb873fab8122", "sdk/jdk-17", "OpenJDK17U-jdk_x64_windows_hotspot_17.0.20_8.zip", ArchiveKind::Zip, "jdk-17.0.20+8/bin/java.exe"),
         (Platform::MacOsX64, "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jdk_x64_mac_hotspot_17.0.20_8.tar.gz", &[], "3710c3131c5d7c090582b357f1310133a90bf701183d065223f1a0b90b9ed5ae", "sdk/jdk-17", "OpenJDK17U-jdk_x64_mac_hotspot_17.0.20_8.tar.gz", ArchiveKind::TarGz, "jdk-17.0.20+8/Contents/Home/bin/java"),
@@ -2852,6 +2986,16 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         (Platform::LinuxX64, "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jdk_x64_linux_hotspot_17.0.20_8.tar.gz", &[], "be7668bc030d578b83d6d5ef9221d6d6729bbbca8cf94a7d52e16ac68b5a5a35", "sdk/jdk-17", "OpenJDK17U-jdk_x64_linux_hotspot_17.0.20_8.tar.gz", ArchiveKind::TarGz, "jdk-17.0.20+8/bin/java"),
         (Platform::LinuxArm64, "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.20%2B8/OpenJDK17U-jdk_aarch64_linux_hotspot_17.0.20_8.tar.gz", &[], "d143936f473a4cb24e3b0e247d6d0775769d55ec9775c339540e753059a8d77a", "sdk/jdk-17", "OpenJDK17U-jdk_aarch64_linux_hotspot_17.0.20_8.tar.gz", ArchiveKind::TarGz, "jdk-17.0.20+8/bin/java"),
     ]);
+    let jdk_21_artifacts = jdk_windows_artifact(
+        "21.0.13+2",
+        "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_2.zip",
+        "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
+    );
+    let jdk_25_artifacts = jdk_windows_artifact(
+        "25.0.5+2",
+        "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_2.zip",
+        "849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b",
+    );
     // BtbN publishes versioned LGPL archives with a per-release SHA-256
     // manifest. Pin the exact release snapshot instead of a moving "latest"
     // URL. The upstream retains the last build of each month for two years.
@@ -2911,12 +3055,62 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             system_probe_paths: vec![],
         },
         RuntimeEntry {
+            id: "node-26.15".to_string(),
+            name: "Node.js".to_string(),
+            version: "26.15.1".to_string(),
+            capability: "node".to_string(),
+            size_bytes: 60 * 1024 * 1024,
+            artifacts: node_26_artifacts,
+            probe: if cfg!(target_os = "windows") { "node.exe" } else { "node" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "node-22.22".to_string(),
+            name: "Node.js".to_string(),
+            version: "22.22.2".to_string(),
+            capability: "node".to_string(),
+            size_bytes: 56 * 1024 * 1024,
+            artifacts: node_22_artifacts,
+            probe: if cfg!(target_os = "windows") { "node.exe" } else { "node" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "node-20.19".to_string(),
+            name: "Node.js".to_string(),
+            version: "20.19.5".to_string(),
+            capability: "node".to_string(),
+            size_bytes: 50 * 1024 * 1024,
+            artifacts: node_20_artifacts,
+            probe: if cfg!(target_os = "windows") { "node.exe" } else { "node" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
             id: "python-3.11".to_string(),
             name: "Python".to_string(),
             version: "3.11.9".to_string(),
             capability: "python".to_string(),
             size_bytes: 11 * 1024 * 1024,
             artifacts: python_artifacts,
+            probe: if cfg!(target_os = "windows") { "python.exe" } else { "python" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "python-3.13".to_string(),
+            name: "Python".to_string(),
+            version: "3.13.11".to_string(),
+            capability: "python".to_string(),
+            size_bytes: 11 * 1024 * 1024,
+            artifacts: python_313_artifacts,
+            probe: if cfg!(target_os = "windows") { "python.exe" } else { "python" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "python-3.12".to_string(),
+            name: "Python".to_string(),
+            version: "3.12.10".to_string(),
+            capability: "python".to_string(),
+            size_bytes: 11 * 1024 * 1024,
+            artifacts: python_312_artifacts,
             probe: if cfg!(target_os = "windows") { "python.exe" } else { "python" }.to_string(),
             system_probe_paths: vec![],
         },
@@ -2928,6 +3122,26 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             size_bytes: 190 * 1024 * 1024,
             artifacts: jdk_artifacts,
             probe: if cfg!(target_os = "windows") { "java.exe" } else { "java" }.to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "jdk-21".to_string(),
+            name: "Eclipse Temurin JDK".to_string(),
+            version: "21.0.13+2".to_string(),
+            capability: "java".to_string(),
+            size_bytes: 205 * 1024 * 1024,
+            artifacts: jdk_21_artifacts,
+            probe: "java.exe".to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "jdk-25".to_string(),
+            name: "Eclipse Temurin JDK".to_string(),
+            version: "25.0.5+2".to_string(),
+            capability: "java".to_string(),
+            size_bytes: 141 * 1024 * 1024,
+            artifacts: jdk_25_artifacts,
+            probe: "java.exe".to_string(),
             system_probe_paths: vec![],
         },
         RuntimeEntry {
@@ -3154,6 +3368,78 @@ fn per_platform_pinned<const N: usize>(
         );
     }
     m
+}
+
+fn node_artifacts_for_version(
+    version: &str,
+    checksums: [&str; 6],
+) -> HashMap<Platform, RuntimeArtifact> {
+    let targets = [
+        (Platform::WindowsX64, "win-x64", "zip", "node.exe"),
+        (Platform::WindowsArm64, "win-arm64", "zip", "node.exe"),
+        (Platform::MacOsX64, "darwin-x64", "tar.gz", "bin/node"),
+        (Platform::MacOsArm64, "darwin-arm64", "tar.gz", "bin/node"),
+        (Platform::LinuxX64, "linux-x64", "tar.gz", "bin/node"),
+        (Platform::LinuxArm64, "linux-arm64", "tar.gz", "bin/node"),
+    ];
+    let mut artifacts = HashMap::new();
+    for ((platform, target, extension, probe), sha256) in targets.into_iter().zip(checksums) {
+        let archive_name = format!("node-v{version}-{target}.{extension}");
+        insert_platform_artifact(
+            &mut artifacts,
+            platform,
+            &format!("https://nodejs.org/dist/v{version}/{archive_name}"),
+            &[],
+            Some(sha256),
+            &format!("sdk/node-{version}"),
+            &archive_name,
+            if extension == "zip" {
+                ArchiveKind::Zip
+            } else {
+                ArchiveKind::TarGz
+            },
+            &format!("node-v{version}-{target}/{probe}"),
+        );
+    }
+    artifacts
+}
+
+fn python_artifacts_for_version(version: &str, sha256: &str) -> HashMap<Platform, RuntimeArtifact> {
+    let mut artifacts = HashMap::new();
+    let archive_name = format!("python-{version}-embed-amd64.zip");
+    insert_platform_artifact(
+        &mut artifacts,
+        Platform::WindowsX64,
+        &format!("https://www.python.org/ftp/python/{version}/{archive_name}"),
+        &[],
+        Some(sha256),
+        &format!("sdk/python-{version}"),
+        &archive_name,
+        ArchiveKind::Zip,
+        "python.exe",
+    );
+    artifacts
+}
+
+fn jdk_windows_artifact(
+    version: &str,
+    url: &str,
+    sha256: &str,
+) -> HashMap<Platform, RuntimeArtifact> {
+    let mut artifacts = HashMap::new();
+    let archive_name = format!("OpenJDKU-jdk-{version}-windows-x64.zip");
+    insert_platform_artifact(
+        &mut artifacts,
+        Platform::WindowsX64,
+        url,
+        &[],
+        Some(sha256),
+        &format!("sdk/jdk-{version}"),
+        &archive_name,
+        ArchiveKind::Zip,
+        &format!("jdk-{version}/bin/java.exe"),
+    );
+    artifacts
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4055,6 +4341,69 @@ fn main() {{
         // until a checksum is pinned (no winget_id fallback on this platform).
         let pandoc = svc.status("pandoc").unwrap();
         assert!(!pandoc.checksum_pinned);
+        let node_versions: Vec<_> = svc
+            .list()
+            .into_iter()
+            .filter(|runtime| runtime.capability == "node")
+            .map(|runtime| runtime.version)
+            .collect();
+        assert!(node_versions.iter().any(|version| version == "24.21.0"));
+        assert!(node_versions.iter().any(|version| version == "22.22.2"));
+        assert!(node_versions.iter().any(|version| version == "20.19.5"));
+        let python_versions: Vec<_> = svc
+            .list()
+            .into_iter()
+            .filter(|runtime| runtime.capability == "python")
+            .map(|runtime| runtime.version)
+            .collect();
+        assert!(python_versions.iter().any(|version| version == "3.13.11"));
+        assert!(python_versions.iter().any(|version| version == "3.12.10"));
+        assert!(python_versions.iter().any(|version| version == "3.11.9"));
+        assert_ne!(
+            default_registry()
+                .into_iter()
+                .find(|entry| entry.id == "node-24")
+                .unwrap()
+                .artifact()
+                .unwrap()
+                .dest_subdir,
+            default_registry()
+                .into_iter()
+                .find(|entry| entry.id == "node-22.22")
+                .unwrap()
+                .artifact()
+                .unwrap()
+                .dest_subdir
+        );
+    }
+
+    #[test]
+    fn selected_runtime_default_is_persisted_and_used_by_managed_requirement() {
+        let state = tempfile::tempdir().unwrap();
+        let roots = tempfile::tempdir().unwrap();
+        let service = RuntimeService::new(
+            &[roots.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+        )
+        .with_state_root(state.path());
+        service.set_default("node-22.22").unwrap();
+        assert!(service.status("node-22.22").unwrap().is_default);
+        assert_eq!(
+            service
+                .managed_requirement(RuntimeKind::Node)
+                .unwrap()
+                .version
+                .as_deref(),
+            Some("=22.22.2")
+        );
+
+        let restored = RuntimeService::new(
+            &[roots.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+        )
+        .with_state_root(state.path());
+        assert!(restored.status("node-22.22").unwrap().is_default);
+        assert!(!restored.status("node-24").unwrap().is_default);
     }
 
     #[test]

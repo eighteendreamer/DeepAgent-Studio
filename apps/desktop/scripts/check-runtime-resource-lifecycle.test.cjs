@@ -56,7 +56,7 @@ async function mount(overrides = {}) {
   loaded.filename = filename; loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const native = loaded.require.bind(loaded);
   loaded.require = id => {
-    if (id === "react") return { useState, useRef: value => useState(() => ({ current: value }))[0], useEffect: effect => { if (first) effects.push(effect); } };
+    if (id === "react") return { useState, useRef: value => useState(() => ({ current: value }))[0], useEffect: effect => { if (first) effects.push(effect); }, useMemo: factory => factory() };
     if (id === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
     if (id === "../../api") return api;
     if (id === "../message") return { message: Object.fromEntries(["success", "error", "info"].map(kind => [kind, value => notices.push({ kind, value })])) };

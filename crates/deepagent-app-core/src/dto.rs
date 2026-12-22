@@ -954,6 +954,18 @@ pub struct RuntimeStatusDto {
     pub size_bytes: u64,
     /// True when installed and present on disk.
     pub installed: bool,
+    /// True when this executable runtime is the user's selected managed default.
+    #[serde(default)]
+    pub is_default: bool,
+    /// True when the resource is installed in DeepAgent's managed directory.
+    #[serde(default)]
+    pub managed_installed: bool,
+    /// True when a usable installation is available from the host system/PATH.
+    #[serde(default)]
+    pub system_available: bool,
+    /// Version reported by a host-system installation, when available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system_version: Option<String>,
     /// Whether this runtime has an artifact for the current platform.
     pub available_for_platform: bool,
     /// Existing registry integrity metadata (checksum pin, immutable snapshot,
