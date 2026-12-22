@@ -89,7 +89,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
   const [sandboxStatus, setSandboxStatus] = useState<SandboxieStatus | null>(null);
   const [resourceInitSkipped, setResourceInitSkipped] = useState(false);
-  const pendingResourceSkipRef = useRef(false);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 
   useEffect(() => {
@@ -180,6 +179,15 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     setMoving(true);
     setDirection(target > step ? 1 : -1);
     setStep(target);
+  };
+
+  const skipResourceInit = () => {
+    if (finishPendingRef.current) return;
+    setResourceInitSkipped(true);
+    movingRef.current = false;
+    setMoving(false);
+    setDirection(1);
+    setStep(4);
   };
 
   const applyProvider = (provider: HarnessProviderView, key: string) => {
@@ -334,14 +342,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         <div className="onboarding-step-count">0{visibleStepNumber} / 0{visibleStepCount}</div>
         <div className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
-            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => {
-              movingRef.current = false;
-              setMoving(false);
-              if (pendingResourceSkipRef.current) {
-                pendingResourceSkipRef.current = false;
-                goToStep(4);
-              }
-            }}>
+            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => { movingRef.current = false; setMoving(false); }}>
               <header className="onboarding-panel-header text-center">
                 {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
                 <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
@@ -382,11 +383,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   onBack={() => goToStep(2)}
                   onNext={() => goToStep(4)}
                   onSkip={() => goToStep(4)}
-                  onNoResources={() => {
-                    setResourceInitSkipped(true);
-                    if (movingRef.current) pendingResourceSkipRef.current = true;
-                    else goToStep(4);
-                  }}
+                  onNoResources={skipResourceInit}
                 />
               )}
               {step === 4 && <OnboardingChoices<SandboxMode> label={t("onboarding.permissions")} value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[

@@ -324,6 +324,8 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.match(fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8"), /has_local_capability\(&runtime\.capability\)/);
   assert.match(source, /title: t\("onboarding\.resourceInit"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /resourceInitSkipped/);
-  assert.match(source, /onNoResources=\{\(\) =>/);
+  assert.match(source, /const skipResourceInit = \(\) =>/);
+  assert.match(source, /const skipResourceInit = \(\) =>[\s\S]*movingRef\.current = false[\s\S]*setMoving\(false\)[\s\S]*setStep\(4\)/);
+  assert.match(source, /onNoResources=\{skipResourceInit\}/);
   assert.match(source, /step === 5 \?/);
 });
