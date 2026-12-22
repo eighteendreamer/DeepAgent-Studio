@@ -122,6 +122,11 @@ impl SdkRuntime {
         self
     }
     pub fn new(builder: reqwest_sdk::ClientBuilder, timeouts: TransportTimeouts) -> Result<Self> {
+        // ring remains the intentionally selected provider for this release.
+        // rustls 0.23.48 deprecated its constructor because ring lacks the
+        // optional post-quantum suites, while reqwest still requires an
+        // explicitly installed provider with rustls-no-provider.
+        #[allow(deprecated)]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let client = builder
             .connect_timeout(timeouts.connect)
