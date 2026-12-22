@@ -180,30 +180,33 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
             <Plus size={16} aria-hidden="true" /> {t("desktopPet.create")}
           </Button>}
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3">
           {snapshot.catalog.characters.map(character => {
             const selected = character.id === pet.id;
             const installed = !missingPacks.has(character.id);
             const pending = download?.id === character.id;
-            return <Button key={character.id} variant="outline" aria-pressed={selected}
-              aria-busy={pending} disabled={pending}
-              onClick={() => void select(character.id, installed)}
-              className={cn("group relative h-auto min-h-36 flex-col gap-2 rounded-xl bg-elevated-bg p-3 shadow-none hover:bg-ui-tint",
-                selected && "ring-1 ring-border-theme")}>
-              {selected && <Check size={14} className="absolute right-3 top-3 text-text-secondary" aria-hidden="true" />}
-              <span className="relative grid h-20 w-full place-items-center overflow-hidden rounded-lg bg-ui-tint">
-                {snapshot.assetsReady === false && installed
-                  ? <span className="h-full w-full bg-hover-bg" />
-                  : <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="h-full w-full object-contain" />}
+            const actionLabel = pending ? `${download.percent}%` : installed
+              ? t("desktopPet.actionCount", { count: Object.keys(character.actions).length })
+              : t("desktopPet.download");
+            return <div key={character.id} data-pet-card={character.id} className="min-w-0">
+              <Button variant="outline" aria-label={character.name} aria-pressed={selected}
+                aria-busy={pending} disabled={pending}
+                onClick={() => void select(character.id, installed)}
+                className={cn("group relative h-auto min-h-0 aspect-video w-full overflow-hidden rounded-xl bg-elevated-bg p-0 shadow-none hover:bg-ui-tint",
+                  selected && "ring-1 ring-border-theme")}>
+                {selected && <Check size={14} className="absolute right-3 top-3 z-10 text-text-secondary" aria-hidden="true" />}
+                {snapshot.assetsReady === false
+                  ? <span className="block h-full w-full bg-hover-bg" aria-hidden="true" />
+                  : <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="block h-full w-full object-contain" />}
                 {!installed && <span className="pointer-events-none absolute inset-0 grid place-items-center bg-black/20 text-white opacity-0 transition-opacity group-hover:opacity-100">
                   <Download aria-hidden="true" size={24} />
                 </span>}
-              </span>
-              <span className="text-center">{character.name}</span>
-              <span className="text-xs font-normal text-text-secondary">{pending ? `${download.percent}%` : installed
-                ? t("desktopPet.actionCount", { count: Object.keys(character.actions).length })
-                : t("desktopPet.download")}</span>
-            </Button>;
+              </Button>
+              <div className="mt-2 flex min-w-0 items-center justify-between gap-2 px-1">
+                <span className="min-w-0 truncate text-sm font-medium">{character.name}</span>
+                <span className="shrink-0 text-xs font-normal text-text-secondary">{actionLabel}</span>
+              </div>
+            </div>;
           })}
         </div>
       </>}

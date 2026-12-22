@@ -114,24 +114,32 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await page.screenshot({path:path.join(out,'failure.png'),fullPage:true});
       throw error;
     });
-    const card = id => page.getByRole('button',{name:new RegExp(catalog.characters.find(c=>c.id===id).name)}).filter({hasText:/个动作/});
+    const card = id => page.locator(`[data-pet-card="${id}"] button[aria-pressed]`);
+    const cardMeta = id => page.locator(`[data-pet-card="${id}"] > div`);
     const preview = page.locator('[data-pet-preview]');
     const presented = id => page.waitForFunction(id=>document.querySelector('[data-pet-preview]')?.dataset.presentedPet===id,id);
     await presented('blue-maid');
-    const pendingCard = page.getByRole('button',{name:/GPT 龙娘/});
+    const pendingCard = card('gpt');
     const downloads = () => page.evaluate(()=>window.__petHarness.downloads);
     assert.deepEqual(await downloads(),[]);
     // Every collection card has a bundled cover, including packs that are not
     // downloaded yet. The full animation remains lazy.
     assert.equal(await page.locator('button[aria-pressed] img').count(),catalog.characters.length);
+    assert.equal(await page.locator('[data-pet-card]').count(),catalog.characters.length);
+    for (const character of catalog.characters) {
+      const item = page.locator(`[data-pet-card="${character.id}"]`);
+      assert.equal(await item.locator(':scope > button img').count(),1,character.id);
+      assert.equal(await item.locator(':scope > div').count(),1,character.id);
+      assert.equal(await item.locator(':scope > div').getByText(character.name,{exact:true}).count(),1,character.id);
+    }
     await pendingCard.click();
-    await pendingCard.filter({hasText:'37%'}).waitFor();
+    await cardMeta('gpt').getByText('37%',{exact:true}).waitFor();
     await page.evaluate(()=>window.__petHarness.transfer.reject(new Error('test download failed')));
     await page.getByRole('alert').filter({hasText:'test download failed'}).waitFor();
     await presented('blue-maid');
     assert.deepEqual(await downloads(),['gpt']);
     await pendingCard.click();
-    await pendingCard.filter({hasText:'37%'}).waitFor();
+    await cardMeta('gpt').getByText('37%',{exact:true}).waitFor();
     await card('blue-maid').click();
     await page.evaluate(()=>window.__petHarness.transfer.resolve());
     await card('gpt').waitFor();
@@ -158,7 +166,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const pending=await page.evaluate(()=>{
       const cards=[...document.querySelectorAll('button[aria-pressed]')];
       return {opacity:cards.map(card=>getComputedStyle(card).opacity),enabled:cards.every(card=>!card.disabled),
-        selected:cards.find(c=>c.getAttribute('aria-pressed')==='true')?.innerText,
+        selected:cards.find(c=>c.getAttribute('aria-pressed')==='true')?.getAttribute('aria-label'),
         sameImages:cards.every((card,i)=>card.querySelector('img')===window.__petHarness.beforeSwitchImages[i]),
         sameVideos:[...document.querySelectorAll('[data-pet-preview] video')].every((v,i)=>v===window.__petHarness.beforeVideos[i])};
     });
@@ -230,7 +238,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     // those expected diagnostics before checking normal runtime behavior.
     await page.evaluate(()=>window.__petHarness.calls=window.__petHarness.calls.filter(c=>c.command!=='pet_render_failed'));
     for(const character of catalog.characters) {
-      await page.getByRole('button',{name:new RegExp(character.name)}).filter({hasText:/个动作/}).click();
+      await card(character.id).click();
       await page.waitForFunction(id=>window.__petHarness.preferences.characterId===id,character.id);
       await presented(character.id);
       const frame=page.frames().find(f=>f.url().includes('?pet'));
@@ -238,7 +246,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       const playing=await frame.evaluate(()=>[...document.querySelectorAll('.pet-video')].find(v=>v.style.opacity==='1')?.src);
       assert.ok(decodeURIComponent(playing).includes(character.id==='blue-maid'?'/webm/':`/${character.id}/webm/`),character.id);
     }
-    await page.getByRole('button',{name:/GPT 龙娘/}).filter({hasText:/个动作/}).click();
+    await card('gpt').click();
     const pet=page.frameLocator('#pet-frame');
     await pet.getByRole('button',{name:'GPT 龙娘',exact:true}).click({button:'right'});
     await pet.getByRole('menuitem',{name:'互动动作',exact:true}).click();
@@ -248,8 +256,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const petFrame=page.frames().find(f=>f.url().includes('?pet'));
     await petFrame.waitForFunction(name=>[...document.querySelectorAll('.pet-video')].some(v=>v.style.opacity==='1' && decodeURIComponent(v.src).endsWith('/'+name+'.webm')),special);
     // A character change must dismiss this character's manual action as well.
-    await page.getByRole('button',{name:/Claude 娘/}).filter({hasText:/个动作/}).click();
-    await page.getByRole('button',{name:/GPT 龙娘/}).filter({hasText:/个动作/}).click();
+    await card('claude').click();
+    await card('gpt').click();
     await page.getByRole('button',{name:'模拟模型切换',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__petHarness.preferences.characterId),'gpt');
     await page.getByRole('button',{name:'模拟审批',exact:true}).click();
