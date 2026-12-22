@@ -88,6 +88,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
   const [sandboxStatus, setSandboxStatus] = useState<SandboxieStatus | null>(null);
+  const [resourceInitSkipped, setResourceInitSkipped] = useState(false);
+  const pendingResourceSkipRef = useRef(false);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 
   useEffect(() => {
@@ -168,15 +170,16 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   };
 
   const goToStep = (next: number) => {
-    if (movingRef.current || finishPendingRef.current || next < 0 || next >= STEPS.length) return;
-    if (next === 0) {
+    const target = resourceInitSkipped && next === 3 ? 4 : next;
+    if (movingRef.current || finishPendingRef.current || target < 0 || target >= STEPS.length) return;
+    if (target === 0) {
       setConnectState("idle");
       connectAnimation.set("expanded");
     }
     movingRef.current = true;
     setMoving(true);
-    setDirection(next > step ? 1 : -1);
-    setStep(next);
+    setDirection(target > step ? 1 : -1);
+    setStep(target);
   };
 
   const applyProvider = (provider: HarnessProviderView, key: string) => {
@@ -298,6 +301,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   };
 
   const current = STEPS[step];
+  const visibleStepCount = STEPS.length - (resourceInitSkipped ? 1 : 0);
+  const visibleStepNumber = resourceInitSkipped && step >= 4 ? step : step + 1;
   const transitionColor = activeIsDark ? "rgba(255,255,255,.72)" : "rgba(0,0,0,.58)";
   const transitionShadow = activeIsDark ? "0 0 12px rgba(255,255,255,.32)" : "0 0 12px rgba(0,0,0,.18)";
   const doorSurface = activeIsDark ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.045)";
@@ -326,10 +331,17 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
           </div>
         </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">
-        <div className="onboarding-step-count">0{step + 1} / 0{STEPS.length}</div>
+        <div className="onboarding-step-count">0{visibleStepNumber} / 0{visibleStepCount}</div>
         <div className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
-            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => { movingRef.current = false; setMoving(false); }}>
+            <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => {
+              movingRef.current = false;
+              setMoving(false);
+              if (pendingResourceSkipRef.current) {
+                pendingResourceSkipRef.current = false;
+                goToStep(4);
+              }
+            }}>
               <header className="onboarding-panel-header text-center">
                 {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
                 <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
@@ -370,6 +382,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   onBack={() => goToStep(2)}
                   onNext={() => goToStep(4)}
                   onSkip={() => goToStep(4)}
+                  onNoResources={() => {
+                    setResourceInitSkipped(true);
+                    if (movingRef.current) pendingResourceSkipRef.current = true;
+                    else goToStep(4);
+                  }}
                 />
               )}
               {step === 4 && <OnboardingChoices<SandboxMode> label={t("onboarding.permissions")} value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[
@@ -383,7 +400,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               ]} />}
               {step !== 3 && (
                 <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
-                  {step > 0 && <Button animateLabel={false} variant="secondary" className="onboarding-back" onClick={() => goToStep(step - 1)}>{t("onboarding.back")}</Button>}
+                  {step > 0 && <Button animateLabel={false} variant="secondary" className="onboarding-back" onClick={() => goToStep(resourceInitSkipped && step === 4 ? 2 : step - 1)}>{t("onboarding.back")}</Button>}
                   {step === 0 ? (
                     <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
                     <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: t("onboarding.connect"), connecting: t("onboarding.connecting"), success: t("onboarding.connected"), error: t("onboarding.retry") }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">

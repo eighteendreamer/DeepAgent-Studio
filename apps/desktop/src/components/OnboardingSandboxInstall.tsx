@@ -38,6 +38,7 @@ type ResourceState = OnboardingResource & {
 interface OnboardingSandboxInstallProps {
   status: SandboxieStatus | null;
   onStatusChange: (status: SandboxieStatus) => void;
+  onNoResources?: () => void;
   onBack: () => void;
   onNext: () => void;
   onSkip: () => void;
@@ -82,9 +83,7 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
 
   return (
     <div ref={viewportRef} className="onboarding-resource-timeline" role="list" aria-label={t("onboarding.resourceTimeline")}>
-      {resources.length === 0 ? (
-        <div className="onboarding-resource-empty">{t("onboarding.resourceReady")}</div>
-      ) : (
+      {resources.length === 0 ? null : (
         <ol className="onboarding-resource-timeline-list">
           <AnimatePresence initial={false} mode="popLayout">
             {resources.map((resource, index) => (
@@ -139,7 +138,7 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
   );
 }
 
-export function OnboardingSandboxInstall({ status, onStatusChange, onBack, onNext, onSkip }: OnboardingSandboxInstallProps) {
+export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources, onBack, onNext, onSkip }: OnboardingSandboxInstallProps) {
   const { t } = useTranslation();
   const reducedMotion = useReducedMotion() ?? false;
   const [phase, setPhase] = useState<SandboxInstallPhase>(() => status ? phaseFromSandboxStatus(status) : "detecting");
@@ -148,6 +147,11 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onBack, onNex
   const [errorText, setErrorText] = useState("");
   const mountedRef = useRef(true);
   const installPendingRef = useRef(false);
+  const onNoResourcesRef = useRef(onNoResources);
+
+  useEffect(() => {
+    onNoResourcesRef.current = onNoResources;
+  }, [onNoResources]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -181,6 +185,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onBack, onNex
         setPhase("needs_install");
         setProgress(30);
       }
+      if (!nextResources.length) onNoResourcesRef.current?.();
     } catch (error) {
       if (!mountedRef.current) return;
       console.error("onboarding resource detection failed:", error);
