@@ -5,7 +5,6 @@ use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
 use std::net::ToSocketAddrs;
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -37,6 +36,7 @@ use crate::plugin_runtime::{
     PluginRuntimeProjection,
 };
 use crate::plugin_security::{scan_plugin_dir, PluginScanReportDto};
+use crate::runtime_service::background_command;
 
 const PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
 const PLUGIN_CATALOG_COLLECTION: &str = "plugin_catalog";
@@ -2760,7 +2760,7 @@ fn runtime_payload_health_error(plugin_root: &Path, data_dir: &Path) -> Option<S
             continue;
         }
         if is_node_entrypoint(&runtime_entry) && probe_runtime("node", &["--version"]) {
-            let output = Command::new("node")
+            let output = background_command("node")
                 .arg("--check")
                 .arg(&runtime_entry)
                 .current_dir(&workspace_dir)
@@ -3051,7 +3051,7 @@ fn node_sidecar_syntax_failure(
     entrypoint: &Path,
     node_command: &Path,
 ) -> Option<(PluginHealthStatus, Option<String>)> {
-    let output = Command::new(node_command)
+    let output = background_command(node_command)
         .arg("--check")
         .arg(entrypoint)
         .output();
@@ -3079,7 +3079,7 @@ fn python_sidecar_syntax_failure(
     entrypoint: &Path,
     python_command: &Path,
 ) -> Option<(PluginHealthStatus, Option<String>)> {
-    let output = Command::new(python_command)
+    let output = background_command(python_command)
         .arg("-m")
         .arg("py_compile")
         .arg(entrypoint)
@@ -4034,7 +4034,7 @@ fn probe_runtime(program: &str, args: &[&str]) -> bool {
     runtime_probe_candidates(program)
         .into_iter()
         .any(|candidate| {
-            Command::new(candidate)
+            background_command(candidate)
                 .args(args)
                 .output()
                 .map(|output| output.status.success())
@@ -4069,7 +4069,7 @@ fn python_runtime_candidate() -> Option<PathBuf> {
     runtime_probe_candidates("python")
         .into_iter()
         .find(|candidate| {
-            Command::new(candidate)
+            background_command(candidate)
                 .arg("--version")
                 .output()
                 .map(|output| output.status.success())
@@ -4093,7 +4093,7 @@ fn missing_imports_for(needs: &PluginRuntimeNeeds, python: Option<PathBuf>) -> V
         .iter()
         .filter(|import_name| {
             let script = format!("import {import_name}");
-            !Command::new(&python)
+            !background_command(&python)
                 .arg("-c")
                 .arg(script)
                 .output()
@@ -4117,7 +4117,7 @@ fn probe_external_command(probe: &PluginCommandProbe) -> bool {
     external_command_probe_candidates(&probe.program)
         .into_iter()
         .any(|candidate| {
-            Command::new(candidate)
+            background_command(candidate)
                 .args(&probe.args)
                 .output()
                 .map(|output| output.status.success())
@@ -4147,7 +4147,7 @@ fn documented_auth_command_failures(root: &Path) -> Vec<CommandProbeFailure> {
 fn probe_external_command_failure(probe: &PluginCommandProbe) -> Option<CommandProbeFailure> {
     let mut saw_spawned_process = false;
     for candidate in external_command_probe_candidates(&probe.program) {
-        match Command::new(candidate).args(&probe.args).output() {
+        match background_command(candidate).args(&probe.args).output() {
             Ok(output) if output.status.success() => return None,
             Ok(_) => saw_spawned_process = true,
             Err(_) => {}
@@ -4232,7 +4232,7 @@ fn probe_shell() -> bool {
         ("sh", &["-lc", "true"]),
     ];
     candidates.iter().any(|(program, args)| {
-        Command::new(program)
+        background_command(program)
             .args(*args)
             .output()
             .map(|out| out.status.success())

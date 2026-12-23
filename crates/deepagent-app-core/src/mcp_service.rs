@@ -10,9 +10,8 @@
 //! offline; the persisted config is always available.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
-use std::process::Command;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
 use deepagent_core::clock::{Clock, SystemClock};
@@ -25,7 +24,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex as AsyncMutex;
 
 use crate::plugin_runtime::PluginMcpServerSource;
-use crate::runtime_service::{RuntimeKind, RuntimePreference, RuntimeRequirement};
+use crate::runtime_service::{
+    background_command, RuntimeKind, RuntimePreference, RuntimeRequirement,
+};
 use crate::{ProjectService, RuntimeBroker};
 
 #[path = "mcp_management.rs"]
@@ -550,7 +551,7 @@ impl McpService {
     /// the local lockfile, using the same Node executable that will start MCP.
     /// This deliberately does not impose the packager's Node patch version.
     fn ensure_node_dependencies(
-        server: &mut McpServerConfig,
+        server: &McpServerConfig,
         environment: &BTreeMap<String, String>,
     ) -> Result<()> {
         let command = server.command.as_deref().unwrap_or_default();
@@ -570,8 +571,35 @@ impl McpService {
         if !package_json.is_file() || !lockfile.is_file() {
             return Ok(());
         }
-        let dependency_root = cwd.join("node_modules");
-        if dependency_root.is_dir() && dependency_root.join(".package-lock.json").is_file() {
+        // Startup, health checks and reconnects can reach the same directory
+        // before an MCP connection slot exists. npm ci replaces node_modules,
+        // so share the whole operation, including its outcome, until it ends.
+        type Install = OnceLock<std::result::Result<(), String>>;
+        static INSTALLS: Mutex<BTreeMap<PathBuf, Weak<Install>>> = Mutex::new(BTreeMap::new());
+        let key = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+        let install = {
+            let mut installs = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+            installs.retain(|_, entry| entry.strong_count() > 0);
+            let entry = installs.entry(key).or_default();
+            entry.upgrade().unwrap_or_else(|| {
+                let install = Arc::new(Install::new());
+                *entry = Arc::downgrade(&install);
+                install
+            })
+        };
+        install
+            .get_or_init(|| Self::install_node_dependencies(cwd, &executable, server, environment))
+            .clone()
+            .map_err(CoreError::other)
+    }
+
+    fn install_node_dependencies(
+        cwd: &Path,
+        executable: &Path,
+        server: &McpServerConfig,
+        environment: &BTreeMap<String, String>,
+    ) -> std::result::Result<(), String> {
+        if cwd.join("node_modules/.package-lock.json").is_file() {
             return Ok(());
         }
 
@@ -580,32 +608,30 @@ impl McpService {
             .map(|parent| parent.join("node_modules/npm/bin/npm-cli.js"))
             .filter(|path| path.is_file())
             .ok_or_else(|| {
-                CoreError::other(format!(
+                format!(
                     "MCP dependency initialization needs npm for {}",
                     executable.display()
-                ))
+                )
             })?;
         tracing::info!(
             cwd = %cwd.display(),
             node = %executable.display(),
             "initializing MCP dependencies with selected Node runtime"
         );
-        let mut process = Command::new(&executable);
-        process
+        let output = background_command(executable)
             .arg(&npm_cli)
             .args(["ci", "--omit=dev", "--no-audit", "--no-fund"])
             .current_dir(cwd)
             .envs(environment)
-            .envs(&server.env);
-        let output = process.output().map_err(|error| {
-            CoreError::other(format!("start MCP dependency initialization: {error}"))
-        })?;
+            .envs(&server.env)
+            .output()
+            .map_err(|error| format!("start MCP dependency initialization: {error}"))?;
         if !output.status.success() {
             let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(CoreError::other(format!(
+            return Err(format!(
                 "MCP dependency initialization failed: {}",
                 stderr.trim()
-            )));
+            ));
         }
         Ok(())
     }
@@ -1399,7 +1425,7 @@ rl.on('line',line=>{
     }
 
     #[test]
-    fn initializes_node_dependencies_with_the_selected_runtime() {
+    fn concurrent_node_preparation_installs_once_with_the_selected_runtime() {
         let node = std::env::var_os("DEEPAGENT_NODE")
             .map(PathBuf::from)
             .filter(|path| path.is_file());
@@ -1415,17 +1441,40 @@ rl.on('line',line=>{
         let root = tempfile::tempdir().unwrap();
         std::fs::write(
             root.path().join("package.json"),
-            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","private":true,"scripts":{"postinstall":"node -e \"require('fs').writeFileSync('initialized.marker','ok')\""}}"#,
+            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","private":true,"dependencies":{"local-lib":"file:lib"},"scripts":{"postinstall":"node -e \"require('fs').appendFileSync('initialized.marker','ok')\""}}"#,
         )
         .unwrap();
         std::fs::write(
             root.path().join("package-lock.json"),
-            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"deepagent-mcp-fixture","version":"1.0.0"}}}"#,
+            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"deepagent-mcp-fixture","version":"1.0.0","dependencies":{"local-lib":"file:lib"}},"lib":{"name":"local-lib","version":"1.0.0"},"node_modules/local-lib":{"resolved":"lib","link":true}}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir(root.path().join("lib")).unwrap();
+        std::fs::write(
+            root.path().join("lib/package.json"),
+            r#"{"name":"local-lib","version":"1.0.0"}"#,
         )
         .unwrap();
         let mut server = stdio_config(&node.display().to_string());
         server.cwd = Some(root.path().to_path_buf());
-        McpService::ensure_node_dependencies(&mut server, &BTreeMap::new()).unwrap();
+        server
+            .env
+            .insert("NPM_CONFIG_OFFLINE".into(), "true".into());
+        let start = std::sync::Barrier::new(3);
+        std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    start.wait();
+                    McpService::ensure_node_dependencies(&server, &BTreeMap::new()).unwrap();
+                });
+            }
+        });
+        assert!(root
+            .path()
+            .join("node_modules/.package-lock.json")
+            .is_file());
+        // A later connection should reuse the installed tree too.
+        McpService::ensure_node_dependencies(&server, &BTreeMap::new()).unwrap();
         assert_eq!(
             std::fs::read_to_string(root.path().join("initialized.marker")).unwrap(),
             "ok"

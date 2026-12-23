@@ -1984,6 +1984,20 @@ fn probe_runtime_version(executable: &Path) -> Option<String> {
     probe_runtime_version_with_timeout(executable, std::time::Duration::from_secs(3))
 }
 
+/// Non-interactive runtime setup and health checks must never allocate a
+/// visible console in a Windows GUI host. Keep stdout and stderr available.
+pub(crate) fn background_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command
+}
+
 fn probe_runtime_version_with_timeout(
     executable: &Path,
     timeout: std::time::Duration,
@@ -1991,13 +2005,8 @@ fn probe_runtime_version_with_timeout(
     if !executable.is_file() {
         return None;
     }
-    let mut command = std::process::Command::new(executable);
+    let mut command = background_command(executable);
     command.arg("--version");
-    #[cfg(target_os = "windows")]
-    {
-        use std::os::windows::process::CommandExt;
-        command.creation_flags(0x08000000);
-    }
     use std::io::{Seek, SeekFrom};
     use std::process::Stdio;
     let mut stdout = tempfile::tempfile().ok()?;
@@ -3680,6 +3689,31 @@ pub fn progress_dto(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[cfg(windows)]
+    #[test]
+    fn background_runtime_child_has_no_console_window() {
+        const CHILD: &str = "DEEPAGENT_TEST_RUNTIME_CONSOLE_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            // SAFETY: this only inspects the calling process's console.
+            assert!(unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null());
+            println!("runtime-stdout");
+            eprintln!("runtime-stderr");
+            return;
+        }
+        let output = background_command(std::env::current_exe().unwrap())
+            .env(CHILD, "1")
+            .args([
+                "--exact",
+                "runtime_service::tests::background_runtime_child_has_no_console_window",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(String::from_utf8_lossy(&output.stdout).contains("runtime-stdout"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("runtime-stderr"));
+    }
 
     /// A downloader that writes fixed bytes (no network).
     pub(super) struct BytesDownloader {
