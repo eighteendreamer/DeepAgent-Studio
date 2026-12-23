@@ -2747,11 +2747,17 @@ fn runtime_payload_health_error(plugin_root: &Path, data_dir: &Path) -> Option<S
 
     for entrypoint in inspection.entrypoints {
         let runtime_entry = runtime_dir.join(&entrypoint);
-        if !runtime_entry.is_file() {
+        if !runtime_entry.is_file() && !entrypoint.starts_with("node_modules") {
             return Some(format!(
                 "runtime payload entrypoint '{}' was not extracted",
                 entrypoint.display()
             ));
+        }
+        if !runtime_entry.is_file() {
+            // The dependency tree is installed during first-run initialization
+            // with the selected host Node. It is expected to be absent before
+            // that step completes.
+            continue;
         }
         if is_node_entrypoint(&runtime_entry) && probe_runtime("node", &["--version"]) {
             let output = Command::new("node")
@@ -3266,6 +3272,11 @@ fn runtime_payload_inspection(plugin_root: &Path) -> RuntimePayloadInspection {
         match resolve_zip_package_entrypoint(package_dir, &declared) {
             Some(entrypoint) if archive.by_name(&entrypoint).is_ok() => {
                 inspection.entrypoints.push(PathBuf::from(entrypoint));
+            }
+            Some(entrypoint) if entrypoint.starts_with("node_modules/") => {
+                // Dependencies are installed during first-run initialization
+                // with the host-selected Node. Their absence in the bundled
+                // source payload is therefore an expected pending state.
             }
             Some(entrypoint) => inspection.errors.push(format!(
                 "runtime payload package.json declares missing entrypoint '{entrypoint}'"

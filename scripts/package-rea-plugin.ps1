@@ -21,8 +21,8 @@ function Invoke-Node([string[]]$Arguments) {
 
 try {
     $platform = & $node -p 'process.platform + "/" + process.arch + "/" + process.version'
-    if ($LASTEXITCODE -ne 0 -or $platform -ne 'win32/x64/v24.21.0') {
-        throw "This release requires Windows x64 Node 24.21.0; observed: $platform"
+    if ($LASTEXITCODE -ne 0 -or $platform -notmatch '^win32/x64/v') {
+        throw "This release requires a Windows x64 Node runtime; observed: $platform"
     }
     if (-not (Test-Path -LiteralPath $npm -PathType Leaf)) { throw "Missing npm CLI: $npm" }
     $env:PATH = $nodeBin + [IO.Path]::PathSeparator + $previousPath
@@ -61,8 +61,14 @@ try {
         }
     }
     ConvertTo-Json -InputObject @($notices) -Depth 10 | Set-Content -LiteralPath (Join-Path $stage 'DEPENDENCY_NOTICES.json') -Encoding utf8NoBOM
+    # Ship the dependency manifest only. The user's selected Node installs the
+    # lockfile dependencies during first-run initialization.
+    $runtimeSource = Join-Path $stage 'runtime-source'
+    New-Item -ItemType Directory -Path $runtimeSource -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $runtimeRoot 'package.json') -Destination $runtimeSource
+    Copy-Item -LiteralPath (Join-Path $runtimeRoot 'package-lock.json') -Destination $runtimeSource
     $runtimeZip = Join-Path $stage 'runtime.zip'
-    [IO.Compression.ZipFile]::CreateFromDirectory($runtimeRoot, $runtimeZip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    [IO.Compression.ZipFile]::CreateFromDirectory($runtimeSource, $runtimeZip, [IO.Compression.CompressionLevel]::Optimal, $false)
     $archive = [IO.Compression.ZipFile]::OpenRead($runtimeZip)
     try {
         $entryCount = $archive.Entries.Count
@@ -76,7 +82,7 @@ try {
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $output, [IO.Compression.CompressionLevel]::Optimal, $false)
     $metadata = [ordered]@{
         pluginVersion = $manifest.version; reaVersion = $reaLock.version
-        nodeVersion = '24.21.0'; platform = 'windows-x64'; reaIntegrity = $expectedIntegrity
+        builderNodeVersion = $platform; platform = 'windows-x64'; reaIntegrity = $expectedIntegrity
         runtimeEntries = $entryCount; runtimeExpandedBytes = $expandedBytes
         runtimeSha256 = (Get-FileHash -LiteralPath $runtimeZip -Algorithm SHA256).Hash.ToLowerInvariant()
         lockSha256 = (Get-FileHash -LiteralPath (Join-Path $runtimeRoot 'package-lock.json') -Algorithm SHA256).Hash.ToLowerInvariant()

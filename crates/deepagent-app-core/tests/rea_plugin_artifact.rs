@@ -212,7 +212,10 @@ async fn verify_artifact(builtin: bool) {
         .resolve(
             &deepagent_app_core::RuntimeRequirement {
                 kind: deepagent_app_core::RuntimeKind::Node,
-                version: Some("=24.21.0".into()),
+                // REA follows the runtime selected during initialization. The
+                // bundled archive contains JS dependencies, but the host must
+                // not require the packager's exact Node patch version.
+                version: None,
                 preference: deepagent_app_core::RuntimePreference::PreferLocal,
             },
             None,

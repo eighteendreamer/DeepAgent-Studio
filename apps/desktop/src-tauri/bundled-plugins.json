@@ -33,12 +33,12 @@
   ],
   "bundledThirdParty": [
     {
-      "contentHash": "sha256:08f3474b297306ab8779c9dfc941f9ff7a8c5529a2017df54402dee86e260e90",
+      "contentHash": "sha256:6b6331bd6faed1b44830fc47eecd260dece915ae1301152ade2e56ef3d9e2f99",
       "license": "MIT",
       "licenseFile": "LICENSE-REA",
       "name": "rea",
       "notes": [
-        "Original MITNC-1.0 host wrapper with fixed rea-agents@6.4.0 MIT runtime.",
+        "Original MITNC-1.0 host wrapper with lockfile-pinned rea-agents@6.4.0 dependencies and host-selected Node runtime.",
         "Content hash covers wrapper, Skill, icon and license notices; generated runtime files are separately verified by the locked packager.",
         "The verified bundled runtime is Windows x64 only."
       ],

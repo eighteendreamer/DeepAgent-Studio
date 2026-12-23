@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -535,11 +536,78 @@ impl McpService {
                         .entry("DEEPAGENT_PROJECT_ROOT".to_string())
                         .or_insert_with(|| root.display().to_string());
                 }
+                Self::ensure_node_dependencies(server, &environment)?;
             }
-            config
+            Ok::<McpConfig, CoreError>(config)
         })
         .await
-        .map_err(|e| CoreError::other(format!("MCP environment preparation task: {e}")))
+        .map_err(|e| CoreError::other(format!("MCP environment preparation task: {e}")))?
+    }
+
+    /// Initialize a bundled/project MCP dependency tree with the Node selected
+    /// by the runtime broker. The normal path is already prepared and returns
+    /// without work. A missing or damaged `node_modules` tree is repaired with
+    /// the local lockfile, using the same Node executable that will start MCP.
+    /// This deliberately does not impose the packager's Node patch version.
+    fn ensure_node_dependencies(
+        server: &mut McpServerConfig,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        let command = server.command.as_deref().unwrap_or_default();
+        let executable = PathBuf::from(command);
+        let is_node = executable
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| matches!(name.to_ascii_lowercase().as_str(), "node" | "node.exe"));
+        if !is_node || !executable.is_absolute() {
+            return Ok(());
+        }
+        let Some(cwd) = server.cwd.as_deref() else {
+            return Ok(());
+        };
+        let package_json = cwd.join("package.json");
+        let lockfile = cwd.join("package-lock.json");
+        if !package_json.is_file() || !lockfile.is_file() {
+            return Ok(());
+        }
+        let dependency_root = cwd.join("node_modules");
+        if dependency_root.is_dir() && dependency_root.join(".package-lock.json").is_file() {
+            return Ok(());
+        }
+
+        let npm_cli = executable
+            .parent()
+            .map(|parent| parent.join("node_modules/npm/bin/npm-cli.js"))
+            .filter(|path| path.is_file())
+            .ok_or_else(|| {
+                CoreError::other(format!(
+                    "MCP dependency initialization needs npm for {}",
+                    executable.display()
+                ))
+            })?;
+        tracing::info!(
+            cwd = %cwd.display(),
+            node = %executable.display(),
+            "initializing MCP dependencies with selected Node runtime"
+        );
+        let mut process = Command::new(&executable);
+        process
+            .arg(&npm_cli)
+            .args(["ci", "--omit=dev", "--no-audit", "--no-fund"])
+            .current_dir(cwd)
+            .envs(environment)
+            .envs(&server.env);
+        let output = process.output().map_err(|error| {
+            CoreError::other(format!("start MCP dependency initialization: {error}"))
+        })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(CoreError::other(format!(
+                "MCP dependency initialization failed: {}",
+                stderr.trim()
+            )));
+        }
+        Ok(())
     }
 
     fn load_state(&self) -> Result<McpState> {
@@ -1328,6 +1396,40 @@ rl.on('line',line=>{
             url: None,
             headers: BTreeMap::new(),
         }
+    }
+
+    #[test]
+    fn initializes_node_dependencies_with_the_selected_runtime() {
+        let node = std::env::var_os("DEEPAGENT_NODE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_file());
+        let Some(node) = node else {
+            return;
+        };
+        let npm_cli = node
+            .parent()
+            .map(|parent| parent.join("node_modules/npm/bin/npm-cli.js"));
+        if !npm_cli.as_ref().is_some_and(|path| path.is_file()) {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("package.json"),
+            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","private":true,"scripts":{"postinstall":"node -e \"require('fs').writeFileSync('initialized.marker','ok')\""}}"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("package-lock.json"),
+            r#"{"name":"deepagent-mcp-fixture","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"deepagent-mcp-fixture","version":"1.0.0"}}}"#,
+        )
+        .unwrap();
+        let mut server = stdio_config(&node.display().to_string());
+        server.cwd = Some(root.path().to_path_buf());
+        McpService::ensure_node_dependencies(&mut server, &BTreeMap::new()).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("initialized.marker")).unwrap(),
+            "ok"
+        );
     }
 
     fn plugin_source(
