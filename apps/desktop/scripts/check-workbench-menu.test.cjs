@@ -1,6 +1,5 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {loadTypeScript}=require('./audit-workflow-contract.cjs');
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),ts=require('typescript');
 function fixture(plugins){
  const changes=[],selected=[],jsx=(type,props)=>({type,props});
  const {SidebarPluginHeader}=loadTypeScript('../src/components/SidebarPluginHeader.tsx',{
@@ -27,19 +26,75 @@ test('workbench picker uses shared collision-aware menu and a bounded scrolling 
  const item=h.all.find(n=>n.type==='DropdownMenuItem');item.props.onSelect();assert.deepEqual(h.selected,[card]);
 });
 test('empty picker preserves the launcher action',()=>{
- const h=fixture([]);const button=h.all.find(n=>n.type==='button'&&n.props['aria-label']==='Open plugin');assert.ok(button);button.props.onClick();assert.deepEqual(h.selected,['launcher']);
+ const h=fixture([]);const button=h.all.find(n=>n.type==='button'&&n.props['aria-label']==='Open tools');assert.ok(button);button.props.onClick();assert.deepEqual(h.selected,['launcher']);
 });
 
-test('animated menu follows a collision flip after its first layout measurement',()=>{
- const source=ts.createSourceFile('SpringSurface.tsx',fs.readFileSync(path.resolve(__dirname,'../src/components/ui/SpringSurface.tsx'),'utf8'),ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX),functions={};
- function visit(node){if(ts.isVariableDeclaration(node)&&['dimensions','place'].includes(node.name.getText(source)))functions[node.name.getText(source)]=node.initializer.getText(source);ts.forEachChild(node,visit)}visit(source);
- const surface={offsetWidth:224,offsetHeight:264,style:{}},compact={style:{}},attrs={'data-side':'top','data-align':'end'};
- const context={surface,compact,node:{getAttribute:k=>attrs[k],getBoundingClientRect:()=>({left:1000,top:280}),offsetWidth:224},
-  trigger:{getBoundingClientRect:()=>({left:1196,right:1224,top:544,bottom:572})},side:'bottom',align:'start',targetWidth:224,targetHeight:264,
-  window:{innerWidth:1280,innerHeight:800},motionTone:'menu',disposed:false,borderLeft:0,borderTop:0};
- const code=ts.transpileModule(`const dimensions=${functions.dimensions};const place=${functions.place};result={dimensions,place}`,{compilerOptions:{target:ts.ScriptTarget.ES2022}}).outputText;
- vm.runInNewContext(code,context);
- assert.equal(context.result.dimensions().height,264,'resolved top space replaces the initial bottom constraint');
- context.result.place();assert.equal(surface.style.top,'28px');assert.equal(surface.style.left,'0px');
- attrs['data-side']='bottom';context.result.place();assert.equal(surface.style.top,'248px','bottom placement remains clamped inside the viewport');
+test('the workbench surface forwards Radix placement after a collision flip without adding its own offsets', () => {
+ const { createElement: h, cloneElement } = require('react');
+ const { renderToStaticMarkup } = require('react-dom/server');
+ const radix = require('@radix-ui/react-dropdown-menu');
+ const { all } = fixture([{ id: 'plugin-1', type: 'browser', title: 'Browser', desc: '' }]);
+ const { props } = all.find(node => node.type === 'DropdownMenuContent');
+ // Radix owns collision resolution. Feed its two possible placements through
+ // the actual dropdown adapter and SpringSurface, without a browser portal.
+ let side = 'bottom';
+ const { DropdownMenu, DropdownMenuContent } = loadTypeScript('../src/components/shadcn/dropdown-menu.tsx', {
+  '@radix-ui/react-dropdown-menu': {
+   ...radix,
+   Portal: ({ children }) => children,
+   Content({ children, asChild, side: preferred, align, collisionPadding, avoidCollisions, style, className }) {
+    assert.equal(asChild, true);
+    assert.equal(preferred, 'bottom');
+    assert.equal(align, 'end');
+    assert.equal(collisionPadding, 8);
+    assert.equal(avoidCollisions, true);
+    return cloneElement(children, { 'data-side': side, 'data-align': align, style, className });
+   },
+  },
+  '../ui/motion': loadTypeScript('../src/components/ui/motion.ts'),
+  './utils': loadTypeScript('../src/components/shadcn/utils.ts'),
+  '../ui/SpringSurface': loadTypeScript('../src/components/ui/SpringSurface.tsx', {
+   './menuSurface.css': {}, './springMotion': { prefersReducedMotion: () => false },
+  }),
+ });
+ const render = () => renderToStaticMarkup(h(DropdownMenu, { open: true }, h(DropdownMenuContent, props, 'Browser')));
+ const below = render();
+ assert.match(below, /data-side="bottom"/);
+ assert.match(below, /data-align="end"/);
+ assert.match(below, /max-height:min\(420px, var\(--radix-dropdown-menu-content-available-height/);
+ assert.match(below, /overflow-y:auto/);
+ assert.match(below, /data-spring-shell=/);
+ assert.equal((below.match(/<div\b/g) ?? []).length, 1, 'the popup must have only one positioning surface');
+ assert.doesNotMatch(below, /(?:^|[;" ])(?:left|right|top|bottom|transform|translate|height):/);
+ side = 'top';
+ assert.equal(render(), below.replace('data-side="bottom"', 'data-side="top"'));
+});
+
+test("launcher rows preserve full localized names, plugin titles and the configured shortcuts", () => {
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { ToolLauncherPanel } = loadTypeScript("../src/components/ToolLauncherPanel.tsx", {
+    "react-i18next": { useTranslation: () => ({
+      t: (key, { defaultValue }) => key === "chatView.tools.file_preview" ? "Office 预览" : defaultValue,
+    }) },
+    "../keyboardShortcuts": { useKeyboardBindings: () => ({
+      toolLabel: type => type === "file_preview" ? "Ctrl+Alt+O" : "",
+    }) },
+    "./plugins/toolIconComponents": loadTypeScript("../src/components/plugins/toolIconComponents.ts"),
+  });
+  const cards = [
+    { type: "file_preview", title: "File Preview", desc: "Preview office documents" },
+    { type: "custom", title: "内部工具 <A>", desc: "Additional tool" },
+  ];
+  for (const variant of ["codex", "bottom"]) {
+    const selected = [];
+    const tree = ToolLauncherPanel({ variant, cards, onSelect: card => selected.push(card) });
+    const html = renderToStaticMarkup(tree);
+    assert.match(html, /Office 预览/);
+    assert.match(html, /Ctrl \+ Alt \+ O/);
+    assert.match(html, /内部工具 &lt;A&gt;/);
+    assert.doesNotMatch(html, /Preview office documents|Additional tool/);
+    const rows = tree.props.children.at(-1).props.children;
+    for (const row of rows) row.props.onClick();
+    assert.deepEqual(selected, cards);
+  }
 });

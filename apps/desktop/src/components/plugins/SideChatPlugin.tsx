@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Composer } from "../Composer";
+import { stripUserMarkers } from "../chat-timeline/chatMessageMapper";
 import { useTranslation } from "react-i18next";
 import { runChat } from "../../api";
 import type { RuntimeEvent } from "../../api";
@@ -29,8 +30,8 @@ export function SideChatPlugin() {
     });
   };
 
-  const submit = () => {
-    const text = value.trim();
+  const submit = (draft: string) => {
+    const text = draft.trim();
     if (!text || running) return;
     setValue("");
     setMessages((prev) => [
@@ -87,14 +88,14 @@ export function SideChatPlugin() {
   };
 
   return (
-    <div data-app-surface="workspace" className="flex h-full w-full min-w-[420px] flex-col bg-white">
+    <div data-app-surface="workspace" className="flex h-full w-full min-w-0 flex-col bg-elevated-bg">
       {/* Chat Flow */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 pb-32">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 pb-40">
           {messages.map((m, i) =>
             m.role === "user" ? (
               <div key={i} className="flex flex-col items-end mb-8 w-full max-w-4xl mx-auto">
-                <div data-app-surface="card" className="bg-gray-100 text-text-base px-4 py-2.5 rounded-2xl rounded-tr-sm text-[15px] max-w-[80%]">
+                <div data-app-surface="card" className="bg-ui-tint text-text-base px-4 py-3 rounded-[18px] text-sm max-w-[90%] whitespace-pre-wrap break-words">
                   {m.content}
                 </div>
               </div>
@@ -102,8 +103,8 @@ export function SideChatPlugin() {
               <div key={i} className="flex flex-col items-start mb-6 w-full max-w-4xl mx-auto pl-2">
                 <div
                   data-app-surface="copy"
-                  className={`text-[15px] leading-relaxed whitespace-pre-wrap ${
-                    m.tone === "error" ? "text-red-500" : "text-text-secondary"
+                  className={`min-w-0 max-w-full break-words text-sm leading-relaxed whitespace-pre-wrap ${
+                    m.tone === "error" ? "text-red-500" : "text-text-base"
                   }`}
                 >
                   {m.content}
@@ -114,12 +115,13 @@ export function SideChatPlugin() {
         </div>
 
         {/* Composer */}
-        <div className="absolute bottom-4 left-0 w-full min-w-[420px] px-4">
+        <div className="absolute bottom-[30px] left-0 w-full min-w-0 px-4">
           <div className="w-full">
             <Composer
               value={value}
               onChange={setValue}
-              onSubmit={submit}
+              onSubmit={(_attachments, _skills, _mentions, displayText) =>
+                submit(displayText === undefined ? value : stripUserMarkers(displayText))}
               placeholder={t("chatView.requestFollowUp")}
             />
           </div>

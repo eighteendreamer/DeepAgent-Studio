@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { Slider as SliderPrimitive } from "../shadcn/slider";
 import { Button } from "../shadcn/button";
 import type { SliderStop } from "./Slider";
 import { createEffortMotion } from "./effortMotion";
 
-type Gesture = { id: number; startX: number; lastX: number; time: number; moved: boolean };
+type Gesture = { id: number; startX: number; moved: boolean; thumb?: { value: number; step: number } };
 
 type Props<T extends string> = {
   stops: SliderStop<T>[];
@@ -28,7 +28,6 @@ function nearestEnabledIndex<T extends string>(stops: SliderStop<T>[], index: nu
 }
 
 export function EffortSlider<T extends string>({ stops, value, onChange, onPreview, showStops = true, ariaLabel, disabled }: Props<T>) {
-  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const active = Math.max(0, stops.findIndex(stop => stop.value === value));
   const max = Math.max(0, stops.length - 1);
   const unavailable = disabled || !stops.some(stop => !stop.disabled);
@@ -40,8 +39,9 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
   const rootRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const motion = useRef<ReturnType<typeof createEffortMotion> | null>(null);
-  const selected = Math.min(max, Math.max(0, Math.round(preview)));
-  const ratio = max ? preview / max : 0;
+  const selected = nearestEnabledIndex(stops, Math.min(max, Math.max(0, Math.round(preview))));
+  // A click targets a stop immediately. Only a drag follows the continuous pointer position.
+  const ratio = max ? (dragging ? preview : selected) / max : 0;
 
   const updatePreview = (next: number) => {
     previewRef.current = Math.max(0, Math.min(max, next));
@@ -60,16 +60,7 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
     gesture.current = null;
     setDragging(false);
     updatePreview(active);
-    motion.current?.release();
   };
-
-  useEffect(() => {
-    const media = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const update = () => setReducedMotion(media.matches);
-    update();
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
 
   useEffect(() => {
     // Respect optimistic updates and a parent's rollback after a failed save.
@@ -83,7 +74,7 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
     const root = rootRef.current;
     const canvas = canvasRef.current;
     if (!root || !canvas) return;
-    const controller = createEffortMotion(root, canvas, ratio, reducedMotion);
+    const controller = createEffortMotion(root, canvas, ratio);
     motion.current = controller;
     return () => {
       controller.dispose();
@@ -92,40 +83,48 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
   }, []);
 
   useLayoutEffect(() => { motion.current?.moveTo(ratio, dragging); }, [ratio, dragging]);
-  useLayoutEffect(() => { motion.current?.setReducedMotion(reducedMotion); }, [reducedMotion]);
 
   return (
     <div ref={rootRef} className="reasoning-effort" data-dragging={dragging || undefined}
-      data-maximum={selected === max || undefined} data-disabled={unavailable || undefined}>
+      style={{ "--effort-steps": Math.max(1, max) } as CSSProperties} data-disabled={unavailable || undefined}>
       <SliderPrimitive appearance="effort" min={0} max={Math.max(1, max)} step={0.001}
         value={[preview]} disabled={unavailable || max === 0}
         thumbProps={{ "aria-label": ariaLabel, "aria-valuenow": selected, "aria-valuetext": stops[selected]?.label }}
-        onValueChange={([next]) => updatePreview(next)} onValueCommit={([next]) => commit(next)}
-        onPointerDown={event => { if (!event.isPrimary || event.button !== 0) event.preventDefault(); }}
+        onValueChange={([next]) => { if (!gesture.current?.thumb) updatePreview(next); }}
+        onValueCommit={([next]) => commit(next)}
+        onPointerDown={event => { if (unavailable || !event.isPrimary || event.button !== 0) event.preventDefault(); }}
         onPointerDownCapture={event => {
           if (unavailable || max === 0 || !event.isPrimary || event.button !== 0) return;
-          gesture.current = { id: event.pointerId, startX: event.clientX, lastX: event.clientX, time: event.timeStamp, moved: false };
-          motion.current?.press();
+          const { left, width } = event.currentTarget.getBoundingClientRect();
+          const visible = motion.current?.getRatio() ?? ratio;
+          const grab = Math.abs(event.clientX - left - visible * width) <= 16;
+          gesture.current = {
+            id: event.pointerId, startX: event.clientX, moved: false,
+            thumb: grab && width ? { value: visible * max, step: width / max } : undefined,
+          };
         }}
-        onPointerMoveCapture={event => {
+        onPointerMove={event => {
           const current = gesture.current;
           if (!current || event.pointerId !== current.id) return;
-          if (!current.moved && Math.abs(event.clientX - current.startX) < 4) return;
-          current.moved = true;
-          draggingRef.current = true;
-          setDragging(true);
-          const velocity = (event.clientX - current.lastX) / Math.max(8, event.timeStamp - current.time);
-          motion.current?.drag(velocity);
-          current.lastX = event.clientX;
-          current.time = event.timeStamp;
+          const delta = event.clientX - current.startX;
+          if (!current.moved && Math.abs(delta) >= 2) {
+            current.moved = true;
+            draggingRef.current = true;
+            setDragging(true);
+          }
+          // Preserve the grab offset, including when catching the thumb mid-snap.
+          // Radix still owns capture, track clicks, focus and the single release commit.
+          if (current.thumb) {
+            event.preventDefault();
+            if (current.moved) updatePreview(current.thumb.value + delta / current.thumb.step);
+          }
         }}
         onPointerUpCapture={event => {
           if (event.pointerId !== gesture.current?.id) return;
           gesture.current = null;
           draggingRef.current = false;
           setDragging(false);
-          updatePreview(Math.round(previewRef.current));
-          motion.current?.release();
+          updatePreview(nearestEnabledIndex(stops, Math.round(previewRef.current)));
         }}
         onPointerCancel={cancel}
         onLostPointerCapture={() => { if (gesture.current) cancel(); }}
@@ -147,11 +146,11 @@ export function EffortSlider<T extends string>({ stops, value, onChange, onPrevi
         <span className="reasoning-effort-thumb" aria-hidden="true" />
       </SliderPrimitive>
       {showStops && (
-        <div className="reasoning-effort-stops" style={{ gridTemplateColumns: `repeat(${stops.length}, minmax(0, 1fr))` }}>
+        <div className="reasoning-effort-stops">
           {stops.map((stop, index) => (
             <Button key={stop.value} variant="ghost" size="sm" disabled={unavailable || stop.disabled} aria-pressed={index === selected}
               className={`h-auto rounded px-0.5 py-[3px] text-[11px] font-normal hover:bg-transparent ${stop.disabled ? "text-text-tertiary opacity-45" : ""}`}
-              onClick={() => commit(index)}>{stop.label}</Button>
+              onClick={() => commit(index)}><span className="truncate">{stop.label}</span></Button>
           ))}
         </div>
       )}

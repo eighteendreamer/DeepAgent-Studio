@@ -23,6 +23,7 @@ import { listHarnessProviders } from "./harnessModelsApi";
 import { DEFAULT_SETTINGS_CATEGORY, SettingsSidebar } from "./components/SettingsSidebar";
 import { ResizablePanel, ResizablePanels } from "./components/arc/resizable-panels/resizable-panels";
 import { MessageSendMotionContext, useMessageSendMotionController } from "./components/ui/MessageSendMotionContext";
+import { OpenModelSettingsContext } from "./components/ModelSettingsContext";
 import { ProcessStoreContext } from "./components/chat-timeline/ProcessDisclosureContext";
 import {
   advanceTurnActivity,
@@ -3107,6 +3108,10 @@ export function App() {
 
   // Settings State
   const [activeSettingsCategory, setActiveSettingsCategory] = useState(DEFAULT_SETTINGS_CATEGORY);
+  const openModelSettings = useCallback(() => {
+    setActiveSettingsCategory("models");
+    navigateTo(activeId, "settings");
+  }, [activeId, navigateTo]);
   const [openSshCreateRequest, setOpenSshCreateRequest] = useState(0);
 
   // Remote Connection State
@@ -3438,6 +3443,7 @@ export function App() {
           className="app-main-surface relative flex flex-1 overflow-hidden"
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
+          <OpenModelSettingsContext.Provider value={openModelSettings}>
           <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <PagePlaceholder title={t(`sidebar.${view}`, { defaultValue: t("sidebar.home") })} />}>
             {view !== "chat" && view !== "automation" && (
               <Activity mode={view === "start" ? "visible" : "hidden"}>
@@ -3528,6 +3534,7 @@ export function App() {
               </div>
             )}
           </Suspense>
+          </OpenModelSettingsContext.Provider>
           </MessageSendMotionContext.Provider>
         </main>}
         />

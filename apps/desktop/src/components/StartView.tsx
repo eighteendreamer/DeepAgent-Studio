@@ -1,8 +1,9 @@
-import { useState, useRef, useEffect, useCallback, useId } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ComponentIcon, Monitor } from "lucide-react";
+import { HoverInfo } from "./ui/HoverInfo";
+import { useState, useRef, useEffect, useCallback, useId, type KeyboardEvent } from "react";
+import { Check, ChevronRight, ComponentIcon, Folder, Laptop, Monitor, Plus, Search } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Composer } from "./Composer";
+import { stripUserMarkers } from "./chat-timeline/chatMessageMapper";
 import { BalanceChip } from "./BalanceChip";
 import { WorkbenchWindowActions } from "./WorkbenchWindowActions";
 import { PET_DRAFT_KEY, START_DRAFT_KEY } from "../pet/command";
@@ -22,30 +23,18 @@ import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { message } from "./message";
 import { RightSidebarWorkbench } from "./RightSidebarWorkbench";
 import { MENU_LIST } from "./ui/motion";
-import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
 import { Popover, PopoverContent, PopoverTrigger } from "./shadcn/popover";
 import { MorphingToolbarMenu } from "./ui/MorphingToolbarMenu";
+import "./StartView.css";
 
 const PROJECT_MAP_OPEN_EVENT = "deepagent:open-project-map";
 const PROJECT_MAP_TAB_ID = "project-map";
 
-/** 项目下拉 —— 与 Git 分支菜单同宽：px-2 外框 + 药丸贴齐内容区 */
-const PROJECT_MENU = {
-  padX: "px-2",
-  divider: "mx-2 my-1.5 h-px shrink-0 bg-border-theme opacity-[0.55]",
-  searchWrap: "px-2 pb-2.5 pt-3",
-  searchBar: "flex items-center text-[13px] text-text-secondary",
-  icon: "mr-2 w-3.5 shrink-0 text-[13px] text-text-secondary",
-  row: "flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-2 text-left text-[13px] text-text-base",
-  pill: "left-0 right-0 rounded-lg",
-} as const;
-
-const ENV_MENU = {
-  row: "relative z-[1] h-auto w-full justify-between rounded-lg px-2.5 py-2 text-left font-normal hover:bg-transparent",
-  pill: "left-0 right-0 rounded-lg",
-} as const;
+const PICKER_LIST = "flex flex-col gap-1";
+const PROJECT_ROW = cn("h-9 w-full justify-start gap-2 rounded-[10px] px-2 text-[13px] font-normal aria-pressed:font-medium", MENU_LIST.choiceFeedback);
+const ENV_ROW = cn("h-auto w-full justify-between rounded-lg px-2.5 py-2 text-left font-normal", MENU_LIST.choiceFeedback);
 
 const SSH_STATUS = {
   connected: { label: "settings.connections.online", color: "bg-green-100 text-green-700" },
@@ -72,6 +61,53 @@ interface Props {
     mentions?: ComposerMention[],
     displayText?: string,
   ) => void;
+}
+
+function ProjectChoices({ projects, activeProjectPath, onSelectProject, onAddProject }: Pick<Props,
+  "projects" | "activeProjectPath" | "onSelectProject" | "onAddProject">) {
+  const { t } = useTranslation();
+  const [search, setSearch] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  const query = search.trim().toLocaleLowerCase();
+  const matches = projects.filter(project => !query ||
+    project.name?.toLocaleLowerCase().includes(query) || project.path.toLocaleLowerCase().includes(query));
+
+  useEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, []);
+
+  return <div className={cn("studio-project-picker p-2", PICKER_LIST)} onKeyDown={event => {
+    if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
+    if (event.key === "Enter" && event.target === input.current && matches.length && query) {
+      event.preventDefault();
+      onSelectProject(matches[0].path);
+    }
+  }}>
+    {projects.length > 0 && <label className="studio-picker-search">
+      <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+      <input ref={input} placeholder={t("startView.searchProject")} aria-label={t("startView.searchProject")}
+        value={search} onChange={event => setSearch(event.target.value)} />
+    </label>}
+    {matches.length > 0 ? <div className={cn("custom-scrollbar max-h-[200px] overflow-y-auto overscroll-contain", PICKER_LIST)}>
+      {matches.map(project => <Button key={project.path} variant="ghost" aria-pressed={activeProjectPath === project.path}
+        data-menu-item={project.path} className={PROJECT_ROW} onClick={() => onSelectProject(project.path)}>
+        <Folder aria-hidden="true" />
+        <span className="truncate">{project.name || project.path}</span>
+        {activeProjectPath === project.path && <Check className="ml-auto" aria-hidden="true" />}
+      </Button>)}
+    </div> : query && <div role="status" className="py-3 text-center text-xs text-text-secondary">{t("startView.noMatchingProjects")}</div>}
+    {projects.length > 0 && <div className="my-0.5 h-px bg-border-theme opacity-70" role="separator" />}
+    <Button variant="ghost" data-menu-item="__add__" className={PROJECT_ROW} onClick={onAddProject}>
+      <Plus aria-hidden="true" />
+      <span className="truncate">{t("startView.addNewProject")}</span>
+    </Button>
+    <Button variant="ghost" data-menu-item="__none__" aria-pressed={!activeProjectPath} className={PROJECT_ROW}
+      onClick={() => onSelectProject(null)}>
+      <Folder aria-hidden="true" />
+      <span className="truncate">{t("startView.noProject")}</span>
+      {!activeProjectPath && <Check className="ml-auto" aria-hidden="true" />}
+    </Button>
+  </div>;
 }
 
 export function StartView({ petDraft = false, onCancelPetDraft, projectName, activeProjectPath = null, projectMapOpenSignal = 0, projects, onSelectProject, onAddProject, onSubmit }: Props) {
@@ -103,6 +139,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   );
   const [sshConnections, setSshConnections] = useState<SshConnection[]>([]);
   const [isRemoteSubmenuOpen, setIsRemoteSubmenuOpen] = useState(false);
+  const remoteTrigger = useRef<HTMLButtonElement>(null);
   const projectMorphLayoutId = useId().replace(/:/g, "");
   const envMorphLayoutId = useId().replace(/:/g, "");
 
@@ -116,6 +153,40 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
   const closeComposerOverlays = useCallback(() => {
     setComposerOverlayCloseSignal((signal) => signal + 1);
   }, []);
+
+  const handleTrayKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as HTMLElement;
+    const trigger = target.closest<HTMLButtonElement>("[data-toolbar-menu-trigger]");
+    if (trigger && event.key === "ArrowDown") {
+      event.preventDefault();
+      if (trigger.ariaExpanded !== "true") trigger.click();
+      return;
+    }
+    if (!isDropdownOpen && !isEnvDropdownOpen) return;
+    if (event.key === "ArrowRight" && target === remoteTrigger.current) {
+      event.preventDefault();
+      if (!isRemoteSubmenuOpen) remoteTrigger.current.click();
+      return;
+    }
+    if (isRemoteSubmenuOpen && (event.key === "ArrowLeft" || event.key === "Escape")) {
+      event.preventDefault();
+      event.stopPropagation();
+      setIsRemoteSubmenuOpen(false);
+      remoteTrigger.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    // The SSH list is portalled, so move focus only within the current menu level.
+    const menu = target.closest("[data-start-connections], [data-morph-panel]");
+    if (!menu) return;
+    const options = Array.from(menu.querySelectorAll<HTMLElement>("input, button[data-menu-item]:enabled"));
+    if (!options.length) return;
+    event.preventDefault();
+    const index = options.indexOf(target);
+    const next = event.key === "ArrowDown" ? index + 1 : index < 0 ? options.length - 1 : index - 1;
+    options[(next + options.length) % options.length]?.focus();
+  };
 
   const handleEnvModeChange = (mode: "local" | "remote") => {
     setEnvMode(mode);
@@ -307,7 +378,8 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       message.error(t("chatView.selectSshConnection"));
       return;
     }
-    onSubmit(value, attachments, envMode, selectedConnectionId, selectedSkills, mentions, displayText);
+    onSubmit(displayText === undefined ? value : stripUserMarkers(displayText), attachments,
+      envMode, selectedConnectionId, selectedSkills, mentions, displayText);
     if (petDraft) {
       setCreationDraft(t("desktopPet.creation.draft"));
       sessionStorage.removeItem(PET_DRAFT_KEY);
@@ -348,9 +420,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
             onSelectPlugin={handleOpenSidebarPlugin}
             renderContext={{ activeProjectPath, envMode, selectedConnectionId }}
           >
-            <div ref={conversationRef} className="flex flex-1 flex-col items-center justify-center min-w-0 px-8">
-              <div className="flex-1 flex flex-col items-center justify-center max-w-3xl mx-auto w-full">
-        <h1 data-app-surface="caption" className="mb-8 line-clamp-2 max-w-full shrink-0 text-center text-[28px] font-medium text-text-base [overflow-wrap:anywhere]">
+            <div ref={conversationRef} data-menu-viewport className="studio-start flex min-h-0 min-w-0 flex-1 flex-col items-center overflow-y-auto px-6">
+              <div className="studio-start-stack mx-auto my-auto flex w-full max-w-[752px] shrink-0 flex-col items-center">
+        <h1 data-app-surface="caption" className="mb-8 line-clamp-2 max-w-full shrink-0 text-center text-[32px] font-bold leading-10 text-text-base [overflow-wrap:anywhere]">
           {projectName ? t("startView.greeting", { projectName }) : t("startView.greetingNoProject")}
         </h1>
 
@@ -371,9 +443,14 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
             if (open) closeFooterMenus();
           }}
           footer={
-            <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-1 overflow-visible" ref={dropdownRef}>
-              <div className="flex min-w-0 max-w-full flex-[1_1_auto] flex-wrap items-center gap-x-6 gap-y-1 overflow-visible">
+            <div className="studio-start-tray" ref={dropdownRef} onKeyDown={handleTrayKeys}
+              onBlur={event => {
+                if ((!isDropdownOpen && !isEnvDropdownOpen) || isRemoteSubmenuOpen || !event.relatedTarget) return;
+                const openMenu = event.currentTarget.querySelector('.morph-menu-shell[data-state="open"]');
+                if (openMenu && !openMenu.contains(event.relatedTarget)) closeFooterMenus();
+              }}>
               <MorphingToolbarMenu
+                panelPlacement="below"
                 open={isDropdownOpen}
                 onOpenChange={(next) => {
                   if (next) {
@@ -385,89 +462,21 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                   setIsDropdownOpen(next);
                 }}
                 layoutId={projectMorphLayoutId}
-                icon={<FontAwesomeIcon icon={["far", "folder"]} className="text-[13px]" />}
+                icon={<Folder size={16} strokeWidth={1.8} />}
                 label={activeProjectPath ? projectName : t("startView.noProject")}
+                title={activeProjectPath ?? undefined}
                 panelClassName="flex w-[300px] flex-col"
                 horizontalBoundaryRef={conversationRef}
                 zIndex={50}
                 staggerContent={false}
               >
-                    <div className={cn(PROJECT_MENU.searchWrap, PROJECT_MENU.searchBar)}>
-                      <FontAwesomeIcon icon={["fas", "magnifying-glass"]} className={PROJECT_MENU.icon} />
-                      <input
-                        type="text"
-                        placeholder={t("startView.searchProject")}
-                        className={MENU_LIST.searchInput}
-                      />
-                    </div>
-
-                    <div className={PROJECT_MENU.divider} aria-hidden />
-
-                    <div className={cn(PROJECT_MENU.padX, "max-h-[200px] overflow-y-auto pb-0.5")}>
-                      <SlidingMenuList
-                        activeId={activeProjectPath ?? ""}
-                        pillClassName={PROJECT_MENU.pill}
-                        className="w-full"
-                      >
-                        {projects.map(p => (
-                          <div
-                            key={p.path}
-                            {...{ [MENU_ITEM_ATTR]: p.path }}
-                            className={cn(PROJECT_MENU.row, "relative z-[1] hover:bg-transparent")}
-                            onClick={() => {
-                              onSelectProject(p.path);
-                              setIsDropdownOpen(false);
-                            }}
-                          >
-                            <div className="flex min-w-0 items-center">
-                              <FontAwesomeIcon icon={["far", "folder"]} className={PROJECT_MENU.icon} />
-                              <span className="truncate">{p.name ?? "Untitled project"}</span>
-                            </div>
-                            {p.path === activeProjectPath && (
-                              <FontAwesomeIcon icon={["fas", "check"]} className="ml-2 shrink-0 text-[11px] text-text-secondary" />
-                            )}
-                          </div>
-                        ))}
-                      </SlidingMenuList>
-                    </div>
-
-                    <div className={PROJECT_MENU.divider} aria-hidden />
-
-                    <div className={cn(PROJECT_MENU.padX, "pb-2 pt-0.5")}>
-                      <SlidingMenuList
-                        activeId={activeProjectPath ? "" : "__none__"}
-                        pillClassName={PROJECT_MENU.pill}
-                        className="w-full"
-                      >
-                        <div
-                          {...{ [MENU_ITEM_ATTR]: "__add__" }}
-                          className={cn(PROJECT_MENU.row, "relative z-[1] hover:bg-transparent")}
-                          onClick={() => { onAddProject(); setIsDropdownOpen(false); }}
-                        >
-                          <div className="flex min-w-0 items-center">
-                            <FontAwesomeIcon icon={["fas", "plus"]} className={PROJECT_MENU.icon} />
-                            <span className="truncate">{t("startView.addNewProject")}</span>
-                          </div>
-                          <FontAwesomeIcon icon={["fas", "chevron-right"]} className="ml-2 shrink-0 text-[10px] text-text-secondary" />
-                        </div>
-                        <div
-                          {...{ [MENU_ITEM_ATTR]: "__none__" }}
-                          className={cn(PROJECT_MENU.row, "relative z-[1] hover:bg-transparent")}
-                          onClick={() => {
-                            onSelectProject(null);
-                            setIsDropdownOpen(false);
-                          }}
-                        >
-                          <div className="flex min-w-0 items-center">
-                            <FontAwesomeIcon icon={["far", "folder"]} className={PROJECT_MENU.icon} />
-                            <span className="truncate">{t("startView.noProject")}</span>
-                          </div>
-                        </div>
-                      </SlidingMenuList>
-                    </div>
+                <ProjectChoices projects={projects} activeProjectPath={activeProjectPath}
+                  onSelectProject={path => { onSelectProject(path); setIsDropdownOpen(false); }}
+                  onAddProject={() => { onAddProject(); setIsDropdownOpen(false); }} />
               </MorphingToolbarMenu>
 
               <MorphingToolbarMenu
+                panelPlacement="below"
                 open={isEnvDropdownOpen}
                 onOpenChange={(next) => {
                   if (next) {
@@ -479,18 +488,20 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                   if (!next) setIsRemoteSubmenuOpen(false);
                 }}
                 layoutId={envMorphLayoutId}
-                icon={envMode === "local" ? <Monitor className="h-3.5 w-3.5" /> : <ComponentIcon className="h-3.5 w-3.5" />}
+                icon={envMode === "local" ? <Laptop size={16} strokeWidth={1.8} /> : <ComponentIcon className="size-4 stroke-[1.8]" />}
                 label={envLabel}
+                title={envMode === "remote" ? envLabel : undefined}
                 panelClassName="w-[220px] px-2 py-1.5"
                 horizontalBoundaryRef={conversationRef}
                 staggerContent={false}
               >
                 <Popover morph={false} open={isRemoteSubmenuOpen} onOpenChange={setIsRemoteSubmenuOpen}>
-                  <SlidingMenuList activeId={isRemoteSubmenuOpen ? "remote" : envMode} pillClassName={ENV_MENU.pill} className="flex flex-col">
+                  <div className={PICKER_LIST}>
                     <Button
-                      {...{ [MENU_ITEM_ATTR]: "local" }}
+                      data-menu-item="local"
                       variant="ghost"
-                      className={ENV_MENU.row}
+                      aria-pressed={envMode === "local"}
+                      className={ENV_ROW}
                       onClick={() => {
                         handleEnvModeChange("local");
                         setIsEnvDropdownOpen(false);
@@ -498,39 +509,43 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                       }}
                     >
                       <span className="flex min-w-0 items-center">
-                        <Monitor className="mr-2 size-3.5 shrink-0 text-text-secondary" />
+                        <Monitor className="mr-2 size-4 stroke-[1.8] shrink-0 text-text-secondary" />
                         <span className="truncate">{t("chatView.localMode")}</span>
                       </span>
                       {envMode === "local" && (
-                        <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                        <Check size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                       )}
                     </Button>
 
                     <PopoverTrigger
-                      {...{ [MENU_ITEM_ATTR]: "remote" }}
-                      render={<Button variant="ghost" className={ENV_MENU.row} />}
+                      ref={remoteTrigger}
+                      data-menu-item="remote"
+                      aria-pressed={envMode === "remote"}
+                      render={<Button variant="ghost" className={ENV_ROW} />}
                       openOnHover
                       delay={100}
                       closeDelay={150}
                     >
                       <span className="flex min-w-0 items-center">
-                        <ComponentIcon className="mr-2 size-3.5 shrink-0 text-text-secondary" />
+                        <ComponentIcon className="mr-2 size-4 stroke-[1.8] shrink-0 text-text-secondary" />
                         <span className="truncate">{t("chatView.remoteMode")}</span>
                       </span>
                       <span className="flex shrink-0 items-center gap-2">
                         {envMode === "remote" && (
-                          <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                          <Check size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                         )}
-                        <FontAwesomeIcon icon={["fas", "chevron-right"]} className="text-[10px] text-text-secondary" />
+                        <ChevronRight size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                       </span>
                     </PopoverTrigger>
-                  </SlidingMenuList>
+                  </div>
 
                   <PopoverContent
+                    data-start-connections=""
                     side="right" align="start" sideOffset={14}
                     aria-label={t("chatView.existingSshConnections")}
                     className="ui-menu-surface w-[240px] max-w-[var(--available-width)] max-h-[var(--available-height)] overflow-y-auto p-2"
                     // The portalled list is inside both footer menus for outside-click handling.
+                    onPointerDown={(event) => event.stopPropagation()}
                     onMouseDown={(event) => event.stopPropagation()}
                   >
                       {sshConnections.length === 0 ? (
@@ -538,22 +553,20 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                           {t("chatView.noSshConnections")}
                         </div>
                       ) : (
-                        <SlidingMenuList
-                          activeId={envMode === "remote" ? selectedConnectionId ?? "" : ""}
-                          pillClassName={ENV_MENU.pill}
-                        >
+                        <div className={PICKER_LIST}>
                           {sshConnections.map((conn) => {
                             const status = SSH_STATUS[conn.status];
                             return (
                               <Button
                                 key={conn.id}
-                                {...{ [MENU_ITEM_ATTR]: conn.id }}
+                                data-menu-item={conn.id}
+                                aria-pressed={envMode === "remote" && selectedConnectionId === conn.id}
                                 variant="ghost"
-                                className={cn(ENV_MENU.row, "items-start")}
+                                className={cn(ENV_ROW, "items-start")}
                                 onClick={() => handleRemoteConnectionSelect(conn.id)}
                               >
                                 <span className="min-w-0">
-                                  <span className="block truncate" title={conn.name}>{conn.name}</span>
+                                  <HoverInfo content={conn.name}><span className="block truncate">{conn.name}</span></HoverInfo>
                                   <span className="block break-all text-[11px] text-text-secondary">
                                     {conn.username}@{conn.host}:{conn.port}
                                   </span>
@@ -563,13 +576,13 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                                     {t(status.label)}
                                   </span>
                                   {envMode === "remote" && selectedConnectionId === conn.id && (
-                                    <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                                    <Check size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                                   )}
                                 </span>
                               </Button>
                             );
                           })}
-                        </SlidingMenuList>
+                        </div>
                       )}
                   </PopoverContent>
                 </Popover>
@@ -579,7 +592,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                 projectPath={activeProjectPath}
                 onOpenWorkbench={() => { setIsGitMenuOpen(false); setGitWorkbenchOpen(true); }}
                 compactMenu
-                className="shrink-0"
+                className="studio-start-branch"
                 open={isGitMenuOpen}
                 onOpenChange={(next) => {
                   if (next) {
@@ -591,13 +604,9 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                   setIsGitMenuOpen(next);
                 }}
               />
-              </div>
-
-              {/* Right-aligned: live DeepSeek balance chip. */}
-              <div className="ml-auto shrink-0">
+              <div className="studio-start-balance">
                 <BalanceChip />
               </div>
-
             </div>
           }
         />

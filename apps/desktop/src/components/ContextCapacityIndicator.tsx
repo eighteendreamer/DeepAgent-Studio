@@ -59,6 +59,7 @@ export function ContextCapacityIndicator({
   onPopoverOpenChange,
 }: Props) {
   const [open, setOpen] = useState(false);
+  const anchor = useRef<HTMLDivElement>(null);
   const lastOverlayCloseSignal = useRef(overlayCloseSignal);
   const lastReportedOpen = useRef(false);
   // The run's own snapshot wins (the runtime produced it from the same policy),
@@ -74,7 +75,10 @@ export function ContextCapacityIndicator({
   const ratio = !hasWindow
     ? 0
     : Math.max(0, Math.min(1, usedTokens / contextWindow));
-  const percent = Math.round(ratio * 100);
+  const percent = !hasWindow ? null : ratio > 0 && ratio < 0.005 ? "<1%" : `${Math.round(ratio * 100)}%`;
+  const usage = hasWindow
+    ? `${formatTokens(usedTokens)} / ${formatTokens(contextWindow)} tokens`
+    : `${formatTokens(usedTokens)} tokens`;
   const stroke = capacityTone(ratio, isEmptySession);
   const blocks = snapshot?.blocks ?? [];
   const contextParts = useMemo(() => {
@@ -114,7 +118,7 @@ export function ContextCapacityIndicator({
   const showPopover = open && !popoverSuppressed;
 
   return (
-    <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+    <div ref={anchor} className="relative flex h-8 w-8 shrink-0 items-center justify-center">
       <HoverCard open={showPopover} onOpenChange={(next, details) => {
         if (details.reason === "trigger-press") details.cancel();
         else if (!popoverSuppressed) setOpen(next);
@@ -122,8 +126,8 @@ export function ContextCapacityIndicator({
       <HoverCardTrigger delay={120} closeDelay={150} render={<Button
         variant="ghost"
         size="icon"
-        className={`h-8 w-8 rounded-full hover:bg-ui-tint ${MOTION.fast}`}
-        aria-label={`Context ${percent}%`}
+        className={`size-8 hover:bg-ui-tint ${MOTION.fast}`}
+        aria-label={`Context ${percent ?? usage}`}
         onClick={() => {
           if (!popoverSuppressed) setOpen((value) => !value);
         }}
@@ -143,16 +147,36 @@ export function ContextCapacityIndicator({
         </span>
       </Button>} />
 
-      <HoverCardContent motionTone="menu" side="top" align="end" className="w-[211px] px-3 py-2.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[12px] font-semibold">预计下一次请求</span>
-            <span className="text-[18px] font-semibold leading-none">{percent}%</span>
-          </div>
-          <div className="mt-1 text-[12px] text-text-secondary">
-            {hasWindow
-              ? `${formatTokens(usedTokens)} / ${formatTokens(contextWindow)}`
-              : formatTokens(usedTokens)}
-          </div>
+      <HoverCardContent motionTone={snapshot ? "menu" : "hint"} side="top" align="center"
+        sideOffset={({ side }) => {
+          // A single-line hint fits above the ring in an empty editor. Keep details clear of the draft.
+          const ring = anchor.current;
+          const composer = ring?.closest(".composer-frame");
+          if (!ring || !composer) return 6;
+          const compact = isEmptySession && composer.querySelector(".composer-textarea--empty");
+          const frame = (compact ? ring.closest(".composer-toolbar") ?? ring : composer).getBoundingClientRect();
+          const rect = ring.getBoundingClientRect();
+          return 6 + (side === "top" ? rect.top - frame.top : frame.bottom - rect.bottom);
+        }}
+        style={{ boxShadow: "var(--studio-menu-shadow)" }}
+        className={`max-h-[var(--available-height)] overflow-y-auto overscroll-contain tabular-nums ${snapshot ? "w-[248px] p-3" : "px-2.5 py-1.5"}`}
+      >
+          {snapshot ? (
+            <div className="mb-2">
+              <div className="flex items-center justify-between gap-3 text-[13px] font-medium leading-5">
+                <span>上下文占用</span>
+                <span>{percent ?? "窗口未知"}</span>
+              </div>
+              <div className="mt-1 flex justify-between gap-2 text-xs text-text-secondary">
+                <span>下次预计输入</span><span>{usage}</span>
+              </div>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-xs leading-4">
+              <span className="font-medium">{isEmptySession ? "上下文" : "上次输入"}{percent && ` ${percent}`}</span>
+              <span className="border-l border-border-theme pl-2 text-text-secondary">{usage}</span>
+            </div>
+          )}
 
           {snapshot?.projection_source && PROJECTION_LABELS[snapshot.projection_source] && (
             <div className="mt-1 flex justify-between gap-2 text-[11px] text-text-secondary">
@@ -170,9 +194,9 @@ export function ContextCapacityIndicator({
             </div>
           )}
 
-          {(blocks.length > 0 || usedTokens > 0) && (
+          {snapshot && (blocks.length > 0 || usedTokens > 0) && (
             <div className="mt-2 border-t border-border-theme pt-2">
-              <div className="text-[10px] text-text-tertiary">上下文组成（估算）</div>
+              <div className="text-[11px] text-text-secondary">上下文组成（估算）</div>
               <div
                 className="mt-2 flex h-2 gap-0.5 overflow-hidden rounded-full bg-ui-tint"
                 role="img"
@@ -191,8 +215,8 @@ export function ContextCapacityIndicator({
                 ))}
               </div>
               <div className="mt-2 space-y-1">
-                {contextParts.map((part) => (
-                  <div key={part.kind} className="flex min-w-0 items-center justify-between gap-2 text-[10px] leading-[1.45]">
+                {contextParts.map((part) => part.tokens > 0 && (
+                  <div key={part.kind} className="flex min-w-0 items-center justify-between gap-2 text-[11px] leading-4">
                     <span className="flex min-w-0 items-center gap-1.5 text-text-secondary">
                       <span className="size-1.5 shrink-0 rounded-[2px]" style={{ backgroundColor: part.color }} aria-hidden="true" />
                       <span className="truncate">{part.name}</span>

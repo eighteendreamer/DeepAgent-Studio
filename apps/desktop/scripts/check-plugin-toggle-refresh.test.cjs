@@ -76,10 +76,11 @@ test("right sidebar tools render component icons for every built-in tool type", 
   for (const type of ["browser", "canvas", "chat", "file_preview", "files", "project_map", "recording", "terminal"]) {
     assert.match(icons, new RegExp(`\\b${type}:\\s*[A-Z]`), `${type} needs a component icon`);
   }
-  assert.match(launcher, /const Icon = toolIconComponent\(card\.type\)/);
-  assert.match(launcher, /<Icon className="h-\[18px\] w-\[18px\]"/);
+  assert.match(launcher, /const Icon = toolIconComponent\(card\.type, "launcher"\)/);
+  assert.match(launcher, /<Icon className="size-4 shrink-0 text-text-secondary"/);
+  assert.doesNotMatch(launcher, /FontAwesomeIcon|hover:-translate|group-hover:scale|rounded-full|\btruncate\b/);
   assert.match(header, /toolIconComponent\(tab\.type\)/);
-  assert.match(header, /toolIconComponent\(plugin\.type\)/);
+  assert.match(header, /toolIconComponent\(plugin\.type, "launcher"\)/);
   assert.match(header, /items-center justify-center text-text-secondary">\s*<Icon/);
   assert.doesNotMatch(header, /bg-primary\/10 text-primary/);
 });

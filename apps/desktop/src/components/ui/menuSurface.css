@@ -1,18 +1,24 @@
 :root {
-  --ui-menu-border:color-mix(in srgb, var(--theme-border, #dfe2e7) 75%, transparent);
+  --ui-menu-border: color-mix(in srgb, var(--theme-border, #dfe2e7) 75%, transparent);
+  --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 8%);
 }
-/* An inset outline stays inside the existing geometry and keeps the menu's
-   continuous corners without adding a second line or changing its dimensions. */
+.dark { --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 24%); }
 .ui-menu-surface {
-  border-width:0;
-  outline:1px solid var(--ui-menu-border);
-  outline-offset:-1px;
+  --continuous-corner-scale: 1;
+  corner-shape: round;
+  border-radius: var(--ui-menu-radius, 16px);
+  border-width: 0;
+  outline: 1px solid var(--ui-menu-border);
+  outline-offset: -1px;
+  max-width: min(var(--available-width, 100vw), 100vw - 24px);
 }
-/* A morphing menu paints through its inner shell, not its positioning box. */
-.spring-surface.ui-menu-surface[data-spring-tone="menu"] {
-  outline:none;
+.ui-menu-surface[data-spring-tone="hint"] {
+  border-radius: var(--ui-icon-radius, 10px);
+  max-width: min(24rem, 100vw - 24px);
+  overflow-wrap: anywhere;
 }
-.spring-surface.ui-menu-surface[data-spring-tone="menu"] > [data-spring-shell] {
-  outline:1px solid var(--ui-menu-border);
-  outline-offset:-1px;
+.spring-surface:is([data-state="closed"], [data-closed]) {
+  opacity: 0;
+  pointer-events: none;
 }
+.spring-surface[data-opening-pointer] [role^="menuitem"] { pointer-events: none; }

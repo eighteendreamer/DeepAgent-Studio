@@ -56,7 +56,7 @@ export function ComposerSuggestPanel<T>({
     const anchor = panel?.parentElement;
     if (!open || !panel || !anchor) return;
     const resize = () => {
-      const top = anchor.closest(".app-main-surface")?.getBoundingClientRect().top ?? 0;
+      const top = anchor.closest("[data-menu-viewport], .app-main-surface")?.getBoundingClientRect().top ?? 0;
       // Leave 8px above/below the shell, plus its two 6px padding gutters.
       const available = Math.max(0, anchor.getBoundingClientRect().top - Math.max(0, top) - 28);
       panel.style.setProperty("--suggest-list-height", `${Math.min(320, available)}px`);

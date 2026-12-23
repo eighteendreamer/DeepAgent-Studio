@@ -9,13 +9,18 @@ import {
   Network,
   Puzzle,
   SquareTerminal,
-  Wrench,
+  Blocks,
+  Files,
+  MessagesSquare,
+  Globe,
+  Map as MapIcon,
+  LayoutDashboard,
   type LucideIcon,
 } from "lucide-react";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
   changes: GitCompareArrows,
-  utilities: Wrench,
+  utilities: Blocks,
   browser: Compass,
   canvas: LayoutGrid,
   chat: MessageSquare,
@@ -26,7 +31,16 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   terminal: SquareTerminal,
 };
 
+const LAUNCHER_ICONS: Record<string, LucideIcon> = {
+  browser: Globe,
+  canvas: LayoutDashboard,
+  chat: MessagesSquare,
+  files: Files,
+  project_map: MapIcon,
+};
+
 /** Visual icons for right-sidebar tools; plugin identifiers and launch behavior stay unchanged. */
-export function toolIconComponent(type: string): LucideIcon {
+export function toolIconComponent(type: string, surface: "tab" | "launcher" = "tab"): LucideIcon {
+  if (surface === "launcher" && LAUNCHER_ICONS[type]) return LAUNCHER_ICONS[type];
   return TOOL_ICONS[type] ?? Puzzle;
 }

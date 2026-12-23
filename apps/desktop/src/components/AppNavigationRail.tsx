@@ -47,7 +47,7 @@ export function AppNavigationRail(props: Props) {
   const [otherMenuOpen, setOtherMenuOpen] = useState(false);
   const overflowActive = props.activeSurface.startsWith("plugin:") || OVERFLOW_NAV.some(item => item.id === props.activeSurface);
   const customizing = props.activeSurface === "plugins" || props.activeSurface === "skills";
-  const activeNavId = otherMenuOpen || overflowActive ? "other" : customizing ? "customize" : props.activeSurface;
+  const activeNavId = overflowActive ? "other" : customizing ? "customize" : props.activeSurface;
   const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
     hoverSelector: "[data-nav]", activeSelector: `[data-nav="${activeNavId}"]`,
     followFocus: true,
@@ -113,7 +113,7 @@ export function AppNavigationRail(props: Props) {
           </DropdownMenuItem>)}
         </DropdownMenuContent>
       </DropdownMenu>
-      <SlidingPill style={indicatorStyle} motion={NAVIGATION_MOTION} className="left-0 right-0 bg-sidebar-highlight rounded-[10px]" />
+      <SlidingPill style={indicatorStyle} className="left-0 right-0 bg-sidebar-highlight rounded-[10px]" />
     </div>
     <div className="app-navigation-bottom">
       <HoverInfo content={t("feedback.title")} side="right">

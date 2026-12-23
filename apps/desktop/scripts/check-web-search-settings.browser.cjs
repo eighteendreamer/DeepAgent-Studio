@@ -15,6 +15,7 @@ import React from 'react';
 import {createRoot} from 'react-dom/client';
 import '../../src/i18n'; import '../../src/icons'; import '../../src/styles.css';
 import {ConfigSettings} from '../../src/components/settings/ConfigSettings';
+import {SurfaceVisibility} from '../../src/components/ui/SurfaceVisibility';
 import {bootstrapTheme} from '../../src/theme/themeBootstrap';
 localStorage.setItem('i18nextLng', 'zh');
 bootstrapTheme();
@@ -62,7 +63,16 @@ const fixture = window.__searchFixture = {
     last_test:this.lastTests[engine.id]?.base_url===engine.base_url?this.lastTests[engine.id]:null
   }))};}
 };
-createRoot(document.getElementById('root')).render(<main className="h-screen overflow-y-auto bg-elevated-bg p-8"><ConfigSettings/></main>);
+const root = createRoot(document.getElementById('root'));
+// SettingsView retains visited categories under hidden sections.
+fixture.show = visible => root.render(
+  <main className="h-screen overflow-y-auto bg-elevated-bg p-8">
+    <section className="settings-section" hidden={!visible}>
+      <SurfaceVisibility.Provider value={visible}><ConfigSettings/></SurfaceVisibility.Provider>
+    </section>
+  </main>
+);
+fixture.show(true);
 `);
 
 async function run() {
@@ -104,6 +114,24 @@ async function run() {
     await equalRows();
     assert.equal(await toggle.innerText(), "", "switch must not display a misleading action label");
     await toggle.click(); await saved(1);
+    assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    await page.evaluate(() => window.__searchFixture.show(false));
+    await row("deepseek").waitFor({ state: "hidden" });
+    await page.evaluate(() => window.__searchFixture.show(true));
+    await row("deepseek").waitFor();
+    await page.locator("[data-web-search-engines]").evaluate(async list => {
+      for (let i = 0; i < 12; i++) {
+        const bounds = list.getBoundingClientRect();
+        for (const item of list.querySelectorAll("[data-search-engine]")) {
+          const rect = item.getBoundingClientRect();
+          if (rect.left < bounds.left || rect.right > bounds.right || rect.top < bounds.top ||
+              rect.bottom > bounds.bottom || Math.abs(rect.width - item.offsetWidth) > 1) {
+            throw new Error("Reopening settings must not animate rows from the hidden layout");
+          }
+        }
+        await new Promise(requestAnimationFrame);
+      }
+    });
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
     await toggle.click(); await saved(2);
 

@@ -312,7 +312,7 @@ test("one aggregate workflow cost receipt preserves the production turn projecti
   assert.deepEqual(messages[0].usage, { ...before, costUsd: 0.000043 });
 });
 
-test("context projection source and reported cache zero are independent of billing", () => {
+function renderContextHint(props) {
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
   const passthrough = ({ children }) => children;
@@ -322,16 +322,33 @@ test("context projection source and reported cache zero are independent of billi
     "./chat-timeline/format": { formatTokens: String },
     "./ui/motion": { MOTION: {} },
   });
-  const render = (source, miss) => renderToStaticMarkup(React.createElement(ContextCapacityIndicator, {
+  return renderToStaticMarkup(React.createElement(ContextCapacityIndicator, props));
+}
+
+test("context hint distinguishes capacity, previous input and projections without inventing a percentage", () => {
+  const empty = renderContextHint({ contextWindow: 272000 });
+  assert.match(empty, /上下文 0%/);
+  assert.match(empty, /0 \/ 272000 tokens/);
+  assert.doesNotMatch(empty, /下次预计输入|上下文组成/);
+  const fallback = renderContextHint({ contextWindow: 272000, fallbackPromptTokens: 200 });
+  assert.match(fallback, /上次输入 &lt;1%/);
+  assert.doesNotMatch(fallback, /下次预计输入|上下文组成/);
+  const unknown = renderContextHint({ fallbackPromptTokens: 120 });
+  assert.match(unknown, /120 tokens/);
+  assert.doesNotMatch(unknown, /\d+%|NaN|Infinity/);
+});
+
+test("context projection source and reported cache zero are independent of billing", () => {
+  const render = (source, miss) => renderContextHint({
     snapshot: {
       context_window: 1000, projected_request_tokens: 730, last_request_prompt_tokens: 440,
       projection_source: source, cache_hit_tokens: 0, cache_miss_tokens: miss, blocks: [],
     },
-  }));
+  });
   for (const [source, label] of [["remote_input_count", "服务端预先计数"], ["provider_calibrated", "按上次用量校准"], ["local_estimate", "本地估算"]]) {
     const html = render(source, 0);
     assert.ok(html.includes(label));
-    assert.match(html, /730 \/ 1000/);
+    assert.match(html, /上下文占用.*73%.*下次预计输入.*730 \/ 1000 tokens/);
     assert.match(html, /上次实际输入.*440/);
     assert.match(html, /上次缓存命中.*未报告/);
     assert.match(render(source, 440), /上次缓存命中.*>0%/);

@@ -13,11 +13,11 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   const surface = {}, editor = {}, mirror = {};
   let complete, rejected = true, sequence = 0;
   const context = {
-    queueEdit: undefined,
+    queueEdit: undefined, includeWeb: false, setWebRequested(value) { context.includeWeb = value; },
     composerPreferences: { ready: true, preferences: { follow_up_behavior: 'queue' } },
     followUpLock: { current: false }, pendingFollowUp: { current: null },
     submissionScope: 'session-one', hasComposerContent: true, attachmentsBlocked: false, fullControls: false, draftText: 'hello', draftValue: 'hello', mode: null,
-    attachments: [attachment], selectedSkills: [], selectedMentions: [], selectedModel: 'fixture', activeModelOptions: [], slashTitles: new Set(), busy: true,
+    attachments: [attachment], selectedSkills: [], selectedMentions: [], selectedModel: 'fixture', modelOptions: [{ id: 'fixture', hasApiKey: true }], activeModelOptions: [], slashTitles: new Set(), busy: true,
     composerRef: { current: { querySelector: () => surface } }, textareaRef: { current: editor }, mirrorRef: { current: mirror },
     messageSendMotion: { prepare: (...args) => sends.push(['flight', ...args]) },
     onSubmit: (...args) => sends.push(['submit', args.at(-1)]),
@@ -44,6 +44,13 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   context.busy = false;
   await fn();
   assert.deepEqual(sends, [['flight', editor, mirror, surface, 'hello'], ['submit', 'hello']]);
+  context.includeWeb = true;
+  context.t = key => key === 'composer.addMenu.webPrompt' ? 'Search first: ' : key;
+  await fn();
+  assert.deepEqual(sends.at(-1), ['submit', 'Search first: hello']);
+  assert.equal(context.includeWeb, false, 'search only applies to the requested turn');
+  await fn();
+  assert.deepEqual(sends.at(-1), ['submit', 'hello']);
 });
 
 test('long prompts protect Enter without breaking IME, short messages or explicit submission', () => {

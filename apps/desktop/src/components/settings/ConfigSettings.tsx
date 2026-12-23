@@ -531,7 +531,8 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
         <div className="text-[12px] text-text-secondary mb-6">{t("advancedConfig.searchHint")}</div>
         <p id="web-search-reorder-help" className="sr-only">{t("advancedConfig.orderHint")}</p>
         <div data-web-search-engines>
-          <ReorderableList label="web_search" helpId="web-search-reorder-help"
+          {/* Retain the editor, but don't let Motion measure hidden rows as zero-size drag slots. */}
+          {visible && <ReorderableList label="web_search" helpId="web-search-reorder-help"
             values={webSearchSettings.engines.map(engine => engine.id)}
             rowAttributes={id => ({ "data-search-engine": id })}
             handleLabel={id => t("advancedConfig.drag", { engine: SEARCH_ENGINE_LABELS[id] })}
@@ -616,7 +617,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
               </div>
             );
           })}
-          </ReorderableList>
+          </ReorderableList>}
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
           <div className="flex items-center gap-2">

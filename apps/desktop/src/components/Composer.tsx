@@ -1,11 +1,12 @@
 import { HoverInfo } from "./ui/HoverInfo";
+import "./ConversationWorkspace.css";
 import { CodeXml, Eye } from "lucide-react";
 import { UserInlineContent, hasUserMarkdown } from "./UserMarkdown";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./shadcn/dialog";
 import { GoalTarget } from "./GoalTarget";
 import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, X } from "lucide-react";
+import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, FileText, Flame, Folder, Globe, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, Target, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
 import { ComposerSuggestPanel } from "./ComposerSuggestPanel";
@@ -13,14 +14,15 @@ import { ModelThinkingSelector } from "./ModelThinkingSelector";
 import { useComposerModelSettings, type ThinkingSelection } from "../hooks/useComposerModelSettings";
 import { InputSurface } from "./ui/InputSurface";
 import { useMessageSendMotion } from "./ui/MessageSendMotionContext";
-import { ComposerAttachButton } from "./ComposerAttachButton";
+import { ComposerAttachButton, composerActionIconProps } from "./ComposerAttachButton";
+import { ComposerToolsMenu, type ToolsPage } from "./ComposerToolsMenu";
 import { ComposerAttachmentList } from "./ComposerAttachmentList";
+import { FullAccessDialog } from "./FullAccessDialog";
 import { validateComposerImage } from "./composerImageInput";
 import { parsePetCommand } from "../pet/command";
 import { findCommittedSlash, projectSlashDraft, restoreSlashDraft, slashCommandKind, toSlashEditorOffset } from "./composerSlashToken";
 import { MorphingMenuShell } from "./ui/MorphingMenuShell";
-import { MOTION } from "./ui/motion";
-import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
+import { MENU_LIST, MOTION } from "./ui/motion";
 import { Button } from "./shadcn/button";
 import { loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
 import { composerEnterAction, isProtectedLongPrompt, type FollowUpBehavior } from "./composerSendPolicy";
@@ -47,6 +49,7 @@ import type {
   ComposerMention,
   ComposerSkillSelection,
   ContextUsageSnapshot,
+  PermissionPreset,
   PluginSummary,
   ProjectFileEntry,
   Skill,
@@ -54,7 +57,7 @@ import type {
 
 const LONG_TEXT_ATTACHMENT_THRESHOLD = 8 * 1024;
 const MAX_COMPOSER_ATTACHMENTS = 5;
-const COMPOSER_TEXTAREA_MIN_HEIGHT = 60;
+const COMPOSER_TEXTAREA_MIN_HEIGHT = 54;
 const COMPOSER_TEXTAREA_DEFAULT_MAX_HEIGHT = 300;
 const SKILL_MARKER = "\uE000";
 const MENTION_MARKER = "\uE001";
@@ -120,7 +123,7 @@ type AtSection = {
 };
 
 /** Map composer dropdown option id -> backend permission preset label. */
-const OPTION_TO_PRESET: Record<string, string> = {
+const OPTION_TO_PRESET: Record<string, PermissionPreset> = {
   default: "default",
   auto: "auto_review",
   full: "full_access",
@@ -172,17 +175,10 @@ function findActiveSlashToken(value: string, cursor: number): SlashToken | null 
 
 function findActiveAtToken(value: string, cursor: number): AtToken | null {
   const beforeCursor = value.slice(0, cursor);
-  const match = beforeCursor.match(/(^|[\s\uE000\uE001])@([^\s\uE000\uE001]*)$/);
+  const match = beforeCursor.match(/(^|[\s\uE000\uE001\p{Script=Han}，。！？：])@([^\s@\uE000\uE001]*)$/u);
   if (!match || match.index === undefined) return null;
-  const start = match.index + match[1].length;
-  const after = value.slice(start + 1);
-  const fullMention = after.match(/^[^\s\uE000\uE001]*/)?.[0] ?? "";
-  if (cursor > start + 1 + fullMention.length) return null;
-  return {
-    start,
-    end: start + 1 + fullMention.length,
-    query: fullMention,
-  };
+  // Replacing a reference in the middle of a Chinese sentence must leave the suffix intact.
+  return { start: match.index + match[1].length, end: cursor, query: match[2] };
 }
 
 interface Props {
@@ -260,6 +256,7 @@ export function Composer({
   onOverlayOpenChange,
 }: Props) {
   const fullControls = controls === "full";
+  const kimi = fullControls && !inlineEdit && !queueEdit;
   const remote = controls === "remote";
   const showPermissions = fullControls || remote;
   const { t } = useTranslation();
@@ -273,6 +270,16 @@ export function Composer({
   });
   const [isModelDropdownOpen, setIsModelDropdownOpen] = useState(false);
   const [isApprovalDropdownOpen, setIsApprovalDropdownOpen] = useState(false);
+  const [confirmFull, setConfirmFull] = useState(false);
+  const [approvalSaving, setApprovalSaving] = useState(false);
+  const [fullAccessFailed, setFullAccessFailed] = useState(false);
+  const approvalLock = useRef(false);
+  const approvalTriggerRef = useRef<HTMLButtonElement>(null);
+  const [toolsPage, setToolsPage] = useState<ToolsPage | null>(null);
+  const [toolsQuery, setToolsQuery] = useState("");
+  const [placement, setPlacement] = useState<"above" | "below">(footer ? "below" : "above");
+  const [fileSearch, setFileSearch] = useState<"idle" | "loading" | "error">("idle");
+  const [webRequested, setWebRequested] = useState(false);
   const [isContextPopoverOpen, setIsContextPopoverOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const approvalDropdownRef = useRef<HTMLDivElement>(null);
@@ -290,7 +297,7 @@ export function Composer({
   const composerRef = useRef<HTMLDivElement>(null);
   const messageSendMotion = useMessageSendMotion();
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
-  const { modelOptions, activeModelOptions, selectedModel, selectedThinking, switching,
+  const { modelOptions, activeModelOptions, selectedModel, selectedThinking, modelSwitch, modelSwitchFailed,
     chooseModel, chooseThinking } = useComposerModelSettings();
   const [slashResults, setSlashResults] = useState<SlashChoice[]>([]);
   const [slashCommands, setSlashCommands] = useState<Command[]>([]);
@@ -319,6 +326,24 @@ export function Composer({
   const [cursorPos, setCursorPos] = useState(draftValue.length);
   const [selectionRange, setSelectionRange] = useState<SelectionRange | null>(null);
   const [editorFocused, setEditorFocused] = useState(false);
+  const navigateTools = useCallback((page: ToolsPage | null) => {
+    setToolsPage(page);
+    setToolsQuery("");
+    setFileSearch("idle");
+    if (page) {
+      setIsApprovalDropdownOpen(false);
+      setIsModelDropdownOpen(false);
+      setIsContextPopoverOpen(false);
+      setAtSections([]);
+      setSlashResults([]);
+    }
+  }, []);
+  useEffect(() => {
+    navigateTools(null);
+    setWebRequested(false);
+    setConfirmFull(false);
+  }, [submissionScope, navigateTools]);
+  useEffect(() => { if (!kimi) navigateTools(null); }, [kimi, navigateTools]);
   const pendingDraftValueRef = useRef(value);
   const previousQueueEdit = useRef<string | null>(null);
   useEffect(() => {
@@ -366,6 +391,8 @@ export function Composer({
       return;
     }
     setDraftValue(value);
+    setWebRequested(false);
+    navigateTools(null);
     setPreview(false);
     setLongPaste(undefined);
     setCursorPos(value.length);
@@ -378,7 +405,7 @@ export function Composer({
     setSelectedMentions([]);
     setDraftMode(null);
     pendingDraftValueRef.current = value;
-  }, [draftValue, value]);
+  }, [draftValue, value, navigateTools]);
 
   const THINKING_OPTIONS = [
     { id: "auto", label: "composer.thinkingAuto", icon: Sparkles },
@@ -386,7 +413,7 @@ export function Composer({
     { id: "low", label: "composer.thinkingLow", icon: Lightbulb },
     { id: "medium", label: "composer.thinkingMedium", icon: Brain },
     { id: "high", label: "composer.thinkingHigh", icon: BrainCircuit },
-    { id: "max", label: "composer.thinkingMax", icon: Sparkles },
+    { id: "max", label: "composer.thinkingMax", icon: Flame },
   ] as const satisfies readonly { id: ThinkingSelection; label: string; icon: typeof Feather }[];
 
   const ALL_APPROVAL_OPTIONS = [
@@ -398,6 +425,10 @@ export function Composer({
   type ApprovalOption = (typeof ALL_APPROVAL_OPTIONS)[number];
   const [visibleOptions, setVisibleOptions] = useState<ApprovalOption[]>([]);
   const [selectedApproval, setSelectedApproval] = useState<ApprovalOption | null>(null);
+  const fullOption = visibleOptions.find(option => option.id === "full");
+  useEffect(() => {
+    if (!showPermissions || queueEdit || !fullOption) setConfirmFull(false);
+  }, [showPermissions, queueEdit, fullOption]);
 
   // Never paint a guessed permission while the native settings are loading.
   useEffect(() => {
@@ -449,15 +480,22 @@ export function Composer({
 
   // Apply the chosen permission preset to the backend, then reflect it locally.
   const chooseApproval = async (opt: ApprovalOption) => {
+    if (approvalLock.current || (opt.id === "full" && !confirmFull)) return;
+    approvalLock.current = true;
+    setApprovalSaving(true);
+    setFullAccessFailed(false);
     setIsApprovalDropdownOpen(false);
-    const prev = selectedApproval;
-    setSelectedApproval(opt); // optimistic
     try {
-      await setActivePermissionPreset((OPTION_TO_PRESET[opt.id] ?? "default") as any);
+      await setActivePermissionPreset(OPTION_TO_PRESET[opt.id]);
+      setSelectedApproval(opt);
+      setConfirmFull(false);
     } catch (e) {
-      setSelectedApproval(prev); // revert on failure
-      message.error(t("composer.approvalSwitchFailed"));
+      if (opt.id === "full") setFullAccessFailed(true);
+      else message.error(t("composer.approvalSwitchFailed"));
       console.error("set_active_permission_preset failed:", e);
+    } finally {
+      approvalLock.current = false;
+      setApprovalSaving(false);
     }
   };
 
@@ -493,8 +531,9 @@ export function Composer({
   );
 
   const activeSlashToken = useMemo(
-    () => findActiveSlashToken(draftValue, cursorPos),
-    [cursorPos, draftValue],
+    () => toolsPage === "slash" ? { start: cursorPos, end: cursorPos, query: toolsQuery.replace(/^\//, "") }
+      : toolsPage ? null : findActiveSlashToken(draftValue, cursorPos),
+    [cursorPos, draftValue, toolsPage, toolsQuery],
   );
 
   const hasSlashInput = fullControls && (draftValue.startsWith("/") || activeSlashToken !== null);
@@ -545,13 +584,19 @@ export function Composer({
     });
   };
 
+  const typedAt = useMemo(() => fullControls ? findActiveAtToken(draftValue, cursorPos) : null,
+    [draftValue, cursorPos, fullControls]);
+  const [dismissedAt, setDismissedAt] = useState<AtToken | null>(null);
   const activeAtToken = useMemo(
-    () => fullControls ? findActiveAtToken(draftValue, cursorPos) : null,
-    [cursorPos, draftValue, fullControls],
+    () => toolsPage === "mention" ? {
+      start: typedAt?.start ?? cursorPos, end: typedAt?.end ?? cursorPos, query: toolsQuery,
+    } : !toolsPage && typedAt !== dismissedAt ? typedAt : null,
+    [cursorPos, typedAt, dismissedAt, toolsPage, toolsQuery],
   );
 
-  const slashOpen = fullControls && Boolean((draftValue.startsWith("/") || activeSlashToken) && slashEntries.length > 0);
-  const atOpen = Boolean(!slashOpen && activeAtToken && atEntries.length > 0);
+  const showSuggestions = !toolsPage && !isModelDropdownOpen && !isApprovalDropdownOpen && !isContextPopoverOpen && editorFocused;
+  const slashOpen = fullControls && showSuggestions && Boolean((draftValue.startsWith("/") || activeSlashToken) && slashEntries.length > 0);
+  const atOpen = Boolean(showSuggestions && !slashOpen && activeAtToken && atEntries.length > 0);
   const hasAtToken = activeAtToken !== null;
   useEffect(() => {
     if (!hasAtToken) return;
@@ -652,7 +697,7 @@ export function Composer({
   }, [resizeTextarea]);
 
   useEffect(() => {
-    if (draftValue.startsWith("/")) {
+    if (!toolsPage && draftValue.startsWith("/")) {
       const body = draftValue.slice(1);
       const firstSpace = body.search(/\s/);
       const commandName = firstSpace >= 0 ? body.slice(0, firstSpace) : body;
@@ -730,10 +775,11 @@ export function Composer({
     );
     setSlashResults([...slash, ...skillChoices]);
     setSlashSelected(0);
-  }, [activeSlashToken, draftValue, activeModelOptions, selectedModel, selectedSkills, skills, slashCommands]);
+  }, [activeSlashToken, draftValue, activeModelOptions, selectedModel, selectedSkills, skills, slashCommands, toolsPage]);
 
   useEffect(() => {
     if (!activeAtToken || slashOpen) {
+      setFileSearch("idle");
       setAtSections([]);
       setAtSelected(0);
       return;
@@ -741,6 +787,8 @@ export function Composer({
 
     let cancelled = false;
     const q = activeAtToken.query.trim().toLowerCase();
+    const toolSearch = toolsPage === "mention";
+    setFileSearch(q ? "loading" : "idle");
     const matches = (value: string) => !q || value.toLowerCase().includes(q);
     const sections: AtSection[] = [];
     const addChoices: AtChoice[] = [
@@ -748,7 +796,7 @@ export function Composer({
         id: "add-files",
         type: "add-files",
         title: "文件和文件夹",
-        description: q ? "继续输入以搜索项目文件和文件夹" : "",
+        description: "",
         icon: "paperclip",
       },
       {
@@ -765,6 +813,7 @@ export function Composer({
       },
     ];
     const addItems = addChoices.filter((item) =>
+      !(item.type === "add-files" && (toolSearch || q)) &&
       !(item.type === "goal" && !canChooseGoal) &&
       !(item.type === "plan-mode" && (mode === "goal" || goalModeActive)) &&
       (matches(item.title) || matches(item.description)));
@@ -788,21 +837,6 @@ export function Composer({
       sections.push({ key: "plugins", label: t("composer.pluginsGroup"), items: pluginItems });
     }
 
-    if (!q) {
-      sections.push({
-        key: "files",
-        label: "文件和任务",
-        items: [
-          {
-            id: "add-files",
-            type: "add-files",
-            title: "输入以搜索文件或任务",
-            description: "",
-            icon: "paperclip",
-          },
-        ],
-      });
-    }
     setAtSections(sections);
     setAtSelected(0);
     if (!q) return;
@@ -810,6 +844,7 @@ export function Composer({
     const timer = window.setTimeout(() => {
       searchProjectFiles(activeProjectPath, q, 24).then((result) => {
         if (cancelled) return;
+        setFileSearch("idle");
         const mentionedPaths = new Set(
           selectedMentions.flatMap((mention) =>
             mention.kind === "file" || mention.kind === "folder" ? [mention.path] : [],
@@ -831,6 +866,7 @@ export function Composer({
         }
       })
       .catch(() => {
+        if (!cancelled) setFileSearch("error");
         // Keep mode and plugin matches available when project search fails.
       });
     }, 80);
@@ -839,16 +875,18 @@ export function Composer({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [mode, canChooseGoal, goalModeActive, activeAtToken, activeProjectPath, plugins, selectedMentions, slashOpen, t]);
+  }, [mode, canChooseGoal, goalModeActive, activeAtToken, activeProjectPath, plugins, selectedMentions, slashOpen, t, toolsPage]);
 
   const chooseSlash = (cmd: SlashChoice) => {
     const replaceWholeRootSlash = !activeSlashToken && draftValue.startsWith("/");
-    const rawStart = activeSlashToken
+    // Built-in commands must start the message. Skills are inserted at the saved caret.
+    const prepend = toolsPage === "slash" && cmd.skillName === undefined;
+    const rawStart = prepend ? 0 : activeSlashToken
       ? activeSlashToken.start
       : replaceWholeRootSlash
       ? 0
       : cursorPos;
-    const rawEnd = activeSlashToken
+    const rawEnd = prepend ? 0 : activeSlashToken
       ? activeSlashToken.end
       : replaceWholeRootSlash
       ? draftValue.length
@@ -924,6 +962,10 @@ export function Composer({
     const rawEnd = activeAtToken.end;
 
     if (choice.type === "add-files") {
+      if (kimi) {
+        navigateTools("mention");
+        return;
+      }
       message.info("继续在 @ 后输入文件名或文件夹名即可搜索");
       setAtSelected(0);
       requestAnimationFrame(() => textareaRef.current?.focus());
@@ -978,22 +1020,27 @@ export function Composer({
   }, [isModelDropdownOpen, isApprovalDropdownOpen]);
 
   useEffect(() => {
-    const open = isModelDropdownOpen || isApprovalDropdownOpen || isContextPopoverOpen;
+    const open = isModelDropdownOpen || isApprovalDropdownOpen || confirmFull || isContextPopoverOpen || !!toolsPage;
     if (open === lastReportedOverlayOpen.current) return;
     lastReportedOverlayOpen.current = open;
     onOverlayOpenChange?.(open);
-  }, [isModelDropdownOpen, isApprovalDropdownOpen, isContextPopoverOpen, onOverlayOpenChange]);
+  }, [isModelDropdownOpen, isApprovalDropdownOpen, confirmFull, isContextPopoverOpen, onOverlayOpenChange, toolsPage]);
 
   useEffect(() => {
     if (overlayCloseSignal > lastOverlayCloseSignal.current) {
       lastOverlayCloseSignal.current = overlayCloseSignal;
+      navigateTools(null);
       setIsModelDropdownOpen(false);
       setIsApprovalDropdownOpen(false);
+      if (!approvalLock.current) setConfirmFull(false);
       setIsContextPopoverOpen(false);
     }
-  }, [overlayCloseSignal]);
+  }, [overlayCloseSignal, navigateTools]);
 
   const draftText = stripSkillMarkers(draftValue).trim();
+  const webBlocked = draftText.startsWith("/");
+  useEffect(() => { if (webBlocked) setWebRequested(false); }, [webBlocked]);
+  const includeWeb = kimi && webRequested && !webBlocked;
   const attachmentsBlocked = !fullControls && attachments.some(item => item.status !== "ready");
   const hasComposerContent = mode === "goal"
     ? Boolean(draftText)
@@ -1036,20 +1083,22 @@ export function Composer({
       }
     }
     const mentions: ComposerMention[] = [...selectedMentions];
+    // Web search is a visible user request. It never overrides the configured tools or permissions.
+    const outgoing = includeWeb ? t("composer.addMenu.webPrompt") + draftValue : draftValue;
     if (!isStandaloneSlash) {
-      if (mode === "goal") mentions.push({ kind: "goal", text: draftText });
+      if (mode === "goal") mentions.push({ kind: "goal", text: stripSkillMarkers(outgoing).trim() });
       if (mode === "plan") mentions.push({ kind: "plan_mode" });
     }
     if (busy || pendingFollowUp.current !== null) {
       if (!onFollowUp) return;
       if (!composerPreferences.ready) return;
       const behavior = delivery ?? composerPreferences.preferences.follow_up_behavior;
-      const key = JSON.stringify([submissionScope, draftValue, readyAttachments.map(item => item.id), selectedSkills, mentions, behavior, selectedModel]);
+      const key = JSON.stringify([submissionScope, outgoing, readyAttachments.map(item => item.id), selectedSkills, mentions, behavior, selectedModel]);
       if (pendingFollowUp.current?.key !== key) pendingFollowUp.current = { key, id: globalThis.crypto.randomUUID() };
       followUpLock.current = true;
       setSubmittingFollowUp(true);
       try {
-        if (!await onFollowUp(behavior, readyAttachments, selectedSkills, mentions, draftValue, pendingFollowUp.current.id)) return;
+        if (!await onFollowUp(behavior, readyAttachments, selectedSkills, mentions, outgoing, pendingFollowUp.current.id)) return;
         pendingFollowUp.current = null;
         onChange("");
       } catch (error) {
@@ -1060,10 +1109,11 @@ export function Composer({
       const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
       // Only the main transcript binds a send animation to a destination row.
       if (!inlineEdit && !remote && textareaRef.current && mirrorRef.current && surface) {
-        messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, draftValue);
+        messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, outgoing);
       }
-      onSubmit(readyAttachments, selectedSkills, mentions, draftValue);
+      onSubmit(readyAttachments, selectedSkills, mentions, outgoing);
     }
+    setWebRequested(false);
     setDraftMode(null);
     if (readyAttachments.length > 0) setAttachments(previous => previous.filter(item => !readyAttachments.some(sent => sent.id === item.id)));
     if (selectedSkills.length > 0) setSelectedSkills(previous => previous.filter(item => !selectedSkills.includes(item)));
@@ -1580,7 +1630,17 @@ export function Composer({
       if (action === "send") { e.preventDefault(); void submitWithAttachments(); }
       return;
     }
-    if (e.nativeEvent.isComposing) return;
+    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+    if (activeAtToken && !slashOpen && e.key === "Escape") {
+      e.preventDefault();
+      setDismissedAt(typedAt);
+      setAtSections([]);
+      return;
+    }
+    if (activeAtToken && !slashOpen && fileSearch === "loading" && e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      return;
+    }
     if (atOpen && e.key === "ArrowDown") {
       e.preventDefault();
       setSuggestionNavigation(value => value + 1);
@@ -1600,11 +1660,6 @@ export function Composer({
         chooseAt(selected);
         return;
       }
-    }
-    if (atOpen && e.key === "Escape") {
-      e.preventDefault();
-      setAtSections([]);
-      return;
     }
     if (slashOpen && e.key === "ArrowDown") {
       e.preventDefault();
@@ -1654,30 +1709,48 @@ export function Composer({
   };
 
   return (
-    <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0" data-remote-composer={remote || undefined}>
+    <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0" data-remote-composer={remote || undefined}
+      data-studio-kimi={kimi || undefined} data-tools-open={toolsPage ? placement : undefined}>
       <InputSurface
         data-message-composer-surface
         className={inlineEdit ? "flex flex-col rounded-none bg-transparent shadow-none focus-within:shadow-none" : remote
-          ? "flex flex-col overflow-visible rounded-md border border-black bg-transparent shadow-none focus-within:shadow-none"
-          : "flex flex-col overflow-visible rounded-[24px] shadow-[0_8px_24px_rgba(31,38,48,0.09)] focus-within:shadow-[0_10px_30px_rgba(31,38,48,0.13)]"}
+          ? "flex flex-col overflow-visible rounded-2xl border border-border-theme bg-elevated-bg shadow-none focus-within:shadow-sm"
+          : "studio-composer flex flex-col overflow-visible rounded-[24px] border border-border-theme"}
         onDragOver={(event) => event.preventDefault()}
         onDrop={queueEdit || inlineEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
-        <div className={cn("relative flex w-full flex-col", inlineEdit ? "" : remote ? "p-2" : "p-3.5 pb-2.5")}>
-      {remote && <>
-        <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden"
-          onChange={event => {
-            const images = Array.from(event.currentTarget.files ?? []).filter(file => file.type.startsWith("image/"));
-            event.currentTarget.value = "";
-            if (images.length) void addFiles(images, "picker");
-          }} />
-        <button type="button" className="mb-1 flex h-6 items-center gap-1 self-start rounded px-1 text-xs text-text-secondary hover:bg-hover-bg hover:text-text-base disabled:opacity-50"
-          disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
-          title={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : "添加图片"}
-          onClick={() => fileInputRef.current?.click()}>
-          <Plus size={14} aria-hidden="true" />添加图片
-        </button>
-      </>}
+        <div className={cn("relative flex w-full flex-col", inlineEdit ? "" : remote ? "p-2" : "studio-composer-body")}>
+      {kimi && toolsPage && <ComposerToolsMenu
+        id={suggestId + "-tools"} page={toolsPage} query={toolsQuery} search={setToolsQuery}
+        navigate={navigateTools} placement={placement} position={setPlacement}
+        attachmentCount={attachments.length} limit={MAX_COMPOSER_ATTACHMENTS} disabledTitle={attachmentLimitMessage}
+        upload={() => { navigateTools(null); fileInputRef.current?.click(); }}
+        web={includeWeb} webBlocked={webBlocked} fileSearch={fileSearch}
+        toggleWeb={() => { setWebRequested(!includeWeb); navigateTools(null); editSource(); }}
+        quote={snippet => {
+          const quote = stripSkillMarkers(snippet).trim().replace(/^/gm, "> ");
+          const prefix = draftValue.slice(0, activeAtToken?.start ?? cursorPos);
+          const insert = (prefix && !prefix.endsWith("\n") ? "\n" : "") + quote + "\n";
+          const next = prefix + insert + draftValue.slice(activeAtToken?.end ?? cursorPos);
+          navigateTools(null);
+          setPreview(false);
+          setDraftValue(next);
+          pendingDraftValueRef.current = stripSkillMarkers(next);
+          onChange(pendingDraftValueRef.current);
+          setCursorPos(prefix.length + insert.length);
+          focusEditorAt(next, prefix.length + insert.length);
+        }}
+        matches={toolsPage === "mention" ? atEntries.map(item => ({
+          id: item.id, title: item.title, hint: item.description,
+          icon: item.type === "plugin" ? Puzzle : item.type === "goal" ? Target : item.type === "plan-mode" ? ListChecks
+            : item.type === "file" && item.entry.is_dir ? Folder : FileText,
+          select: () => { navigateTools(null); setPreview(false); chooseAt(item); },
+        })) : toolsPage === "slash" ? slashEntries.map(cmd => ({
+          id: cmd.id, title: cmd.title, hint: cmd.description ?? undefined, icon: cmd.skillName ? Layers : Terminal,
+          disabled: !cmd.skillName && !!committedSlash,
+          select: () => { navigateTools(null); setPreview(false); chooseSlash(cmd); },
+        })) : []}
+      />}
       {fullControls && !queueEdit && <ComposerSuggestPanel
         id={`${suggestId}-at`}
         open={atOpen}
@@ -1749,6 +1822,12 @@ export function Composer({
         )}
       />}
       {!queueEdit && <ComposerAttachmentList attachments={attachments} onRemove={removeAttachment} />}
+      {includeWeb && <HoverInfo content={t("composer.addMenu.webHint")}>
+        <Button type="button" size="sm" variant="secondary" aria-label={t("composer.addMenu.webRemove")}
+          className="mb-2 h-7 self-start rounded-lg px-2 text-xs" onClick={() => { setWebRequested(false); editSource(); }}>
+          <Globe size={16} />{t("composer.addMenu.web")}<X size={14} />
+        </Button>
+      </HoverInfo>}
       {queueEdit && queueEdit.attachmentNames.length > 0 && <div className="mb-2 flex flex-wrap gap-1.5 text-xs text-text-secondary">
         {queueEdit.attachmentNames.map((name, index) => <span key={index} className="max-w-full rounded-md bg-hover-bg px-2 py-1 [overflow-wrap:anywhere]">{name}</span>)}
       </div>}
@@ -1772,11 +1851,12 @@ export function Composer({
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      {canPreview && <button type="button" className="absolute right-3 top-2 z-20 rounded-md p-1 text-text-secondary hover:bg-hover-bg"
-        title={t(showingPreview ? "composer.showSource" : "composer.showPreview")}
-        onClick={()=>showingPreview ? editSource() : setPreview(true)}>
-        {showingPreview ? <CodeXml size={16}/> : <Eye size={16}/>}
-      </button>}
+      {canPreview && <HoverInfo content={t(showingPreview ? "composer.showSource" : "composer.showPreview")}>
+        <button type="button" className="absolute right-3 top-2 z-20 rounded-lg p-1 text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg"
+          onClick={()=>showingPreview ? editSource() : setPreview(true)}>
+          {showingPreview ? <CodeXml size={16} strokeWidth={1.8}/> : <Eye size={16} strokeWidth={1.8}/>}
+        </button>
+      </HoverInfo>}
       {showingPreview && <div data-user-preview className="custom-scrollbar min-h-12 overflow-auto whitespace-pre-wrap pr-8 text-sm"
         style={{maxHeight:textareaMaxHeight}}
         onClick={e => { if (!(e.target as Element).closest("a,button") && !window.getSelection()?.toString()) editSource(); }}>
@@ -1845,7 +1925,22 @@ export function Composer({
         <Button data-edit-action type="button" variant="ghost" size="sm" onClick={inlineEdit.cancel}>{t("composer.editCancel")}</Button>
         <Button data-edit-action type="button" size="sm" disabled={!hasComposerContent || busy} onClick={() => void submitWithAttachments()}>{t("composer.resend")}</Button>
       </div> : <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
-        <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-1.5 overflow-visible">
+        <div className="composer-primary-tools flex min-w-0 flex-1 items-center gap-2 overflow-visible">
+          {remote && <>
+            <input ref={fileInputRef} type="file" accept="image/*" multiple className="hidden"
+              onChange={event => {
+                const images = Array.from(event.currentTarget.files ?? []).filter(file => file.type.startsWith("image/"));
+                event.currentTarget.value = "";
+                if (images.length) void addFiles(images, "picker");
+              }} />
+            <HoverInfo content={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : "添加图片"}>
+              <button type="button" aria-label="添加图片" className="grid size-7 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg hover:text-text-base disabled:opacity-50"
+                disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
+                onClick={() => fileInputRef.current?.click()}>
+                <Plus {...composerActionIconProps} aria-hidden="true" />
+              </button>
+            </HoverInfo>
+          </>}
           {queueEdit && <>
             <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />编辑第 {queueEdit.position} 条</span>
             <HoverInfo content="取消编辑"><Button size="icon" variant="ghost" aria-label="取消编辑" disabled={queueEdit.pending} onClick={() => void queueEdit.onCancel()} className="size-6"><X className="size-3.5" /></Button></HoverInfo>
@@ -1862,9 +1957,9 @@ export function Composer({
             }}
           />
           <ComposerAttachButton
-            disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
-            disabledTitle={attachmentLimitMessage}
-            onClick={() => fileInputRef.current?.click()}
+            panelId={suggestId + "-tools"}
+            open={!!toolsPage}
+            onClick={() => navigateTools(toolsPage ? null : "root")}
           />
           </>}
 
@@ -1880,27 +1975,23 @@ export function Composer({
                   setIsApprovalDropdownOpen(next);
                 }}
                 layoutId={approvalMorphLayoutId}
-                horizontalBoundaryRef={remote ? composerRef : undefined}
+                horizontalBoundaryRef={composerRef}
                 trigger={
                   <button
-                    // Keep hover transitions within a mode, never between permission colors.
-                    key={selectedApproval?.id}
+                    ref={approvalTriggerRef}
+                    data-approval-trigger
                     type="button"
+                    aria-disabled={approvalSaving || undefined}
+                    aria-expanded={isApprovalDropdownOpen}
+                    aria-haspopup="dialog"
                     className={cn(
-                      "flex h-8 max-w-full min-w-0 flex-shrink items-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium",
-                      remote && "rounded px-1 text-xs",
+                      "flex h-8 max-w-full min-w-0 flex-shrink items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 text-[13px] font-medium",
+                      remote && "h-7 rounded px-1 text-xs",
                       MOTION.fast,
-                      selectedApproval?.id === "full"
-                        ? cn(
-                            "text-[#e25507] bg-[#e25507]/10 hover:bg-[#e25507]/[0.18] active:bg-[#e25507]/[0.22]",
-                            isApprovalDropdownOpen && "bg-[#e25507]/[0.18]",
-                          )
-                        : cn(
-                            remote ? "text-text-secondary hover:bg-hover-bg hover:text-text-base" : "text-text-secondary bg-black/5 hover:bg-black/10 hover:text-text-base active:bg-black/[0.12]",
-                            isApprovalDropdownOpen && "bg-black/10 text-text-base",
-                          ),
+                      remote ? "text-text-secondary hover:bg-ui-tint aria-expanded:bg-ui-tint-strong" : "studio-composer-pill text-text-base",
                     )}
                     onClick={() => {
+                      if (approvalLock.current) return;
                       const next = !isApprovalDropdownOpen;
                       if (next) {
                         setIsModelDropdownOpen(false);
@@ -1909,76 +2000,64 @@ export function Composer({
                       setIsApprovalDropdownOpen(next);
                     }}
                   >
-                    {selectedApproval && <selectedApproval.icon size={12} className="mr-1.5 shrink-0" />}
+                    {selectedApproval && <selectedApproval.icon aria-hidden="true" size={16} viewBox="1 1 22 22" strokeWidth={1.65}
+                      className={cn("shrink-0", selectedApproval.id === "full" && "text-[#e25507] dark:text-orange-400")} />}
                     <span className="truncate">{t(selectedApproval?.label ?? "settings.general.permissions.title")}</span>
-                    <ChevronDown size={10} className="ml-1 shrink-0" />
+                    <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", isApprovalDropdownOpen && "rotate-180")} />
                   </button>
                 }
                 className="min-w-0 max-w-full"
-                panelClassName="w-[min(288px,calc(100vw-48px))]"
-                panelShadow="0 4px 12px rgba(0,0,0,0.08)"
+                panelLabel={t("settings.general.permissions.title")}
+                panelClassName="w-[336px]"
+                panelShadow="var(--studio-menu-shadow)"
+                panelGap={12}
                 panelAlign="left"
               >
-                <div className="p-1.5">
-                  <SlidingMenuList
-                    activeId={selectedApproval?.id ?? ""}
-                    pillClassName={cn(
-                      "left-0 right-0 rounded-xl bg-[#f5f5f5]",
-                      selectedApproval?.id === "full" && "bg-[#e25507]/10",
-                    )}
-                    className="flex w-full flex-col gap-0.5"
-                  >
-                    {visibleOptions.map((opt) => {
-                      const selected = selectedApproval?.id === opt.id;
-                      const isFull = opt.id === "full";
-                      return (
-                        <div
-                          key={opt.id}
-                          {...{ [MENU_ITEM_ATTR]: opt.id }}
-                          className={cn(
-                            "relative z-[1] flex w-full cursor-pointer items-start gap-[7px] rounded-xl px-2 py-2 text-left",
-                            MOTION.fast,
-                            selected
-                              ? isFull
-                                ? "font-medium text-[#e25507]"
-                                : "font-medium text-text-base"
-                              : "text-text-base",
-                          )}
-                          onClick={() => chooseApproval(opt)}
-                        >
-                          <div className="mt-0.5 flex w-3 shrink-0 justify-center">
-                            <opt.icon
-                              size={12}
-                              className={cn(
-                                selected && isFull ? "text-[#e25507]" : "text-text-secondary",
-                              )}
-                            />
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <div className={cn("pr-3.5 text-[12px] font-medium leading-[17px]", selected && !isFull && "text-text-base")}>
-                              {t(opt.label)}
-                            </div>
-                            <div
-                              className={cn(
-                                "mt-0.5 text-[11px] leading-[15px]",
-                                selected && isFull ? "text-[#e25507]/80" : "text-[#8c8c8c]",
-                              )}
-                            >
-                              {t(opt.desc)}
-                            </div>
-                          </div>
-                          {selected && (
-                            <Check
-                              size={10}
-                              className={cn("absolute right-2 top-[11px] shrink-0", isFull ? "text-[#e25507]" : "text-text-secondary")}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </SlidingMenuList>
+                <div data-approval-options className="grid auto-rows-fr gap-1 p-2 [--ui-interactive-radius:10px]">
+                  {visibleOptions.map(opt => {
+                    const selected = selectedApproval?.id === opt.id;
+                    const isFull = opt.id === "full";
+                    return (
+                      <button
+                        type="button"
+                        aria-pressed={selected}
+                        aria-haspopup={isFull && !selected ? "dialog" : undefined}
+                        key={opt.id}
+                        data-menu-item={opt.id}
+                        className={cn(
+                          "grid min-h-14 w-full grid-cols-[16px_minmax(0,1fr)_16px] items-center gap-x-2.5 px-3 py-2 text-left text-text-base",
+                          "focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary",
+                          MOTION.fast,
+                          MENU_LIST.choiceFeedback,
+                        )}
+                        onClick={() => {
+                          setIsApprovalDropdownOpen(false);
+                          if (selected || approvalLock.current) return;
+                          if (isFull) {
+                            setFullAccessFailed(false);
+                            setConfirmFull(true);
+                          } else {
+                            void chooseApproval(opt);
+                          }
+                        }}
+                      >
+                        <opt.icon aria-hidden="true" size={16} strokeWidth={1.8}
+                          className={cn("row-start-1 self-end mb-[1px]", isFull ? "text-[#e25507] dark:text-orange-400" : "text-text-secondary")} />
+                        <span className="col-start-2 row-start-1 self-end text-[13px] font-medium leading-[18px]">{t(opt.label)}</span>
+                        {selected && <Check aria-hidden="true" size={16} strokeWidth={1.8} className="col-start-3 row-start-1 self-end mb-[1px]" />}
+                        <span className="col-start-2 row-start-2 mt-0.5 self-start text-xs leading-[18px] text-text-secondary">{t(opt.desc)}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </MorphingMenuShell>
+              {confirmFull && fullOption && <FullAccessDialog
+                triggerRef={approvalTriggerRef}
+                saving={approvalSaving}
+                failed={fullAccessFailed}
+                onCancel={() => setConfirmFull(false)}
+                onConfirm={() => void chooseApproval(fullOption)}
+              />}
             </div>
           )}
           {fullControls && !queueEdit && mode && (
@@ -1988,7 +2067,7 @@ export function Composer({
                 size="icon"
                 aria-label={t(`composer.${mode}.title`)}
                 aria-pressed={true}
-                className="size-8 rounded-full bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
+                className="size-8 bg-primary/10 text-primary hover:bg-primary/15 hover:text-primary"
                 onClick={() => {
                   if (mode === "plan" && planMode === true && !busy) onExitPlanMode?.();
                   setDraftMode(null);
@@ -2009,7 +2088,7 @@ export function Composer({
               modelOptions.find((model) => model.id === selectedModel)?.contextWindow
             }
             fallbackPromptTokens={contextUsageFallbackTokens}
-            popoverSuppressed={isModelDropdownOpen || isApprovalDropdownOpen}
+            popoverSuppressed={isModelDropdownOpen || isApprovalDropdownOpen || !!toolsPage}
             overlayCloseSignal={overlayCloseSignal}
             onPopoverOpenChange={(next) => {
               if (next) {
@@ -2021,17 +2100,16 @@ export function Composer({
           />}
           <div className="relative flex h-8 min-w-0 items-center" ref={dropdownRef}>
             <ModelThinkingSelector
-              horizontalBoundaryRef={remote ? composerRef : undefined}
-              triggerClassName={remote ? "rounded px-1 text-text-secondary hover:bg-hover-bg hover:text-text-base" : undefined}
+              horizontalBoundaryRef={composerRef}
+              triggerClassName={remote ? "h-7 rounded px-1 text-text-secondary hover:bg-hover-bg hover:text-text-base" : kimi ? "font-medium text-text-base" : "studio-composer-pill px-2.5 font-medium text-text-base"}
               modelOnly={!fullControls}
               open={!queueEdit && isModelDropdownOpen}
               disabled={!!queueEdit || (busy && !onStop)}
-              switching={switching}
+              switchingTo={modelSwitch?.target}
+              switchFailed={modelSwitchFailed}
               models={modelOptions}
-              thinkingLevels={modelOptions.find((model) => model.id === selectedModel)?.thinkingLevels}
-              thinkingDisable={modelOptions.find((model) => model.id === selectedModel)?.thinkingDisable}
-              selectedModel={selectedModel}
-              selectedThinking={selectedThinking}
+              selectedModel={modelSwitch?.previous ?? selectedModel}
+              selectedThinking={modelSwitch?.previousThinking ?? selectedThinking}
               thinkingOptions={THINKING_OPTIONS.map((opt) => ({
                 ...opt,
                 label: t(opt.label),
@@ -2074,9 +2152,8 @@ export function Composer({
             )}
           >
             {submittingFollowUp || queueEdit?.pending || (showStop && stopping)
-              ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              : remote ? showStop ? <Square size={12} fill="currentColor" /> : <ArrowUp size={16} />
-              : <FontAwesomeIcon icon={showStop ? ["fas", "stop"] : ["fas", "arrow-up"]} className="text-[11px]" />}
+              ? <Loader2 className="size-4 animate-spin" />
+              : showStop ? <Square size={16} fill="currentColor" /> : <ArrowUp {...composerActionIconProps} />}
           </button></HoverInfo>
         </div>
       </div>}
@@ -2087,7 +2164,7 @@ export function Composer({
         <div
           data-app-surface="composer-footer"
           className={cn(
-            "relative mt-2 flex min-h-[48px] w-full items-center overflow-visible rounded-[20px] bg-gradient-to-r from-hover-bg via-selection-bg/70 to-primary/10 px-3.5 py-2 shadow-[0_6px_20px_rgba(0,0,0,0.06)] group-focus-within/composer:shadow-[0_8px_24px_rgba(0,0,0,0.10)]",
+            "relative mt-5 flex min-h-[30px] w-full items-center overflow-visible px-2",
             MOTION.standard,
           )}
         >

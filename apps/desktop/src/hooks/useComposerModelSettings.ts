@@ -12,13 +12,13 @@ import { message } from "../components/message";
 import type { SettingsView } from "../types";
 import type { HarnessThinkingLevel } from "../harnessModelsApi";
 
-type BackendEffort = SettingsView["reasoning_effort"];
 export type ThinkingLevel = HarnessThinkingLevel;
 export type ThinkingSelection = ThinkingLevel | "auto";
 type Choice<T> = { revision: number; value: T };
 type Pending = { model?: Choice<string>; effort?: Choice<ThinkingSelection> & { model: string } };
+type ModelSwitch = { target: string; previous: string; previousThinking: ThinkingSelection };
 
-function levelFromBackend(value: BackendEffort | string | null | undefined): ThinkingSelection {
+function levelFromBackend(value: string | null | undefined): ThinkingSelection {
   if (value == null || value === "default" || value === "auto") return "auto";
   if (value === "none") return "off";
   if (value === "minimal") return "low";
@@ -33,16 +33,18 @@ function backendEffort(value: ThinkingSelection): string {
   return value === "off" ? "none" : value;
 }
 
-function modelSupportsThinking(model: ComposerModelOption | null | undefined): boolean {
-  return Boolean(model?.thinkingLevels.some(level => level !== "off" && level !== "none"));
+function canChooseEffort(model: ComposerModelOption, level: ThinkingSelection): boolean {
+  return model.hasApiKey !== false && model.thinkingLevels.some(item => item !== "off")
+    && (level === "auto" || model.thinkingLevels.includes(level));
 }
 
 function selectedEffortForModel(
-  model: ComposerModelOption | null | undefined,
+  model: Pick<ComposerModelOption, "thinkingLevels"> | null,
   value: string | null | undefined,
 ): ThinkingSelection {
-  if (!modelSupportsThinking(model)) return "off";
-  return levelFromBackend(value);
+  if (!model?.thinkingLevels.some(level => level !== "off")) return "off";
+  const level = levelFromBackend(value);
+  return model.thinkingLevels.includes(level) ? level : "auto";
 }
 
 export interface ComposerModelOption {
@@ -64,6 +66,9 @@ function optionId(model: HarnessActiveModelView): string {
 }
 
 function optionFromActive(model: HarnessActiveModelView): ComposerModelOption {
+  const declared = model.thinkingDistinct.length ? model.thinkingDistinct : model.thinkingLevels;
+  const thinkingLevels = [...new Set(declared.map(levelFromBackend)
+    .filter(level => level !== "auto" && (level !== "off" || model.thinkingDisable)))];
   return {
     id: optionId(model),
     hasApiKey: model.hasApiKey,
@@ -72,10 +77,10 @@ function optionFromActive(model: HarnessActiveModelView): ComposerModelOption {
     providerId: model.providerId,
     providerLabel: model.providerChannel || model.providerId,
     contextWindow: model.effectiveContextWindow ?? model.contextWindow,
-    thinkingLevels: model.thinkingDistinct.length ? model.thinkingDistinct : model.thinkingLevels,
-    thinkingDistinct: model.thinkingDistinct,
+    thinkingLevels,
+    thinkingDistinct: model.thinkingDistinct.length ? thinkingLevels : [],
     thinkingDisable: model.thinkingDisable,
-    defaultThinking: levelFromBackend(model.defaultReasoningEffort as BackendEffort | null),
+    defaultThinking: selectedEffortForModel({ thinkingLevels }, model.defaultReasoningEffort),
   };
 }
 
@@ -93,14 +98,20 @@ export function useComposerModelSettings() {
   const readVersion = useRef(0);
   const draining = useRef(false);
   const mounted = useRef(false);
+  const [modelSwitchFailed, setModelSwitchFailed] = useState(false);
   const [state, setState] = useState({
     view: null as SettingsView | null,
     options: [] as ComposerModelOption[],
     activeOptions: [] as ComposerModelOption[],
     model: "",
     effort: "auto" as ThinkingSelection,
+    modelSwitch: null as ModelSwitch | null,
     saving: false,
   });
+
+  const displayedEffort = () => pending.current.effort?.value ?? (pending.current.model
+    ? optionsRef.current.find(option => option.id === pending.current.model?.value)?.defaultThinking ?? "auto"
+    : acceptedEffort.current);
 
   const publish = () => {
     if (!mounted.current) return;
@@ -109,40 +120,49 @@ export function useComposerModelSettings() {
       options: optionsRef.current,
       activeOptions: catalog.current,
       model: pending.current.model?.value ?? acceptedModel.current ?? "",
-      effort: pending.current.effort?.value ?? (pending.current.model
-        ? optionsRef.current.find(option => option.id === pending.current.model?.value)?.defaultThinking ?? "auto"
-        : acceptedEffort.current),
+      effort: displayedEffort(),
+      modelSwitch: pending.current.model ? {
+        target: pending.current.model.value,
+        previous: acceptedModel.current ?? "",
+        previousThinking: acceptedEffort.current,
+      } : null,
       saving: draining.current,
     });
   };
 
   const updateOptions = () => {
     const selected = selectedOption.current;
-    optionsRef.current = selected && !catalog.current.some(option => option.id === selected.id)
-      ? [selected, ...catalog.current]
-      : catalog.current;
+    if (!selected) {
+      optionsRef.current = catalog.current;
+      return;
+    }
+    const index = catalog.current.findIndex(option => option.id === selected.id);
+    if (index < 0) {
+      optionsRef.current = [selected, ...catalog.current];
+      return;
+    }
+    // The receipt can already contain new capabilities while the catalog is reloading.
+    if (catalog.current[index] !== selected) {
+      const updated = catalog.current.slice();
+      updated[index] = updated[index].hasApiKey === false ? { ...selected, hasApiKey: false } : selected;
+      catalog.current = updated;
+    }
+    optionsRef.current = catalog.current;
+  };
+
+  const acceptSelection = (receipt: HarnessActiveModelView | null) => {
+    selectedOption.current = receipt ? optionFromActive(receipt) : null;
+    acceptedModel.current = selectedOption.current?.id ?? "";
+    acceptedEffort.current = selectedEffortForModel(
+      selectedOption.current, receipt?.reasoningEffort ?? receipt?.defaultReasoningEffort,
+    );
+    updateOptions();
   };
 
   const reload = async () => {
     const version = ++readVersion.current;
-    let active: ComposerModelOption[] | undefined;
-    let selected: ComposerModelOption | null | undefined;
-    let selectedEffort: string | undefined;
     let reported = false;
     const valid = () => mounted.current && version === readVersion.current && !draining.current;
-    const reconcile = () => {
-      if (!valid()) return;
-      if (selected !== undefined) {
-        selectedOption.current = selected;
-        acceptedModel.current = selected?.id ?? "";
-        acceptedEffort.current = selectedEffortForModel(
-          selected,
-          selectedEffort as BackendEffort | undefined,
-        );
-      }
-      updateOptions();
-      publish();
-    };
     const failed = (source: string, error: unknown) => {
       if (!valid()) return;
       console.error(`load composer ${source} failed:`, error);
@@ -153,22 +173,18 @@ export function useComposerModelSettings() {
       getSettings().then(result => {
         if (!valid()) return;
         current.current = result;
-        reconcile();
+        publish();
       }).catch(error => failed("settings", error)),
       getHarnessModelSelection().then(result => {
         if (!valid()) return;
-        selected = result ? optionFromActive(result) : null;
-        selectedEffort = selectedEffortForModel(
-          selected,
-          result?.reasoningEffort ?? result?.defaultReasoningEffort ?? undefined,
-        );
-        reconcile();
+        acceptSelection(result);
+        publish();
       }).catch(error => failed("selection", error)),
       listActiveHarnessModels().then(result => {
         if (!valid()) return;
-        active = result.map(optionFromActive);
-        catalog.current = active;
-        reconcile();
+        catalog.current = result.map(optionFromActive);
+        updateOptions();
+        publish();
       }).catch(error => failed("catalog", error)),
     ]);
   };
@@ -204,34 +220,30 @@ export function useComposerModelSettings() {
             if (!option) throw new Error("selected model is not in the available catalog");
             const previous = optionsRef.current.find((candidate) => candidate.id === acceptedModel.current);
             const receipt = await selectHarnessModel(option.providerId, option.modelName, previous?.providerId !== option.providerId);
-            selectedOption.current = optionFromActive(receipt);
-            acceptedModel.current = optionId(receipt);
-            acceptedEffort.current = selectedEffortForModel(
-              selectedOption.current,
-              receipt.reasoningEffort ?? receipt.defaultReasoningEffort,
-            );
-            updateOptions();
+            acceptSelection(receipt);
             if (pending.current.model?.revision === model.revision && mounted.current) {
               message.success(t("composer.modelSwitched", { model: option?.label ?? model.value }));
             }
-          } else {
-            const option = optionsRef.current.find(candidate => candidate.id === effort!.model);
-            if (!option || acceptedModel.current !== effort!.model) throw new Error("model selection changed before reasoning selection");
-            const receipt = await selectHarnessModel(option.providerId, option.modelName, false, backendEffort(effort!.value));
-            selectedOption.current = optionFromActive(receipt);
-            acceptedEffort.current = selectedEffortForModel(
-              selectedOption.current,
-              receipt.reasoningEffort ?? receipt.defaultReasoningEffort,
-            );
-            updateOptions();
+          } else if (effort) {
+            const option = optionsRef.current.find(candidate => candidate.id === effort.model);
+            if (!option || acceptedModel.current !== effort.model) throw new Error("model selection changed before reasoning selection");
+            if (canChooseEffort(option, effort.value) && effort.value !== acceptedEffort.current) {
+              const receipt = await selectHarnessModel(option.providerId, option.modelName, false, backendEffort(effort.value));
+              acceptSelection(receipt);
+            }
           }
         } catch (error) {
           console.error(model ? "set_harness_model failed:" : "set_reasoning_effort failed:", error);
+          if (model && model.revision === pending.current.model?.revision) {
+            // The queued effort belongs to the rejected route, never to the previous model.
+            delete pending.current.effort;
+            if (mounted.current) setModelSwitchFailed(true);
+          }
           if (mounted.current) message.error(t(model ? "composer.modelSwitchFailed" : "composer.thinkingSwitchFailed"));
         }
         if (model) {
           if (pending.current.model?.revision === model.revision) delete pending.current.model;
-        } else if (pending.current.effort?.revision === effort!.revision) {
+        } else if (effort && pending.current.effort?.revision === effort.revision) {
           delete pending.current.effort;
         }
         publish();
@@ -244,6 +256,7 @@ export function useComposerModelSettings() {
   };
 
   const chooseModel = (value: string) => {
+    setModelSwitchFailed(false);
     if (!optionsRef.current.some(option => option.id === value && option.hasApiKey !== false)
       || value === (pending.current.model?.value ?? acceptedModel.current)) return;
     pending.current.model = { value, revision: ++revision.current };
@@ -257,14 +270,7 @@ export function useComposerModelSettings() {
     const level = value === "none" ? "off" : value;
     const model = pending.current.model?.value ?? acceptedModel.current;
     const option = optionsRef.current.find(candidate => candidate.id === model);
-    if (!model || !option || option.hasApiKey === false) return;
-    if (level === "auto" && !modelSupportsThinking(option)) return;
-    if (level === "off" && option.thinkingDisable) {
-      // Models without reasoning controls expose the single Off choice.
-    } else if (level !== "auto" && !option.thinkingLevels.includes(level)) {
-      return;
-    }
-    if (level === (pending.current.effort?.value ?? acceptedEffort.current)) return;
+    if (!model || !option || !canChooseEffort(option, level) || level === displayedEffort()) return;
     pending.current.effort = { value: level, model, revision: ++revision.current };
     ++readVersion.current;
     publish();
@@ -280,6 +286,8 @@ export function useComposerModelSettings() {
     selectedModel: state.model,
     selectedThinking: state.effort,
     switching: state.saving,
+    modelSwitch: state.modelSwitch,
+    modelSwitchFailed,
     chooseModel,
     chooseThinking,
   };

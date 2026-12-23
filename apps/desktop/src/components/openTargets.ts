@@ -1,11 +1,23 @@
+import { createElement } from "react";
+
+// Local copies keep the settings picker and the session menu identical offline.
+// Windows application resources: Code.exe, devenv.exe, Cursor.exe, Antigravity IDE.exe,
+// OpenWith.exe, explorer.exe, Windows Terminal's unplated 64px logo and WSL's wsl.ico.
+// Zed: stable app icon from https://zed.dev/brand
 export const OPEN_TARGET_OPTIONS = [
-  { title: "VS Code", icon: "code", iconColor: "text-blue-500", logoUrl: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/vscode/vscode-original.svg" },
-  { title: "Visual Studio", icon: "laptop-code", iconColor: "text-purple-600", logoUrl: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/visualstudio/visualstudio-original.svg" },
-  { title: "Cursor", icon: "pen-nib", iconColor: "text-gray-800", logoUrl: "https://avatars.githubusercontent.com/u/127768225?s=200&v=4" },
-  { title: "Zed", icon: "bolt", iconColor: "text-yellow-600", logoUrl: "https://avatars.githubusercontent.com/u/108922485?s=200&v=4" },
-  { title: "Antigravity", icon: "rocket", iconColor: "text-orange-500", logoUrl: "/logo.png" },
-  { title: "Default app", icon: "window-maximize", iconColor: "text-gray-500" },
-  { title: "File Explorer", icon: "folder", iconColor: "text-yellow-500", logoUrl: "https://upload.wikimedia.org/wikipedia/commons/2/20/File_Explorer_Icon_%28Windows_11%29.svg" },
-  { title: "Terminal", icon: "terminal", iconColor: "text-gray-800", logoUrl: "https://upload.wikimedia.org/wikipedia/commons/4/4b/Windows_Terminal_logo.svg" },
-  { title: "WSL", icon: "linux", isFab: true, iconColor: "text-gray-800", logoUrl: "https://cdn.jsdelivr.net/gh/devicons/devicon@latest/icons/linux/linux-original.svg" }
+  { title: "VS Code", logoUrl: "/open-targets/vscode.png" },
+  { title: "Visual Studio", logoUrl: "/open-targets/visual-studio.png" },
+  { title: "Cursor", logoUrl: "/open-targets/cursor.png" },
+  { title: "Zed", logoUrl: "/open-targets/zed.png" },
+  { title: "Antigravity", logoUrl: "/open-targets/antigravity.png" },
+  { title: "Default app", logoUrl: "/open-targets/default-app.png" },
+  { title: "File Explorer", logoUrl: "/open-targets/explorer.png" },
+  { title: "Terminal", logoUrl: "/open-targets/terminal.png" },
+  { title: "WSL", logoUrl: "/open-targets/wsl.png" },
 ];
+
+export function OpenTargetIcon({ src }: { src: string }) {
+  return createElement("img", {
+    src, alt: "", width: 16, height: 16, draggable: false, className: "size-4 shrink-0 object-contain",
+  });
+}

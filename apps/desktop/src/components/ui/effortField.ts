@@ -22,21 +22,21 @@ export function createEffortField(canvas: HTMLCanvasElement, getRatio: () => num
     ctx?.setTransform(dpr, 0, 0, dpr, 0, 0);
   };
 
-  const draw = (time = 0, still = false, motionBoost = 1) => {
+  const draw = (time = 0, still = false) => {
     if (!ctx || width <= 0 || height <= 0) return;
     const ratio = getRatio();
     // Integrate speed so changing effort never jumps the particles' positions.
     if (!still) phase += Math.min(Math.max(time - lastTime, 0), 0.05)
-      * (0.16 + ratio * 0.85) * Math.max(1, motionBoost);
+      * (0.14 + ratio * 0.62);
     lastTime = time;
-    const hue = 210 + ratio * ratio * 63;
-    const fill = 32 + (width - 32) * ratio;
+    const hue = 211 + ratio * ratio * 34;
+    const fill = height + (width - height) * ratio;
     ctx.clearRect(0, 0, width, height);
-    const base = ctx.createLinearGradient(0, 0, Math.max(fill, 32), 0);
-    base.addColorStop(0, "#30343a");
-    base.addColorStop(0.28, `hsl(${hue - 12} 38% 47%)`);
-    base.addColorStop(0.65, `hsl(${hue} 79% 70%)`);
-    base.addColorStop(1, `hsl(${hue + 5} 88% 70%)`);
+    const base = ctx.createLinearGradient(0, 0, fill, 0);
+    base.addColorStop(0, "#424958");
+    base.addColorStop(0.28, `hsl(${hue - 8} 25% 47%)`);
+    base.addColorStop(0.65, `hsl(${hue} 48% 64%)`);
+    base.addColorStop(1, `hsl(${hue + 3} 60% 68%)`);
     ctx.fillStyle = base;
     ctx.fillRect(0, 0, width, height);
 
@@ -53,12 +53,12 @@ export function createEffortField(canvas: HTMLCanvasElement, getRatio: () => num
         else ctx.lineTo(x, y);
       }
       ctx.lineWidth = 2 + (band % 3) * 2;
-      ctx.strokeStyle = `hsla(${hue + band * 2} 90% 87% / ${0.06 + ratio * 0.025})`;
+      ctx.strokeStyle = `hsla(${hue + band * 2} 70% 87% / ${0.05 + ratio * 0.02})`;
       ctx.stroke();
     }
     const glowX = fill * (0.6 + Math.sin(phase * 0.7) * 0.12);
     const glow = ctx.createRadialGradient(glowX, height * 0.7, 0, glowX, height * 0.7, 46);
-    glow.addColorStop(0, `hsla(${hue - 12} 100% 88% / .35)`);
+    glow.addColorStop(0, `hsla(${hue - 12} 75% 88% / .22)`);
     glow.addColorStop(1, `hsla(${hue} 100% 80% / 0)`);
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, width, height);
@@ -74,8 +74,8 @@ export function createEffortField(canvas: HTMLCanvasElement, getRatio: () => num
       ctx.fill();
     }
     ctx.restore();
-    const shade = ctx.createLinearGradient(0, 0, Math.max(fill, 32), 0);
-    shade.addColorStop(0, "rgba(36,39,44,.8)");
+    const shade = ctx.createLinearGradient(0, 0, fill, 0);
+    shade.addColorStop(0, "rgba(36,39,44,.35)");
     shade.addColorStop(0.45, "rgba(36,39,44,0)");
     ctx.fillStyle = shade;
     ctx.fillRect(0, 0, width, height);

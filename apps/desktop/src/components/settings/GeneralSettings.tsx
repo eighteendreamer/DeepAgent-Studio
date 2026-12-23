@@ -1,6 +1,6 @@
 import { DictationSettingsSection } from "./DictationSettingsSection";
 import { NotificationSettingsSection } from "./NotificationSettingsSection";
-import { OPEN_TARGET_OPTIONS } from "../openTargets";
+import { OPEN_TARGET_OPTIONS, OpenTargetIcon } from "../openTargets";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "../sidebarPreferences";
 import { message } from "../message";
 import { ToggleSwitch as SettingsToggleSwitch } from "../ui/ToggleSwitch";
@@ -51,40 +51,12 @@ function SegmentedControl({ options, value, onChange }: { options: { label: stri
   );
 }
 
-function DynamicIcon({ 
-  opt, 
-  className 
-}: { 
-  opt: { icon: string, isFab?: boolean, iconColor: string, logoUrl?: string, title: string }, 
-  className: string 
-}) {
-  const [imgError, setImgError] = useState(false);
-
-  if (opt.logoUrl && !imgError) {
-    return (
-      <img 
-        src={opt.logoUrl} 
-        alt={opt.title} 
-        className={`w-[14px] h-[14px] object-contain ${className}`} 
-        onError={() => setImgError(true)} 
-      />
-    );
-  }
-
-  return (
-    <FontAwesomeIcon 
-      icon={[opt.isFab ? "fab" : "fas", opt.icon as any]} 
-      className={`text-[12px] ${opt.iconColor} ${className}`} 
-    />
-  );
-}
-
 function IconDropdown({ 
   options, 
   selectedTitle, 
   onChange 
 }: { 
-  options: { title: string, icon: string, isFab?: boolean, iconColor: string, logoUrl?: string }[], 
+  options: typeof OPEN_TARGET_OPTIONS,
   selectedTitle: string, 
   onChange: (title: string) => void 
 }) {
@@ -110,7 +82,7 @@ function IconDropdown({
         onClick={() => setIsOpen(!isOpen)}
       >
         <div className="flex items-center">
-          <DynamicIcon opt={selectedOpt} className="mr-2" />
+          <span className="mr-2"><OpenTargetIcon src={selectedOpt.logoUrl} /></span>
           <span className="text-[12px] font-medium text-text-base">{selectedOpt.title}</span>
         </div>
         <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary ml-3" />
@@ -128,7 +100,7 @@ function IconDropdown({
               }}
             >
               <div className="flex items-center">
-                <DynamicIcon opt={opt} className="mr-3" />
+                <span className="mr-3"><OpenTargetIcon src={opt.logoUrl} /></span>
                 <span className="text-[13px] font-medium text-text-base">{opt.title}</span>
               </div>
               <div className="w-4 flex justify-end">

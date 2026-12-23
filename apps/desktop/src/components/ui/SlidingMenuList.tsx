@@ -13,8 +13,8 @@ type Props = HTMLAttributes<HTMLDivElement> & {
 };
 
 /**
- * 浮层内列表滑动药丸 —— 与侧栏/设置侧栏同款交互：
- * 悬停跟随，离开滑回当前选中项；行元素须带 `data-menu-item={id}` 与 `relative z-[1]`。
+ * 选中项由 activeId 决定，悬停和键盘焦点只预览。
+ * 行元素须带 `data-menu-item={id}` 与 `relative z-[1]`。
  */
 export function SlidingMenuList({
   activeId,
@@ -24,6 +24,7 @@ export function SlidingMenuList({
   ...rest
 }: Props) {
   const { containerRef, containerProps, indicatorStyle } = useSlidingIndicator({
+    followFocus: true,
     hoverSelector: `[${MENU_ITEM_ATTR}]`,
     activeSelector: `[${MENU_ITEM_ATTR}="${CSS.escape(activeId)}"]`,
   });

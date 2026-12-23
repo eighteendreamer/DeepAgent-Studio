@@ -73,10 +73,48 @@ test("open targets in settings and the menu match the backend allowlist", () => 
   const root = path.join(__dirname, "..");
   const catalog = readFileSync(path.join(root, "src/components/openTargets.ts"), "utf8");
   const targets = [...catalog.matchAll(/title: "([^"]+)"/g)].map((match) => match[1]);
-  const rust = readFileSync(path.join(root, "../../crates/deepagent-app-core/src/session_state_service.rs"), "utf8");
+  const rust = readFileSync(path.join(root, "../../crates/deepagent-app-core/src/sessions/session_state_service.rs"), "utf8");
   const start = rust.indexOf("pub const OPEN_TARGETS");
   const list = rust.slice(start, rust.indexOf("];", start));
   assert.deepEqual(targets, [...list.matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+});
+
+test("Open With renders each application's bundled icon and only checks the configured default", () => {
+  const { loadTypeScript } = require("./audit-workflow-contract.cjs");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const catalog = loadTypeScript("../src/components/openTargets.ts");
+  const rows = [];
+  const passthrough = ({ children }) => children;
+  const { ChatSessionMenu } = loadTypeScript("../src/components/ChatSessionMenu.tsx", {
+    "./openTargets": catalog,
+    "./shadcn/button": { Button: passthrough },
+    "./shadcn/dropdown-menu": {
+      DropdownMenu: passthrough, DropdownMenuContent: passthrough, DropdownMenuTrigger: passthrough,
+      DropdownMenuSub: passthrough, DropdownMenuSubTrigger: passthrough, DropdownMenuSubContent: passthrough,
+      DropdownMenuSeparator: () => null, DropdownMenuItem: props => { rows.push(props); return null; },
+    },
+  });
+  const opened = [];
+  renderToStaticMarkup(ChatSessionMenu({ open: true, defaultOpenTarget: "Cursor", onOpenTarget: target => opened.push(target) }));
+  const usedIcons = new Set();
+  for (const { title, logoUrl } of catalog.OPEN_TARGET_OPTIONS) {
+    const row = rows.find(({ children }) => Array.isArray(children) && children.includes(title));
+    assert.ok(row, title);
+    const html = renderToStaticMarkup(row.children);
+    const img = html.match(/<img\b[^>]*>/)?.[0];
+    assert.ok(img, title);
+    assert.match(img, /width="16" height="16"/, title);
+    assert.equal(img.match(/src="([^"]+)"/)?.[1], logoUrl, title);
+    assert.match(logoUrl, /^\/open-targets\/[\w-]+\.png$/, title);
+    const png = readFileSync(path.join(__dirname, "../public", logoUrl));
+    assert.equal(png.readUInt32BE(0), 0x89504e47, title);
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [64, 64], title);
+    assert.ok(!usedIcons.has(logoUrl), title);
+    usedIcons.add(logoUrl);
+    assert.equal(html.includes("lucide-check"), title === "Cursor", title);
+    row.onSelect();
+    assert.equal(opened.at(-1), title);
+  }
 });
 
 test("deep links use the existing session-window route and encode the session identity", () => {
@@ -112,7 +150,8 @@ test("section new-chat keeps the current project and ordinary navigation clears 
   assert.equal(ref.current, "section-a");
   assert.equal(starts, 1);
   const navigate = appFunction("navigateTo", { useCallback: fn => fn, pendingNewChatSectionRef: ref,
-    activeId: "old", view: "start", navigationIntentRef: { current: 0 }, sessionPrefetch: {}, sessions: [] });
+    activeId: "old", view: "start", navState: { history: [{ activeId: "old", view: "start" }], index: 0 },
+    navigationIntentRef: { current: 0 }, sessionPrefetch: {}, sessions: [] });
   navigate("old", "start");
   assert.equal(ref.current, null, "even navigation to the same frame discards the section draft");
 });

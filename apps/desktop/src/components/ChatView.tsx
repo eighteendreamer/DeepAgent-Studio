@@ -1129,7 +1129,7 @@ export function ChatView({
     mentions: ComposerMention[] = [],
     displayText?: string,
   ) => {
-    const text = value;
+    const text = displayText === undefined ? value : stripUserMarkers(displayText);
     if (!text.trim() && attachments.length === 0 && selectedSkills.length === 0 && mentions.length === 0) return;
     if (environmentLoading) {
       toast.warning(t("chatView.environmentLoading"));

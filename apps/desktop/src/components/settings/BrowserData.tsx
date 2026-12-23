@@ -63,7 +63,10 @@ export function BrowserData({policy,busy,save,historyAccess}:{policy:Policy;busy
         <Button aria-label={label("reset")} title={label("reset")} variant="ghost" disabled={busy||!policy.download_dir} onClick={()=>void save({download_dir:null})}><RotateCcw size={16}/></Button>
       </div>
       <div className={row}>{label("askDestination")}<ToggleSwitch aria-label={label("askDestination")} checked={policy.ask_destination} disabled={busy} onChange={()=>void save({ask_destination:!policy.ask_destination})}/></div>
-      <div className="flex flex-wrap gap-2 pt-4">{walk("history")}{walk("downloads")}{data.clearProfile&&<>{walk("sites")}{walk("cache")}</>}</div>
+      <footer className="flex flex-wrap items-center justify-between gap-2 py-3">
+        <div className="flex flex-wrap gap-2">{walk("history")}{walk("downloads")}</div>
+        {data.clearProfile && <div className="flex flex-wrap gap-2">{walk("sites")}{walk("cache")}</div>}
+      </footer>
     </div>
     {!kind&&error&&<p role="alert">{error}</p>}
     <Dialog open={!!kind} onOpenChange={open=>{if(!open&&!pending)setKind(null)}}>

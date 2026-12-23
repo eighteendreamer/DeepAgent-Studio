@@ -1,46 +1,41 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
+import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
 
+// Plus and ArrowUp occupy only 14 of Lucide's 24 units. Match the visible
+// extent of the adjacent 16px ring and model mark without widening the button.
+export const composerActionIconProps = { size: 16, viewBox: "4 4 16 16", strokeWidth: 1.25 } as const;
+
 type Props = {
-  disabled?: boolean;
-  disabledTitle?: string;
+  open: boolean;
+  panelId: string;
   onClick: () => void;
 };
 
-/** Composer attachment entry with a small press response. */
-export function ComposerAttachButton({ disabled = false, disabledTitle, onClick }: Props) {
+export function ComposerAttachButton({ open, panelId, onClick }: Props) {
   const { t } = useTranslation();
+  const Icon = open ? X : Plus;
 
   return (
-    <HoverInfo content={disabled ? disabledTitle : t("composer.addMenu.hoverLabel")}><Button
-      type="button"
-      disabled={disabled}
-
-      aria-label={t("composer.addMenu.hoverLabel")}
-      onClick={onClick}
-      className={cn(
-        "group/add flex h-8 w-8 shrink-0 items-center gap-0 overflow-hidden rounded-full bg-ui-tint p-0 text-text-secondary shadow-none",
-        "hover:bg-ui-tint-strong hover:text-text-base",
-        disabled && "cursor-not-allowed opacity-40",
-      )}
-    >
-      <span
-        className={cn(
-          "flex h-8 w-8 shrink-0 items-center justify-center",
-        )}
-      >
-        <FontAwesomeIcon icon={["fas", "plus"]} className="text-[11px]" />
-      </span>
-      <span
-        className={cn(
-          "sr-only",
-        )}
-      >
-        {t("composer.addMenu.hoverLabel")}
-      </span>
-    </Button></HoverInfo>
+    <MenuTriggerOpenContext.Provider value={open}>
+      <HoverInfo content={t("composer.addMenu.title")}>
+        <Button
+          type="button"
+          data-composer-tools-trigger
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          aria-haspopup="dialog"
+          aria-label={t("composer.addMenu.title")}
+          onClick={onClick}
+          variant="ghost"
+          size="icon"
+          className="size-8 shrink-0 rounded-xl p-0 text-text-secondary shadow-none hover:bg-hover-bg hover:text-text-base aria-expanded:bg-hover-bg aria-expanded:text-text-base"
+        >
+          <Icon {...composerActionIconProps} aria-hidden="true" />
+        </Button>
+      </HoverInfo>
+    </MenuTriggerOpenContext.Provider>
   );
 }

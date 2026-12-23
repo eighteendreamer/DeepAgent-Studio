@@ -10,8 +10,9 @@ const tick = () => new Promise(resolve => setImmediate(resolve));
 function sessionLoader() {
   const source = fs.readFileSync(path.join(root, "src/App.tsx"), "utf8");
   const ast = ts.createSourceFile("App.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let effect;
+  let effect, visibility;
   function visit(node) {
+    if (ts.isVariableDeclaration(node) && node.name.getText(ast) === "chatVisible") visibility = node.initializer.getText(ast);
     if (ts.isCallExpression(node) && node.expression.getText(ast) === "useEffect"
       && node.arguments[0]?.getText(ast).includes("sessionPrefetch.take(activeId")) {
       effect = node.arguments[0].getText(ast);
@@ -20,15 +21,19 @@ function sessionLoader() {
   }
   visit(ast);
   assert.ok(effect);
+  assert.ok(visibility);
   return (overrides = {}) => {
     const calls = [], errors = [];
     let planMode;
     const cleanup = vm.runInNewContext(`(${effect})()`, {
       activeId: "legacy", view: "start", activePendingRunKey: null,
+      chatVisible: vm.runInNewContext(visibility, { view: "start", taskChatReady: false, ...overrides }),
+      activePendingRunKeyRef: { current: overrides.activePendingRunKey ?? null },
+      liveTranscripts: { current: new Map() }, mapConversationToChatMessages: rows => rows, setMessages() {},
       activeIdRef: { current: null },
       activeRunIdsRef: { current: new Map() },
       activeSessionRevision: 1, historyEpoch: { current: 0 }, setHistoryOpen() {},
-      sessionPrefetch: { take: async id => { calls.push(["detail", id]); return {}; } },
+      sessionPrefetch: { peek: () => undefined, take: async id => { calls.push(["detail", id]); return { summary: { id } }; } },
       getPlanReview: async id => { calls.push(["plan", id]); throw new Error("unknown legacy mode"); },
       setDetail() {}, setContextUsageByKey() {},
       setPlanMode(value) { planMode = value; },
@@ -63,6 +68,7 @@ test("failed auxiliary state is discarded without treating unknown mode as norma
   const load = sessionLoader();
   const opened = load({ view: "chat" });
   await tick();
+  assert.deepEqual(opened.calls, [["detail", "legacy"], ["plan", "legacy"]]);
   assert.equal(opened.mode(), null);
   assert.equal(opened.errors.length, 0);
   const left = load({ view: "chat" });
@@ -71,15 +77,15 @@ test("failed auxiliary state is discarded without treating unknown mode as norma
   assert.deepEqual(left.errors, []);
 });
 
-test("h029 the five neutral display levels follow Tianshu controls", () => {
+test("h029 automatic and five manual thinking levels have distinct labels and icons", () => {
   const source = fs.readFileSync(path.join(root, "src/components/Composer.tsx"), "utf8");
   const text = source.match(/const THINKING_OPTIONS = (\[[\s\S]*?\]) as const/)?.[1];
   assert.ok(text);
   const options = vm.runInNewContext(text, { Feather: 0, Zap: 5, Lightbulb: 1, Brain: 2, BrainCircuit: 3, Flame: 6, Sparkles: 4 });
   const zh = JSON.parse(fs.readFileSync(path.join(root, "src/locales/zh.json"), "utf8"));
-  assert.deepEqual(Array.from(options, o => o.id), ["off", "low", "medium", "high", "max"]);
-  assert.deepEqual(Array.from(options, o => zh.composer[o.label.split(".")[1]]), ["关闭", "低", "中", "高", "最高"]);
-  assert.equal(new Set(Array.from(options, o => o.icon)).size, 5, "each level needs a distinct icon");
+  assert.deepEqual(Array.from(options, o => o.id), ["auto", "off", "low", "medium", "high", "max"]);
+  assert.deepEqual(Array.from(options, o => zh.composer[o.label.split(".")[1]]), ["自动", "关闭", "低", "中", "高", "很高"]);
+  assert.equal(new Set(Array.from(options, o => o.icon)).size, 6, "each level needs a distinct icon");
 });
 
 test("thinking suggestions emit canonical backend efforts while displaying off", () => {
@@ -101,7 +107,7 @@ test("thinking suggestions emit canonical backend efforts while displaying off",
   }).outputText;
   for (const defaultThinking of ["default", "high"]) {
     vm.runInNewContext(script, {
-      draftValue: "/thinking ",
+      draftValue: "/thinking ", toolsPage: null,
       activeModelOptions: [{ id: "chosen", defaultThinking, thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"] }],
       selectedModel: "chosen",
       setSlashResults(value) { suggestions = value; },
@@ -444,6 +450,7 @@ function thinkingSlider(props = {}) {
     require(name) {
       if (name === "react") return {
         useId: () => "thinking-selector",
+        useLayoutEffect() {},
         useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
         useEffect() {},
       };
@@ -463,7 +470,7 @@ function thinkingSlider(props = {}) {
   });
   const element = module.exports.ModelThinkingSelector({
     open: true, models: [], selectedModel: "", selectedThinking: "high",
-    thinkingOptions: ["off", "minimal", "low", "medium", "high", "xhigh", "max"].map(id => ({ id, label: id })),
+    thinkingOptions: ["auto", "off", "low", "medium", "high", "max"].map(id => ({ id, label: id })),
     selectModelLabel: "model", noModelsLabel: "empty", onOpenChange() {}, onChooseModel() {}, onChooseThinking() {},
     ...props,
   });
@@ -476,44 +483,39 @@ function thinkingSlider(props = {}) {
   return slider;
 }
 
-test("thinking off follows the model's ability to disable, independently of effort levels", () => {
+async function sliderForModel(fields, props = {}) {
+  const model = { ...activeModel("chosen"), ...fields };
+  const host = settingsHost({
+    getHarnessModelSelection: async () => model,
+    listActiveHarnessModels: async () => [model],
+  });
+  host.render(); host.reads[0].resolve(settings); await tick();
+  const { modelOptions, selectedModel, selectedThinking } = host.render();
+  const slider = thinkingSlider({ models: modelOptions, selectedModel, selectedThinking, ...props });
+  host.unmount();
+  return slider;
+}
+
+test("the open picker exposes only this model's supported stops and respects disabling", async () => {
   for (const thinkingDisable of [true, false]) {
-    const slider = thinkingSlider({ thinkingLevels: ["off", "low", "high"], thinkingDisable });
-    assert.equal(slider.stops.some(stop => stop.value === "off"), thinkingDisable);
-    assert.equal(slider.stops.some(stop => stop.value === "low"), true);
-    assert.equal(slider.stops.some(stop => stop.value === "medium"), false);
-    assert.equal(slider.stops[0].value, thinkingDisable ? "off" : "low");
+    const slider = await sliderForModel({ thinkingLevels: ["off", "low", "high"], thinkingDisable });
+    assert.deepEqual(Array.from(slider.stops, stop => stop.value),
+      thinkingDisable ? ["auto", "off", "low", "high"] : ["auto", "low", "high"]);
+    assert.equal(slider.value, "auto");
   }
 });
 
-test("models without resolved reasoning capabilities never expose a fake off control", () => {
+test("unselected, non-reasoning and model-only pickers have no draggable effort control", async () => {
   assert.equal(thinkingSlider(), undefined);
+  assert.equal(await sliderForModel({ thinkingLevels: [] }), undefined);
+  assert.equal(await sliderForModel({ thinkingLevels: ["off"] }), undefined);
+  assert.equal(await sliderForModel({ thinkingLevels: ["high"], defaultReasoningEffort: "high" }), undefined);
+  assert.equal(await sliderForModel({}, { modelOnly: true }), undefined);
 });
 
-test("explicitly empty thinking levels remain unavailable", () => {
-  assert.equal(thinkingSlider({ thinkingLevels: [] }), undefined);
-});
-
-test("selector can read the selected model's close-thinking capability", () => {
-  const slider = thinkingSlider({ selectedModel: "chosen", models: [{
-    id: "chosen", label: "chosen", providerLabel: "provider", thinkingLevels: ["off", "high"], thinkingDisable: true,
-  }] });
-  assert.equal(slider.stops.some(stop => stop.value === "off"), true);
-});
-
-test("model selector starts on reasoning controls and provides a model-only list view", () => {
-  const source = fs.readFileSync(path.join(root, "src/components/ModelThinkingSelector.tsx"), "utf8");
-  assert.match(source, /useState<"thinking" \| "models">\(modelOnly \? "models" : "thinking"\)/);
-  assert.match(source, /<span className="truncate">\{pillModel\}<\/span>/);
-  assert.doesNotMatch(source, /<ChevronDown size=\{11\}/);
-  assert.match(source, /<RollingEffort label=\{selectedThinkingOption\.label\}/);
-  assert.match(source, /aria-label=\{t\("composer\.selectModel"\)\}[\s\S]*onClick=\{\(\) => setPanelView\("models"\)\}/);
-  assert.match(source, /modelOnly \|\| panelView === "models"/);
-  assert.match(source, /onClick=\{\(\) => setPanelView\("thinking"\)\}/);
-  assert.match(source, /value=\{selectedThinking \?\? ""\}[\s\S]*onPreview=\{\(value\) => setPreviewThinking\(value as ThinkingLevel\)\}/);
-  assert.match(source, /function RollingEffort\(/);
-  assert.doesNotMatch(source, /MODEL_MENU\.divider/);
-  assert.match(source, /showStops=\{false\}/);
+test("missing keys and in-flight model switches lock the previous model's slider", async () => {
+  assert.equal((await sliderForModel({ hasApiKey: false })).disabled, true);
+  assert.equal((await sliderForModel({}, { switchingTo: "other" })).disabled, true);
 });
 
 test("effort slider can omit the redundant stop labels while retaining its draggable track", () => {
@@ -524,18 +526,79 @@ test("effort slider can omit the redundant stop labels while retaining its dragg
   assert.match(slider, /<SliderPrimitive[\s\S]*onValueCommit=\{\(\[next\]\) => commit\(next\)\}/);
 });
 
-test("h029 equivalent levels are merged without exposing a provider default choice", () => {
-  const chosen = [];
-  const slider = thinkingSlider({ selectedModel: "chosen", models: [{
-    id: "chosen", label: "chosen", providerLabel: "provider",
+test("effort follows a drag, settles with a small rebound and respects reduced motion", () => {
+  let now = 0, frame, preferencesChanged, reduced = false;
+  let thumb, fill;
+  const preferences = {
+    shouldReduceMotion: () => reduced,
+    subscribeInteractionPreferences(listener) {
+      preferencesChanged = listener;
+      return () => { preferencesChanged = undefined; };
+    },
+  };
+  function load(name) {
+    const module = { exports: {} };
+    const source = fs.readFileSync(path.join(root, "src/components/ui", name + ".ts"), "utf8");
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+    });
+    vm.runInNewContext(outputText, {
+      module, exports: module.exports, performance: { now: () => now },
+      requestAnimationFrame(fn) { frame = fn; return 1; },
+      cancelAnimationFrame() { frame = undefined; },
+      require(id) {
+        if (id === "./springMotion") return load("springMotion");
+        if (id === "../settings/interactionPreferences") return preferences;
+        if (id === "./effortField") return { createEffortField: (_, ratio) => ({
+          draw() { fill = ratio(); }, dispose() {},
+        }) };
+        throw new Error(id);
+      },
+    });
+    return module.exports;
+  }
+  const rail = { style: { setProperty(key, value) { if (key === "--effort-ratio") thumb = Number(value); } } };
+  const motion = load("effortMotion").createEffortMotion(rail, {}, 0.2);
+  motion.moveTo(0.42, true);
+  assert.equal(thumb, 0.42);
+  motion.moveTo(0.5, false);
+  const samples = [];
+  for (now = 0; now <= 320; now += 8) {
+    frame(now);
+    assert.equal(fill, thumb);
+    samples.push(thumb);
+  }
+  assert.ok(samples.some(x => x > 0.42 && x < 0.5));
+  assert.ok(Math.max(...samples) > 0.5 && Math.max(...samples) < 0.51);
+  assert.equal(samples[30], 0.5, "short releases settle by 240 ms");
+  assert.equal(thumb, 0.5);
+  motion.moveTo(1, false);
+  frame(now + 32);
+  assert.equal(motion.getRatio(), thumb, "a new gesture grabs the visible thumb");
+  motion.moveTo(0.35, true);
+  frame(now + 64);
+  assert.equal(thumb, 0.35, "a new drag interrupts the spring");
+  reduced = true;
+  preferencesChanged();
+  motion.moveTo(0.8, false);
+  assert.equal(thumb, 0.8);
+  assert.equal(fill, thumb);
+  assert.equal(frame, undefined);
+  reduced = false;
+  preferencesChanged();
+  assert.equal(typeof frame, "function");
+  motion.dispose();
+  assert.equal(frame, undefined);
+  assert.equal(preferencesChanged, undefined);
+});
+
+test("equivalent levels are merged in the same panel and the selected value stays valid", async () => {
+  const slider = await sliderForModel({
     thinkingLevels: ["off", "low", "medium", "high", "max"],
-    thinkingDistinct: ["off", "low", "high", "max"], thinkingDisable: true,
-  }], onChooseThinking: value => chosen.push(value) });
-  assert.deepEqual(Array.from(slider.stops, stop => stop.value), ["off", "low", "high", "max"]);
-  assert.equal(slider.stops.find(stop => stop.value === "high").label, "high");
-  assert.equal(slider.stops.find(stop => stop.value === "off").label, "off");
-  slider.onChange("medium");
-  assert.deepEqual(chosen, ["medium"]);
+    thinkingDistinct: ["off", "low", "high", "max"], reasoningEffort: "high",
+  });
+  assert.deepEqual(Array.from(slider.stops, stop => stop.value), ["auto", "off", "low", "high", "max"]);
+  assert.equal(slider.value, "high");
 });
 
 test("an entirely disabled thinking slider rejects keyboard and pointer commits", () => {
@@ -653,20 +716,20 @@ test("switching models drops the old effort and unsupported choices never write"
   host.render(); host.reads[0].resolve(settings); await tick();
   assert.equal(host.render().selectedThinking, "max");
   host.render().chooseModel(modelId(next));
-  assert.equal(host.render().selectedThinking, null, "pending model switches must not invent an effort when no application level was received");
+  assert.equal(host.render().selectedThinking, "auto", "pending model switches without a default must use automatic effort");
   host.render().chooseThinking("high");
   assert.equal(host.writes.length, 1);
   assert.equal(host.writes[0].reasoningEffort, null);
   host.unmount();
 });
 
-test("an explicitly disabled model never inherits a legacy global high or claims thinking is off", async () => {
+test("an explicitly disabled model displays off and never inherits a legacy global high", async () => {
   const selection = { ...activeModel("unknown"), thinkingLevels: [], reasoningEffort: null };
   const host = settingsHost({ getHarnessModelSelection: async () => selection });
   host.render(); await tick();
-  assert.equal(host.render().selectedThinking, null);
+  assert.equal(host.render().selectedThinking, "off");
   host.reads[0].resolve({ ...settings, reasoning_effort: "high" }); await tick();
-  assert.equal(host.render().selectedThinking, null);
+  assert.equal(host.render().selectedThinking, "off");
   host.render().chooseThinking("none");
   assert.equal(host.writes.length, 0);
   host.unmount();
@@ -691,5 +754,84 @@ test("switching to a declared high default selects high immediately and still ac
   assert.equal(host.render().selectedThinking, "high", "the capsule and slider must select the target model default before the response");
   host.render().chooseThinking("low");
   assert.equal(host.render().selectedThinking, "low", "model default must not make the control read-only");
+  host.unmount();
+});
+
+test("a pending switch compares new effort with the target model rather than the old choice", async () => {
+  const first = { ...activeModel("same", "a"), reasoningEffort: "high" };
+  const next = { ...activeModel("same", "b"), defaultReasoningEffort: "low" };
+  const host = settingsHost({
+    listActiveHarnessModels: async () => [first, next],
+    getHarnessModelSelection: async () => first,
+  });
+  host.render(); host.reads[0].resolve(settings); await tick();
+  host.render().chooseModel(modelId(next));
+  const pending = host.render();
+  assert.equal(pending.modelSwitch.target, modelId(next));
+  assert.equal(pending.modelSwitch.previous, modelId(first));
+  assert.equal(pending.modelSwitch.previousThinking, "high");
+  assert.equal(pending.selectedThinking, "low");
+  pending.chooseThinking("high");
+  assert.equal(host.render().selectedThinking, "high");
+  host.writes[0].resolve(); await tick();
+  assert.equal(host.render().modelSwitch, null);
+  assert.equal(host.render().switching, true);
+  assert.deepEqual(host.writes.map(w => [w.providerId, w.reasoningEffort]), [["b", null], ["b", "high"]]);
+  host.unmount();
+  host.writes[1].resolve(); await tick();
+});
+
+test("failed model switch discards its queued effort and keeps the committed checkmark", async () => {
+  const host = settingsHost();
+  host.render(); host.reads[0].resolve(settings); await tick();
+  const original = host.render().selectedModel;
+  const next = modelId(activeModel("pro", "deepseek"));
+  host.render().chooseModel(next);
+  host.render().chooseThinking("low");
+  host.writes[0].reject(new Error("unavailable")); await tick();
+  assert.equal(host.render().modelSwitchFailed, true);
+  assert.equal(host.render().modelSwitch, null);
+  assert.equal(host.render().selectedModel, original);
+  assert.equal(host.render().selectedThinking, "high");
+  assert.deepEqual(host.errors, ["composer.modelSwitchFailed"]);
+  assert.equal(host.writes.length, 1);
+  host.render().chooseModel(next);
+  assert.equal(host.render().modelSwitchFailed, false);
+  host.writes[1].resolve(); await tick();
+  assert.equal(host.render().selectedModel, next);
+  host.unmount();
+});
+
+test("a stale selection and a disabled off setting cannot override the model's distinct stops", async () => {
+  const model = { ...activeModel("limited"), thinkingDistinct: ["off", "low", "high"],
+    thinkingDisable: false, reasoningEffort: "medium", defaultReasoningEffort: "high" };
+  const host = settingsHost({ listActiveHarnessModels: async () => [model], getHarnessModelSelection: async () => model });
+  host.render(); host.reads[0].resolve(settings); await tick();
+  assert.equal(host.render().selectedThinking, "auto");
+  host.render().chooseThinking("off");
+  host.render().chooseThinking("medium");
+  assert.equal(host.writes.length, 0);
+  host.unmount();
+});
+
+test("a refreshed switch receipt replaces stale stops and drops a queued unsupported level", async () => {
+  const first = activeModel("first");
+  const next = activeModel("next");
+  const receipt = { ...next, thinkingDistinct: ["high"], thinkingDisable: false, reasoningEffort: "high" };
+  const selection = deferred();
+  let calls = 0;
+  const host = settingsHost({
+    listActiveHarnessModels: async () => [first, next],
+    getHarnessModelSelection: async () => calls ? receipt : first,
+    selectHarnessModel: () => { calls++; return selection.promise; },
+  });
+  host.render(); host.reads[0].resolve(settings); await tick();
+  host.render().chooseModel(modelId(next));
+  host.render().chooseThinking("medium");
+  assert.equal(host.render().selectedThinking, "medium");
+  selection.resolve(receipt); await tick();
+  assert.equal(calls, 1);
+  assert.equal(host.render().selectedThinking, "high");
+  assert.deepEqual(Array.from(host.render().modelOptions[1].thinkingLevels), ["high"]);
   host.unmount();
 });

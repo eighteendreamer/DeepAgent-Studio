@@ -1,6 +1,6 @@
 import * as React from "react";
 import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { ChevronRight } from "lucide-react";
 import { FLOATING_MENU, MOTION } from "../ui/motion";
 import { cn } from "./utils";
 import { SpringSurface } from "../ui/SpringSurface";
@@ -52,15 +52,15 @@ function DropdownMenuSub({ open, defaultOpen, onOpenChange, ...props }: React.Co
 const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup;
 
 const menuPanelClass = cn(
-  "z-[20000] min-w-[8rem] overflow-hidden rounded-2xl bg-elevated-bg p-1.5 text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.10)]",
+  "z-[20000] min-w-[8rem] max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overscroll-contain rounded-2xl bg-elevated-bg p-1.5 text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.10)]",
   FLOATING_MENU.panel,
 );
 
 const menuItemClass = cn(
-  "relative flex cursor-default select-none items-center rounded-lg px-2 py-1.5 text-[12px] outline-none",
+  "relative flex min-h-9 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none",
   FLOATING_MENU.item,
   MOTION.fast,
-  "focus:bg-black/5 data-[highlighted]:bg-black/5 data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+  "focus:bg-hover-bg data-[highlighted]:bg-hover-bg data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
 );
 
 // 二级面板锚在子菜单项上，而该项比一级面板边缘内缩 p-1.5（6px）；不补这 6px，
@@ -80,11 +80,11 @@ const DropdownMenuSubTrigger = React.forwardRef<
       if (motion) motion.trigger.current = node;
       if (typeof ref === "function") ref(node); else if (ref) ref.current = node;
     }}
-    className={cn(menuItemClass, "data-[state=open]:bg-black/5", inset && "pl-8", className)}
+    className={cn(menuItemClass, "data-[state=open]:bg-hover-bg", inset && "pl-8", className)}
     {...props}
   >
     {children}
-    <FontAwesomeIcon icon={["fas", "chevron-right"]} className="ml-auto text-[10px] text-text-secondary" />
+    <ChevronRight aria-hidden="true" size={16} strokeWidth={1.8} className="ml-auto shrink-0 text-text-secondary" />
   </DropdownMenuPrimitive.SubTrigger>
   );
 });
@@ -105,7 +105,7 @@ const DropdownMenuSubContent = React.forwardRef<
       asChild
       ref={ref}
       sideOffset={sideOffset}
-      className={cn(menuPanelClass, "z-[80]", className)}
+      className={cn(menuPanelClass, "z-[20001]", className)}
       {...props}
     ><SpringSurface anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.SubContent>
   </DropdownMenuPrimitive.Portal>

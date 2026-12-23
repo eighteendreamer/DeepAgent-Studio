@@ -1,0 +1,227 @@
+.studio-start {
+  padding-block: 50px 78px;
+}
+
+.studio-composer.app-input-surface {
+  box-shadow: 0 1px 2px rgb(0 0 0 / 4%);
+  transition-duration: 120ms;
+}
+
+/* Opening a picker moves focus out of the editor. Keep its outline local to the picker. */
+.studio-composer.app-input-surface:has(.composer-textarea:focus) {
+  border-color: color-mix(in srgb, var(--theme-fg) 25%, var(--theme-border));
+  box-shadow: 0 2px 6px rgb(0 0 0 / 5%);
+}
+
+[data-studio-kimi] .studio-composer.app-input-surface {
+  z-index: 1;
+  box-shadow: none;
+}
+[data-studio-kimi] .studio-composer.app-input-surface:has(.composer-textarea:focus) {
+  border-color: color-mix(in srgb, var(--theme-fg) 34%, var(--theme-bg));
+  box-shadow: none;
+}
+[data-studio-kimi] .studio-composer .composer-send-btn,
+[data-studio-kimi] .studio-composer [data-composer-tools-trigger] {
+  border-radius: var(--ui-icon-radius);
+  width: 32px;
+  height: 32px;
+  flex: none;
+}
+[data-studio-kimi] :is(.composer-textarea, [data-message-composer-content]) {
+  padding-bottom: 12px;
+}
+[data-studio-kimi] [data-user-preview] { margin-bottom: 12px; }
+[data-composer-tools] {
+  box-shadow: var(--studio-menu-shadow);
+}
+[data-composer-tools] button:focus-visible {
+  outline: 1px solid var(--theme-accent);
+  outline-offset: -2px;
+}
+
+@container composer (min-width: 591px) {
+  [data-composer-tools="root"] [data-tool-action] {
+    padding-block: 7px;
+  }
+  [data-composer-tools="root"] [data-tool-action] > span:first-of-type {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  [data-composer-tools="root"] [data-tool-action] > span:first-of-type > span:first-child {
+    flex-shrink: 0;
+  }
+}
+@container composer (max-width: 410px) {
+  [data-studio-kimi] .studio-composer .composer-model-tools button:has(> [data-model-label]) {
+    padding-inline: 6px;
+  }
+}
+@container composer (min-width: 362px) and (max-width: 410px) {
+  [data-studio-kimi] [data-model-label] + span { display: none; }
+}
+
+.studio-picker-search {
+  display: flex;
+  align-items: center;
+  height: 36px;
+  gap: 8px;
+  padding-inline: 8px;
+  color: var(--theme-text-secondary);
+}
+.studio-picker-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--theme-fg);
+  outline: none;
+}
+.studio-picker-search input::placeholder { color: var(--theme-text-secondary); }
+.studio-picker-search:focus-within { color: var(--theme-fg); }
+.studio-project-picker button > svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--theme-text-secondary);
+  stroke-width: 1.8;
+}
+.studio-project-picker button:focus-visible {
+  box-shadow: none;
+  outline: 1px solid var(--theme-accent);
+  outline-offset: -1px;
+}
+.studio-start [data-app-surface="composer-footer"] [data-toolbar-menu-trigger],
+.studio-start [data-app-surface="composer-footer"] [data-balance-trigger] {
+  padding-inline: 8px;
+  border-radius: 10px;
+}
+.studio-start [data-balance-trigger]:is(:hover, :focus-visible) {
+  background: var(--theme-hover);
+}
+.studio-start [data-app-surface="composer-footer"] {
+  padding-inline: 0;
+}
+
+.studio-composer-body {
+  padding: 14px;
+}
+
+.studio-start .studio-composer-body {
+  padding: 18px 18px 14px;
+}
+
+.studio-composer .composer-toolbar {
+  margin-top: 0;
+}
+
+.studio-composer :is(.composer-textarea, [data-message-composer-content]) {
+  font-size: 15px;
+  line-height: 24px;
+}
+
+.studio-start :is(.composer-textarea, [data-message-composer-content]) {
+  font-size: 16px;
+}
+
+.studio-composer [data-composer-placeholder] {
+  color: var(--theme-text-secondary);
+}
+
+.studio-composer .studio-composer-pill {
+  background: color-mix(in srgb, var(--theme-fg) 5%, var(--theme-bg));
+  color: var(--theme-fg);
+}
+
+.studio-composer .studio-composer-pill:is(:hover, [aria-expanded=true]) {
+  background: color-mix(in srgb, var(--theme-fg) 9%, var(--theme-bg));
+}
+
+.studio-composer .composer-send-btn--idle {
+  background: color-mix(in srgb, var(--theme-fg) 9%, var(--theme-bg));
+  color: var(--theme-text-secondary);
+}
+
+.studio-composer .composer-send-btn--ready {
+  background: var(--theme-accent);
+  color: white;
+}
+
+.studio-composer .composer-send-btn--ready:hover {
+  background: var(--theme-accent-hover);
+}
+
+.studio-start [data-app-surface="composer-footer"] button:not([data-morph-panel] *) {
+  height: 30px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+
+.studio-start [data-app-surface="composer-footer"] [data-balance-trigger] > svg {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+
+.studio-workbench-tabs :is(button, button span),
+.app-chat-header button,
+[data-workbench-bottom-toggle], [data-workbench-sidebar-toggle] {
+  transition-duration: 100ms;
+  transition-timing-function: ease-out;
+}
+
+.studio-workbench-actions:has(+ .bottom-workbench-split[data-overlay]) { display: none; }
+.bottom-panel-workbench[data-overlay] { width: 100%; }
+.bottom-panel-workbench .studio-workbench-tabs {
+  border-bottom: 1px solid var(--theme-border);
+}
+.bottom-panel-workbench .studio-workbench-tabs .ui-icon-button {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-start-stack > h1 {
+    animation: studio-start-enter 250ms cubic-bezier(.2,.7,.15,1) both;
+  }
+
+  .studio-start-stack > .composer-frame {
+    animation: studio-start-enter 320ms 30ms cubic-bezier(.2,.7,.15,1) backwards;
+  }
+
+  .studio-composer :is(.studio-composer-pill, .composer-send-btn) {
+    transition: background-color 100ms ease-out, color 100ms ease-out;
+  }
+}
+
+@keyframes studio-start-enter {
+  from { opacity: 0; translate: 0 6px; }
+  to { opacity: 1; translate: 0 0; }
+}
+
+@media (max-height: 540px) {
+  .studio-start { padding-block: 48px 12px; }
+}
+
+@media (max-width: 560px) {
+  .studio-start { padding-inline: 12px; }
+  .studio-start-stack > h1 { font-size: 24px; line-height: 32px; margin-bottom: 20px; }
+  .studio-start .studio-composer-body { padding: 12px; }
+}
+
+@container composer (min-width: 362px) and (max-width: 560px) {
+  .studio-composer :is(.composer-primary-tools, .composer-model-tools) {
+    flex: 0 1 auto;
+    flex-wrap: nowrap;
+    gap: 4px;
+    min-width: 0;
+  }
+  .studio-composer .composer-model-tools { flex-basis: 124px; flex-grow: 1; justify-content: flex-end; }
+  .studio-composer .studio-composer-pill { padding-inline: 7px; }
+}

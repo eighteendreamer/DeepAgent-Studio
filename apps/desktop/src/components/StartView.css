@@ -1,0 +1,94 @@
+/* Overlap only the card's lower corners. Keep the tray out of its own
+   stacking context so a menu placed above its trigger can cover the editor. */
+.studio-start [data-app-surface="composer-footer"]:has(> .studio-start-tray) {
+  width: calc(100% - 36px);
+  margin: -23px auto 0;
+  padding: 30px 8px 7px;
+  border-radius: 0 0 20px 20px;
+  background: color-mix(in srgb, var(--theme-fg) 3%, var(--wallpaper-card, var(--theme-bg)));
+  transition-property: background-color;
+}
+
+.studio-start .composer-frame[data-tools-open="below"] [data-app-surface="composer-footer"] {
+  visibility: hidden;
+}
+
+/* A translucent wallpaper card would show a band where the two tints overlap. */
+html.theme-custom-background .studio-start [data-app-surface="composer-footer"]:has(> .studio-start-tray) {
+  margin-top: 0;
+  padding-top: 7px;
+}
+
+.studio-start-tray {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+  gap: 2px;
+}
+
+.studio-start-tray > div,
+.studio-start-tray .morph-menu-compact,
+.studio-start-tray [data-toolbar-menu-trigger] {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.studio-start-tray > div:not(.studio-start-balance) {
+  max-width: 200px;
+}
+
+.studio-start-balance {
+  display: flex;
+  margin-inline-start: auto;
+}
+
+.studio-start [data-app-surface="composer-footer"] .studio-start-tray [data-balance-trigger] {
+  min-width: 0;
+  height: auto;
+  min-height: 30px;
+  overflow-wrap: anywhere;
+}
+
+.studio-start .studio-start-tray :is([data-toolbar-menu-trigger], [data-balance-trigger]):is(:hover, [aria-expanded="true"]) {
+  color: var(--theme-fg);
+  background: var(--theme-hover);
+}
+
+.studio-start .studio-start-tray :is([data-toolbar-menu-trigger], [data-balance-trigger]):focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+
+.studio-start-tray [data-toolbar-menu-trigger][aria-expanded="true"] > .lucide-chevron-down {
+  rotate: 180deg;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-start-tray [data-toolbar-menu-trigger] > .lucide-chevron-down {
+    transition: rotate 130ms ease;
+  }
+}
+
+@container composer (max-width: 580px) {
+  .studio-start [data-app-surface="composer-footer"]:has(> .studio-start-tray) {
+    width: calc(100% - 24px);
+  }
+
+  .studio-start-tray > div:not(.studio-start-balance) {
+    max-width: min(200px, 50% - 1px);
+  }
+
+  .studio-start [data-app-surface="composer-footer"] .studio-start-tray :is([data-toolbar-menu-trigger], [data-balance-trigger]) {
+    gap: 4px;
+    font-size: 12px;
+  }
+}
+
+@container composer (max-width: 280px) {
+  .studio-start-tray [data-toolbar-menu-trigger] > .lucide-chevron-down {
+    display: none;
+  }
+}

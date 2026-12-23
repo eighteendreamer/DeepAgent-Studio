@@ -1,11 +1,10 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
 import { useKeyboardBindings } from "../keyboardShortcuts";
 import { toolIconComponent } from "./plugins/toolIconComponents";
-import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 
 export interface ToolLauncherCard {
+  id?: string;
   icon: IconProp;
   title: string;
   desc: string;
@@ -15,6 +14,7 @@ export interface ToolLauncherCard {
 interface Props<T extends ToolLauncherCard = ToolLauncherCard> {
   cards: T[];
   onSelect: (card: T) => void;
+  showHeading?: boolean;
   variant?: "sidebar" | "bottom" | "codex";
 }
 
@@ -70,148 +70,50 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
   cards,
   onSelect,
   variant = "sidebar",
+  showHeading = false,
 }: Props<T>) {
   const { t } = useTranslation();
   const { toolLabel: shortcutFor } = useKeyboardBindings();
-  const isSidebar = variant === "sidebar";
-  const isCodex = variant === "codex";
-
-  if (isCodex) {
-    return (
-      <div data-app-surface="workspace" className="flex h-full w-full items-center justify-center overflow-y-auto bg-bg-base px-4 py-6">
-        <SlidingMenuList activeId="__none__" pillClassName="left-0 right-0 rounded-lg" className="w-full max-w-[270px]">
-          <div data-app-surface="copy" className="flex flex-col gap-0.5">
-            {cards.map((card) => {
-              const Icon = toolIconComponent(card.type);
-              const itemId = `${card.type}:${card.title}`;
-              const ownTitle = explicitLabel(card.title, card.type);
-              const translatedTitle =
-                ownTitle ||
-                t(`chatView.tools.${card.type}`, {
-                  defaultValue: toolLabel(card.type),
-                });
-              const shortcut = shortcutFor(card.type);
-
-              return (
-                <button
-                  key={itemId}
-                  type="button"
-                  {...{ [MENU_ITEM_ATTR]: itemId }}
-                  onClick={() => onSelect(card)}
-                  className="relative z-[1] grid w-full grid-cols-[auto_1fr_auto] items-center gap-2.5 rounded-lg px-2.5 py-2 text-left"
-                >
-                  <div className="flex h-7 w-7 items-center justify-center text-text-secondary">
-                    <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-                  </div>
-                  <span className="truncate text-[13px] font-medium text-text-base">{translatedTitle}</span>
-                  {shortcut ? (
-                    <span className="font-mono text-[11px] tracking-wide text-text-secondary">{shortcut}</span>
-                  ) : (
-                    <span className="w-0" />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </SlidingMenuList>
-      </div>
-    );
-  }
-
+  const bottom = variant === "bottom";
   return (
-    <div className={`h-full w-full overflow-y-auto ${isSidebar ? "bg-white" : ""}`}>
-      <div className={isSidebar ? "px-3 py-3" : "px-6 py-5"}>
-        {isSidebar ? (
-          <SlidingMenuList activeId="__none__" pillClassName="left-0 right-0 rounded-lg">
-            <div className="flex flex-col gap-0.5">
-              {cards.map((card) => {
-                const itemId = `${card.type}:${card.title}`;
-                const ownTitle = explicitLabel(card.title, card.type);
-                const ownDesc = explicitLabel(card.desc, card.type, "Desc");
-                const translatedTitle =
-                  ownTitle ||
-                  t(`chatView.tools.${card.type}`, {
-                    defaultValue: toolLabel(card.type),
-                  });
-                const translatedDesc =
-                  ownDesc ||
-                  t(`chatView.tools.${card.type}Desc`, {
-                    defaultValue: toolDescription(card.type),
-                  });
-                const shortcut = shortcutFor(card.type);
+    <div data-app-surface="workspace" data-tool-launcher={variant} className="min-h-0 w-full flex-1 overflow-y-auto bg-bg-base px-4 pb-3">
+      {showHeading && (
+        <h2 className="flex h-[50px] items-center pr-20 text-sm font-semibold text-text-base">
+          {t("chatView.openTools", { defaultValue: "Open tools" })}
+        </h2>
+      )}
+      <div className={bottom
+        ? "mx-auto grid w-full max-w-[1056px] grid-cols-[repeat(auto-fit,minmax(min(100%,238px),1fr))] gap-x-4 gap-y-1 pt-3"
+        : "grid gap-1 pt-1"}>
+        {cards.map(card => {
+          const Icon = toolIconComponent(card.type, "launcher");
+          const title = explicitLabel(card.title, card.type)
+            || t(`chatView.tools.${card.type}`, { defaultValue: toolLabel(card.type) });
+          const shortcut = shortcutFor(card.type);
+          const description = variant === "sidebar" && (explicitLabel(card.desc, card.type, "Desc")
+            || t(`chatView.tools.${card.type}Desc`, { defaultValue: toolDescription(card.type) }));
 
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    {...{ [MENU_ITEM_ATTR]: itemId }}
-                    onClick={() => onSelect(card)}
-                    className="group relative z-[1] grid min-h-[58px] w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-lg px-2.5 py-2.5 text-left"
-                  >
-                    <div className="flex h-8 w-8 items-center justify-center text-primary">
-                      <FontAwesomeIcon icon={card.icon} className="text-[16px]" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="truncate text-[13px] font-medium text-text-base transition-colors group-hover:text-primary">
-                        {translatedTitle}
-                      </div>
-                      <div className="mt-0.5 truncate text-[12px] leading-4 text-text-secondary">
-                        {translatedDesc}
-                      </div>
-                    </div>
-                    <div className="flex items-center justify-end gap-2">
-                      {shortcut && (
-                        <span className="hidden text-[11px] font-mono tracking-wide text-text-secondary xl:inline">
-                          {shortcut}
-                        </span>
-                      )}
-                      <div className="flex h-6 w-6 items-center justify-center text-text-secondary transition-colors duration-150 group-hover:text-primary">
-                        <FontAwesomeIcon icon={["fas", "chevron-right"]} className="text-[11px]" />
-                      </div>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </SlidingMenuList>
-        ) : (
-          <div className="mx-auto grid max-w-5xl grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
-            {cards.map((card) => {
-              // Same icon set as the right-sidebar launcher (variant="codex")
-              // so tool icons stay consistent across entry points.
-              const Icon = toolIconComponent(card.type);
-              const ownTitle = explicitLabel(card.title, card.type);
-              const translatedTitle =
-                ownTitle ||
-                t(`chatView.tools.${card.type}`, {
-                  defaultValue: toolLabel(card.type),
-                });
-
-              return (
-                <button
-                  key={`${card.type}:${card.title}`}
-                  type="button"
-                  onClick={() => onSelect(card)}
-                  className="group grid min-h-[64px] w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-xl border border-border-theme bg-white px-4 py-3 text-left shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/45 hover:shadow-[0_12px_28px_rgba(15,23,42,0.08)]"
-                >
-                  <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-black/[0.03] text-text-secondary transition-transform duration-200 group-hover:scale-105">
-                    <Icon className="h-[18px] w-[18px]" strokeWidth={1.8} aria-hidden="true" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="truncate text-[14px] font-semibold text-text-base transition-colors group-hover:text-primary">
-                      {translatedTitle}
-                    </div>
-                  </div>
-                  <div className="flex justify-end">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-full bg-black/[0.03] text-text-secondary transition-all duration-200 group-hover:bg-primary/10 group-hover:text-primary">
-                      <FontAwesomeIcon icon={["fas", "arrow-right"]} className="text-[12px]" />
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        )}
+          return (
+            <button
+              key={card.id ?? `${card.type}:${card.title}`}
+              data-tool={card.type}
+              type="button"
+              onClick={() => onSelect(card)}
+              className="flex min-h-11 min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-xl px-3 py-2 text-left text-sm font-medium text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint focus-visible:bg-ui-tint focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--theme-accent)] active:bg-hover-bg motion-reduce:transition-none"
+            >
+              <Icon className="size-4 shrink-0 text-text-secondary" strokeWidth={1.8} aria-hidden="true" />
+              <span className="min-w-0 flex-1 basis-[4em] [overflow-wrap:anywhere]">
+                {title}
+                {description && <span className="mt-0.5 block text-xs font-normal text-text-secondary">{description}</span>}
+              </span>
+              {shortcut && (
+                <span className="ml-auto max-w-full rounded-md bg-ui-tint px-[7px] py-[3px] text-xs font-normal leading-4 text-text-secondary [overflow-wrap:anywhere]">
+                  {shortcut.replace(/\+/g, " + ")}
+                </span>
+              )}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

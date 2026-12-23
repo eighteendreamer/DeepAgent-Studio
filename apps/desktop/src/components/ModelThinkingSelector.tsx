@@ -1,389 +1,232 @@
-import { HoverInfo } from "./ui/HoverInfo";
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { ArrowLeft, Brain, Check, ChevronDown, CircleHelp, Search, X, type LucideIcon } from "lucide-react";
-import type { ThinkingSelection } from "../hooks/useComposerModelSettings";
-
+import { ArrowUpRight, Brain, Check, ChevronDown, CircleAlert, Clock3, Cpu, LoaderCircle, Search, SearchX, X, type LucideIcon } from "lucide-react";
+import type { ComposerModelOption, ThinkingSelection } from "../hooks/useComposerModelSettings";
+import { ModelFamilyIcon } from "./ModelFamilyIcon";
+import { OpenModelSettingsContext } from "./ModelSettingsContext";
+import { Button } from "./shadcn/button";
+import { cn } from "./shadcn/utils";
 import { EffortSlider } from "./ui/EffortSlider";
-
-import { formatTokens } from "./chat-timeline/format";
-import { Input } from "./shadcn/input";
-
+import { HoverInfo } from "./ui/HoverInfo";
+import { MorphingMenuShell } from "./ui/MorphingMenuShell";
+import { MENU_LIST } from "./ui/motion";
 import { TintButton } from "./ui/TintButton";
 
-import { MorphingMenuShell } from "./ui/MorphingMenuShell";
-
-import { cn } from "./shadcn/utils";
-import { Button } from "./shadcn/button";
-
-
-
-type ReasoningEffort = ThinkingSelection;
-
-
-
-type ThinkingOption = {
-
-  id: ReasoningEffort;
-
-  label: string;
-
-  icon: LucideIcon;
-
-};
-
-
-
-export type ModelOption = {
-  hasApiKey?: boolean;
-  id: string;
-  label: string;
-  providerLabel: string;
-  providerId: string;
-  modelName: string;
-  contextWindow: number;
-  thinkingLevels?: string[];
-  thinkingDistinct?: string[];
-  thinkingDisable?: boolean;
-  defaultThinking?: ThinkingSelection;
-};
+type ThinkingOption = { id: ThinkingSelection; label: string; icon: LucideIcon };
+export type ModelOption = ComposerModelOption;
 
 type Props = {
   modelOnly?: boolean;
-
   open: boolean;
-
   disabled?: boolean;
-
-  switching?: boolean;
-
+  switchingTo?: string;
+  switchFailed?: boolean;
   models: readonly ModelOption[];
-
   selectedModel: string;
-
   selectedThinking: ThinkingSelection;
-
   thinkingOptions: readonly ThinkingOption[];
-
-  thinkingLevels?: readonly string[];
-
-  thinkingDisable?: boolean;
-
   selectModelLabel: string;
-
   noModelsLabel: string;
-
   onOpenChange: (open: boolean) => void;
-
   onChooseModel: (id: string) => void;
-
   onChooseThinking: (id: ThinkingSelection) => void;
-
   triggerClassName?: string;
   horizontalBoundaryRef?: RefObject<HTMLElement | null>;
-
 };
 
+const glyph = "size-4 shrink-0 stroke-[1.8]";
+const supportsThinking = (model: ModelOption) => model.thinkingLevels.some(level => level !== "off");
 
-
-function ModelList({ models, selectedModel, switching, noModelsLabel, onChooseModel }: Pick<Props,
-  "models" | "selectedModel" | "switching" | "noModelsLabel" | "onChooseModel">) {
+function ModelList({ models, selectedModel, switchingTo, noModelsLabel, disabled,
+  onChooseModel, onOpenChange, modelOnly }: Props) {
   const { t } = useTranslation();
+  const openSettings = useContext(OpenModelSettingsContext);
   const [query, setQuery] = useState("");
-  const [provider, setProvider] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(new Set<string>());
-  const [searchCollapsed, setSearchCollapsed] = useState(new Set<string>());
   const [cursor, setCursor] = useState<string | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const needle = query.trim().toLocaleLowerCase();
-  const groups = useMemo(() => {
-    const result = new Map<string, { id: string; name: string; items: ModelOption[] }>();
+  // Keep the current model in reach on open, without reordering rows under the pointer.
+  const [initialModel] = useState(selectedModel);
+  const searchable = models.length > 1;
+  const needle = searchable ? query.trim().toLocaleLowerCase() : "";
+  const orderedGroups = useMemo(() => {
+    const groups = new Map<string, { id: string; name: string; models: ModelOption[] }>();
     for (const model of models) {
-      const group = result.get(model.providerId) ?? { id: model.providerId, name: model.providerLabel, items: [] };
-      if (!needle || [model.label, model.modelName, model.providerLabel].some(text => text.toLocaleLowerCase().includes(needle))) {
-        group.items.push(model);
+      let group = groups.get(model.providerId);
+      if (!group) {
+        group = { id: model.providerId, name: model.providerLabel, models: [] };
+        groups.set(group.id, group);
       }
-      result.set(group.id, group);
+      if (model.id === initialModel) group.models.unshift(model);
+      else group.models.push(model);
     }
-    return [...result.values()];
-  }, [models, needle]);
-  const selectedProvider = groups.some(group => group.id === provider) ? provider : null;
-  const visible = groups.filter(group => group.items.length && (!selectedProvider || group.id === selectedProvider));
-  const expanded = (id: string) => !!selectedProvider || !(needle ? searchCollapsed : collapsed).has(id);
-  const choices = visible.flatMap(group => expanded(group.id) ? group.items : []).filter(model => model.hasApiKey !== false);
-  const count = groups.reduce((sum, group) => sum + group.items.length, 0);
-  const current = choices.find(model => model.id === cursor);
+    const ordered = [...groups.values()];
+    const current = ordered.findIndex(group => group.models[0].id === initialModel);
+    if (current > 0) ordered.unshift(...ordered.splice(current, 1));
+    return ordered;
+  }, [initialModel, models]);
+  // Filter within the original groups so typing never changes the order of matching providers.
+  const providers = !needle ? orderedGroups : orderedGroups.map(group => ({
+    ...group,
+    models: group.models.filter(model => [model.label, model.modelName, group.name]
+      .some(text => text.toLocaleLowerCase().includes(needle))),
+  })).filter(group => group.models.length);
+  const choices = providers.flatMap(group => group.models).filter(model => model.hasApiKey !== false);
+  const busy = !!switchingTo;
+
   useEffect(() => {
     const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
     return () => cancelAnimationFrame(frame);
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (list.current) list.current.scrollTop = 0;
     setCursor(null);
-  }, [needle, selectedProvider]);
+  }, [needle]);
   useEffect(() => {
     if (cursor) list.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
 
-  if (!models.length) return <div className="px-2 py-3 text-xs text-text-secondary">{noModelsLabel}</div>;
-  return <div data-model-picker>
-    <div className="relative">
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-text-secondary" />
-      <Input ref={search} value={query} onChange={event => {
-        setQuery(event.target.value);
-        setSearchCollapsed(new Set());
-      }}
-        className="h-9 rounded-lg pl-8 pr-8 text-[13px]" aria-label={t("composer.searchModels")} placeholder={t("composer.searchModels")}
+  const choose = (model: ModelOption) => {
+    if (disabled || busy || model.hasApiKey === false) return;
+    setCursor(null);
+    if (model.id !== selectedModel) onChooseModel(model.id);
+    if (modelOnly) onOpenChange(false);
+  };
+
+  if (!models.length) return openSettings ? (
+    <div className="flex items-center justify-between gap-2 p-3 text-[13px] text-text-secondary">
+      <Cpu className={glyph} /><span className="min-w-0 flex-1 truncate">{t("composer.modelNotConfigured")}</span>
+      <Button size="sm" variant="ghost" className="gap-1 px-2 text-[13px] text-primary"
+        onClick={() => { onOpenChange(false); openSettings(); }}>
+        {t("composer.openModelSettings")}<ArrowUpRight className={glyph} />
+      </Button>
+    </div>
+  ) : <div className="p-4 text-xs text-text-secondary">{noModelsLabel}</div>;
+
+  return <div data-model-picker className={cn("flex flex-col p-2 [--ui-interactive-radius:10px]",
+    searchable ? "min-h-[120px]" : "min-h-[52px]")}>
+    {searchable && <div className="studio-picker-search shrink-0 !gap-3">
+      <Search className={glyph} aria-hidden="true" />
+      <input ref={search} value={query} onChange={event => setQuery(event.target.value)}
+        aria-label={t("composer.searchModels")} placeholder={t("composer.searchModels")}
+        onBlur={() => setCursor(null)}
         onKeyDown={event => {
           if (event.nativeEvent.isComposing) { event.stopPropagation(); return; }
-          if (!choices.length) return;
+          if (busy || !choices.length) return;
+          const index = choices.findIndex(model => model.id === cursor);
           if (event.key === "Enter") {
             event.preventDefault();
-            if (current || needle) onChooseModel((current ?? choices[0]).id);
+            if (index >= 0 || needle) choose(choices[Math.max(index, 0)]);
           } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
             event.preventDefault();
-            const step = event.key === "ArrowDown" ? 1 : -1;
-            const index = current ? choices.indexOf(current) : step === 1 ? -1 : 0;
-            setCursor(choices[(index + step + choices.length) % choices.length].id);
+            const next = event.key === "ArrowDown" ? index + 1 : (index <= 0 ? choices.length : index) - 1;
+            setCursor(choices[next % choices.length].id);
           }
         }} />
-      {query && <Button variant="ghost" size="icon" className="absolute right-1 top-1 size-7 text-text-secondary"
+      {query && <Button variant="ghost" size="icon" className="-mr-1 size-7 text-text-secondary"
         aria-label={t("composer.clearModelSearch")} onClick={() => { setQuery(""); search.current?.focus(); }}>
-        <X className="size-3.5" />
+        <X className={glyph} />
       </Button>}
-    </div>
-    <div className="custom-scrollbar my-2 flex max-h-20 flex-wrap gap-1 overflow-y-auto overscroll-contain" role="group" aria-label={t("composer.modelProviders")}>
-      {[{ id: null, name: t("composer.allModels"), count }, ...groups.map(group => ({
-        id: group.id, name: group.name, count: group.items.length,
-      }))].map(item => <Button key={item.id ?? ""} variant="ghost" size="sm" title={item.name}
-        aria-pressed={item.id === selectedProvider}
-        onClick={event => {
-          setProvider(item.id);
-          event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
-        }}
-        className={cn("h-6 max-w-[155px] shrink-0 gap-1.5 rounded-full px-2.5 text-xs",
-          item.id === selectedProvider ? "bg-sidebar-highlight text-text-base" : "text-text-secondary hover:bg-hover-bg")}>
-        <span className="truncate">{item.name}</span><span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-      </Button>)}
-    </div>
-    <div ref={list} className="custom-scrollbar overflow-y-auto overscroll-contain"
-      style={{ height: `min(${Math.min(298, models.length * 34 + groups.length * 30 + 4)}px, 42vh)` }}>
-      {!visible.length && <p role="status" className="py-6 text-center text-xs text-text-secondary">{t("composer.noMatchingModels")}</p>}
-      {visible.map(group => <div key={group.id}>
-        {!selectedProvider && <Button variant="ghost" size="sm" aria-expanded={expanded(group.id)}
-          className="h-[30px] w-full justify-start gap-1.5 rounded-md px-1.5 text-xs font-medium text-text-secondary"
-          onClick={() => (needle ? setSearchCollapsed : setCollapsed)(previous => {
-            const next = new Set(previous);
-            if (next.has(group.id)) next.delete(group.id); else next.add(group.id);
-            return next;
-          })}>
-          <ChevronDown className={cn("size-3.5 transition-transform", !expanded(group.id) && "-rotate-90")} />
-          <span className="truncate">{group.name}</span><span className="ml-auto tabular-nums">{group.items.length}</span>
-        </Button>}
-        {expanded(group.id) && group.items.map(model => {
+    </div>}
+    <div ref={list} onPointerMove={() => { if (cursor) setCursor(null); }}
+      className={cn("custom-scrollbar flex min-h-9 max-h-[280px] flex-col gap-1 overflow-y-auto overscroll-contain", searchable && "mt-1 scroll-pt-7")}>
+      {!providers.length && <div role="status" className="flex flex-col items-center gap-2 py-4 text-[13px] text-text-secondary">
+        <SearchX className={glyph} />{t("composer.noMatchingModels")}
+      </div>}
+      {providers.map(group => <div key={group.id} role="group" aria-label={group.name} className="flex shrink-0 flex-col gap-1">
+        {searchable && <div data-model-provider className="sticky -top-px z-10 h-6 truncate bg-elevated-bg px-2 text-xs font-medium leading-6 text-text-secondary">
+          {group.name}
+        </div>}
+        {group.models.map(model => {
           const selected = model.id === selectedModel;
-          const reasoning = model.thinkingLevels?.some(level => level !== "off" && level !== "none");
-          return <Button key={model.id} variant="ghost" size="sm" data-menu-item={model.id}
-            disabled={model.hasApiKey === false}
-            aria-pressed={selected} aria-busy={switching || undefined} data-cursor={cursor === model.id}
-            title={model.label === model.modelName ? model.label : `${model.label} · ${model.modelName}`}
-            onClick={() => onChooseModel(model.id)}
-            className={cn("h-[34px] w-full justify-start gap-2 rounded-lg pr-2 text-left text-[13px] font-normal hover:bg-hover-bg",
-              selectedProvider ? "pl-2" : "pl-7", selected && "bg-ui-tint font-medium", cursor === model.id && "bg-sidebar-highlight")}>
-            <span className="min-w-0 flex-1 truncate">{model.label}</span>
-            {model.hasApiKey === false && <span className="shrink-0 text-xs">{t("composer.missingModelKey")}</span>}
-            {model.contextWindow > 0 && <span className="shrink-0 text-[11px] tabular-nums text-text-secondary">{formatTokens(model.contextWindow)}</span>}
-            {reasoning && <Brain aria-label={t("composer.selectThinking")} className="size-3.5 text-text-secondary" />}
-            <Check className={cn("size-3.5", !selected && "invisible")} />
-          </Button>;
+          const pending = model.id === switchingTo;
+          const missingKey = model.hasApiKey === false;
+          const detail = [model.label, model.label !== model.modelName && model.modelName, model.providerLabel].filter(Boolean).join(" · ");
+          return <HoverInfo key={model.id} content={!searchable || model.label !== model.modelName ||
+            model.label.length > 24 ? detail : undefined}>
+            <Button variant="ghost" size="sm" data-menu-item={model.id} disabled={missingKey || disabled}
+              aria-disabled={busy || undefined} aria-pressed={selected} aria-busy={pending || undefined}
+              data-cursor={cursor === model.id} onClick={() => choose(model)}
+              className={cn("h-9 w-full shrink-0 justify-start gap-2 px-2 text-left text-[13px] font-medium",
+                MENU_LIST.choiceFeedback, cursor === model.id && "bg-ui-tint",
+                cursor && cursor !== model.id && "enabled:hover:bg-transparent")}>
+              <ModelFamilyIcon modelName={model.modelName} />
+              <span className="ml-1 min-w-0 flex-1 truncate">{model.label}</span>
+              {missingKey && <span className="shrink-0 text-xs text-text-secondary">{t("composer.missingModelKey")}</span>}
+              {pending ? <LoaderCircle aria-label={t("composer.modelSwitching")} className={cn(glyph, "animate-spin text-primary motion-reduce:animate-none")} />
+                : !missingKey && <Check className={cn(glyph, "text-text-base", !selected && "invisible")} />}
+            </Button>
+          </HoverInfo>;
         })}
       </div>)}
     </div>
   </div>;
 }
 
-function RollingEffort({ label, index }: { label: string; index: number }) {
-  const reducedMotion = useReducedMotion();
-  const [shown, setShown] = useState({ index, direction: 1 });
-  if (shown.index !== index) {
-    setShown({ index, direction: index > shown.index ? 1 : -1 });
-  }
-
-  return (
-    <span className="relative inline-flex h-5 min-w-10 items-center justify-end overflow-hidden text-text-secondary" aria-live="polite">
-      <AnimatePresence initial={false} mode="popLayout" custom={shown.direction}>
-        <motion.span
-          key={index}
-          custom={shown.direction}
-          initial={reducedMotion ? { opacity: 0 } : { opacity: 0, y: shown.direction > 0 ? "100%" : "-100%" }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: shown.direction > 0 ? "-100%" : "100%" }}
-          transition={{ duration: reducedMotion ? 0 : 0.18, ease: "easeOut" }}
-          className="absolute right-0 whitespace-nowrap font-medium"
-        >
-          {label}
-        </motion.span>
-      </AnimatePresence>
-    </span>
-  );
-}
-
-
-
-export function ModelThinkingSelector({
-  modelOnly = false,
-
-  open,
-
-  disabled = false,
-
-  switching = false,
-
-  models,
-
-  selectedModel,
-
-  selectedThinking,
-
-  thinkingOptions,
-  thinkingLevels,
-  thinkingDisable,
-
-  selectModelLabel,
-
-  noModelsLabel,
-
-  onOpenChange,
-
-  onChooseModel,
-
-  onChooseThinking,
-
-  triggerClassName,
-  horizontalBoundaryRef,
-
-}: Props) {
+export function ModelThinkingSelector(props: Props) {
+  const { open, onOpenChange, selectedModel, selectedThinking, thinkingOptions, modelOnly,
+    selectModelLabel, triggerClassName, horizontalBoundaryRef, onChooseThinking, disabled, switchingTo } = props;
   const { t } = useTranslation();
+  const id = useId();
+  const [preview, setPreview] = useState<ThinkingSelection>();
+  const [attemptedSwitch, setAttemptedSwitch] = useState(false);
+  const current = props.models.find(model => model.id === selectedModel);
+  // Auto is a separate choice unless the model has one declared stop and it is the default.
+  const fixed = current?.thinkingLevels.length === 1 && current.thinkingLevels[0] === current.defaultThinking;
+  const options = !modelOnly && current && supportsThinking(current) ? thinkingOptions.filter(option =>
+    option.id === "auto" ? !fixed : current.thinkingLevels.includes(option.id)) : [];
+  const effort = options.find(option => option.id === selectedThinking) ?? options[0];
+  const shown = options.find(option => option.id === preview) ?? effort;
+  const pillModel = current?.label || selectModelLabel;
 
-  const morphLayoutId = useId().replace(/:/g, "");
-  const [panelView, setPanelView] = useState<"thinking" | "models">(modelOnly ? "models" : "thinking");
-  const [previewThinking, setPreviewThinking] = useState<ThinkingSelection>();
-
-  const unavailableOption = { label: t("composer.thinkingUnavailable"), icon: CircleHelp };
-  const shownThinking = previewThinking ?? selectedThinking;
-  const selectedThinkingOption = thinkingOptions.find(option => option.id === shownThinking) ?? unavailableOption;
-  const selectedThinkingIndex = Math.max(0, thinkingOptions.findIndex(option => option.id === shownThinking));
-
-  const selectedOption = models.find((model) => model.id === selectedModel);
-  const declaredLevels = selectedOption?.thinkingDistinct?.length ? selectedOption.thinkingDistinct : thinkingLevels ?? selectedOption?.thinkingLevels ?? [];
-  const supportedLevels = new Set(declaredLevels.map((level) => level === "none" ? "off" : level));
-  const canDisableThinking = thinkingDisable ?? selectedOption?.thinkingDisable ?? true;
-  const hasReasoning = declaredLevels.some(level => level !== "off" && level !== "none");
-  const effortOptions = thinkingOptions.filter(option => option.id === "auto"
-    ? hasReasoning
-    : supportedLevels.has(option.id)
-      && (option.id !== "off" || canDisableThinking));
-  const pillModel = selectedOption?.hasApiKey === false
-    ? `${t("composer.missingModelKey")} · ${selectedOption.label}`
-    : selectedOption?.label || (selectedModel ? selectedModel : selectModelLabel);
-
-  useEffect(() => {
-    if (open) {
-      setPanelView(modelOnly ? "models" : "thinking");
-      setPreviewThinking(undefined);
-    }
-  }, [open, modelOnly]);
-
-  useEffect(() => {
-    setPreviewThinking(undefined);
-  }, [selectedThinking]);
+  useLayoutEffect(() => { setPreview(undefined); }, [open, selectedModel, selectedThinking]);
+  useEffect(() => { if (!open) setAttemptedSwitch(false); }, [open]);
+  const switchStatus = switchingTo
+    ? <span role="status" className="flex items-center gap-2 text-xs text-text-secondary">
+        <Clock3 className={glyph} />{t("composer.modelSwitching")}
+      </span>
+    : attemptedSwitch && props.switchFailed && <span role="status" className="flex items-center gap-2 text-xs text-red-600 dark:text-red-400">
+        <CircleAlert className={glyph} />{t("composer.modelSwitchRetry")}
+      </span>;
 
   const trigger = (
-    <HoverInfo content={`${selectModelLabel} / ${selectedThinkingOption.label}`}><TintButton
-      type="button"
-      disabled={disabled}
-      aria-expanded={open}
-      onClick={() => onOpenChange(!open)}
-      className={cn("flex h-8 min-w-0 max-w-[210px] items-center rounded-full px-3 text-xs", triggerClassName)}
-
-    >
-      {!modelOnly && <selectedThinkingOption.icon size={12} className="mr-1.5 shrink-0 text-text-secondary" />}
-      <span className="truncate font-medium" title={pillModel}>{pillModel}</span>
-      {!modelOnly && <span className="ml-1.5 shrink-0 text-text-secondary">{selectedThinkingOption.label}</span>}
-      <ChevronDown size={10} className="ml-2 shrink-0 text-text-secondary" />
-    </TintButton></HoverInfo>
+    <HoverInfo content={[pillModel, effort?.label, current?.hasApiKey === false && t("composer.missingModelKey")].filter(Boolean).join(" / ")}>
+      <TintButton type="button" disabled={disabled} aria-expanded={open} aria-haspopup="dialog"
+        aria-label={current ? `${selectModelLabel} · ${pillModel}` : selectModelLabel}
+        onClick={() => onOpenChange(!open)}
+        className={cn("flex h-8 min-w-0 max-w-[218px] items-center gap-2 rounded-[10px] bg-transparent px-2.5 text-[13px] hover:bg-ui-tint aria-expanded:bg-ui-tint",
+          modelOnly && "max-w-[210px]", triggerClassName)}>
+        {current && <ModelFamilyIcon modelName={current.modelName} />}
+        <span data-model-label className="truncate font-medium">{pillModel}</span>
+        {effort && <span className="inline-grid shrink-0 text-center text-xs text-text-secondary">
+          {options.map(option => <span key={option.id} aria-hidden="true" className="invisible col-start-1 row-start-1">{option.label}</span>)}
+          <span className="col-start-1 row-start-1">{effort.label}</span>
+        </span>}
+        <ChevronDown size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
+      </TintButton>
+    </HoverInfo>
   );
 
   return (
-    <MorphingMenuShell
-      open={open}
-      onOpenChange={onOpenChange}
-      layoutId={morphLayoutId}
-      trigger={trigger}
+    <MorphingMenuShell open={open} onOpenChange={onOpenChange} layoutId={id} trigger={trigger}
       className="flex h-8 min-w-0 max-w-full items-center"
-      panelClassName={modelOnly || panelView === "models" ? "w-[364px]" : "w-[280px]"}
-      panelAlign="right"
-      horizontalBoundaryRef={horizontalBoundaryRef}
-      zIndex={50}
-    >
-      <div className="py-2">
-        {modelOnly || panelView === "models" ? (
-          <div className="px-3 pb-1">
-            {!modelOnly && (
-              <div className="mb-1 flex items-center">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="-ml-2 h-7 px-2 text-[12px] text-text-secondary"
-                  onClick={() => setPanelView("thinking")}
-                >
-                  <ArrowLeft size={13} aria-hidden="true" />
-                  {t("composer.backToThinking")}
-                </Button>
-              </div>
-            )}
-            <ModelList models={models} selectedModel={selectedModel} switching={switching} noModelsLabel={noModelsLabel}
-              onChooseModel={id => { onChooseModel(id); onOpenChange(false); }} />
-          </div>
-        ) : (
-          <div className="px-3 pb-1 pt-0.5">
-            <div className="mb-1.5 flex items-center justify-between text-[12px]">
-              <Button
-                variant="ghost"
-                className="-ml-2 h-7 min-w-0 max-w-[210px] justify-start px-2 text-left text-[12px] font-medium text-text-base"
-                aria-label={t("composer.selectModel")}
-                onClick={() => setPanelView("models")}
-              >
-                <span className="truncate">{pillModel}</span>
-              </Button>
-              <RollingEffort label={selectedThinkingOption.label} index={selectedThinkingIndex} />
-            </div>
-            <div className="pt-2">
-              {effortOptions.length <= 1 ? (
-                <div className="py-1 text-sm text-text-secondary">{effortOptions[0]?.label ?? unavailableOption.label}</div>
-              ) : (
-                <EffortSlider
-                  stops={effortOptions.map((option) => ({
-                    value: option.id,
-                    label: option.label,
-                    icon: option.icon,
-                  }))}
-                  value={selectedThinking ?? ""}
-                  onPreview={(value) => setPreviewThinking(value as ThinkingSelection)}
-                  onChange={(value) => onChooseThinking(value as ThinkingSelection)}
-                  showStops={false}
-                  ariaLabel={t("composer.selectThinking")}
-                  disabled={disabled}
-                />
-              )}
-            </div>
-          </div>
-        )}
-      </div>
+      panelClassName="flex w-[356px] max-h-[inherit] flex-col"
+      panelLabel={selectModelLabel} panelAlign="right" panelPlacement="auto" panelGap={12}
+      panelShadow="var(--studio-menu-shadow)"
+      horizontalBoundaryRef={horizontalBoundaryRef} zIndex={50}>
+      <ModelList {...props} onChooseModel={model => { setAttemptedSwitch(true); props.onChooseModel(model); }} />
+      {(effort || switchStatus) && <div data-model-effort={effort ? "" : undefined} className="mx-4 shrink-0 border-t border-border-theme pt-3 pb-2">
+        <div className="mb-2 flex h-5 items-center gap-3 text-[13px] font-medium">
+          {switchStatus || <><Brain className={glyph} /><span>{t("composer.thinkingIntensity")}</span></>}
+          {shown && <span aria-live="polite" className={options.length > 1 ? "sr-only" : "ml-auto text-xs text-text-secondary"}>{shown.label}</span>}
+        </div>
+        {options.length > 1 && <EffortSlider key={selectedModel}
+          stops={options.map(({ id, label }) => ({ value: id, label }))}
+          value={effort.id} ariaLabel={t("composer.thinkingIntensity")}
+          onPreview={setPreview} onChange={level => { setAttemptedSwitch(false); onChooseThinking(level); }}
+          disabled={disabled || !!switchingTo || current?.hasApiKey === false} />}
+      </div>}
     </MorphingMenuShell>
   );
-
 }
 

@@ -10,6 +10,7 @@
 }
 
 :root {
+  --ui-icon-radius: 10px;
   --ui-interactive-radius: 12px;
   --app-rail-width: 56px;
   --app-titlebar-height: 32px;
@@ -267,6 +268,14 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   :root { --app-rail-width: 48px; --app-titlebar-height: 32px; }
   .app-navigation-rail { padding-top: 10px; }
 }
+.ui-hover-highlight { transition: opacity 100ms ease-out; }
+.app-navigation-rail .ui-active-highlight { background: var(--theme-hover); }
+.app-navigation-rail .ui-hover-highlight,
+.ui-hover-highlight[data-has-selection] {
+  background: color-mix(in srgb, var(--theme-fg) 4%, transparent);
+  box-shadow: none;
+}
+
 .composer-suggest-scroll { scrollbar-gutter: stable; }
 .composer-frame { container: composer / inline-size; }
 @container composer (max-width: 640px) {
@@ -930,37 +939,46 @@ body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) 
 
 .reasoning-effort {
   --effort-ratio: 0;
-  --effort-hue: calc(210 + var(--effort-ratio) * var(--effort-ratio) * 63);
+  --stop-width: 32px;
+  --rail-height: 24px;
+  --thumb-inset: 2px;
+  --thumb-width: calc(var(--rail-height) - 2 * var(--thumb-inset));
   min-width: 0;
 }
 
-.reasoning-effort-input { height: 30px; cursor: grab; }
+/* Thumb centres travel between the rail's end caps. The larger hitbox
+   belongs to the pointer and label controls, never to the visible fill. */
+.reasoning-effort-input {
+  width: calc(100% - var(--rail-height));
+  margin-inline: calc(var(--rail-height) / 2);
+  height: var(--stop-width);
+  cursor: grab;
+}
 .reasoning-effort[data-dragging] .reasoning-effort-input { cursor: grabbing; }
 .reasoning-effort-track {
-  position: relative;
-  width: 100%;
-  height: 30px;
+  position: absolute;
+  inset-inline: calc(var(--rail-height) / -2);
+  height: var(--rail-height);
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--theme-fg) 10%, var(--theme-bg));
+  background: color-mix(in srgb, var(--theme-fg) 6%, var(--theme-bg));
 }
 
 .reasoning-effort-fill {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  clip-path: inset(0 calc((100% - 32px) * (1 - var(--effort-ratio))) 0 0 round 999px);
+  clip-path: inset(0 calc((100% - var(--rail-height)) * (1 - var(--effort-ratio))) 0 0 round 999px);
 }
 
 .reasoning-effort-fill canvas { width: 100%; height: 100%; }
 .reasoning-effort-dots {
   position: absolute;
-  inset: 0 16px;
+  inset: 0 calc((var(--rail-height) - 4px) / 2);
   display: flex;
   align-items: center;
   justify-content: space-between;
   pointer-events: none;
-  transition: opacity 300ms;
 }
 .reasoning-effort-dots span {
   width: 4px;
@@ -968,68 +986,72 @@ body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) 
   border-radius: 50%;
   background: color-mix(in srgb, var(--theme-fg) 30%, transparent);
 }
-.reasoning-effort[data-maximum] .reasoning-effort-dots { opacity: 0; }
 .reasoning-effort-thumb {
   position: absolute;
-  left: calc((100% - 32px) * var(--effort-ratio) + 3px);
-  top: 2px;
-  width: 26px;
-  height: 26px;
-  border-radius: var(--effort-jelly-left, 50%) var(--effort-jelly-right, 50%)
-    var(--effort-jelly-right, 50%) var(--effort-jelly-left, 50%) / 50%;
-  border: 1px solid color-mix(in srgb, var(--theme-fg) 10%, transparent);
-  background: #fafafa;
-  box-shadow: 0 1px 3px #0002;
+  left: calc((100% - var(--rail-height)) * var(--effort-ratio) + var(--thumb-inset));
+  top: var(--thumb-inset);
+  width: var(--thumb-width);
+  height: var(--thumb-width);
+  border-radius: 50%;
+  background: #fff;
   pointer-events: none;
-  scale: var(--effort-press, 1);
-  transform: translateX(var(--effort-jelly-offset, 0px))
-    skewX(var(--effort-jelly-skew, 0deg))
-    scale(var(--effort-jelly-x, 1), var(--effort-jelly-y, 1));
-  transform-origin: center;
-  transition: border-color 180ms, box-shadow 180ms;
+  transition: scale 130ms ease-out;
 }
 .reasoning-effort-input:hover .reasoning-effort-thumb {
-  border-color: color-mix(in srgb, var(--theme-fg) 20%, transparent);
+  scale: 1.04;
 }
-.reasoning-effort[data-dragging] .reasoning-effort-thumb {
-  transition-duration: 0ms;
-  box-shadow: 0 2px 5px #0003;
+.reasoning-effort-input:active .reasoning-effort-thumb {
+  scale: .96;
+  transition-duration: 65ms;
 }
 .reasoning-effort-input-thumb {
   display: block;
-  width: 32px;
-  height: 30px;
+  width: var(--stop-width);
+  height: var(--stop-width);
+  /* Undo Radix's built-in thumb offset to centre the hitbox on the knob. */
+  translate: calc((var(--effort-ratio) - .5) * var(--stop-width)) 0;
   background: transparent;
   outline: none;
 }
-.reasoning-effort-input:has(:focus-visible) {
+.reasoning-effort-input:has(:focus-visible) .reasoning-effort-track {
   border-radius: 999px;
   outline: 2px solid color-mix(in srgb, var(--theme-fg) 60%, transparent);
   outline-offset: 2px;
 }
 .reasoning-effort-stops {
-  display: grid;
+  container-type: inline-size;
+  margin-inline: calc((var(--rail-height) - var(--stop-width)) / 2);
+  display: flex;
+  justify-content: space-between;
   align-items: center;
-  margin-top: 6px;
+  gap: 4px;
   font-size: 11px;
 }
 .reasoning-effort-stops button {
-  min-width: 32px;
-  justify-self: center;
-  padding: 3px 2px;
+  flex: 0 0 var(--stop-width);
+  min-width: 0;
+  min-height: 24px;
+  padding: 3px 0;
+  font-weight: 500;
   background: transparent;
   color: var(--theme-text-secondary);
   cursor: pointer;
-  border-radius: 3px;
+  border-radius: 6px;
 }
-.reasoning-effort-stops button:first-child { justify-self: start; }
-.reasoning-effort-stops button:last-child { justify-self: end; }
-.reasoning-effort-stops button[aria-pressed="true"] { color: hsl(var(--effort-hue) 75% 43%); font-weight: 600; }
-.dark .reasoning-effort-stops button[aria-pressed="true"] { color: hsl(var(--effort-hue) 75% 70%); }
+.reasoning-effort-stops button > span {
+  /* A translated label may extend beyond its hitbox without shifting any stop. */
+  flex: none;
+  max-width: min(56px, calc((100cqw - var(--stop-width)) / var(--effort-steps) - 4px));
+}
+.reasoning-effort-stops button:hover { color: var(--theme-fg); }
+.reasoning-effort-stops button[aria-pressed="true"] { color: var(--theme-fg); font-weight: 600; }
 .reasoning-effort-stops button:focus-visible { outline: 2px solid var(--theme-fg); outline-offset: 2px; }
 .reasoning-effort[data-disabled] { opacity: .5; pointer-events: none; }
+html[data-reduce-motion="true"] .reasoning-effort * { transition: none; }
+html[data-reduce-motion="true"] .reasoning-effort-thumb { scale: none; }
 @media (prefers-reduced-motion: reduce) {
-  .reasoning-effort *, .reasoning-effort *::after { transition: none !important; }
+  html:not([data-motion-preference="off"]) .reasoning-effort * { transition: none; }
+  html:not([data-motion-preference="off"]) .reasoning-effort-thumb { scale: none; }
 }
 
 .reasoning-slider-track {

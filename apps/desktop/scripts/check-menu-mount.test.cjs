@@ -1,90 +1,276 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
-const ts = require('typescript');
+const { createElement: h } = require('react');
+const { createRoot } = require('react-dom/client');
+const { flushSync } = require('react-dom');
+const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 
-function fixture(reduced = false) {
-  const cells = [], effects = [], sets = [], timelines = [], steps = [];
-  let cursor = 0, reads = 0;
-  const element = () => ({ style: {}, inert: false, dataset: {},
-    contains: () => false, querySelector: () => element(), querySelectorAll: () => [],
-    get offsetWidth() { reads++; return 120; }, get offsetHeight() { reads++; return 32; },
-    get clientWidth() { reads++; return 500; },
-    getBoundingClientRect() { reads++; return { left: 20, right: 140, top: 400, bottom: 432 }; } });
-  const nodes = Array.from({ length: 6 }, element);
-  const react = { useRef(initial) { return cells[cursor++] ??= { current: initial }; },
-    useState(initial) { const cell = cells[cursor++] ??= { value: initial }; return [cell.value, value => { cell.value = value; }]; },
-    useEffect() {}, useLayoutEffect(effect, deps) {
-      const cell = cells[cursor++] ??= {};
-      if (!cell.deps || deps.some((value, i) => value !== cell.deps[i])) effects.push({ cell, effect, deps });
-    } };
-  const gsap = { set(target, vars) { sets.push(vars); Object.assign(target.style, vars); }, killTweensOf() {},
-    timeline(options = {}) { const timeline = { to(target, vars) { steps.push({ target, vars }); return this; }, fromTo() { return this; },
-      call() { return this; }, kill() {}, complete() { options.onComplete?.(); } };
-      timelines.push(timeline); return timeline; }, to() { return { kill() {} }; } };
-  const module = { exports: {} };
-  const source = fs.readFileSync(path.join(__dirname, '../src/components/ui/MorphingMenuShell.tsx'), 'utf8');
-  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: {
-    target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX,
-  } }).outputText, { module, exports: module.exports,
-    getComputedStyle() { reads++; return { borderTopLeftRadius: '16px', backgroundColor: 'rgb(255,255,255)' }; },
-    document: { activeElement: null, addEventListener() {}, removeEventListener() {} },
-    window: { innerWidth: 1280, innerHeight: 800, addEventListener() {}, removeEventListener() {},
-      matchMedia: () => ({ addEventListener() {}, removeEventListener() {} }) },
-    ResizeObserver: class { observe() {} disconnect() {} },
-    require(name) {
-      if (name === 'react') return react;
-      if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-      if (name === 'gsap') return { __esModule: true, default: gsap };
-      if (name === '../../theme/continuousCorners') return { continuousRadius: x => x, computedCornerCurvature: () => 2, CORNER_CURVATURE: 2 };
-      if (name === '../shadcn/utils') return { cn: (...args) => args.join(' ') };
-      if (name === './MorphPanelLayoutContext') return { MenuTriggerOpenContext: { Provider: 'provider' }, MorphPanelLayoutContext: { Provider: 'provider' } };
-      if (name === './springMotion') return { prefersReducedMotion: () => reduced, motionColor: x => x,
-        springEase: () => p => p, SHARE_MOTION: { open: { width: {}, height: {} }, close: { width: {}, height: {} } } };
-      if (name.endsWith('.css')) return {};
-      throw Error(name);
-    } });
-  const render = open => {
-    cursor = 0;
-    module.exports.MorphingMenuShell({ open, onOpenChange() {}, layoutId: 'test', trigger: 'trigger', children: 'panel' });
-    nodes.forEach((node, i) => { cells[i].current = node; });
-    for (const { cell, effect, deps } of effects.splice(0)) {
-      cell.cleanup?.(); cell.deps = deps; cell.cleanup = effect();
+const { MorphingMenuShell } = loadTypeScript('../src/components/ui/MorphingMenuShell.tsx', {
+  '../shadcn/utils': loadTypeScript('../src/components/shadcn/utils.ts'),
+  './MorphPanelLayoutContext': loadTypeScript('../src/components/ui/MorphPanelLayoutContext.tsx'),
+  './menuSurface.css': {},
+  './SpringSurface': loadTypeScript('../src/components/ui/SpringSurface.tsx', {
+    './menuSurface.css': {},
+    './springMotion': loadTypeScript('../src/components/ui/springMotion.ts', {
+      '../settings/interactionPreferences': loadTypeScript('../src/components/settings/interactionPreferences.ts'),
+    }),
+  }),
+});
+
+// React owns the real ref, effect and unmount lifecycles. Supply only the browser
+// primitives needed to control viewport measurements and finish a fade on demand.
+function fixture(t, reduced = false) {
+  const anchorRect = { left: 20, right: 140, top: 400, bottom: 432 };
+  const size = { width: 224, height: 264 };
+  const events = [], animations = [], mutations = new Set(), observed = new Set();
+  let reads = 0, remeasure;
+  const document = new EventTarget();
+  const window = Object.assign(new EventTarget(), {
+    document, innerWidth: 1280, innerHeight: 800, HTMLIFrameElement: class {},
+    matchMedia: () => ({ matches: reduced }),
+  });
+  class Element extends EventTarget {
+    nodeType = 1;
+    ownerDocument = document;
+    style = {};
+    attrs = new Map();
+    children = [];
+    constructor(tag) { super(); this.nodeName = this.tagName = tag.toUpperCase(); }
+    appendChild(child) { child.parentNode = this; this.children.push(child); }
+    removeChild(child) { this.children.splice(this.children.indexOf(child), 1); child.parentNode = null; }
+    setAttribute(key, value) { this.attrs.set(key, String(value)); }
+    getAttribute(key) { return this.attrs.get(key) ?? null; }
+    hasAttribute(key) { return this.attrs.has(key); }
+    removeAttribute(key) { this.attrs.delete(key); }
+    toggleAttribute(key, value) { if (value) this.setAttribute(key, ''); else this.removeAttribute(key); }
+    get dataset() { return { state: this.getAttribute('data-state') }; }
+    get className() { return this.getAttribute('class') ?? ''; }
+    *walk() { yield this; for (const child of this.children) yield* child.walk(); }
+    querySelector(tag) { return [...this.walk()].find(node => node.tagName === tag.toUpperCase()); }
+    contains(node) { return [...this.walk()].includes(node); }
+    closest() { return null; }
+    focus() { document.activeElement = this; }
+    getBoundingClientRect() { reads++; return anchorRect; }
+    get offsetWidth() { reads++; return Math.min(size.width, parseFloat(this.style.maxWidth) || Infinity); }
+    get scrollHeight() { reads++; return size.height; }
+    animate(frames, options) {
+      const animation = { node: this, frames, options, playState: 'running',
+        cancel() { this.playState = 'idle'; },
+        finish() { this.playState = 'finished'; flushSync(() => this.onfinish?.()); } };
+      animations.push(animation);
+      return animation;
     }
+  }
+  document.createElement = tag => new Element(tag);
+  document.defaultView = window;
+  document.body = document.activeElement = new Element('body');
+  const browser = {
+    window, document, cancelAnimationFrame() {}, getComputedStyle: () => ({ opacity: '0.4' }),
+    ResizeObserver: class {
+      constructor(callback) { remeasure = callback; }
+      observe(node) { observed.add(node); }
+      disconnect() { observed.clear(); }
+    },
+    MutationObserver: class {
+      constructor(callback) { this.callback = callback; }
+      observe() { mutations.add(this.callback); }
+      disconnect() { mutations.delete(this.callback); }
+    },
   };
-  return { render, nodes, sets, timelines, steps, get reads() { return reads; } };
+  const original = new Map(Object.keys(browser).map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  Object.assign(globalThis, browser);
+  const host = new Element('div');
+  const root = createRoot(host);
+  t.after(async () => {
+    root.unmount();
+    await new Promise(resolve => setImmediate(resolve));
+    for (const [key, descriptor] of original) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  });
+  function render(open, props = {}) {
+    flushSync(() => root.render(h(MorphingMenuShell, {
+      open, onOpenChange: value => events.push(value), layoutId: 'menu',
+      trigger: h('button', null, 'Trigger'), panelLabel: 'Options', ...props,
+    }, h('span', null, 'Choice'))));
+    flushSync(() => { for (const notify of mutations) notify(); });
+  }
+  return {
+    render, events, animations, document, window, observed, anchorRect, size, resize: () => remeasure(),
+    get reads() { return reads; },
+    get anchor() { return [...host.walk()].find(node => node.hasAttribute('data-motion-id')); },
+    get trigger() { return host.querySelector('button'); },
+    get panel() { return [...host.walk()].find(node => node.hasAttribute('data-morph-panel')); },
+  };
 }
 
-test('mounting a closed menu performs no geometry reads or GSAP writes', () => {
-  const f = fixture(); f.render(false);
+test('a docked terminal reduces the menu viewport and closing it restores the preferred side', t => {
+  const f = fixture(t);
+  f.render(false);
+  const bounds = { top: 48, bottom: 800 };
+  const workspace = Object.assign(new EventTarget(), { getBoundingClientRect: () => bounds });
+  f.anchor.closest = selector => selector === '[data-menu-viewport]' ? workspace : null;
+  f.render(true, { panelPlacement: 'below' });
+  assert.notEqual(f.panel.style.top, 'auto');
+  bounds.bottom = 484;
+  f.resize();
+  assert.equal(f.panel.style.top, 'auto', 'open upward when the terminal covers the lower half');
+  assert.equal(f.panel.style.maxHeight, '332px');
+  bounds.bottom = 800;
+  f.resize();
+  assert.notEqual(f.panel.style.top, 'auto');
+});
+
+test('mounting a closed menu never measures or mounts a hidden panel', t => {
+  const f = fixture(t);
+  f.render(false);
+  f.render(false);
   assert.equal(f.reads, 0);
-  assert.equal(f.sets.length, 0);
+  assert.equal(f.animations.length, 0);
+  assert.equal(f.observed.size, 0);
+  assert.equal(f.panel, undefined);
+  assert.equal(f.trigger.textContent, 'Trigger');
 });
 
-test('opening and closing still measure and restore the compact control', () => {
-  const f = fixture(); f.render(false); f.render(true);
+for (const reduced of [false, true]) test('one stationary trigger and one menu surface throughout open and close (reduced=' + reduced + ')', t => {
+  const f = fixture(t, reduced);
+  f.render(false);
+  const { anchor, trigger } = f;
+  trigger.focus();
+  f.render(true);
+  const { panel } = f;
+  assert.equal(f.document.activeElement, panel);
   assert.ok(f.reads > 0);
-  assert.equal(f.nodes[3].inert, true);
-  assert.equal(f.nodes[4].inert, false);
-  f.timelines.at(-1).complete();
-  f.render(false); f.timelines.at(-1).complete();
-  assert.equal(f.nodes[3].inert, false);
-  assert.equal(f.nodes[4].inert, true);
-  const before = f.reads, writes = f.sets.length;
+  assert.equal(panel.inert, false);
+  const checkLayers = () => {
+    assert.equal(f.anchor, anchor);
+    assert.equal(f.trigger, trigger);
+    assert.ok(!trigger.inert);
+    assert.match(panel.className, /\babsolute\b/);
+    const fills = [...anchor.walk()].filter(el => el.className.includes('bg-') || el.style.backgroundColor);
+    assert.equal(fills.length, 1);
+    assert.equal(fills[0], panel);
+    for (const node of [anchor, trigger.parentNode, trigger]) {
+      assert.doesNotMatch(node.className, /\b(?:hidden|invisible|opacity-0)\b/);
+      for (const key of ['transform', 'translate', 'width', 'height', 'left', 'top', 'opacity']) assert.ok(!node.style[key]);
+    }
+  };
+  checkLayers();
+  f.animations.at(-1)?.finish();
   f.render(false);
-  assert.equal(f.reads, before);
-  assert.equal(f.sets.length, writes);
+  assert.equal(f.document.activeElement, trigger);
+  assert.equal(f.observed.size, 0);
+  if (reduced) {
+    assert.equal(f.animations.length, 0);
+  } else {
+    assert.equal(f.panel, panel);
+    assert.equal(panel.inert, true);
+    assert.equal(panel.getAttribute('aria-hidden'), 'true');
+    checkLayers();
+    assert.equal(f.animations.length, 2);
+    for (const fade of f.animations) {
+      assert.equal(fade.node, panel);
+      assert.deepEqual(fade.frames.map(frame => Object.keys(frame)), [['opacity'], ['opacity']]);
+      assert.equal(fade.options.easing, 'ease-out');
+    }
+    assert.deepEqual(f.animations.map(a => a.frames.at(-1).opacity), [1, 0]);
+    f.animations.at(-1).finish();
+  }
+  assert.equal(f.panel, undefined);
+  const reads = f.reads;
+  f.window.dispatchEvent(new Event('resize'));
+  f.render(false);
+  assert.equal(f.reads, reads);
+  assert.equal(f.trigger, trigger);
 });
 
-for (const reduced of [false, true]) test(`menu content owns the only background during open and close (reduced=${reduced})`, () => {
-  const f = fixture(reduced); f.render(false); f.render(true);
-  const shell = f.nodes[2];
-  assert.equal(shell.style.backgroundColor, 'transparent', 'the animation shell must not stack a second fill over the menu');
-  f.timelines.at(-1)?.complete();
+test('reopening during exit keeps the existing panel and cancels obsolete dismissal', t => {
+  const f = fixture(t);
+  f.render(true);
+  const panel = f.panel;
   f.render(false);
-  assert.equal(shell.style.backgroundColor, 'transparent');
-  assert.ok(f.steps.filter(step => step.target === shell).every(step => !('backgroundColor' in step.vars)),
-    'geometry and shadow animation must not add a second background');
+  const exiting = f.animations.at(-1);
+  f.render(true);
+  assert.equal(exiting.playState, 'idle');
+  exiting.finish();
+  assert.equal(f.panel, panel);
+  assert.equal(panel.inert, false);
+  assert.equal(panel.getAttribute('aria-hidden'), 'false');
+  assert.equal(f.animations.at(-1).frames[0].opacity, 0.4, 'resume from the displayed opacity');
+});
+
+test('Escape is consumed once, respects nested dialogs, and dismissal handlers detach on close', t => {
+  const f = fixture(t);
+  const escape = () => Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' });
+  f.render(true);
+  const handled = escape();
+  handled.preventDefault();
+  f.document.dispatchEvent(handled);
+  assert.deepEqual(f.events, []);
+  const event = escape();
+  f.document.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  assert.deepEqual(f.events, [false]);
+  f.render(false);
+  f.document.dispatchEvent(escape());
+  f.document.dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(f.events, [false]);
+});
+
+test('moving focus outside before dismissal does not steal it back', t => {
+  const f = fixture(t);
+  f.render(false);
+  f.trigger.focus();
+  f.render(true);
+  f.document.body.focus();
+  f.document.dispatchEvent(new Event('pointerdown'));
+  assert.deepEqual(f.events, [false]);
+  f.render(false);
+  assert.equal(f.document.activeElement, f.document.body);
+});
+
+test('content growth flips placement and viewport resize restores the preferred side', t => {
+  const f = fixture(t);
+  Object.assign(f.anchorRect, { left: 1196, right: 1224, top: 544, bottom: 572 });
+  f.size.height = 140;
+  f.render(true, { panelPlacement: 'below' });
+  const { anchor, panel } = f;
+  assert.ok(f.observed.has(anchor) && f.observed.has(panel));
+  assert.equal(panel.style.left, '-152px', 'menu fits inside the 12px viewport inset');
+  assert.equal(panel.style.maxHeight, '208px');
+  assert.equal(panel.style.top, 'calc(100% + 8px)');
+  assert.equal(panel.style.bottom, 'auto');
+  f.size.height = 620;
+  f.resize();
+  assert.equal(panel.style.maxHeight, '524px');
+  assert.equal(panel.style.top, 'auto');
+  assert.equal(panel.style.bottom, 'calc(100% + 8px)');
+  f.window.innerHeight = 1280;
+  f.window.dispatchEvent(new Event('resize'));
+  assert.equal(panel.style.top, 'calc(100% + 8px)');
+  assert.equal(panel.style.bottom, 'auto');
+  assert.equal(f.anchor, anchor);
+  assert.equal(f.panel, panel);
+  assert.equal(f.animations.length, 1, 'placement changes must not restart the fade');
+});
+
+test('right-aligned content stays inside the supplied surface as its width shrinks', t => {
+  const f = fixture(t);
+  const edges = { left: 360, right: 1024 };
+  const boundary = { getBoundingClientRect: () => edges };
+  Object.assign(f.anchorRect, { left: 368, right: 440, top: 30, bottom: 62 });
+  f.render(true, { panelAlign: 'right', horizontalBoundaryRef: { current: boundary } });
+  assert.ok(f.observed.has(boundary));
+  assert.equal(f.panel.style.maxWidth, '664px');
+  assert.equal(f.panel.style.left, '-8px');
+  assert.equal(f.panel.style.top, 'calc(100% + 8px)', 'flips below when above has only 10px');
+  Object.assign(f.anchorRect, { left: 620, right: 692 });
+  f.resize();
+  assert.equal(f.panel.style.left, '-152px');
+  edges.left = 600;
+  edges.right = 760;
+  f.resize();
+  assert.equal(f.panel.style.maxWidth, '160px');
+  assert.equal(f.panel.style.left, '-20px');
 });
