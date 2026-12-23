@@ -1,0 +1,6 @@
+{
+  "identifier": "tray-popup-capability",
+  "description": "Listen for targeted tray menu openings.",
+  "windows": ["tray-popup"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+}

@@ -1,5 +1,6 @@
 // Real Tauri process: stream cancellation, durable projection, cold UI recovery.
 // Uses only a loopback fixture and a fresh data root; no saved credentials.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -48,7 +49,7 @@ async function launch() {
   app = spawn(exe, [], { cwd: path.dirname(exe), env: { ...process.env, DEEPAGENT_DATA_ROOT: data, WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, windowsHide: true, stdio: 'ignore' });
   await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then(r => r.ok).catch(() => false));
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  page = await until(() => browser.contexts().flatMap(c => c.pages()).find(p => /(?:tauri\.localhost|localhost:1420|127\.0\.0\.1:1420)\//.test(p.url()) && !/splash|pet/.test(p.url())));
+  page = await until(() => desktopMainPage(browser));
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.waitForFunction(() => !!window.__TAURI_INTERNALS__?.invoke);
 }

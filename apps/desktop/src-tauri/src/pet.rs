@@ -850,7 +850,7 @@ pub fn notify_completion(app: &tauri::AppHandle, status: &str) {
     }
 }
 
-fn allow_invoke(invoke: &tauri::ipc::Invoke<tauri::Wry>) -> bool {
+pub fn allow_invoke(invoke: &tauri::ipc::Invoke<tauri::Wry>) -> bool {
     invoke.message.webview_ref().label() != WINDOW_LABEL
         || matches!(
             invoke.message.command(),
@@ -865,23 +865,6 @@ fn allow_invoke(invoke: &tauri::ipc::Invoke<tauri::Wry>) -> bool {
                 | "pet_open_main"
                 | "pet_render_failed"
         )
-}
-
-/// App commands registered through generate_handler are unrestricted by default;
-/// keep the pet webview from invoking the rest of the workbench's command API.
-pub fn limit_invoke(
-    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
-) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
-    move |invoke| {
-        if allow_invoke(&invoke) {
-            handler(invoke)
-        } else {
-            invoke
-                .resolver
-                .reject("This command is unavailable in the desktop pet window");
-            true
-        }
-    }
 }
 
 #[cfg(test)]

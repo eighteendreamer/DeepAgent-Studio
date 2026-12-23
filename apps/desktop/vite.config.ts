@@ -13,7 +13,7 @@ function stripFileViewerFromUtilityWindows(): Plugin {
     transformIndexHtml: {
       order: "pre",
       handler(html, ctx) {
-        if (!/\/(splash|pet)\.html$/.test(ctx.filename.replace(/\\/g, "/"))) return html;
+        if (!/\/(splash|pet|tray)\.html$/.test(ctx.filename.replace(/\\/g, "/"))) return html;
         return html.replace(/<script[^>]*src="[^"]*file-viewer[^"]*"[^>]*><\/script>\s*/g, "");
       },
     },
@@ -65,6 +65,7 @@ export default defineConfig(({ command }) => ({
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         splash: fileURLToPath(new URL("./splash.html", import.meta.url)),
         pet: fileURLToPath(new URL("./pet.html", import.meta.url)),
+        tray: fileURLToPath(new URL("./tray.html", import.meta.url)),
       },
       output: {
         // Pin the libraries both windows share into their own chunks. Without

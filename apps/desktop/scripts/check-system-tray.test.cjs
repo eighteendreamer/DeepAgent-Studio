@@ -2,6 +2,15 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { loadTypeScript } = require("./audit-workflow-contract.cjs");
 
+test("native automation selects the workbench when the tray webview loads first", () => {
+  const { desktopMainPage } = require("./desktop-main-page.cjs");
+  for (const origin of ["http://localhost:1420", "http://tauri.localhost", "https://tauri.localhost"]) {
+    const pages = ["tray.html", "splash.html", "pet.html", "?session=example", ""]
+      .map(path => ({ url: () => origin + "/" + path }));
+    assert.equal(desktopMainPage({ contexts: () => [{ pages: () => pages }] }), pages.at(-1));
+  }
+});
+
 function fixture(label = "main", update = null) {
   const calls = [], cleanups = [], refs = [];
   let handler, index = 0;
@@ -44,7 +53,7 @@ const sessions = [
   { id: "third", title: "Same", updated_at: 7 },
 ];
 
-test("the native projection preserves the whole history in activity order without mutating the sidebar", () => {
+test("the tray projection preserves the whole history in activity order without mutating the sidebar", () => {
   const { tray } = fixture();
   const rows = tray.trayRows(sessions, false, "Untitled", "Chat");
   assert.deepEqual(rows.map(row => row.id), ["latest", "second", "third", "pinned"]);
@@ -88,4 +97,55 @@ test("only explicit exit installs a staged update and completes shutdown even on
       ["tray_finish_exit", { updateFailed: update === false }],
     ]);
   }
+});
+
+test("tray popup keeps the main menu anchored and scrolls long histories within the work area", () => {
+  const { popupLayout } = loadTypeScript("../src/tray/layout.ts");
+  for (const x of [18, 800, 1570]) {
+    for (const y of [0, 450, 950]) {
+      const area = { x, y, width: 1600, height: 900 };
+      const compact = popupLayout(area, 36, false);
+      const more = popupLayout(area, 36, true);
+      assert.equal(compact.left + compact.main.x, more.left + more.main.x);
+      assert.equal(compact.top + compact.main.y, more.top + more.main.y);
+      assert.equal(more.history.height, 440);
+      assert.ok(more.left >= 0 && more.left + more.width <= area.width);
+      assert.ok(more.top >= 0 && more.top + more.height <= area.height);
+      assert.ok(compact.width < more.width);
+      assert.equal(more.history.x < more.main.x, x > area.width / 2);
+    }
+  }
+});
+
+test("empty menus stay compact and a short history does not reserve an empty panel", () => {
+  const { popupLayout } = loadTypeScript("../src/tray/layout.ts");
+  const area = { x: 610, y: 490, width: 640, height: 480 };
+  const empty = popupLayout(area, 0, true);
+  assert.equal(empty.history, null);
+  assert.ok(empty.width < 260 && empty.height < 180);
+  const one = popupLayout(area, 1, true);
+  assert.ok(one.history.height < 70);
+  assert.ok(one.width <= area.width);
+  assert.ok(one.history.y < one.main.y + one.main.height);
+});
+
+test("a centred icon on a narrow display leaves space for both menus", () => {
+  const { popupLayout } = loadTypeScript("../src/tray/layout.ts");
+  for (const x of [319, 320, 321]) {
+    const area = { x, y: 500, width: 640, height: 420 };
+    const { main, history, width, height } = popupLayout(area, 100, true);
+    assert.ok(history.width >= 230 && history.height <= area.height);
+    assert.ok(width <= area.width && height <= area.height);
+    assert.ok(main.x + main.width < history.x || history.x + history.width < main.x);
+  }
+});
+
+test("the standalone tray stylesheet provides the corner tokens used by generated radii", async () => {
+  const { readFileSync } = require("node:fs");
+  const { join } = require("node:path");
+  const { default: continuousCorners } = await import("./continuous-corners.postcss.mjs");
+  const css = readFileSync(join(__dirname, "../src/tray/tray.css"), "utf8");
+  const result = await require("postcss")([continuousCorners()]).process(css, { from: undefined });
+  assert.match(result.css, /--continuous-corner-scale:\s*1\s*[;}]/);
+  assert.match(result.css, /border-radius:[^;]*var\(--continuous-corner-scale\)/);
 });

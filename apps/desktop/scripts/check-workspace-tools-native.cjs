@@ -1,4 +1,5 @@
 // Run with the debug Tauri binary and Vite. Use an isolated data root and a local model fixture.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,7 +55,7 @@ async function launch(first) {
     }
     browser = await chromium.connectOverCDP(endpoint);
     for (let n=0; n<300 && !page; n++) {
-      page = browser.contexts().flatMap(c=>c.pages()).find(p=>p.url().includes(":1420/") && !/pet|splash/.test(p.url()));
+      page = desktopMainPage(browser);
       if (!page) await delay(200);
     }
     assert.ok(page);

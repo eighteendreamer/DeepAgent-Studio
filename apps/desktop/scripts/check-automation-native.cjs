@@ -1,4 +1,5 @@
 // Run with the debug Tauri binary and Vite. The scheduler uses the process cwd.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const { createServer }=require('node:http');
 const { chromium }=require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || 'playwright');
 const { spawn }=require('node:child_process');
@@ -113,7 +114,7 @@ server.listen(0,'127.0.0.1',async()=>{
     new Promise((_,reject)=>app.once('exit',code=>reject(Error(`Desktop exited during startup: ${code}`)))),
   ]);
   browser=await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  page=await until(()=>browser.contexts().flatMap(c=>c.pages()).find(p=>(p.url().includes('tauri.localhost/')||p.url().startsWith('http://localhost:1420/'))&&!p.url().includes('splash')&&!p.url().includes('pet')),60000);
+  page=await until(()=>desktopMainPage(browser),60000);
   await page.waitForFunction(()=>typeof window.__TAURI_INTERNALS__?.invoke==='function');
   // A restored minimized window gives WebView2 a title-bar-sized viewport.
   async function ensureViewport() {

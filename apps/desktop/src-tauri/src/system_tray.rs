@@ -1,4 +1,4 @@
-//! The native menu is a projection of the main window's visible conversations.
+//! The tray menu is a projection of the main window's visible conversations.
 use deepagent_app_core::NewRuntimeLogEntry;
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,16 +8,19 @@ use tauri::{
     AppHandle, Emitter, EventTarget, Manager, Webview, Window, WindowEvent, Wry,
 };
 
+pub mod popup;
+
 const TRAY: &str = "deepagent-tray";
 const RECENT: usize = 3;
 const SESSION: &str = "tray:session:";
 
-#[derive(Default)]
 struct TrayState {
     exiting: AtomicBool,
+    custom: AtomicBool,
+    popup: std::sync::Mutex<popup::Popup>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Labels {
     recent: String,
     more: String,
@@ -27,16 +30,16 @@ pub struct Labels {
     show: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Row {
     id: String,
     title: String,
     project: String,
 }
 
-#[derive(Clone, Serialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Action {
+pub enum Action {
     New,
     Feedback,
     Exit,
@@ -107,8 +110,6 @@ fn menu(app: &AppHandle, labels: &Labels, rows: &[Row]) -> tauri::Result<Menu<Wr
             more.append(&conversation(app, row, 48)?)?;
         }
         menu.append(&more)?;
-        #[cfg(windows)]
-        bound_submenu(app, &menu, 1 + rows.len().min(RECENT))?;
         menu.append(&PredefinedMenuItem::separator(app)?)?;
     }
     menu.append(&item("tray:new", &labels.new_chat, true)?)?;
@@ -116,35 +117,6 @@ fn menu(app: &AppHandle, labels: &Labels, rows: &[Row]) -> tauri::Result<Menu<Wr
     menu.append(&PredefinedMenuItem::separator(app)?)?;
     menu.append(&item("tray:exit", &labels.exit, true)?)?;
     Ok(menu)
-}
-
-#[cfg(windows)]
-fn bound_submenu(app: &AppHandle, menu: &Menu<Wry>, index: usize) -> tauri::Result<()> {
-    use tauri::menu::ContextMenu;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetSubMenu, SetMenuInfo, MENUINFO, MIM_MAXHEIGHT,
-    };
-    let scale = app
-        .get_window("main")
-        .map(|w| w.scale_factor())
-        .transpose()?
-        .unwrap_or(1.);
-    let info = MENUINFO {
-        cbSize: std::mem::size_of::<MENUINFO>() as u32,
-        fMask: MIM_MAXHEIGHT,
-        cyMax: (440.0 * scale).round() as u32,
-        dwStyle: 0,
-        hbrBack: std::ptr::null_mut(),
-        dwContextHelpID: 0,
-        dwMenuData: 0,
-    };
-    // SAFETY: on the UI thread, the live parent owns this attached HMENU.
-    // The submenu's own hpopupmenu() refers to a different standalone menu.
-    let handle = unsafe { GetSubMenu(menu.hpopupmenu()? as _, index as i32) };
-    if handle.is_null() || unsafe { SetMenuInfo(handle, &info) } == 0 {
-        trace(app, "tray_height_failed");
-    }
-    Ok(())
 }
 
 fn restore(app: &AppHandle) -> tauri::Result<()> {
@@ -167,6 +139,10 @@ fn menu_event(app: &AppHandle, event: MenuEvent) {
     let Some(action) = action(event.id().as_ref()) else {
         return;
     };
+    dispatch(app, action);
+}
+
+fn dispatch(app: &AppHandle, action: Action) {
     let state = app.state::<TrayState>();
     if action == Action::Exit {
         if state.exiting.swap(true, Ordering::AcqRel) {
@@ -203,6 +179,17 @@ fn menu_event(app: &AppHandle, event: MenuEvent) {
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
+    if window.label() == popup::LABEL {
+        match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                api.prevent_close();
+                popup::dismiss(window);
+            }
+            WindowEvent::Focused(false) => popup::lost_focus(window),
+            _ => {}
+        }
+        return;
+    }
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
@@ -240,6 +227,16 @@ pub fn install(app: &AppHandle) {
             .on_menu_event(menu_event)
             .on_tray_icon_event(|tray, event| {
                 if let TrayIconEvent::Click {
+                    button: MouseButton::Right,
+                    button_state: MouseButtonState::Up,
+                    position,
+                    ..
+                } = event
+                {
+                    if popup::open(tray.app_handle(), position).is_err() {
+                        trace(tray.app_handle(), "tray_popup_open_failed");
+                    }
+                } else if let TrayIconEvent::Click {
                     button: MouseButton::Left,
                     button_state: MouseButtonState::Up,
                     ..
@@ -254,7 +251,14 @@ pub fn install(app: &AppHandle) {
     });
     match result {
         Ok(_) => {
-            app.manage(TrayState::default());
+            app.manage(TrayState {
+                exiting: AtomicBool::new(false),
+                custom: AtomicBool::new(false),
+                popup: std::sync::Mutex::new(popup::Popup::new(labels)),
+            });
+            if cfg!(windows) {
+                popup::prepare(app);
+            }
             trace(app, "tray_ready");
         }
         Err(error) => {
@@ -283,8 +287,19 @@ pub fn tray_sync(
     let Some(tray) = app.tray_by_id(TRAY) else {
         return Ok(false);
     };
-    let next = menu(&app, &labels, &rows).map_err(|e| e.to_string())?;
-    tray.set_menu(Some(next)).map_err(|e| e.to_string())?;
+    let state = app.state::<TrayState>();
+    if !state.custom.load(Ordering::Acquire) {
+        let next = menu(&app, &labels, &rows).map_err(|e| e.to_string())?;
+        tray.set_menu(Some(next)).map_err(|e| e.to_string())?;
+    }
+    if cfg!(windows) {
+        let close = state.popup.lock().unwrap().sync(labels, rows);
+        if close {
+            if let Some(window) = app.get_window(popup::LABEL) {
+                popup::dismiss(&window);
+            }
+        }
+    }
     Ok(true)
 }
 

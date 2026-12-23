@@ -1,5 +1,6 @@
 // Native Tauri WebView2 only. Connect to an explicitly launched debug port.
 // Never prints IPC arguments, user messages, credentials or model response text.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -12,7 +13,7 @@ const frames = page => page.evaluate(() => new Promise(resolve => requestAnimati
 
 async function main() {
   const browser = await chromium.connectOverCDP(endpoint, { timeout: 60000 });
-  const page = browser.contexts().flatMap(context => context.pages()).find(page => !page.url().includes('splash'));
+  const page = desktopMainPage(browser);
   assert.ok(page, 'a native main WebView must exist');
   const errors = [], result = {};
   result.cpuRate = Number(process.env.DESKTOP_AUDIT_CPU_RATE || 1);

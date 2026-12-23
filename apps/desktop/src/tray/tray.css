@@ -1,0 +1,58 @@
+@continuous-corners;
+
+* { box-sizing: border-box; }
+body {
+  overflow: hidden;
+  user-select: none;
+  font: 13px/20px var(--ui-font, "Segoe UI", sans-serif);
+  font-synthesis: none;
+  color: var(--theme-fg, #242424);
+}
+.tray { position: fixed; inset: 0; }
+.panel {
+  position: absolute;
+  padding: 6px;
+  background: var(--theme-elevated, white);
+  border-radius: 12px;
+  box-shadow: 0 3px 9px rgb(0 0 0 / 16%), 0 1px 3px rgb(0 0 0 / 9%);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, currentColor 24%, transparent) transparent;
+}
+.heading, .project, svg { color: var(--theme-text-secondary, #666); }
+.heading {
+  height: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 400;
+}
+button {
+  display: flex;
+  width: 100%;
+  height: var(--row-height);
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  outline: none;
+  cursor: default;
+  transition: background-color 90ms ease;
+}
+button:hover, button:focus-visible, button[aria-expanded="true"] {
+  background: var(--theme-hover, #efefef);
+}
+button:active { background: color-mix(in srgb, currentColor 13%, transparent); }
+.title, .project { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.project { max-width: 42%; margin-left: auto; flex-shrink: 0; font-size: 12px; }
+svg { width: 15px; height: 15px; stroke-width: 1.7; }
+.chevron { margin-left: auto; }
+hr { height: 1px; margin: 5px 4px; border: 0; background: var(--ui-menu-border); }
+@media (prefers-reduced-motion: no-preference) {
+  .panel { animation: reveal 100ms ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(2px); } }
+}

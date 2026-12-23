@@ -1,6 +1,7 @@
 // Real Tauri WebView2 via CDP. Run only against an explicitly isolated test
 // instance: each sample creates a local /help conversation, without inference.
 // Playwright may be supplied by the workspace runtime through NODE_PATH.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -45,7 +46,7 @@ async function main() {
   let page;
   const deadline = Date.now() + 120000;
   do {
-    page = browser.contexts().flatMap(context => context.pages()).find(page => page.url().startsWith('http://tauri.localhost/') && !page.url().includes('splash'));
+    page = desktopMainPage(browser);
     if (!page) await new Promise(resolve => setTimeout(resolve, 100));
   } while (!page && Date.now() < deadline);
   if (!page) await browser.close();

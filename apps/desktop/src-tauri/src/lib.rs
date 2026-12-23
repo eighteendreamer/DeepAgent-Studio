@@ -37,6 +37,22 @@ mod system_management;
 mod system_integration;
 mod system_tray;
 
+// App commands registered through generate_handler are unrestricted by default.
+fn limit_utility_invoke(
+    handler: impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static,
+) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        if pet::allow_invoke(&invoke)
+            && system_tray::popup::allow_invoke(invoke.message.webview_ref(), invoke.message.command())
+        {
+            handler(invoke)
+        } else {
+            invoke.resolver.reject("This command is unavailable in this window");
+            true
+        }
+    }
+}
+
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
     mobile_service::{AppMobileService, ArtifactRefDto, BackendStatusDto, DeviceDto},
@@ -9366,7 +9382,10 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(pet::limit_invoke(tauri::generate_handler![
+        .invoke_handler(limit_utility_invoke(tauri::generate_handler![
+            system_tray::popup::tray_popup_ready,
+            system_tray::popup::tray_popup_layout,
+            system_tray::popup::tray_popup_action,
             system_tray::tray_sync,
             system_tray::tray_finish_exit,
             computer_control::computer_status,

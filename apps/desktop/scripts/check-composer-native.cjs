@@ -1,4 +1,5 @@
 // Native Tauri acceptance using only a loopback fixture provider and fresh D-disk data.
+const { desktopMainPage } = require('./desktop-main-page.cjs');
 const { createServer } = require('node:http');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -58,7 +59,7 @@ async function launch() {
   app = spawn(exe, [], { cwd: path.dirname(exe), env: { ...process.env, DEEPAGENT_DATA_ROOT: data, WEBVIEW2_USER_DATA_FOLDER: path.join(data, 'webview'), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}` }, stdio: 'ignore' });
   await until(() => fetch(`http://127.0.0.1:${port}/json/version`).then(res => res.ok), 60000);
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
-  page = await until(() => browser.contexts().flatMap(context => context.pages()).find(page => /(?:tauri\.localhost|localhost:1420|127\.0\.0\.1:1420)\//.test(page.url()) && !page.url().includes('splash') && !page.url().includes('pet')), 60000);
+  page = await until(() => desktopMainPage(browser), 60000);
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.waitForFunction(() => !!window.__TAURI_INTERNALS__?.invoke);
 }
