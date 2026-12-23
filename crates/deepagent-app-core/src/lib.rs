@@ -178,9 +178,13 @@ pub mod tool_runtime;
 pub mod trust_service;
 #[path = "storage/uninstall.rs"]
 pub mod uninstall;
+#[path = "verification/verification_commands.rs"]
 mod verification_commands;
+#[path = "verification/verification_decorator.rs"]
 pub mod verification_decorator;
+#[path = "verification/verification_dispatcher.rs"]
 pub mod verification_dispatcher;
+#[path = "verification/verification_panel.rs"]
 pub mod verification_panel;
 #[cfg(feature = "wasm")]
 pub(crate) mod wasm_tools;
