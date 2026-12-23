@@ -38,6 +38,7 @@ pub mod test_sequence;
 pub mod agent_cli;
 pub mod approval_bridge;
 pub mod archive_service;
+#[path = "storage/atomic_file.rs"]
 pub(crate) mod atomic_file;
 pub mod attachment_service;
 pub mod builtin_resources;
@@ -61,6 +62,7 @@ pub mod context_runtime;
 pub mod cost_service;
 pub mod cron_service;
 pub(crate) mod dag_orchestration;
+#[path = "storage/data_root.rs"]
 pub mod data_root;
 pub mod diff;
 pub mod doctor;
@@ -88,10 +90,12 @@ pub mod hook_runtime;
 pub mod host_lock;
 mod http_runtime;
 pub mod input_runtime;
+#[path = "storage/install_ledger.rs"]
 pub mod install_ledger;
 pub mod kernel_runtime;
 pub mod knowledge_service;
 pub mod lsp_service;
+#[path = "storage/managed_files.rs"]
 pub mod managed_files;
 mod mcp_image_store;
 pub mod mcp_runtime;
@@ -99,6 +103,7 @@ pub mod mcp_service;
 pub mod memory_consolidation;
 pub mod memory_migration;
 pub mod memory_service;
+#[path = "storage/migrate.rs"]
 pub mod migrate;
 pub mod mobile_service;
 pub mod model_runtime;
@@ -171,6 +176,7 @@ pub mod todo_snapshot_reminder;
 pub mod tool_manifest;
 pub mod tool_runtime;
 pub mod trust_service;
+#[path = "storage/uninstall.rs"]
 pub mod uninstall;
 mod verification_commands;
 pub mod verification_decorator;
