@@ -27,11 +27,11 @@ use crate::plugin_runtime::PluginMcpServerSource;
 use crate::runtime_service::{RuntimeKind, RuntimePreference, RuntimeRequirement};
 use crate::{ProjectService, RuntimeBroker};
 
-#[path = "mcp/management.rs"]
+#[path = "management.rs"]
 pub(crate) mod management;
-#[path = "mcp/preparation/mod.rs"]
+#[path = "preparation/mod.rs"]
 mod preparation;
-#[path = "mcp/status_feed.rs"]
+#[path = "status_feed.rs"]
 mod status_feed;
 
 /// Document-store location for the MCP config.

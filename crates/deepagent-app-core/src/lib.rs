@@ -37,6 +37,7 @@ pub mod test_sequence;
 
 #[path = "execution/agent_cli.rs"]
 mod agent_cli;
+#[path = "execution/approval_bridge.rs"]
 pub mod approval_bridge;
 #[path = "services/archive_service.rs"]
 pub mod archive_service;
@@ -44,9 +45,11 @@ pub mod archive_service;
 pub(crate) mod atomic_file;
 #[path = "services/attachment_service.rs"]
 pub mod attachment_service;
+#[path = "resources/builtin_resources.rs"]
 pub mod builtin_resources;
 #[path = "execution/call_usage.rs"]
 mod call_usage;
+#[path = "canvas/mod.rs"]
 mod canvas;
 pub use canvas::canvas_artifact_service;
 pub use canvas::canvas_artifact_uploads;
@@ -58,9 +61,11 @@ pub use canvas::canvas_provider_service;
 pub use canvas::canvas_provider_usage;
 pub use canvas::canvas_scope;
 pub use canvas::canvas_workflow_store;
+#[path = "chat_service/mod.rs"]
 pub mod chat_service;
 #[path = "execution/command_guard_llm.rs"]
 mod command_guard_llm;
+#[path = "api/commands.rs"]
 pub mod commands;
 #[path = "execution/completion_plan.rs"]
 mod completion_plan;
@@ -74,10 +79,13 @@ pub mod cron_service;
 mod dag_orchestration;
 #[path = "storage/data_root.rs"]
 pub mod data_root;
+#[path = "api/diff.rs"]
 pub mod diff;
 #[path = "platform/doctor.rs"]
 pub mod doctor;
+#[path = "api/dto.rs"]
 pub mod dto;
+#[path = "services/external_editor.rs"]
 pub mod external_editor;
 #[path = "services/feedback.rs"]
 pub mod feedback;
@@ -96,6 +104,7 @@ mod git_context_invalidation_tests;
 pub mod git_integration;
 #[path = "services/git_service.rs"]
 pub mod git_service;
+#[path = "execution/goal_mode.rs"]
 pub mod goal_mode;
 #[path = "execution/harness_model_resolver.rs"]
 mod harness_model_resolver;
@@ -126,8 +135,11 @@ pub mod knowledge_service;
 pub mod lsp_service;
 #[path = "storage/managed_files.rs"]
 pub mod managed_files;
+#[path = "mcp/image_store.rs"]
 mod mcp_image_store;
+#[path = "mcp/runtime.rs"]
 pub mod mcp_runtime;
+#[path = "mcp/service.rs"]
 pub mod mcp_service;
 #[path = "memory/memory_consolidation.rs"]
 pub mod memory_consolidation;
@@ -195,6 +207,7 @@ mod run_graph;
 mod runtime_event_log;
 #[path = "plugins/runtime_payload.rs"]
 mod runtime_payload;
+#[path = "runtime_service/mod.rs"]
 pub mod runtime_service;
 #[path = "execution/runtime_snapshot.rs"]
 mod runtime_snapshot;
@@ -210,6 +223,7 @@ mod sandboxie_service;
 mod screen_capture;
 #[path = "platform/secret_store/mod.rs"]
 mod secret_store;
+#[path = "service/mod.rs"]
 pub mod service;
 #[path = "sessions/session_memory.rs"]
 pub mod session_memory;
@@ -217,10 +231,13 @@ pub mod session_memory;
 pub mod session_state_service;
 #[path = "sessions/session_title.rs"]
 pub mod session_title;
+#[path = "settings/mod.rs"]
 pub mod settings;
+#[path = "execution/skill_catalog_reminder.rs"]
 pub mod skill_catalog_reminder;
 #[path = "services/skills_service.rs"]
 pub mod skills_service;
+#[path = "execution/slash_panel.rs"]
 pub mod slash_panel;
 #[path = "execution/slash_runtime.rs"]
 mod slash_runtime;

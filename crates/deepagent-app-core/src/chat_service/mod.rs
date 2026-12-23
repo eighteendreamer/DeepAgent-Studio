@@ -88,18 +88,18 @@ struct PluginToolBinding {
 }
 
 #[cfg(all(test, windows))]
-#[path = "chat_service/hook_base_tests.rs"]
+#[path = "hook_base_tests.rs"]
 mod hook_base_tests;
-#[path = "chat_service/integration_validation.rs"]
+#[path = "integration_validation.rs"]
 mod integration_validation;
-#[path = "chat_service/scheduled.rs"]
+#[path = "scheduled.rs"]
 mod scheduled;
 mod scheduled_context;
 #[cfg(test)]
-#[path = "chat_service/session_end_tests.rs"]
+#[path = "session_end_tests.rs"]
 mod session_end_tests;
 #[cfg(all(test, windows))]
-#[path = "chat_service/session_metadata_tests.rs"]
+#[path = "session_metadata_tests.rs"]
 mod session_metadata_tests;
 #[cfg(test)]
 use crate::tool_manifest::{build_visible_tool_schemas, register_tool_search_into};
@@ -321,7 +321,7 @@ pub(crate) type InvokedSkillMap =
 /// resolution implementation.
 pub use deepagent_core::execution_config::ExecutionOverrides as HarnessRunOverrides;
 
-#[path = "chat_service/follow_up.rs"]
+#[path = "follow_up.rs"]
 mod follow_up;
 pub use follow_up::{
     FollowUpAdmission, FollowUpEntry, FollowUpQueue, FollowUpRequest, FollowUpState,

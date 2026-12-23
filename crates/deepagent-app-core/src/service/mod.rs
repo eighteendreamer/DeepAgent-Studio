@@ -9,17 +9,17 @@ use std::str::FromStr;
 #[path = "workspace_changes.rs"]
 pub mod workspace_changes;
 
-#[path = "service/cancelled_output.rs"]
+#[path = "cancelled_output.rs"]
 mod cancelled_output;
 
 #[cfg(test)]
-#[path = "service/history_page_tests.rs"]
+#[path = "history_page_tests.rs"]
 mod history_page_tests;
 #[cfg(test)]
-#[path = "service/query_performance_tests.rs"]
+#[path = "query_performance_tests.rs"]
 mod query_performance_tests;
 #[cfg(test)]
-#[path = "service/search_validation_tests.rs"]
+#[path = "search_validation_tests.rs"]
 mod search_validation_tests;
 
 use deepagent_core::clock::{Clock, SystemClock};
@@ -47,11 +47,11 @@ use crate::dto::{
 use crate::host_lock::{self, HostRole};
 use crate::{ArchiveService, ProjectService, SessionStateService};
 
-#[path = "execution/run_interruption.rs"]
+#[path = "../execution/run_interruption.rs"]
 mod run_interruption;
 
 #[cfg(test)]
-#[path = "service/fork_preparation_tests.rs"]
+#[path = "fork_preparation_tests.rs"]
 mod fork_preparation_tests;
 
 /// Elect this process as the data root's primary host, or mark it standby.

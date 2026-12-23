@@ -4,7 +4,6 @@
 //! therefore freeze the event/replay contract with the same native item and
 //! surface-patch shapes used by production.
 
-use super::*;
 use deepagent_core::clock::SystemClock;
 use deepagent_core::event::EventPayload;
 use deepagent_core::response_item::ResponseInputItem;

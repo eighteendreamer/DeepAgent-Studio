@@ -42,17 +42,17 @@ pub mod language_servers;
 mod msi;
 mod status_cache;
 
-#[path = "runtime_service/probe_cache.rs"]
+#[path = "probe_cache.rs"]
 mod probe_cache;
 pub mod workspace_tools;
 use probe_cache::RuntimeProbeCache;
 
 #[cfg(test)]
-#[path = "runtime_service/probe_cache_tests.rs"]
+#[path = "probe_cache_tests.rs"]
 mod probe_cache_tests;
 
 #[cfg(test)]
-#[path = "runtime_service/download_integrity_tests.rs"]
+#[path = "download_integrity_tests.rs"]
 mod download_integrity_tests;
 
 /// Target platform of a runtime artifact.

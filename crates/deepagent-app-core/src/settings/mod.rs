@@ -746,14 +746,14 @@ pub struct SettingsService {
     access_changes: tokio::sync::watch::Sender<u64>,
 }
 
-#[path = "platform/computer_control/settings.rs"]
+#[path = "../platform/computer_control/settings.rs"]
 mod computer_settings;
 
-#[path = "settings/composer.rs"]
+#[path = "composer.rs"]
 mod composer;
 pub use composer::{ComposerSettings, ComposerSettingsPatch, FollowUpBehavior};
 
-#[path = "settings/git.rs"]
+#[path = "git.rs"]
 mod git;
 pub use git::{local_git_identity, GitIdentity, GitPreferences, LocalGitIdentity};
 
@@ -1771,29 +1771,29 @@ fn normalized_web_search_settings(mut settings: WebSearchSettings) -> WebSearchS
 }
 
 pub(crate) mod backup;
-#[path = "settings/persistence.rs"]
+#[path = "persistence.rs"]
 mod persistence;
 
-#[path = "settings/web_search_status.rs"]
+#[path = "web_search_status.rs"]
 mod web_search_status;
 
-#[path = "settings/harness_registry.rs"]
+#[path = "harness_registry.rs"]
 mod harness_registry;
 
 #[cfg(test)]
-#[path = "settings/reasoning_tests.rs"]
+#[path = "reasoning_tests.rs"]
 mod reasoning_tests;
 
 #[cfg(test)]
-#[path = "settings/repair_tests.rs"]
+#[path = "repair_tests.rs"]
 mod repair_tests;
 
 #[cfg(test)]
-#[path = "settings/process_tests.rs"]
+#[path = "process_tests.rs"]
 mod process_tests;
 
 #[cfg(test)]
-#[path = "settings/web_search_tests.rs"]
+#[path = "web_search_tests.rs"]
 mod web_search_tests;
 
 #[cfg(test)]

@@ -2284,7 +2284,7 @@ or updated resources.\n\n<invoked-skills>\n",
 }
 
 #[cfg(test)]
-#[path = "../context_summary_audit.rs"]
+#[path = "context_summary_audit.rs"]
 mod summary_audit;
 
 #[cfg(test)]

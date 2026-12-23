@@ -69,7 +69,10 @@ async fn encrypted_roundtrip_preserves_access_and_undo_is_restorable() {
     assert!(created.ok);
     let args = json!({"backup_id":created.value["backup"]["backup_id"]});
     let entries = tools[LIST].invoke(json!({})).await.unwrap();
-    assert_eq!(entries.value["total"], 1);
+    // `self_config_set` and `self_config_import` each preserve the previous
+    // state before applying a mutation. The explicit create below is the
+    // third point, so all three entries are expected and independently usable.
+    assert_eq!(entries.value["total"], 3);
     let checked = tools[VALIDATE].invoke(args.clone()).await.unwrap();
     assert_eq!(checked.value["mcpCount"], 1);
     for v in [created.value, entries.value, checked.value] {
