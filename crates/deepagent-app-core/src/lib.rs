@@ -84,8 +84,11 @@ pub mod harness_model_service;
 #[cfg(test)]
 #[path = "tests/harness_scale_tests/mod.rs"]
 mod harness_scale_tests;
+#[path = "hooks/hook_assembly.rs"]
 pub mod hook_assembly;
+#[path = "hooks/hook_input.rs"]
 mod hook_input;
+#[path = "hooks/hook_runtime.rs"]
 pub mod hook_runtime;
 pub mod host_lock;
 mod http_runtime;
