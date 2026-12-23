@@ -37,9 +37,11 @@ pub mod test_sequence;
 
 pub mod agent_cli;
 pub mod approval_bridge;
+#[path = "services/archive_service.rs"]
 pub mod archive_service;
 #[path = "storage/atomic_file.rs"]
 pub(crate) mod atomic_file;
+#[path = "services/attachment_service.rs"]
 pub mod attachment_service;
 pub mod builtin_resources;
 mod call_usage;
@@ -59,7 +61,9 @@ pub mod command_guard_llm;
 pub mod commands;
 pub mod completion_plan;
 pub mod context_runtime;
+#[path = "services/cost_service.rs"]
 pub mod cost_service;
+#[path = "services/cron_service.rs"]
 pub mod cron_service;
 pub(crate) mod dag_orchestration;
 #[path = "storage/data_root.rs"]
@@ -68,15 +72,22 @@ pub mod diff;
 pub mod doctor;
 pub mod dto;
 pub mod external_editor;
+#[path = "services/feedback.rs"]
 pub mod feedback;
+#[path = "services/file_operations.rs"]
 pub mod file_operations;
+#[path = "services/file_preview_service.rs"]
 pub mod file_preview_service;
+#[path = "services/file_transfer_service.rs"]
 pub mod file_transfer_service;
+#[path = "services/file_workspace.rs"]
 pub mod file_workspace;
 #[cfg(test)]
 #[path = "tests/git_context_invalidation_tests.rs"]
 mod git_context_invalidation_tests;
+#[path = "services/git_integration.rs"]
 pub mod git_integration;
+#[path = "services/git_service.rs"]
 pub mod git_service;
 pub mod goal_mode;
 pub mod harness_model_resolver;
@@ -96,7 +107,9 @@ pub mod input_runtime;
 #[path = "storage/install_ledger.rs"]
 pub mod install_ledger;
 pub mod kernel_runtime;
+#[path = "services/knowledge_service.rs"]
 pub mod knowledge_service;
+#[path = "services/lsp_service.rs"]
 pub mod lsp_service;
 #[path = "storage/managed_files.rs"]
 pub mod managed_files;
@@ -114,6 +127,7 @@ pub mod migrate;
 pub mod mobile_service;
 pub mod model_runtime;
 pub mod nested_instructions;
+#[path = "services/office_service.rs"]
 pub mod office_service;
 pub mod permissions_prompt;
 pub mod plan_mode_reminder;
@@ -132,10 +146,13 @@ pub mod plugin_security;
 pub mod plugin_service;
 #[path = "plugins/storage.rs"]
 pub mod plugin_storage;
+#[path = "services/project_map_service.rs"]
 pub mod project_map_service;
+#[path = "services/project_service.rs"]
 pub mod project_service;
 pub mod prompt_gate;
 pub mod question_bridge;
+#[path = "services/recording_service.rs"]
 pub mod recording_service;
 #[cfg(test)]
 #[path = "../tests/kernel_v2_e2e/responses_fixture.rs"]
@@ -169,9 +186,11 @@ pub mod session_state_service;
 pub mod session_title;
 pub mod settings;
 pub mod skill_catalog_reminder;
+#[path = "services/skills_service.rs"]
 pub mod skills_service;
 pub mod slash_panel;
 pub mod slash_runtime;
+#[path = "services/speech_service.rs"]
 pub mod speech_service;
 pub mod stall_classifier;
 pub mod subagent_runner;
@@ -180,10 +199,12 @@ pub mod system_context;
 pub mod system_prompt;
 pub mod system_reminder;
 pub mod terminal_lease;
+#[path = "services/terminal_service.rs"]
 pub mod terminal_service;
 pub mod todo_snapshot_reminder;
 pub mod tool_manifest;
 pub mod tool_runtime;
+#[path = "services/trust_service.rs"]
 pub mod trust_service;
 #[path = "storage/uninstall.rs"]
 pub mod uninstall;
@@ -198,6 +219,7 @@ pub mod verification_panel;
 #[cfg(feature = "wasm")]
 pub(crate) mod wasm_tools;
 mod workflow_code;
+#[path = "services/workspace_service.rs"]
 pub mod workspace_service;
 
 pub use approval_bridge::{

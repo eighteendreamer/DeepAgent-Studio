@@ -7,6 +7,7 @@ use deepagent_runtime::model_agent::diagnostics::Exchange;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
+#[path = "feedback/records.rs"]
 mod records;
 use records::{project, Calls};
 

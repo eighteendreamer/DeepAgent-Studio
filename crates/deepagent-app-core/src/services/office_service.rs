@@ -19,6 +19,7 @@ use deepagent_core::error::{CoreError, Result};
 
 use crate::file_preview_service::FilePreviewService;
 use crate::runtime_service::RuntimeService;
+#[path = "office_service/read.rs"]
 mod read;
 pub use read::{OfficeReadResult, OfficeSheetRead};
 

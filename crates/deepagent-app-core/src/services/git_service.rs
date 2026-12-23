@@ -6,12 +6,16 @@
 //! HTTPS/local network operations use a bounded native worker. Local pull
 //! checkout runs separately so a network timeout never kills file updates.
 
+#[path = "git_service/network.rs"]
 mod network;
+#[path = "git_service/recovery.rs"]
 mod recovery;
+#[path = "git_service/settings.rs"]
 mod settings;
 pub use deepagent_workspace::git_sdk::network::SshHostInfo as GitSshHostInfoDto;
 pub use recovery::{GitRecoveryOutputDto, GitRecoveryStatusDto, GitRecoveryWorktreeDto};
 pub use settings::{GitConnectionSettingsDto, GitCredentialUpdateDto};
+#[path = "git_service/reads.rs"]
 mod reads;
 pub use deepagent_workspace::git_sdk::network::worker_entry as network_worker_entry;
 

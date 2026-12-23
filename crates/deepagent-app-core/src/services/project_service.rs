@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::dto::ProjectDto;
 use crate::ArchiveService;
 
+#[path = "project_service/environment.rs"]
 mod environment;
 pub use environment::{
     ActionIcon, ActionPlatform, EnvironmentAction, EnvironmentScripts, EnvironmentSnapshot,

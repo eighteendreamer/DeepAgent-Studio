@@ -16,6 +16,7 @@ use deepagent_runtime::schedule::{scheduler::run_bounded_loop, CronScheduler};
 use crate::chat_service::ChatService;
 use deepagent_persistence::run_store::RunStore;
 use std::sync::{Mutex, Weak};
+#[path = "cron_service/automation.rs"]
 mod automation;
 pub use automation::{ScheduledPage, ScheduledRunEntry, ScheduledRunView};
 

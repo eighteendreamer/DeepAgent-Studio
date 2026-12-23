@@ -21,8 +21,11 @@ use std::{
 };
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
+#[path = "lsp_service/managed.rs"]
 mod managed;
+#[path = "lsp_service/readiness.rs"]
 mod readiness;
+#[path = "lsp_service/wire.rs"]
 mod wire;
 use crate::runtime_service::language_servers::LanguageServer;
 
