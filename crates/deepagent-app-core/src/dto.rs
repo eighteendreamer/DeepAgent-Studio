@@ -950,6 +950,9 @@ pub struct RuntimeStatusDto {
     pub version: String,
     /// Capability this runtime provides, e.g. "speech-model" / "pdf-render".
     pub capability: String,
+    /// Logical resource family used to group downloadable variants in the UI.
+    #[serde(default)]
+    pub family: String,
     /// Approximate download size in bytes (for the consent prompt).
     pub size_bytes: u64,
     /// True when installed and present on disk.

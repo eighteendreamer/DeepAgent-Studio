@@ -46,8 +46,12 @@ const languageServerLogos: Partial<Record<string, string>> = {
 };
 
 function resourceVisual(runtime: RuntimeStatus): readonly [ResourceGroup, string?] {
-  if (runtime.capability === "language-server") return ["语言服务", languageServerLogos[runtime.id]];
+  if (runtime.capability === "language-server") return ["语言服务", languageServerLogos[runtimeFamily(runtime)]];
   return resourceVisuals[runtime.capability] ?? ["其他资源"];
+}
+
+function runtimeFamily(runtime: RuntimeStatus): string {
+  return runtime.family ?? (runtime.capability === "language-server" ? runtime.id : runtime.capability);
 }
 
 type ActiveDownload = { started: boolean; ready: boolean; cancelRequested: boolean };
@@ -100,7 +104,10 @@ function runtimeProgressPercent(progress?: RuntimeProgress): number | null {
 function mergeRuntimeSelections(items: RuntimeStatus[], current: Record<string, string>) {
   const next = { ...current };
   const families = new Map<string, RuntimeStatus[]>();
-  for (const item of items) families.set(item.capability, [...(families.get(item.capability) ?? []), item]);
+  for (const item of items) {
+    const family = runtimeFamily(item);
+    families.set(family, [...(families.get(family) ?? []), item]);
+  }
   for (const [family, variants] of families) {
     if (next[family] && variants.some(item => item.id === next[family])) continue;
     const recommended = [...variants].sort((a, b) => b.version.localeCompare(a.version, undefined, { numeric: true }));
@@ -316,7 +323,7 @@ export function RuntimeResourceSettings() {
   const setDefaultRuntime = async (runtime: RuntimeStatus) => {
     try {
       await runtimeSetDefault(runtime.id);
-      setSelectedIds(current => ({ ...current, [runtime.capability]: runtime.id }));
+      setSelectedIds(current => ({ ...current, [runtimeFamily(runtime)]: runtime.id }));
       message.success(`${runtime.name} ${runtime.version} 已设为默认版本`);
       refresh(true);
     } catch (error) {
@@ -327,7 +334,10 @@ export function RuntimeResourceSettings() {
 
   const families = useMemo<RuntimeFamily[]>(() => {
     const grouped = new Map<string, RuntimeStatus[]>();
-    for (const runtime of runtimes) grouped.set(runtime.capability, [...(grouped.get(runtime.capability) ?? []), runtime]);
+    for (const runtime of runtimes) {
+      const family = runtimeFamily(runtime);
+      grouped.set(family, [...(grouped.get(family) ?? []), runtime]);
+    }
     return [...grouped.entries()].map(([key, variants]) => {
       const selected = variants.find(item => item.id === selectedIds[key])
         ?? variants.find(item => item.is_default)

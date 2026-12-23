@@ -139,10 +139,28 @@ pub(super) fn entries() -> Vec<RuntimeEntry> {
         ArchiveKind::TarGzBundle,
     );
     ts.files=vec![part("server","https://registry.npmjs.org/typescript-language-server/-/typescript-language-server-6.1.0.tgz","7e32f3958f4ce9f6e5d7169dd091602456896d2768a62a32b5abc62ea51767b0",523059),part("compiler","https://registry.npmjs.org/typescript/-/typescript-6.0.3.tgz","33cd0ee1beaa8c9e9d15a9da836c62ddea4c34a42d7c2d349dbc80d94165d22a",4515854)];
+    let mut ts_603 = artifact(
+        "https://registry.npmjs.org/typescript-language-server/-/typescript-language-server-6.0.3.tgz",
+        None,
+        "language-servers/typescript-6.0.3",
+        "server/package/lib/cli.mjs",
+        ArchiveKind::TarGzBundle,
+    );
+    ts_603.files = vec![
+        part("server", "https://registry.npmjs.org/typescript-language-server/-/typescript-language-server-6.0.3.tgz", "96c1b2aa0cd72db1d653438870f3b2b4cd6b2b508ca4903ce7c798dda59bc151", 514069),
+        part("compiler", "https://registry.npmjs.org/typescript/-/typescript-6.0.2.tgz", "0ae5c188a2f5db22df72fe5e74dcbc122afb52031a86bac33e78a86db39c65e", 4515770),
+    ];
     let python = artifact(
         "https://registry.npmjs.org/pyright/-/pyright-1.1.414.tgz",
         Some("bf5f473f6167c0d14175492c3263d783b4489a6956e1c06c18e15228e3a3fa42"),
         "language-servers/python",
+        "package/langserver.index.js",
+        ArchiveKind::TarGz,
+    );
+    let python_1410 = artifact(
+        "https://registry.npmjs.org/pyright/-/pyright-1.1.410.tgz",
+        Some("4d6b7a25f9617ea8ff7b2e98cd87c146d132a95cbfb29bf58bd638018a76ac48"),
+        "language-servers/python-1.1.410",
         "package/langserver.index.js",
         ArchiveKind::TarGz,
     );
@@ -176,11 +194,27 @@ pub(super) fn entries() -> Vec<RuntimeEntry> {
             true,
         ),
         entry(
+            "lsp-typescript@6.0.3",
+            "TypeScript / JavaScript · Node ≥22.22.2",
+            "6.0.3",
+            5157000,
+            ts_603,
+            true,
+        ),
+        entry(
             "lsp-python",
             "Python · Pyright · Node ≥14",
             "1.1.414",
             4226827,
             python,
+            true,
+        ),
+        entry(
+            "lsp-python@1.1.410",
+            "Python · Pyright · Node ≥14",
+            "1.1.410",
+            4087537,
+            python_1410,
             true,
         ),
         entry(

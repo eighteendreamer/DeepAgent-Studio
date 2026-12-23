@@ -1895,6 +1895,7 @@ export interface RuntimeStatus {
   name: string;
   version: string;
   capability: string;
+  family?: string;
   size_bytes: number;
   installed: boolean;
   is_default?: boolean;

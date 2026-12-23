@@ -1369,6 +1369,7 @@ impl RuntimeService {
             name: entry.name.clone(),
             version: entry.version.clone(),
             capability: entry.capability.clone(),
+            family: runtime_family(entry),
             size_bytes: entry.size_bytes,
             installed: installed.is_some(),
             is_default,
@@ -2468,6 +2469,59 @@ fn file_url_revision_pinned(file: &RuntimeFileArtifact) -> bool {
         .all(|url| url.starts_with("https://") && !url.contains("/resolve/main/"))
 }
 
+/// Stable grouping key for versioned resources. Executable SDKs and models
+/// use their capability. Language-server IDs use `family@version` so multiple
+/// releases of the same server render as one selectable resource family.
+fn runtime_family(entry: &RuntimeEntry) -> String {
+    if let Some((family, _)) = entry.id.split_once('@') {
+        return family.to_string();
+    }
+    match entry.capability.as_str() {
+        "node" | "python" | "java" => entry
+            .id
+            .split_once('@')
+            .map(|(family, _)| family.to_string())
+            .unwrap_or_else(|| entry.capability.clone()),
+        "language-server" => entry
+            .id
+            .split_once('@')
+            .map(|(family, _)| family.to_string())
+            .unwrap_or_else(|| entry.id.clone()),
+        _ => entry.id.clone(),
+    }
+}
+
+/// Add a Windows x64 release variant while keeping the existing resource
+/// contract. The variant has its own destination directory and ID, so two
+/// versions can be installed side by side without overwriting one another.
+fn windows_release_variant(
+    base: &RuntimeEntry,
+    id: &str,
+    version: &str,
+    url: &str,
+    dest: &str,
+    file_name: &str,
+    probe: &str,
+) -> RuntimeEntry {
+    let mut entry = base.clone();
+    entry.id = id.to_string();
+    entry.version = version.to_string();
+    let mut artifacts = HashMap::new();
+    if let Some(base_artifact) = base.artifacts.get(&Platform::WindowsX64) {
+        let mut artifact = base_artifact.clone();
+        artifact.url = url.to_string();
+        artifact.mirror_urls.clear();
+        artifact.sha256 = None;
+        artifact.dest_subdir = dest.to_string();
+        artifact.file_name = file_name.to_string();
+        artifact.probe = Some(probe.to_string());
+        artifacts.insert(Platform::WindowsX64, artifact);
+    }
+    entry.artifacts = artifacts;
+    entry.probe = probe.to_string();
+    entry
+}
+
 fn aggregate_file_size(files: &[RuntimeFileArtifact]) -> Option<u64> {
     files
         .iter()
@@ -3310,6 +3364,23 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             ],
         },
     ];
+    // Keep older pinned releases available while exposing a second selectable
+    // version for every large optional resource. Newer catalog discovery can
+    // append more entries using the same ID@version convention.
+    let release_variants = [
+        ("ffmpeg", "ffmpeg@8.1.4", "8.1.4", "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/autobuild-2026-12-20-12-53/ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip", "video/ffmpeg-8.1.4", "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1.zip", "ffmpeg-n8.1.4-43-gfc652537fd-win64-lgpl-8.1/bin/ffmpeg.exe"),
+        ("pandoc", "pandoc@3.12", "3.12", "https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-windows-x86_64.zip", "office/pandoc-3.12", "pandoc-3.12-windows-x86_64.zip", "pandoc-3.12/bin/pandoc"),
+        ("pdfium", "pdfium@chromium-8206", "chromium/8206", "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206/pdfium-win-x64.tgz", "office/pdfium-8206", "pdfium-8206.tgz", "lib"),
+        ("libreoffice", "libreoffice@26.8.4", "26.8.4", "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi", "office/libreoffice-26.8.4", "LibreOffice_26.8.4_Win_x86-64.msi", "program/soffice.exe"),
+        ("whisper-cli", "whisper-cli@v1.9.2", "v1.9.2", "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip", "speech/whisper-cli-1.9.2", "whisper-bin-x64.zip", "Release/whisper-cli.exe"),
+    ];
+    for (base_id, id, version, url, dest, file_name, probe) in release_variants {
+        if let Some(base) = entries.iter().find(|entry| entry.id == base_id).cloned() {
+            entries.push(windows_release_variant(
+                &base, id, version, url, dest, file_name, probe,
+            ));
+        }
+    }
     entries.extend(language_servers::entries());
     entries
 }
@@ -4359,6 +4430,23 @@ fn main() {{
         assert!(python_versions.iter().any(|version| version == "3.13.11"));
         assert!(python_versions.iter().any(|version| version == "3.12.10"));
         assert!(python_versions.iter().any(|version| version == "3.11.9"));
+        let language_server_families: std::collections::HashSet<_> = svc
+            .list()
+            .into_iter()
+            .filter(|runtime| runtime.capability == "language-server")
+            .map(|runtime| runtime.family)
+            .collect();
+        assert!(language_server_families.contains("lsp-typescript"));
+        assert!(language_server_families.contains("lsp-python"));
+        for id in [
+            "ffmpeg@8.1.4",
+            "pandoc@3.12",
+            "pdfium@chromium-8206",
+            "libreoffice@26.8.4",
+            "whisper-cli@v1.9.2",
+        ] {
+            assert!(svc.status(id).is_some(), "missing release variant {id}");
+        }
         assert_ne!(
             default_registry()
                 .into_iter()
