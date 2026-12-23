@@ -190,6 +190,7 @@
     "resourceTimeline": "系统资源初始化进度",
     "resourceSandboxDescription": "隔离引擎安装完成后，系统会自动调用。",
     "resourceRuntimeDescription": "下载并校验运行环境，供系统功能使用。",
+    "resourcePluginDescription": "安装并校验插件依赖",
     "resourceReady": "已就绪",
     "resourcePending": "待初始化",
     "resourceError": "初始化失败",

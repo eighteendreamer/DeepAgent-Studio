@@ -38,6 +38,9 @@ use crate::plugin_runtime::{
 use crate::plugin_security::{scan_plugin_dir, PluginScanReportDto};
 use crate::runtime_service::background_command;
 
+#[path = "plugin_node_dependencies.rs"]
+mod node_dependencies;
+
 const PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
 const PLUGIN_CATALOG_COLLECTION: &str = "plugin_catalog";
 const PLUGIN_STATE_DOCUMENT_ID: &str = "state_v1";
@@ -158,6 +161,8 @@ pub struct PluginDto {
     #[serde(default)]
     pub entrypoints: Vec<String>,
     pub has_runtime_payload: bool,
+    #[serde(default)]
+    pub dependencies_pending: bool,
     pub license_status: PluginLicenseStatus,
     pub health_status: PluginHealthStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1937,6 +1942,12 @@ impl PluginService {
         id: &str,
         plugin: &PluginDto,
     ) -> Result<Option<(PluginHealthStatus, Option<String>)>> {
+        if plugin.dependencies_pending {
+            return Ok(Some((
+                PluginHealthStatus::Incomplete,
+                Some(node_dependencies::PENDING_MESSAGE.into()),
+            )));
+        }
         if plugin.health_status != PluginHealthStatus::Ready {
             return Ok(None);
         }
@@ -2223,6 +2234,19 @@ impl PluginService {
             health_status = ready_health;
             health_error = error;
         }
+        let dependencies_pending = enabled
+            && has_runtime_payload
+            && matches!(
+                plugin.origin,
+                PluginOrigin::BuiltIn | PluginOrigin::Personal
+            )
+            && !has_fatal_plugin_errors(plugin)
+            && runtime_payload_inspection(&plugin.root).dependencies_pending(&data_dir);
+        if dependencies_pending {
+            lifecycle_state = PluginLifecycleState::Incomplete;
+            health_status = PluginHealthStatus::Incomplete;
+            health_error = Some(node_dependencies::PENDING_MESSAGE.into());
+        }
         let capabilities = plugin_capabilities(manifest, counts);
 
         let mut errors = plugin.errors.clone();
@@ -2311,6 +2335,7 @@ impl PluginService {
             runtime_available,
             entrypoints,
             has_runtime_payload,
+            dependencies_pending,
             license_status,
             health_status,
             last_health_check,
@@ -2747,17 +2772,11 @@ fn runtime_payload_health_error(plugin_root: &Path, data_dir: &Path) -> Option<S
 
     for entrypoint in inspection.entrypoints {
         let runtime_entry = runtime_dir.join(&entrypoint);
-        if !runtime_entry.is_file() && !entrypoint.starts_with("node_modules") {
+        if !runtime_entry.is_file() {
             return Some(format!(
                 "runtime payload entrypoint '{}' was not extracted",
                 entrypoint.display()
             ));
-        }
-        if !runtime_entry.is_file() {
-            // The dependency tree is installed during first-run initialization
-            // with the selected host Node. It is expected to be absent before
-            // that step completes.
-            continue;
         }
         if is_node_entrypoint(&runtime_entry) && probe_runtime("node", &["--version"]) {
             let output = background_command("node")
@@ -3204,6 +3223,7 @@ fn is_node_entrypoint(path: &Path) -> bool {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct RuntimePayloadInspection {
     entrypoints: Vec<PathBuf>,
+    node_inputs: Option<[u8; 32]>,
     errors: Vec<String>,
 }
 
@@ -3273,10 +3293,22 @@ fn runtime_payload_inspection(plugin_root: &Path) -> RuntimePayloadInspection {
             Some(entrypoint) if archive.by_name(&entrypoint).is_ok() => {
                 inspection.entrypoints.push(PathBuf::from(entrypoint));
             }
-            Some(entrypoint) if entrypoint.starts_with("node_modules/") => {
-                // Dependencies are installed during first-run initialization
-                // with the host-selected Node. Their absence in the bundled
-                // source payload is therefore an expected pending state.
+            Some(entrypoint)
+                if package_dir.is_empty() && entrypoint.starts_with("node_modules/") =>
+            {
+                // Only an archived lockfile and a dependency-owned entrypoint
+                // declare an installable Node payload. A project cwd never does.
+                match archive.by_name("package-lock.json").ok().and_then(|mut lock| {
+                    node_dependencies::input_digest(package_text.as_bytes(), &mut lock).ok()
+                }) {
+                    Some(digest) => {
+                        inspection.node_inputs = Some(digest);
+                        inspection.entrypoints.push(PathBuf::from(entrypoint));
+                    }
+                    None => inspection.errors.push(format!(
+                        "runtime payload is missing entrypoint '{entrypoint}' and its dependency lockfile"
+                    )),
+                }
             }
             Some(entrypoint) => inspection.errors.push(format!(
                 "runtime payload package.json declares missing entrypoint '{entrypoint}'"
@@ -7545,6 +7577,89 @@ rl.on('line', (line) => {
             !data_root.join("plain-builtin").join("runtime").exists(),
             "a plugin without runtime.zip must not get an extracted runtime"
         );
+    }
+
+    #[test]
+    fn plugin_dependencies_are_explicit_scoped_and_reusable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let roots = roots(tmp.path());
+        let source = roots.builtin.join("demo");
+        let package = serde_json::json!({
+            "name": "demo", "version": "1.0.0",
+            "bin": "node_modules/local-lib/cli.js", "dependencies": {"local-lib":"file:lib"}
+        });
+        let lock = br#"{"name":"demo","version":"1.0.0","lockfileVersion":3,"packages":{"":{"name":"demo","version":"1.0.0","dependencies":{"local-lib":"file:lib"}},"node_modules/local-lib":{"version":"1.0.0","resolved":"file:lib"}}}"#;
+        let files: &[(&str, &[u8])] = &[
+            ("package-lock.json", lock),
+            (
+                "lib/package.json",
+                br#"{"name":"local-lib","version":"1.0.0"}"#,
+            ),
+            ("lib/cli.js", b"console.log('ready')"),
+        ];
+        write_plugin_with_runtime_payload(&source, "demo", package.clone(), files);
+        write_plugin_with_runtime_payload(
+            &roots.personal.join("local"),
+            "local",
+            package.clone(),
+            files,
+        );
+        let svc = PluginService::new(roots, tmp.path().join("app-data"));
+        let id = "demo@builtin";
+        let runtime = svc.data_root.join("demo-builtin/runtime");
+        assert_eq!(svc.pending_builtin_dependencies().unwrap().len(), 1);
+        assert!(!runtime.exists(), "detection must not extract or install");
+        assert!(svc
+            .initialize_plugin_dependencies("local@personal", &BTreeMap::new(), false)
+            .is_err());
+        svc.set_enabled(id, false).unwrap();
+        assert!(svc.pending_builtin_dependencies().unwrap().is_empty());
+        assert!(svc
+            .initialize_plugin_dependencies(id, &BTreeMap::new(), false)
+            .is_err());
+        svc.set_enabled(id, true).unwrap();
+        svc.check_plugin_health(id).unwrap();
+        assert!(!runtime.join("node_modules").exists());
+        let Some(node) = std::env::var_os("DEEPAGENT_NODE").map(PathBuf::from) else {
+            return;
+        };
+        let env = BTreeMap::from([
+            ("DEEPAGENT_NODE".into(), node.display().to_string()),
+            ("NPM_CONFIG_OFFLINE".into(), "true".into()),
+        ]);
+        let start = std::sync::Barrier::new(3);
+        let count = std::thread::scope(|scope| {
+            let jobs = (0..3)
+                .map(|_| {
+                    scope.spawn(|| {
+                        start.wait();
+                        svc.initialize_plugin_dependencies(id, &env, false).unwrap()
+                    })
+                })
+                .collect::<Vec<_>>();
+            jobs.into_iter()
+                .map(|j| usize::from(j.join().unwrap()))
+                .sum::<usize>()
+        });
+        assert_eq!(count, 1);
+        assert!(svc.pending_builtin_dependencies().unwrap().is_empty());
+        assert!(!svc.initialize_plugin_dependencies(id, &env, false).unwrap());
+        let entry = runtime.join("node_modules/local-lib/cli.js");
+        assert!(entry.is_file());
+        let mut changed = files.to_vec();
+        changed[0] = ("package-lock.json", b"{}");
+        write_plugin_with_runtime_payload(&source, "demo", package.clone(), &changed);
+        assert_eq!(svc.pending_builtin_dependencies().unwrap().len(), 1);
+        assert!(svc.initialize_plugin_dependencies(id, &env, false).is_err());
+        assert!(
+            entry.is_file(),
+            "failed installation must preserve the live tree"
+        );
+        write_plugin_with_runtime_payload(&source, "demo", package, files);
+        std::fs::remove_file(&entry).unwrap();
+        assert!(svc.read(id).unwrap().unwrap().dependencies_pending);
+        assert!(svc.initialize_plugin_dependencies(id, &env, false).unwrap());
+        assert!(entry.is_file());
     }
 
     #[test]

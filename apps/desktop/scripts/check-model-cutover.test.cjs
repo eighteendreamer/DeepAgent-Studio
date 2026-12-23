@@ -308,6 +308,10 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.match(installSource, /from "\.\/arc\/progress\/progress"/);
   assert.match(installSource, /onboardingResources/);
   assert.match(installSource, /runtimeInstall/);
+  assert.match(installSource, /current.kind === "plugin"\)\s*\{\s*await initializePluginDependencies\(current.id\)/);
+  const backend = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
+  const detection = backend.slice(backend.indexOf("fn onboarding_resources("), backend.indexOf("fn initialize_plugin_dependencies("));
+  assert.match(detection, /for runtime in state\.runtime\.list\(\)[\s\S]*pending_builtin_dependencies\(\)[\s\S]*kind: "plugin"/);
   assert.match(installSource, /runtimeProgressSubscribe/);
   assert.match(installSource, /sandboxieInstall/);
   assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");

@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import {
   createPlugin,
+  initializePluginDependencies,
   installPluginFromDir,
   installPluginFromZip,
   isTauri,
@@ -384,6 +385,27 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
     }
   };
 
+  const prepareDependencies = async (plugin: Plugin) => {
+    setBusyId(plugin.id);
+    setError(null);
+    try {
+      await initializePluginDependencies(plugin.id, plugin.origin === "personal");
+      const updated = await readPlugin(plugin.id);
+      setSelectedPlugin(current => current?.id === plugin.id ? updated : current);
+      setPlugins(await listPlugins());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const finishInstall = async (plugin: Plugin) => {
+    await load();
+    setSelectedId(plugin.id);
+    if (plugin.dependencies_pending) await prepareDependencies(plugin);
+  };
+
   const installFromDirectory = async () => {
     const path = await chooseDirectory();
     if (!path) return;
@@ -397,8 +419,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
         report,
         onConfirm: async () => {
           const plugin = await installPluginFromDir(path, true);
-          await load();
-          setSelectedId(plugin.id);
+          await finishInstall(plugin);
         },
       });
     } catch (err) {
@@ -421,8 +442,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
         report,
         onConfirm: async () => {
           const plugin = await installPluginFromZip(path, true);
-          await load();
-          setSelectedId(plugin.id);
+          await finishInstall(plugin);
         },
       });
     } catch (err) {
@@ -458,6 +478,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             busy={busyId === selected.id}
             onBack={() => setSelectedId(null)}
             onToggle={(enabled) => togglePlugin(selected, enabled)}
+            onRepair={() => void prepareDependencies(selected)}
             onOpenSettingsPage={onOpenSettingsPage}
           />
         ) : (
@@ -637,6 +658,7 @@ function PluginDetail({
   busy,
   onBack,
   onToggle,
+  onRepair,
   onOpenSettingsPage,
 }: {
   plugin: Plugin;
@@ -645,6 +667,7 @@ function PluginDetail({
   busy: boolean;
   onBack: () => void;
   onToggle: (enabled: boolean) => void;
+  onRepair: () => void;
   onOpenSettingsPage?: (pluginId: string, pageId: string) => void;
 }) {
   const settingsPages = (plugin.contributions ?? []).filter(
@@ -688,6 +711,11 @@ function PluginDetail({
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {plugin.dependencies_pending && (
+              <Button variant="outline" disabled={busy} onClick={onRepair}>
+                {busy ? "正在安装依赖…" : "安装或修复依赖"}
+              </Button>
+            )}
             {plugin.enabled && onOpenSettingsPage && settingsPages.map(contribution => (
               <Button
                 key={contribution.id}
@@ -1089,7 +1117,7 @@ function PluginScanDialog({
           <div>
             <DialogTitle>{action.title}</DialogTitle>
             <DialogDescription>
-              安装前扫描会检查 manifest、权限声明、MCP、hooks 和文件风险。
+                确认安装后，插件可能下载依赖并执行 npm 安装脚本。请仅安装可信来源的插件。
             </DialogDescription>
           </div>
           <Button variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label="关闭">

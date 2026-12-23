@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { AlertCircle, Check, LoaderCircle } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
+  initializePluginDependencies,
   isTauri,
   onboardingResources,
   runtimeInstall,
@@ -48,6 +49,7 @@ const ease = [0.22, 1, 0.36, 1] as const;
 
 function resourceDescription(resource: ResourceState, t: (key: string) => string) {
   if (resource.error) return resource.error;
+  if (resource.kind === "plugin") return t("onboarding.resourcePluginDescription");
   if (resource.kind === "sandbox") return t("onboarding.resourceSandboxDescription");
   return t("onboarding.resourceRuntimeDescription");
 }
@@ -113,7 +115,7 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
                 <div className="onboarding-resource-content">
                   <div className="onboarding-resource-heading">
                     <span className="onboarding-resource-title">{resource.name}</span>
-                    <span className="onboarding-resource-version">{resource.version}</span>
+                    {resource.version && <span className="onboarding-resource-version">{resource.version}</span>}
                   </div>
                   <AnimatePresence initial={false} mode="popLayout">
                     <motion.div
@@ -226,21 +228,20 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
           if (!mountedRef.current) return;
           onStatusChange(next);
           if (!next.ready) throw new Error(next.message || t("onboarding.incomplete"));
-          updateResource(current.id, { status: "ready" });
-          setProgress(Math.round(((index + 1) / total) * 100));
-          continue;
-        }
-        if (!current.runtime_id) throw new Error(t("onboarding.incomplete"));
-        let stopProgress: (() => void) | undefined;
-        try {
-          stopProgress = await runtimeProgressSubscribe(current.runtime_id, payload => {
+        } else if (current.kind === "plugin") {
+          await initializePluginDependencies(current.id);
+        } else {
+          if (!current.runtime_id) throw new Error(t("onboarding.incomplete"));
+          const stopProgress = await runtimeProgressSubscribe(current.runtime_id, payload => {
             if (!mountedRef.current || !payload.total) return;
             const fraction = Math.max(0, Math.min(1, payload.downloaded / payload.total));
             setProgress(Math.min(99, Math.round(((index + fraction) / total) * 100)));
           });
-          await runtimeInstall(current.runtime_id);
-        } finally {
-          stopProgress?.();
+          try {
+            await runtimeInstall(current.runtime_id);
+          } finally {
+            stopProgress();
+          }
         }
         if (!mountedRef.current) return;
         updateResource(current.id, { status: "ready" });
@@ -251,7 +252,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
       setProgress(100);
     } catch (error) {
       if (!mountedRef.current) return;
-      const detail = error instanceof Error && error.message ? error.message : t("onboarding.installFailed");
+      const detail = (error instanceof Error ? error.message : typeof error === "string" ? error : "") || t("onboarding.installFailed");
       if (current) updateResource(current.id, { status: "error", error: detail });
       setPhase("error");
       setErrorText(detail);
@@ -282,6 +283,10 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
 
   const handlePrimary = () => {
     if (phase === "needs_install" || phase === "error") {
+      if (phase === "error" && !resources.length) {
+        void runDetect();
+        return;
+      }
       if (phase === "error") setResources(items => items.map(item => item.status === "error" ? { ...item, status: "pending", error: undefined } : item));
       void runInstall();
     } else if (phase !== "detecting") {

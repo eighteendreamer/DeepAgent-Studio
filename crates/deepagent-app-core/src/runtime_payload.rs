@@ -85,7 +85,17 @@ pub(crate) fn prepare_runtime_payload_with_cancel(
         .ok()
         .as_deref()
         == Some(&digest);
-    if marker_matches && payload_matches(&mut archive, &runtime, cancel)? {
+    // Repacking identical Node manifests must not discard installed dependencies.
+    let manifests_only = archive.len() == 2
+        && archive.index_for_name("package.json").is_some()
+        && archive.index_for_name("package-lock.json").is_some();
+    if (marker_matches || manifests_only) && payload_matches(&mut archive, &runtime, cancel)? {
+        if !marker_matches {
+            crate::atomic_file::write_file_atomically(
+                &runtime.join(".payload-sha256"),
+                digest.as_bytes(),
+            )?;
+        }
         tracing::info!(
             elapsed_ms = started.elapsed().as_millis() as u64,
             "plugin payload verified"
@@ -133,7 +143,10 @@ pub(crate) fn prepare_runtime_payload_with_cancel(
     Ok(())
 }
 
-fn acquire_lock(data: &Path, cancel: &deepagent_runtime::CancellationTree) -> Result<File> {
+pub(crate) fn acquire_lock(
+    data: &Path,
+    cancel: &deepagent_runtime::CancellationTree,
+) -> Result<File> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -251,7 +264,7 @@ fn payload_matches(
     Ok(true)
 }
 
-fn activate(stage: &Path, runtime: &Path, previous: &Path) -> Result<()> {
+pub(crate) fn activate(stage: &Path, runtime: &Path, previous: &Path) -> Result<()> {
     remove_dir_all_with_retry(previous)
         .map_err(|e| io_error("clear previous runtime backup", e))?;
     let had_previous = runtime.exists();

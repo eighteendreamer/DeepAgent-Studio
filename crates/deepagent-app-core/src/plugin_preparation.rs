@@ -430,6 +430,9 @@ impl PluginService {
             ));
         }
         let data = self.data_root.join(sanitize_file_name(&plugin.id));
+        if runtime_payload_inspection(&plugin.root).dependencies_pending(&data) {
+            return Err(CoreError::other(node_dependencies::PENDING_MESSAGE));
+        }
         std::fs::create_dir_all(&data).map_err(|e| CoreError::Persistence(e.to_string()))?;
         crate::runtime_payload::prepare_runtime_payload_with_cancel(&plugin.root, &data, cancel)?;
         let projection = self.project_candidates(std::slice::from_ref(plugin));

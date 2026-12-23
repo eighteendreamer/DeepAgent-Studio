@@ -33,7 +33,7 @@
   ],
   "bundledThirdParty": [
     {
-      "contentHash": "sha256:6b6331bd6faed1b44830fc47eecd260dece915ae1301152ade2e56ef3d9e2f99",
+      "contentHash": "sha256:a8a5f1bc5923c0f493fe7a403b3ac7f8a7e5d90ef873fc00a20f9c60d13ada27",
       "license": "MIT",
       "licenseFile": "LICENSE-REA",
       "name": "rea",

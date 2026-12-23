@@ -190,6 +190,7 @@
     "resourceTimeline": "System resource initialization progress",
     "resourceSandboxDescription": "The isolation engine will be used automatically after installation.",
     "resourceRuntimeDescription": "Download and verify this runtime for system features.",
+    "resourcePluginDescription": "Install and verify plugin dependencies",
     "resourceReady": "Ready",
     "resourcePending": "Waiting",
     "resourceError": "Initialization failed",

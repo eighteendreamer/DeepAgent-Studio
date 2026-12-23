@@ -1601,6 +1601,12 @@ export async function sandboxieStatus(): Promise<SandboxieStatus> {
   };
 }
 
+export async function initializePluginDependencies(id: string, personalConfirmed = false): Promise<void> {
+  const invoke = getInvoke();
+  if (!invoke) throw new Error("插件依赖安装需要桌面应用");
+  await invoke<void>("initialize_plugin_dependencies", { id, personalConfirmed });
+}
+
 /** Detect first-run prerequisites. The backend returns only missing resources. */
 export async function onboardingResources(): Promise<OnboardingResources> {
   const invoke = getInvoke();

@@ -33,7 +33,7 @@ below. An unclassified plugin fails CI.
 
 | Plugin | Upstream | Version | License | License file | Content hash |
 | --- | --- | --- | --- | --- | --- |
-| `rea` | https://github.com/morluto/rea | Wrapper 0.1.0 / REA 6.4.0 | MIT runtime; MITNC-1.0 wrapper | `resources/plugins/rea/LICENSE-REA`, `LICENSE` | `sha256:08f3474b297306ab8779c9dfc941f9ff7a8c5529a2017df54402dee86e260e90` |
+| `rea` | https://github.com/morluto/rea | Wrapper 0.1.0 / REA 6.4.0 | MIT runtime; MITNC-1.0 wrapper | `resources/plugins/rea/LICENSE-REA`, `LICENSE` | `sha256:a8a5f1bc5923c0f493fe7a403b3ac7f8a7e5d90ef873fc00a20f9c60d13ada27` |
 | `wedecode` | https://gitee.com/xiaoshangongzuoshi/wxapkg | 0.9.1 | GPL-3.0-or-later | `resources/plugins/wedecode/LICENSE` | `sha256:a1552075c3f819c35653e9abd230009945fd1dd55ca01b0a5c67b26e5551fff4` |
 
 WEDecode's source digest covers a canonical LF checkout. Its tracked source tree

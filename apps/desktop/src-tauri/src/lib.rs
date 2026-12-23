@@ -1436,7 +1436,7 @@ struct OnboardingResourcesDto {
 }
 
 #[tauri::command]
-fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
+async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
     let sandbox = state.sandboxie.status();
     let mut resources = Vec::new();
     let mut missing_capabilities = HashSet::new();
@@ -1472,6 +1472,22 @@ fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResource
         });
     }
 
+    // Always check dependencies, including when Node was already on PATH.
+    // Appending after the runtimes preserves the wizard's execution order.
+    let plugins = state.plugins.clone();
+    let pending = run_blocking(move || {
+        plugins.pending_builtin_dependencies().map_err(|e| e.to_string())
+    }).await?;
+    for (id, name) in pending {
+        resources.push(OnboardingResourceDto {
+            id,
+            kind: "plugin".to_string(),
+            name,
+            version: String::new(),
+            runtime_id: None,
+        });
+    }
+
     let _ = state.runtime_logs.append(
         NewRuntimeLogEntry::info("onboarding", "resource_detection")
             .with_data(serde_json::json!({
@@ -1483,6 +1499,34 @@ fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResource
     );
 
     Ok(OnboardingResourcesDto { sandbox, resources })
+}
+
+#[tauri::command]
+async fn initialize_plugin_dependencies(
+    state: State<'_, AppState>,
+    id: String,
+    personal_confirmed: Option<bool>,
+) -> Result<(), String> {
+    let plugins = state.plugins.clone();
+    let runtime = state.runtime.clone();
+    let plugin_id = id.clone();
+    let result = run_blocking(move || {
+        let environment = runtime.build_process_environment(None);
+        plugins.initialize_plugin_dependencies(&plugin_id, &environment, personal_confirmed.unwrap_or(false))
+            .map_err(|error| error.to_string())
+    }).await;
+    let _ = state.runtime_logs.append(
+        NewRuntimeLogEntry::info("plugins", "dependency_initialization")
+            .with_data(serde_json::json!({
+                "plugin_id": id,
+                "success": result.is_ok(),
+                "installed": matches!(result, Ok(true)),
+            })),
+    );
+    if result? {
+        sync_plugin_runtime_after_change(state.inner()).await?;
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -9470,6 +9514,7 @@ pub fn run() {
             reset_conversation_memories,
             sandboxie_status,
             onboarding_resources,
+            initialize_plugin_dependencies,
             sandboxie_initialize,
             sandboxie_install,
             get_anysearch_api_key,

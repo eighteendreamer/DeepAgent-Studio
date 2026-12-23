@@ -790,6 +790,7 @@ export interface Plugin {
   runtime_available: boolean;
   entrypoints: string[];
   has_runtime_payload: boolean;
+  dependencies_pending?: boolean;
   license_status: PluginLicenseStatus;
   health_status: PluginHealthStatus;
   last_health_check?: string | null;
@@ -1094,7 +1095,7 @@ export interface SandboxieStatus {
 /** Backend-filtered resources required by the first-run initialization step. */
 export interface OnboardingResource {
   id: string;
-  kind: "sandbox" | "runtime";
+  kind: "sandbox" | "runtime" | "plugin";
   name: string;
   version: string;
   runtime_id: string | null;

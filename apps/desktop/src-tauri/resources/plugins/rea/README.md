@@ -4,13 +4,13 @@ DeepAgent Studio 插件包装 0.1.0；上游 `rea-agents@6.4.0`；Windows x64。
 
 ## 内置与使用
 
-REA 随 Windows x64 桌面版内置，在插件页的“DeepAgent 提供”和“开发工具”中显示。无需单独安装插件 ZIP；保持 REA 启用，下一轮对话通过 Skill 和工具搜索发现能力。系统解包随附的生产运行树，使用兼容的本地 Node 或托管 Node 24。
+REA 随 Windows x64 桌面版内置，在插件页的“DeepAgent 提供”和“开发工具”中显示。无需单独安装插件 ZIP；保持 REA 启用，下一轮对话通过 Skill 和工具搜索发现能力。系统使用本机可用的 Node 或应用托管的 Node。
 
-主程序在系统初始化时选择本机可用的 Node，并用它启动 REA MCP。旧构建存在插件工具路由和中文路径问题。插件声明不会代替执行时的权限和审批。
+首次资源初始化会先检查 Node，再为已启用的 REA 安装缺失依赖。已有 Node 也会检查插件依赖。跳过初始化、升级后依赖变化或入口丢失时，可在插件详情中选择“安装或修复依赖”。日常启动、连接测试、重连和健康检查不会执行 npm ci。
 
 示例：“使用 REA 分析这个 ASAR，说明入口、IPC 和证据来源。”或“使用 REA 检查这个 .NET 程序集，列出类型和方法。”
 
-用户安装时无需 npm install。独立运行包包含编译产物、生产依赖、桥接资源和 Windows 原生模块；不包含 Node 本身或外部分析引擎。
+内置与独立插件的 runtime.zip 只包含 package.json 和 package-lock.json。首次安装需要可用的 npm 和依赖下载源或缓存。安装在临时目录完成，校验成功后再启用。独立插件安装需要用户确认。
 
 ## 制作
 
@@ -22,7 +22,7 @@ pwsh -File scripts/package-rea-plugin.ps1 -NodePath '<用于构建的 Node 绝�
 
 插件清单与 Skill 的唯一源目录为 `apps/desktop/src-tauri/resources/plugins/rea/`；运行包的 package.json 和锁文件位于 `plugins/rea/runtime/`。制作脚本从固定锁文件安装生产依赖、验证原生制品，生成内置 `runtime.zip` 和校验记录，同时保留 `dist/plugins/` 的可选独立 ZIP 输出。
 
-Windows x64 的 `pnpm dev` / `pnpm build` 会先执行 `prebundle-rea`：已有有效运行包时直接复用，否则使用构建机上的 Node 调用同一制作脚本。首次准备需要 npm 注册表和 PowerShell 7；最终用户启动时由系统初始化选择本机 Node，运行包中的 lockfile 依赖随 payload 校验后使用，不要求用户安装构建机的 Node 版本。`node_modules`、runtime ZIP 和校验产物不提交。
+Windows x64 的 `pnpm dev` / `pnpm build` 会先执行 `prebundle-rea`：已有有效运行包时直接复用，否则使用构建机上的 Node 调用同一制作脚本。首次准备需要 npm 注册表和 PowerShell 7；最终用户无需安装与构建机完全相同的 Node 版本。`node_modules`、runtime ZIP 和校验产物不提交。
 
 其他平台当前只包含插件说明与 Skill，尚未生成或验证该平台的 REA 运行包；不能据此宣称跨平台分析能力可用。
 
