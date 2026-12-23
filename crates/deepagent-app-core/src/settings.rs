@@ -746,7 +746,7 @@ pub struct SettingsService {
     access_changes: tokio::sync::watch::Sender<u64>,
 }
 
-#[path = "computer_control/settings.rs"]
+#[path = "platform/computer_control/settings.rs"]
 mod computer_settings;
 
 #[path = "settings/composer.rs"]

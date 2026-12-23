@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Plan-mode `<system-reminder>` decorator for workflow nodes.
 //! Chat uses the collaboration-mode section in the session context snapshot.
 //!

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Discovery + registration of untrusted WASM tools (D9).
 //!
 //! `SandboxedTool`/`WasmSandbox` in `deepagent-tools` were library-complete but

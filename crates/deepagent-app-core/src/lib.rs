@@ -75,6 +75,7 @@ mod dag_orchestration;
 #[path = "storage/data_root.rs"]
 pub mod data_root;
 pub mod diff;
+#[path = "platform/doctor.rs"]
 pub mod doctor;
 pub mod dto;
 pub mod external_editor;
@@ -109,6 +110,7 @@ pub mod hook_assembly;
 mod hook_input;
 #[path = "hooks/hook_runtime.rs"]
 pub mod hook_runtime;
+#[path = "platform/host_lock.rs"]
 pub mod host_lock;
 #[path = "execution/http_runtime.rs"]
 mod http_runtime;
@@ -135,7 +137,8 @@ pub mod memory_migration;
 pub mod memory_service;
 #[path = "storage/migrate.rs"]
 pub mod migrate;
-pub mod mobile_service;
+#[path = "platform/mobile_service/mod.rs"]
+mod mobile_service;
 #[path = "execution/model_runtime.rs"]
 mod model_runtime;
 #[path = "execution/nested_instructions.rs"]
@@ -195,14 +198,18 @@ mod runtime_payload;
 pub mod runtime_service;
 #[path = "execution/runtime_snapshot.rs"]
 mod runtime_snapshot;
-pub mod sandbox_backend;
-pub mod sandboxie_service;
+#[path = "platform/sandbox_backend/mod.rs"]
+mod sandbox_backend;
+#[path = "platform/sandboxie_service/mod.rs"]
+mod sandboxie_service;
 #[cfg(all(
     feature = "desktop-screen",
     any(windows, target_os = "macos", target_os = "linux")
 ))]
+#[path = "platform/screen_capture/mod.rs"]
 mod screen_capture;
-pub mod secret_store;
+#[path = "platform/secret_store/mod.rs"]
+mod secret_store;
 pub mod service;
 #[path = "sessions/session_memory.rs"]
 pub mod session_memory;
@@ -231,6 +238,7 @@ mod system_context;
 mod system_prompt;
 #[path = "execution/system_reminder.rs"]
 mod system_reminder;
+#[path = "platform/terminal_lease.rs"]
 pub mod terminal_lease;
 #[path = "services/terminal_service.rs"]
 pub mod terminal_service;
@@ -396,4 +404,5 @@ pub use model_runtime::build_chat_model_client;
 pub use secret_store::KeychainStore;
 pub use secret_store::KEYCHAIN_SERVICE;
 
-pub mod computer_control;
+#[path = "platform/computer_control/mod.rs"]
+mod computer_control;

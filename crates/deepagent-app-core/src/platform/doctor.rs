@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Environment diagnostics for `/doctor`.
 //!
 //! Inspired by Claude Code's doctor flow: keep each check small, structured,

@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Desktop application window screenshot. Registered only for local, human-approved chat runs
 //! that have an image-capable tool-result protocol.
 use std::path::{Path, PathBuf};

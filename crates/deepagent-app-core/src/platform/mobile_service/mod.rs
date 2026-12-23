@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Mobile subsystem integration for the application layer.
 //!
 //! This module bridges `deepagent-mobile-runtime` to the app-core service
@@ -384,7 +385,7 @@ impl Default for AppMobileService {
 }
 
 #[cfg(test)]
-#[path = "mobile_service/mobile_snapshot_tests.rs"]
+#[path = "mobile_snapshot_tests.rs"]
 mod snapshot_tests;
 
 #[cfg(test)]

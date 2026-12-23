@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 //! Unified sandbox backend boundary for one-shot command execution.
 //!
 //! Existing tools still consume [`deepagent_builtins::bash_tool::CommandExecutor`].
@@ -22,7 +23,7 @@ use crate::sandboxie_service::SandboxieControlledRequest;
 
 mod code;
 #[cfg(test)]
-#[path = "sandbox_backend/git_read_tests.rs"]
+#[path = "git_read_tests.rs"]
 mod git_read_tests;
 use crate::settings::SandboxMode;
 

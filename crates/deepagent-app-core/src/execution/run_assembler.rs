@@ -93,9 +93,11 @@ mod self_mcp;
 #[path = "run_assembler/session_end.rs"]
 mod session_end;
 pub(crate) use integration_validation::GitValidationRun;
+#[allow(unused_imports)]
 pub use maintenance::{DesktopUpdater, UpdateInfo};
 pub use prepared_chat::PreparedChatRun;
 use prepared_chat::{PreparedChatContents, PreparedChatTools};
+#[allow(unused_imports)]
 pub use uuid::Uuid as UpdateId;
 
 use crate::chat_service::InvokedSkillMap;
