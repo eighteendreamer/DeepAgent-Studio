@@ -107,12 +107,19 @@ pub mod office_service;
 pub mod permissions_prompt;
 pub mod plan_mode_reminder;
 pub mod plugin;
+#[path = "plugins/dependency.rs"]
 pub mod plugin_dependency;
+#[path = "plugins/loader.rs"]
 pub mod plugin_loader;
+#[path = "plugins/manifest.rs"]
 pub mod plugin_manifest;
+#[path = "plugins/runtime.rs"]
 pub mod plugin_runtime;
+#[path = "plugins/security.rs"]
 pub mod plugin_security;
+#[path = "plugins/service.rs"]
 pub mod plugin_service;
+#[path = "plugins/storage.rs"]
 pub mod plugin_storage;
 pub mod project_map_service;
 pub mod project_service;
@@ -130,6 +137,7 @@ pub mod run_environment;
 pub mod run_finalizer;
 pub mod run_graph;
 pub mod runtime_event_log;
+#[path = "plugins/runtime_payload.rs"]
 mod runtime_payload;
 pub mod runtime_service;
 mod runtime_snapshot;
@@ -311,3 +319,4 @@ pub use secret_store::KeychainStore;
 pub use secret_store::KEYCHAIN_SERVICE;
 
 pub mod computer_control;
+

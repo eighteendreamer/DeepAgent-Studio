@@ -7,7 +7,7 @@ use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 use tokio::sync::Semaphore;
 
-#[path = "mcp_preparation/server_startup.rs"]
+#[path = "server_startup.rs"]
 mod server_startup;
 use server_startup::ServerSlot;
 
@@ -21,15 +21,15 @@ pub(super) struct StagedServer {
 }
 
 #[cfg(test)]
-#[path = "mcp_preparation/h47_tests.rs"]
+#[path = "tests/h47_tests.rs"]
 mod h47_tests;
 
 #[cfg(test)]
-#[path = "mcp_preparation/h48_tests.rs"]
+#[path = "tests/h48_tests.rs"]
 mod h48_tests;
 
 #[cfg(test)]
-#[path = "mcp_preparation/h137_tests.rs"]
+#[path = "tests/h137_tests.rs"]
 mod h137_tests;
 
 struct ReadyFingerprints {

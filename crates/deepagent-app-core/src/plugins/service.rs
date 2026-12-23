@@ -38,7 +38,7 @@ use crate::plugin_runtime::{
 use crate::plugin_security::{scan_plugin_dir, PluginScanReportDto};
 use crate::runtime_service::background_command;
 
-#[path = "plugin_node_dependencies.rs"]
+#[path = "node_dependencies.rs"]
 mod node_dependencies;
 
 const PLUGIN_STATE_SCHEMA_VERSION: u32 = 1;
@@ -361,7 +361,7 @@ pub struct PluginService {
     preparation: preparation::PluginPreparation,
 }
 
-#[path = "plugin_preparation.rs"]
+#[path = "preparation.rs"]
 mod preparation;
 
 #[cfg(test)]
@@ -1061,7 +1061,7 @@ impl PluginService {
         let root = self.roots.builtin.join("computer-control");
         let manifest = std::fs::read(root.join(".codex-plugin/plugin.json"))
             .map_err(|e| CoreError::invalid(format!("computer provider manifest: {e}")))?;
-        if manifest != include_bytes!("../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json") {
+        if manifest != include_bytes!("../../../../apps/desktop/src-tauri/resources/plugins/computer-control/.codex-plugin/plugin.json") {
             return Err(CoreError::invalid("built-in computer provider identity mismatch"));
         }
         Ok(true)
@@ -8196,3 +8196,4 @@ rl.on('line', (line) => {
             .is_empty());
     }
 }
+
