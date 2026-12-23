@@ -28,7 +28,7 @@ const VOLATILE_READS = new Set(["get_plan_review", "get_session_goal", "list_ses
 // Mutations fence before AND after execution; late reads cannot revive old data.
 // Terminal/event I/O does not invalidate unrelated settings on every keystroke.
 const MUTATION = /^(?:set_(?!window_)|save_|clear_|update_|remove_|delete_|create_|rename_|archive_|unarchive_|rewind_|fork_|add_project|install_|uninstall_|enable_|disable_|apply_|reset_|plugin_|reload_plugins$|runtime_(?:install|uninstall)|harness_(?:model|provider|models)_(?:save|delete|remove|set|connect|fetch|select)|ssh_(?:create|update|remove|connect|disconnect|import)|desktop_notification_save)/;
-const CATALOG_WRITE = /^(?:reload_skills|skill_market_install|commit_plugin_install|workspace_tools_(?:set_enabled|repair|reinstall)|runtime_(?:migrate_resources|prepare_for_update)|kb_(?:save|delete|reload|accept_draft|discard_draft))$/;
+const CATALOG_WRITE = /^(?:reload_skills|skill_market_install|commit_plugin_install|workspace_tools_(?:set_enabled|repair|reinstall)|runtime_(?:migrate_resources|prepare_for_update|set_default)|kb_(?:save|delete|reload|accept_draft|discard_draft))$/;
 
 export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?: number; now?: () => number } = {}) {
   const pending = new Map<string, Promise<unknown>>();
@@ -38,6 +38,10 @@ export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?:
   const expire = (command: string) => {
     for (const key of snapshots.keys()) if (key.startsWith(command + "{")) snapshots.delete(key);
   };
+  function peek<T>(command: string): T | undefined {
+    const cached = snapshots.get(command + "{}");
+    return cached && cached.expires > now() ? cached.value as T : undefined;
+  }
   function dispatch<T>(command: string, args?: Record<string, unknown>): Promise<T> {
     const rescan = command === "kb_summaries" && args?.rescan;
     if (!READS.has(command) || rescan) {
@@ -50,17 +54,24 @@ export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?:
     // Whitelisted queries have only scalar arguments; order-independent keys
     // keep callers of the same query together without retaining credentials.
     const key = command + JSON.stringify(args ?? {}, Object.keys(args ?? {}).sort());
-    const cached = snapshots.get(key);
+    // A successful disk read, scan or manual refresh represents the same list.
+    // Keep pending requests separate: a cache-only miss cannot satisfy a scan.
+    const snapshotKey = command === "runtime_list" ? "runtime_list{}" : key;
+    if (command === "runtime_list" && args?.force) {
+      snapshots.delete(snapshotKey);
+      for (const k of pending.keys()) if (k.startsWith("runtime_list{") && k !== key) pending.delete(k);
+    }
+    const cached = snapshots.get(snapshotKey);
     if (cached && cached.expires > now()) return Promise.resolve(cached.value as T);
-    snapshots.delete(key);
+    snapshots.delete(snapshotKey);
     const existing = pending.get(key);
     if (existing) return existing as Promise<T>;
     if (pending.size >= 128) pending.clear();
     const ttl = options.cacheTtlMs ?? TTL.get(command) ?? 30_000;
     const request = transport<T>(command, args).then(value => {
-      if (pending.get(key) === request && ttl > 0 && !VOLATILE_READS.has(command)) {
+      if (pending.get(key) === request && ttl > 0 && !VOLATILE_READS.has(command) && !(command === "runtime_list" && value == null)) {
         if (snapshots.size >= 128) snapshots.delete(snapshots.keys().next().value!);
-        snapshots.set(key, { value, expires: now() + ttl });
+        snapshots.set(snapshotKey, { value, expires: now() + ttl });
       }
       return value;
     }).finally(() => {
@@ -69,7 +80,7 @@ export function createQueryDispatcher(transport: Invoke, options: { cacheTtlMs?:
     pending.set(key, request);
     return request;
   }
-  return Object.assign(dispatch, { invalidate, expire });
+  return Object.assign(dispatch, { invalidate, expire, peek });
 }
 
 // One boundary for the legacy API and the harness registry. Lazy import keeps

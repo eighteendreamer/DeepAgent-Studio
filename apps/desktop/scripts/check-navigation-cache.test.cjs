@@ -33,6 +33,32 @@ test('catalog snapshots expire by domain, isolate projects and fence late scans'
   assert.notEqual(skills,await invoke('list_skills'));
 });
 
+test('runtime disk misses never mask a scan and forced results replace older reads', async () => {
+  const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
+  const reads = [];
+  const invoke = createQueryDispatcher(cmd => cmd === 'runtime_set_default'
+    ? Promise.resolve() : new Promise(resolve => reads.push(resolve)));
+  const snapshot = () => invoke('runtime_list', {cacheOnly:true});
+  const miss = snapshot();
+  reads[0](null);
+  assert.equal(await miss, null);
+  assert.equal(invoke.peek('runtime_list'), undefined);
+  const scan = invoke('runtime_list', {force:false});
+  reads[1](['installed']);
+  assert.equal(await scan, invoke.peek('runtime_list'));
+  assert.deepEqual(await snapshot(), ['installed']);
+  await invoke('runtime_set_default');
+  assert.equal(invoke.peek('runtime_list'), undefined);
+  const old = snapshot();
+  const force = invoke('runtime_list', {force:true});
+  reads[3](['refreshed']);
+  await force;
+  reads[2](['obsolete']);
+  await old;
+  assert.deepEqual(await snapshot(), ['refreshed']);
+  assert.equal(reads.length, 4);
+});
+
 test('manual refresh shares an active scan and writes fence late results', async () => {
   const {createQueryDispatcher} = loadTypeScript('../src/queryDispatcher.ts');
   const pending = [];

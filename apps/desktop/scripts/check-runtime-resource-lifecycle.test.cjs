@@ -25,6 +25,8 @@ async function mount(overrides = {}) {
   let cursor = 0, first = true, tree;
   let resources = [resource(), resource("node")];
   const api = {
+    peekRuntimeList: () => undefined,
+    runtimeSnapshot: async () => null,
     runtimeCatalog: async () => structuredClone(resources),
     runtimeList: async () => structuredClone(resources),
     runtimeRoots: async () => ({ active_root: "test/resources", fallback_roots: [] }),
@@ -98,6 +100,41 @@ async function mount(overrides = {}) {
   };
 }
 
+test("a persisted list restores actions without requesting the catalog or a scan", async () => {
+  let scans = 0, catalogs = 0;
+  const ui = await mount({
+    runtimeSnapshot: async () => [resource(), { ...resource("node"), installed: true, install_source: "active" }],
+    runtimeCatalog: async () => { catalogs++; return []; },
+    runtimeList: async force => { scans++; assert.equal(force, true); return [resource()]; },
+  });
+  assert.match(ui.cardText("java"), /下载/);
+  assert.match(ui.cardText("node"), /托管已安装/);
+  assert.equal(scans + catalogs, 0);
+  await ui.refresh();
+  assert.equal(scans, 1);
+});
+
+test("returning to resources reuses memory and failed refresh keeps actions", async () => {
+  let reads = 0;
+  const ui = await mount({
+    peekRuntimeList: () => [resource()],
+    runtimeSnapshot: async () => { reads++; return null; },
+    runtimeList: async () => { reads++; throw Error("synthetic failure"); },
+  });
+  assert.equal(reads, 0);
+  assert.match(ui.cardText("java"), /下载/);
+  await ui.refresh();
+  assert.equal(reads, 1);
+  assert.match(ui.cardText("java"), /下载/);
+  assert.doesNotMatch(ui.cardText("java"), /状态待确认|检测中/);
+});
+
+test("snapshot transport failure falls back to a regular read", async () => {
+  const ui = await mount({ runtimeSnapshot: async () => { throw Error("snapshot unavailable"); } });
+  assert.match(ui.cardText("java"), /下载/);
+  assert.equal(ui.notices.length, 0);
+});
+
 test("catalog is searchable before probes settle and failed probes leave pending rows", async () => {
   const scan = deferred();
   const ui = await mount({ runtimeList: () => scan.promise });
@@ -162,6 +199,7 @@ test("a failed post-uninstall refresh does not report the successful uninstall a
   assert.ok(ui.notices.some(item => item.kind === "success" && /已卸载/.test(item.value)));
   assert.equal(ui.notices.at(-1).value, "资源列表加载失败");
   assert.equal(ui.notices.filter(item => /卸载失败/.test(item.value)).length, 0);
+  assert.doesNotMatch(ui.cardText("java"), /托管已安装|定位文件/);
 });
 
 test("an install response for another resource is rejected without altering either card", async () => {

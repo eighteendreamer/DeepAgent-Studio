@@ -3,8 +3,10 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  peekRuntimeList,
   runtimeCancel,
   runtimeCatalog,
+  runtimeSnapshot,
   runtimeInstall,
   runtimeList,
   runtimeMigrateResources,
@@ -121,10 +123,11 @@ function mergeRuntimeSelections(items: RuntimeStatus[], current: Record<string, 
 
 export function RuntimeResourceSettings() {
   const { t } = useTranslation();
-  const [runtimes, setRuntimes] = useState<RuntimeStatus[]>([]);
+  const [initial] = useState(peekRuntimeList);
+  const [runtimes, setRuntimes] = useState<RuntimeStatus[]>(initial ?? []);
   const [roots, setRoots] = useState<RuntimeRoots | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [unverified, setUnverified] = useState(true);
+  const [loading, setLoading] = useState(!initial);
+  const [unverified, setUnverified] = useState(!initial);
   const [installingIds, setInstallingIds] = useState<Set<string>>(new Set());
   const activeDownloads = useRef(new Map<string, ActiveDownload>());
   const [cancellingIds, setCancellingIds] = useState<Set<string>>(new Set());
@@ -132,62 +135,52 @@ export function RuntimeResourceSettings() {
   const [failedIds, setFailedIds] = useState<Set<string>>(new Set());
   const [uninstallTarget, setUninstallTarget] = useState<RuntimeStatus | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<Record<string, string>>({});
+  const [selectedIds, setSelectedIds] = useState(() => mergeRuntimeSelections(initial ?? [], {}));
   const [filter, setFilter] = useState<ResourceFilter>("全部");
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<Record<string, RuntimeProgress>>({});
   const refreshSequence = useRef(0);
 
-  const refresh = (force = false) => {
+  const refresh = async (force = false, opening = false) => {
     const sequence = ++refreshSequence.current;
-    setLoading(true);
     void runtimeRoots().then(value => {
       if (sequence === refreshSequence.current) setRoots(value);
     }).catch(error => console.error("runtime roots failed:", error));
-    const scan = async () => {
+    if (opening && initial) return;
+    setLoading(true);
+    try {
+      let items = opening ? await runtimeSnapshot().catch(error => {
+        console.warn("runtime snapshot unavailable, reading resource list:", error);
+        return null;
+      }) : null;
       if (sequence !== refreshSequence.current) return;
-      try {
-        const items = await runtimeList(force);
-        if (sequence !== refreshSequence.current) return;
-        setUnverified(false);
-        setRuntimes(items);
-        setSelectedIds(current => mergeRuntimeSelections(items, current));
-        setFailedIds((ids) => new Set([...ids].filter((id) =>
-          !items.some((item) => item.id === id && item.installed),
-        )));
-      } catch (e) {
-        if (sequence !== refreshSequence.current) return;
-        setUnverified(true);
-        console.error("runtime resources failed:", e);
-        message.error("资源列表加载失败");
-      } finally {
-        if (sequence === refreshSequence.current) setLoading(false);
+      if (opening && !items) {
+        // Only a cold miss needs a searchable placeholder catalog.
+        void runtimeCatalog().then(catalog => {
+          if (sequence === refreshSequence.current) setRuntimes(current => current.length ? current : catalog);
+        }).catch(error => console.error("runtime catalog failed:", error));
       }
-    };
-    if (runtimes.length) {
-      void scan();
-      return;
-    }
-    void runtimeCatalog().then(items => {
+      items ??= await runtimeList(force);
       if (sequence !== refreshSequence.current) return;
-      setRuntimes(current => current.length ? current : items);
+      setUnverified(false);
+      setRuntimes(items);
       setSelectedIds(current => mergeRuntimeSelections(items, current));
-      // Give the searchable catalog a paint before running executable probes.
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => setTimeout(scan, 0));
-      } else {
-        void scan();
-      }
-    }, error => {
-      console.error("runtime catalog failed:", error);
-      void scan();
-    });
+      setFailedIds(ids => new Set([...ids].filter(id =>
+        !items.some(item => item.id === id && item.installed),
+      )));
+    } catch (e) {
+      if (sequence !== refreshSequence.current) return;
+      console.error("runtime resources failed:", e);
+      message.error("资源列表加载失败");
+    } finally {
+      if (sequence === refreshSequence.current) setLoading(false);
+    }
   };
 
   useEffect(() => {
-    refresh();
+    void refresh(false, true);
     if (typeof window === "undefined") return;
-    const reload = () => refresh(true);
+    const reload = () => void refresh();
     window.addEventListener(PLUGINS_CHANGED_EVENT, reload);
     return () => {
       ++refreshSequence.current;
@@ -270,6 +263,13 @@ export function RuntimeResourceSettings() {
     setUninstalling(true);
     try {
       if (await runtimeUninstall(runtime.id)) {
+        // Drop the removed path even if the follow-up read fails. The backend
+        // reconciles any remaining fallback or system installation below.
+        setRuntimes(items => items.map(item => item.id === runtime.id ? {
+          ...item, managed_installed: false, installed: systemAvailable(item),
+          install_path: null, install_source: systemAvailable(item) ? "system" : null,
+          actual_size_bytes: undefined, maintenance: undefined, installed_version: undefined,
+        } : item));
         message.success(`${runtime.name} 已卸载`);
       } else {
         message.info(`${runtime.name} 没有可卸载的安装`);
@@ -325,7 +325,7 @@ export function RuntimeResourceSettings() {
       await runtimeSetDefault(runtime.id);
       setSelectedIds(current => ({ ...current, [runtimeFamily(runtime)]: runtime.id }));
       message.success(`${runtime.name} ${runtime.version} 已设为默认版本`);
-      refresh(true);
+      refresh();
     } catch (error) {
       console.error("runtime_set_default failed:", error);
       message.error(`${runtime.name} 默认版本设置失败`);

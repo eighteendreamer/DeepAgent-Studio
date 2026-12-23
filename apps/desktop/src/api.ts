@@ -3950,10 +3950,18 @@ export async function runtimeCatalog(): Promise<RuntimeStatus[]> {
   return invoke ? invoke<RuntimeStatus[]>("runtime_catalog") : [];
 }
 
-export async function runtimeList(force = false): Promise<RuntimeStatus[]> {
-  if (force) invokeQuery.expire("runtime_list");
+export function peekRuntimeList(): RuntimeStatus[] | undefined {
+  return invokeQuery.peek<RuntimeStatus[]>("runtime_list");
+}
+
+export async function runtimeSnapshot(): Promise<RuntimeStatus[] | null> {
   const invoke = getInvoke();
-  if (invoke) return invoke<RuntimeStatus[]>("runtime_list");
+  return invoke ? invoke<RuntimeStatus[] | null>("runtime_list", { cacheOnly: true }) : null;
+}
+
+export async function runtimeList(force = false): Promise<RuntimeStatus[]> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<RuntimeStatus[]>("runtime_list", { force });
   return [];
 }
 

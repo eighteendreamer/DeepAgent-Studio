@@ -7924,11 +7924,22 @@ async fn runtime_catalog(app: tauri::AppHandle) -> Result<Vec<RuntimeStatusDto>,
 }
 
 #[tauri::command]
-async fn runtime_list(app: tauri::AppHandle) -> Result<Vec<RuntimeStatusDto>, String> {
-    resource_read(&app, "runtime_list", |app| {
-        static SCAN: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _guard = SCAN.lock().map_err(|e| e.to_string())?;
-        Ok(app.state::<AppState>().runtime.list())
+async fn runtime_list(
+    app: tauri::AppHandle,
+    force: Option<bool>,
+    cache_only: Option<bool>,
+) -> Result<Option<Vec<RuntimeStatusDto>>, String> {
+    let cache_only = cache_only.unwrap_or(false);
+    let event = if cache_only {
+        "runtime_snapshot"
+    } else {
+        "runtime_list"
+    };
+    resource_read(&app, event, move |app| {
+        Ok(app
+            .state::<AppState>()
+            .runtime
+            .display_list(force.unwrap_or(false), cache_only))
     })
     .await
 }
@@ -7950,22 +7961,28 @@ fn runtime_roots(state: State<'_, AppState>) -> Result<RuntimeRootsDto, String> 
 }
 
 #[tauri::command]
-fn runtime_migrate_resources(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
-    let active_root = state.runtime.install_root().to_path_buf();
-    std::fs::create_dir_all(&active_root)
-        .map_err(|e| format!("create active runtime dir '{}': {e}", active_root.display()))?;
-    for root in state.runtime.lookup_roots().iter().skip(1) {
-        if root.exists() {
-            copy_legacy_runtime_dir(root, &active_root).map_err(|e| {
-                format!(
-                    "migrate runtimes from '{}' to '{}': {e}",
-                    root.display(),
-                    active_root.display()
-                )
-            })?;
+async fn runtime_migrate_resources(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
+    let runtime = state.runtime.clone();
+    run_blocking(move || {
+        let active_root = runtime.install_root().to_path_buf();
+        std::fs::create_dir_all(&active_root)
+            .map_err(|e| format!("create active runtime dir '{}': {e}", active_root.display()))?;
+        for root in runtime.lookup_roots().iter().skip(1) {
+            if root.exists() {
+                copy_legacy_runtime_dir(root, &active_root).map_err(|e| {
+                    format!(
+                        "migrate runtimes from '{}' to '{}': {e}",
+                        root.display(),
+                        active_root.display()
+                    )
+                })?;
+            }
         }
-    }
-    Ok(state.runtime.list())
+        runtime
+            .display_list(false, false)
+            .ok_or_else(|| "runtime scan unavailable".into())
+    })
+    .await
 }
 
 #[tauri::command]

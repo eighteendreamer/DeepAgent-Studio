@@ -40,6 +40,7 @@ mod migration;
 pub use migration::copy_legacy_runtime_dir;
 pub mod language_servers;
 mod msi;
+mod status_cache;
 
 #[path = "runtime_service/probe_cache.rs"]
 mod probe_cache;
@@ -114,7 +115,7 @@ impl Platform {
 }
 
 /// How a downloaded artifact is materialized into the install dir.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum ArchiveKind {
     /// A zip archive extracted into the destination subdir.
     Zip,
@@ -139,7 +140,7 @@ pub enum ArchiveKind {
 }
 
 /// One downloadable artifact for a specific platform.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct RuntimeArtifact {
     /// HTTPS download URL (fixed, trusted source).
     pub url: String,
@@ -166,7 +167,7 @@ pub struct RuntimeArtifact {
 }
 
 /// One file inside a multi-file runtime artifact.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct RuntimeFileArtifact {
     /// Relative path under the runtime destination directory.
     pub path: String,
@@ -461,6 +462,7 @@ pub struct RuntimeService {
     /// cannot silently overwrite the user's choice.
     default_selections: Mutex<BTreeMap<String, String>>,
     selection_path: Option<PathBuf>,
+    status_cache: status_cache::StatusCache,
     probes: RuntimeProbeCache,
     workspace_enabled: std::sync::atomic::AtomicBool,
     workspace_change: Mutex<()>,
@@ -644,6 +646,7 @@ impl RuntimeService {
             ledger: None,
             default_selections: Mutex::new(BTreeMap::new()),
             selection_path: None,
+            status_cache: status_cache::StatusCache::default(),
             probes,
             workspace_enabled: std::sync::atomic::AtomicBool::new(true),
             workspace_change: Mutex::new(()),
@@ -668,6 +671,7 @@ impl RuntimeService {
             }
         }
         self.selection_path = Some(path);
+        self.status_cache = status_cache::StatusCache::at(state_root);
         self
     }
 
@@ -953,6 +957,13 @@ impl RuntimeService {
     fn installed_location(&self, id: &str) -> Option<(PathBuf, &'static str)> {
         let entry = self.find_entry(id)?;
 
+        self.managed_location(&entry).or_else(|| {
+            self.system_resource_info(id)
+                .map(|(dir, _)| (dir, "system"))
+        })
+    }
+
+    fn managed_location(&self, entry: &RuntimeEntry) -> Option<(PathBuf, &'static str)> {
         // 1. Check managed runtime directories first. On-demand resources
         // should prefer the app-controlled runtime directory over any manual
         // system install.
@@ -985,9 +996,7 @@ impl RuntimeService {
             }
         }
 
-        // Reuse the same usability check for every explicit/PATH candidate.
-        self.system_resource_info(id)
-            .map(|(dir, _version)| (dir, "system"))
+        None
     }
 
     /// Resolve a capability to its installed runtime dir (Tier R), or `None`
@@ -1314,11 +1323,12 @@ impl RuntimeService {
     pub fn catalog(&self) -> Vec<RuntimeStatusDto> {
         self.catalog_entries()
             .iter()
-            .map(|entry| self.describe(entry, None))
+            .map(|entry| self.describe(entry, None, None))
             .collect()
     }
 
-    /// List all known runtimes with their status (for the UI catalog).
+    /// Live inspection for callers such as onboarding. Only the resources UI
+    /// may use persisted snapshots.
     pub fn list(&self) -> Vec<RuntimeStatusDto> {
         self.catalog_entries()
             .iter()
@@ -1332,13 +1342,18 @@ impl RuntimeService {
     }
 
     fn status_of(&self, entry: &RuntimeEntry) -> RuntimeStatusDto {
-        self.describe(entry, self.installed_location(&entry.id))
+        let system = self.system_resource_info(&entry.id);
+        let installed = self
+            .managed_location(entry)
+            .or_else(|| system.as_ref().map(|(dir, _)| (dir.clone(), "system")));
+        self.describe(entry, installed, system.map(|(_, version)| version))
     }
 
     fn describe(
         &self,
         entry: &RuntimeEntry,
         installed: Option<(PathBuf, &str)>,
+        system_version: Option<String>,
     ) -> RuntimeStatusDto {
         let artifact = entry.artifact();
 
@@ -1357,10 +1372,21 @@ impl RuntimeService {
         let managed_installed = installed
             .as_ref()
             .is_some_and(|(_, source)| *source != "system");
-        let system_info = self.system_resource_info(&entry.id);
-        let system_available = system_info.is_some();
+        let system_available = system_version.is_some();
         let (maintenance, installed_version) = self.maintenance_for(entry, installed.as_ref());
-        let actual_size_bytes = installed.as_ref().map(|(path, _)| runtime_path_size(path));
+        // Do not walk a system installation here. A PATH entry such as Python
+        // or Java can point at a large shared directory, and that directory is
+        // outside DeepAgent's ownership. Managed installs are safe to measure
+        // because their bytes live below the app runtime root.
+        let actual_size_bytes = installed
+            .as_ref()
+            .filter(|(_, source)| *source != "system")
+            .map(|(path, _)| match artifact {
+                Some(a) if a.archive == ArchiveKind::Raw && a.files.is_empty() => {
+                    runtime_path_size(&path.join(&a.file_name))
+                }
+                _ => runtime_path_size(path),
+            });
         let is_default = RuntimeKind::from_capability(&entry.capability)
             .is_some_and(|kind| self.selected_id(kind) == entry.id);
 
@@ -1375,7 +1401,7 @@ impl RuntimeService {
             is_default,
             managed_installed,
             system_available,
-            system_version: system_info.map(|(_, version)| version),
+            system_version,
             available_for_platform,
             checksum_pinned,
             install_path: installed
@@ -3843,7 +3869,11 @@ fn main() {{
         entry.name = "Python".into();
         entry.version = "3.11.9".into();
         entry.capability = "python".into();
-        entry.probe = executable.file_name().unwrap().to_string_lossy().into_owned();
+        entry.probe = executable
+            .file_name()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         entry.system_probe_paths = vec![dir.path().to_string_lossy().into_owned()];
         entry.artifacts.clear();
 
