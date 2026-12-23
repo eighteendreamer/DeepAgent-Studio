@@ -2,7 +2,10 @@
   --ui-menu-border: color-mix(in srgb, var(--theme-border, #dfe2e7) 75%, transparent);
   --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 8%);
 }
-.dark { --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 24%); }
+.dark {
+  --ui-menu-border: color-mix(in srgb, var(--theme-fg) 15%, var(--theme-elevated));
+  --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 24%);
+}
 .ui-menu-surface {
   --continuous-corner-scale: 1;
   corner-shape: round;

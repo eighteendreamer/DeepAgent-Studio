@@ -383,26 +383,32 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
 
   return (
     <>
-      <div className="mb-10">
-        <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.config.title")}</h1>
-        <div className="text-[13px] text-text-secondary flex items-center">
-          {t("settings.config.desc")} <a href="#" className="text-blue-500 hover:underline ml-1">{t("settings.config.learnMore")}</a>
-        </div>
-      </div>
+      <header className="flex items-center gap-3 mb-10">
+        <h1 className="mr-auto text-2xl font-semibold text-text-base">{t("settings.config.title")}</h1>
+        <Popover>
+          <PopoverTrigger render={<Button variant="ghost" size="sm" />}>
+            {t("settings.config.openConfig")} <ChevronDown size={16} aria-hidden />
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-[320px] max-w-[var(--available-width)] p-4">
+            <PopoverTitle>{t("settings.config.userConfig")}</PopoverTitle>
+            <dl className="mt-3 space-y-2 text-sm">
+              {[
+                [t("settings.config.approvalStrategy"), approvalOptions.find(o => o.title === approvalStrategy)?.displayTitle],
+                [t("settings.config.sandboxSettings"), sandboxOptions.find(o => o.title === sandboxSetting)?.displayTitle],
+                [t("advancedConfig.toolMode"), toolSearchOptions.find(o => o.title === toolSearchModeState)?.displayTitle],
+              ].map(([name, value]) => (
+                <div className="flex justify-between gap-3" key={name}>
+                  <dt className="text-text-secondary">{name}</dt><dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </PopoverContent>
+        </Popover>
+      </header>
 
       {/* Section: 自定义 config.toml 设置 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-6">{t("settings.config.customSettings")}</h2>
-
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-3 py-1.5 cursor-pointer transition-colors">
-            <span className="text-[12px] font-medium text-text-base mr-2">{t("settings.config.userConfig")}</span>
-            <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary" />
-          </div>
-          <div className="flex items-center text-[12px] text-text-secondary hover:text-text-base cursor-pointer transition-colors">
-            {t("settings.config.openConfig")} <FontAwesomeIcon icon={["fas", "arrow-up-right-from-square"]} className="ml-1.5 text-[10px]" />
-          </div>
-        </div>
 
         <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
           <div className="flex items-center justify-between p-4 border-b border-border-theme">

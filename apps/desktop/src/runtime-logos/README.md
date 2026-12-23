@@ -4,6 +4,11 @@ These assets identify the corresponding runtime projects. They are bundled local
 
 | Asset | Upstream source |
 | --- | --- |
+| `tauri.svg` | [Tauri documentation](https://github.com/tauri-apps/tauri-docs/blob/v1/static/img/tauri.svg), viewBox fitted to the symbol |
+| `react.svg` | [React DOM fixture](https://github.com/facebook/react/blob/main/fixtures/dom/public/react-logo.svg) |
+| `rust.svg` | [Rust logo](https://rust-lang.org/logos/rust-logo-blk.svg), viewBox fitted to the symbol |
+| `vite.svg` | [Vite 5 logo](https://v5.vite.dev/logo.svg) |
+| `sqlite.gif` | [SQLite source repository favicon](https://sqlite.org/src/favicon.ico), served as GIF |
 | `rust-analyzer.png` | [rust-analyzer official VS Code extension icon](https://github.com/rust-lang/rust-analyzer/blob/master/editors/code/icon.png), declared in its extension manifest |
 | `typescript.svg` | [Microsoft TypeScript brand kit](https://www.typescriptlang.org/branding/typescript-design-assets.zip), unchanged `ts-logo-128.svg`; identifies the language served by the community TypeScript language server |
 | `pyright.png` | [Microsoft Pyright official extension icon](https://github.com/microsoft/pyright/blob/main/packages/vscode-pyright/images/pyright-icon.png), declared in its extension manifest |

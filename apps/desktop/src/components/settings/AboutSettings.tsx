@@ -1,17 +1,11 @@
 import {
-  Atom,
-  Bot,
   CircleUser,
-  Cog,
   Code2,
-  Database,
   ExternalLink,
   LoaderCircle,
-  Monitor,
   RefreshCw,
   Star,
   X,
-  Zap,
 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -35,12 +29,12 @@ import { Button } from "../shadcn/button";
 const PROJECT_URL = "https://github.com/eighteendreamer/DeepAgent-Studio";
 
 const STACK = [
-  { name: "Tauri", version: "v2", icon: Monitor },
-  { name: "React + TypeScript", version: "18.3 + 5.x", icon: Atom },
-  { name: "Rust", version: "stable", icon: Cog },
-  { name: "Vite", version: "v5", icon: Zap },
-  { name: "DeepSeek API", version: "原生模型层", icon: Bot },
-  { name: "SQLite + MCP", version: "持久化与工具扩展", icon: Database },
+  { name: "Tauri", version: "v2", logo: new URL("../../runtime-logos/tauri.svg", import.meta.url).href },
+  { name: "React + TypeScript", version: "18.3 + 5.x", logo: new URL("../../runtime-logos/react.svg", import.meta.url).href },
+  { name: "Rust", version: "stable", logo: new URL("../../runtime-logos/rust.svg", import.meta.url).href, invertDark: true },
+  { name: "Vite", version: "v5", logo: new URL("../../runtime-logos/vite.svg", import.meta.url).href },
+  { name: "DeepSeek API", version: "原生模型层", logo: "/providers/deepseek.svg" },
+  { name: "SQLite + MCP", version: "持久化与工具扩展", logo: new URL("../../runtime-logos/sqlite.gif", import.meta.url).href },
 ];
 
 type DeveloperId = "eighteen" | "designer";
@@ -115,17 +109,17 @@ function SupportDialog({ developer }: { developer: DeveloperId }) {
         {t("settings.about.actions.support")}
       </DialogTrigger>
       <DialogContent className="max-w-[520px]">
-        <DialogHeader>
-          <div>
-            <DialogTitle>{t("settings.about.supportDialog.title")}</DialogTitle>
-            <DialogDescription>{t(`${prefix}.name`)}</DialogDescription>
-          </div>
+        <DialogHeader className="items-center pt-6">
+          <DialogTitle>{t("settings.about.supportDialog.title")}</DialogTitle>
           <DialogCloseIcon aria-label={t("settings.about.actions.close")}>
-            <X className="h-3.5 w-3.5" />
+            <X size={16} strokeWidth={1.8} aria-hidden />
           </DialogCloseIcon>
         </DialogHeader>
-        <div className="flex flex-col items-center gap-4 px-6 py-7 text-center">
-          <p className="text-sm font-medium">{t("settings.about.supportDialog.heading")}</p>
+        <div className="flex flex-col items-center gap-5 px-6 pb-6 text-center">
+          <div className="w-full text-left">
+            <p className="text-[15px] font-medium leading-[22px]">{t(`${prefix}.name`)}</p>
+            <DialogDescription className="leading-[18px]">{t("settings.about.supportDialog.heading")}</DialogDescription>
+          </div>
           {DEVELOPER_ASSETS[developer].hasSupport ? (
             <div className="grid w-full grid-cols-2 gap-4">
               <figure className="min-w-0">
@@ -259,16 +253,13 @@ export function AboutSettings() {
         <div className="mt-8">
           <h2 className="mb-4 text-lg font-semibold">{t("settings.about.stack.title")}</h2>
           <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
-            {STACK.map((item) => {
-              const Icon = item.icon;
-              return (
-                <div key={item.name} className="flex min-w-0 items-center gap-3 py-1">
-                  <Icon className="h-4 w-4 shrink-0 text-text-secondary" />
-                  <span className="truncate text-sm font-medium">{item.name}</span>
-                  <span className="ml-auto shrink-0 text-xs text-text-secondary">{item.version}</span>
-                </div>
-              );
-            })}
+            {STACK.map((item) => (
+              <div key={item.name} className="flex min-w-0 items-center gap-3 py-1">
+                <img src={item.logo} alt="" className={`size-[18px] shrink-0 object-contain ${item.invertDark ? "dark:invert" : ""}`} />
+                <span className="truncate text-sm font-medium">{item.name}</span>
+                <span className="ml-auto shrink-0 text-xs text-text-secondary">{item.version}</span>
+              </div>
+            ))}
           </div>
         </div>
       </section>

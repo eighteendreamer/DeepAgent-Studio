@@ -1274,11 +1274,9 @@
     },
     "config": {
       "title": "Config",
-      "desc": "Manage advanced configuration settings.",
-      "learnMore": "Learn more.",
       "customSettings": "Custom Settings",
       "userConfig": "User Config",
-      "openConfig": "Open Config",
+      "openConfig": "View current settings",
       "approvalStrategy": "Approval Strategy",
       "approvalDesc": "Set how Codex asks for approval for tools and commands.",
       "sandboxSettings": "Sandbox Settings",

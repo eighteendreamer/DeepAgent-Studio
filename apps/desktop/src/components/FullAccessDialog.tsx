@@ -33,7 +33,7 @@ export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfi
   return (
     <AlertDialog.Root open={visible} onOpenChange={open => { if (!open && !saving) onCancel(); }}>
       <AlertDialog.Portal data-modal-layer="" className="fixed inset-0 z-[200] flex items-center justify-center px-4">
-        <AlertDialog.Backdrop className={cn("absolute inset-0 bg-black/[0.22]", fadeIn)} />
+        <AlertDialog.Backdrop className={cn("absolute inset-0 bg-black/[0.22] dark:bg-black/60", fadeIn)} />
         <AlertDialog.Popup
           render={<Panel menu={false} data-app-surface="dialog" />}
           initialFocus={cancel}
@@ -43,7 +43,7 @@ export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfi
           className={cn("relative max-h-[88vh] w-full max-w-[440px] overflow-y-auto p-6 outline-none [--ui-dialog-radius:20px]", fadeIn)}
         >
           <AlertDialog.Title className="flex items-center gap-2.5 text-[18px] font-semibold leading-6 text-text-base">
-            <CircleAlert aria-hidden="true" size={20} strokeWidth={1.8} className="shrink-0 text-[#e25507] dark:text-orange-400" />
+            <CircleAlert aria-hidden="true" size={20} strokeWidth={1.8} className="shrink-0 text-[color:var(--theme-warning-text)]" />
             {t("composer.fullAccessTitle")}
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-3 text-sm leading-[22px] text-text-secondary">
@@ -56,7 +56,7 @@ export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfi
             </AlertDialog.Close>
             {/* Keep a tab stop while the request is pending, without allowing another write. */}
             <Button aria-disabled={saving || undefined} aria-busy={saving}
-              className="rounded-xl aria-disabled:pointer-events-none aria-disabled:opacity-50"
+              className="rounded-xl dark:bg-[#0868cc] dark:text-[#fcfcfc] aria-disabled:pointer-events-none aria-disabled:opacity-50"
               data-confirm-full-access onClick={saving ? undefined : onConfirm}>
               {t("composer.confirmFull")}
             </Button>

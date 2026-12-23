@@ -167,7 +167,7 @@ const codexReference = {
   light: { accent: "#339CFF", background: "#FFFFFF", foreground: "#1A1C1F",
     contrast: 45, opaqueWindows: false, codeThemeId: "codex",
     diffAdded: "#00A240", diffRemoved: "#BA2623", skill: "#924FF7" },
-  dark: { accent: "#006EFE", background: "#000000", foreground: "#EDEDED",
+  dark: { accent: "#0485F7", background: "#18181B", foreground: "#FCFCFC",
     contrast: 50, opaqueWindows: true, codeThemeId: "vercel", uiFont: "geist",
     codeFont: "geist-mono", diffAdded: "#00AD3A", diffRemoved: "#F13342", skill: "#AD7BF9" },
 };
@@ -222,6 +222,25 @@ test("shared custom palettes retain the Codex appearance they were based on", ()
   const palette = h.load("themeStorage.ts").defaultV2State().workingPalettes.dark;
   const share = { schemaVersion: 1, name: "My dark theme", variant: "dark", palette };
   assert.deepEqual(plain(decodeThemeShare(encodeThemeShare(share))), { ok: true, payload: plain(share) });
+});
+
+test("Codex keeps its dark surfaces distinct and full-access warnings readable in both modes", () => {
+  const h = host();
+  const { workingPalettes } = h.load("themeStorage.ts").defaultV2State();
+  const { paletteToTokens } = h.load("themeTokens.ts");
+  const { contrastRatio, mixHex } = h.load("colorUtils.ts");
+  const { sidebar, background, elevated } = workingPalettes.dark;
+  assert.deepEqual([sidebar, background, elevated], ["#060607", "#18181B", "#232325"]);
+  for (const mode of ["dark", "light"]) {
+    const t = paletteToTokens(workingPalettes[mode]);
+    assert.equal(t["--theme-warning-text"], mode === "dark" ? "#FF9F43" : "#AD4200");
+    const menuHover = mixHex(t["--theme-elevated"], t["--theme-fg"], 0.05);
+    for (const surface of [t["--theme-bg"], t["--theme-elevated"], t["--theme-hover"], menuHover]) {
+      for (const ink of ["--theme-fg", "--theme-text-secondary", "--theme-warning-text"]) {
+        assert.ok(contrastRatio(t[ink], surface) >= 4.5, `${mode} ${ink} on ${surface}`);
+      }
+    }
+  }
 });
 
 test("additional palettes have distinct surfaces and readable text after token derivation", () => {

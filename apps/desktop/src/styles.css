@@ -1401,3 +1401,21 @@ button#decorum-tb-close:hover {
 @media (prefers-reduced-motion: reduce) {
   [data-process-turn] .process-details-enter { animation: none; }
 }
+
+@supports (animation-timeline: scroll(self block)) and (animation-range: 0px 24px) {
+  /* Keep the fade above the viewport until the page starts scrolling. */
+  [data-settings-viewport].overflow-y-auto {
+    --settings-edge: 24px;
+    mask-image: linear-gradient(to bottom, transparent, black var(--settings-edge));
+    mask-size: 100% calc(100% + var(--settings-edge));
+    mask-position: 0 100%;
+    mask-repeat: no-repeat;
+    animation: settings-top-fade linear both;
+    animation-timeline: scroll(self block);
+    animation-range: 0px var(--settings-edge);
+  }
+  @keyframes settings-top-fade {
+    from { mask-position: 0 100%; }
+    to { mask-position: 0 0%; }
+  }
+}

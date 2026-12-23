@@ -83,9 +83,9 @@ export function FileDropzone({
         </>
       ) : (
         <div className="flex h-full flex-col items-center justify-center gap-2 px-6 text-center">
-          <div className="flex size-11 items-center justify-center rounded-xl border border-border-theme bg-elevated-bg text-text-secondary shadow-sm">
-            {busy ? <LoaderCircle className="size-5 animate-spin" /> : <ImagePlus className="size-5" />}
-          </div>
+          {busy
+            ? <LoaderCircle className="size-[25px] animate-spin text-text-secondary" aria-hidden />
+            : <ImagePlus className="size-[25px] text-text-secondary" aria-hidden />}
           {emptyAction ?? <strong className="text-sm font-medium text-text-base">{busy ? replaceLabel : uploadLabel}</strong>}
           <span className="text-xs text-text-secondary">{formatsLabel}</span>
         </div>

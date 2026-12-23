@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Boxes, ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "../shadcn/button";
@@ -212,12 +213,18 @@ export function ModelsSettings() {
     <div className="models-settings-page models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-5 overflow-hidden">
       <div className="flex shrink-0 items-center justify-between gap-3">
         <div data-settings-copy className="flex items-center gap-2.5"><Boxes className="size-5 text-text-secondary" aria-hidden /><h2 className="text-lg font-semibold">模型</h2></div>
-        <Button variant="outline" size="sm" onClick={() => editProvider(null)} disabled={busy}><Plus className="size-4" aria-hidden />添加供应商</Button>
       </div>
       {error && <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       <div className="models-settings-layout grid min-h-0 min-w-0 flex-1 overflow-hidden">
         <aside aria-label="供应商" className="models-settings-providers flex min-h-0 min-w-0 flex-col border-r border-border-theme">
-          <div data-settings-copy className="shrink-0 px-2 py-2 text-xs font-medium text-text-secondary">供应商 <span className="ml-1 tabular-nums">{providers.length}</span></div>
+          <div className="mb-1 flex shrink-0 items-center justify-between pl-2">
+            <span data-settings-copy className="text-xs font-medium text-text-secondary">供应商 <span className="ml-1 tabular-nums">{providers.length}</span></span>
+            <HoverInfo content="添加供应商">
+              <Button variant="ghost" size="icon" aria-label="添加供应商" onClick={() => editProvider(null)} disabled={busy}>
+                <Plus size={16} aria-hidden />
+              </Button>
+            </HoverInfo>
+          </div>
           <div data-provider-scroll className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain">
           {providers.map(provider => (
             <Button key={provider.id} data-app-surface="card" variant="ghost" aria-label={`选择供应商 ${provider.channel}`} aria-pressed={provider.id === selectedId}

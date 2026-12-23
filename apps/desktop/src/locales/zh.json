@@ -1273,11 +1273,9 @@
     },
     "config": {
       "title": "配置",
-      "desc": "管理高级配置。",
-      "learnMore": "了解更多。",
       "customSettings": "自定义设置",
       "userConfig": "用户配置",
-      "openConfig": "打开配置",
+      "openConfig": "查看当前配置",
       "approvalStrategy": "审批策略",
       "approvalDesc": "设置 Codex 如何请求工具和命令审批。",
       "sandboxSettings": "沙盒设置",

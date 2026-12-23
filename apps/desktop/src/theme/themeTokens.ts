@@ -1,4 +1,4 @@
-import { formatHex, mixHex, parseHex, relativeLuminance } from "./colorUtils";
+import { contrastRatio, formatHex, mixHex, parseHex, relativeLuminance } from "./colorUtils";
 import { fontStack } from "./themeFonts";
 import type { ThemePalette, ThemePreferences } from "./themeTypes";
 
@@ -102,6 +102,7 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
     0.35,
   );
   const textSurfaces = [background, sidebar, palette.elevated, hover, selection];
+  const warning = contrastRatio(background, "#FFFFFF") >= 4.5 ? "#FF9F43" : "#AD4200";
   return {
     "--theme-accent": palette.accent,
     "--theme-accent-hover": palette.accentHover,
@@ -110,6 +111,7 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
     "--theme-elevated": palette.elevated,
     "--theme-fg": readableText(foreground, textSurfaces),
     "--theme-text-secondary": readableText(foregroundMuted, textSurfaces),
+    "--theme-warning-text": readableText(warning, textSurfaces),
     "--theme-border": border,
     "--theme-hover": hover,
     "--theme-selection": selection,

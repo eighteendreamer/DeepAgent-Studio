@@ -1989,6 +1989,7 @@ export function Composer({
                       remote && "h-7 rounded px-1 text-xs",
                       MOTION.fast,
                       remote ? "text-text-secondary hover:bg-ui-tint aria-expanded:bg-ui-tint-strong" : "studio-composer-pill text-text-base",
+                      selectedApproval?.id === "full" && "[&>*]:text-[color:var(--theme-warning-text)]",
                     )}
                     onClick={() => {
                       if (approvalLock.current) return;
@@ -2001,7 +2002,7 @@ export function Composer({
                     }}
                   >
                     {selectedApproval && <selectedApproval.icon aria-hidden="true" size={16} viewBox="1 1 22 22" strokeWidth={1.65}
-                      className={cn("shrink-0", selectedApproval.id === "full" && "text-[#e25507] dark:text-orange-400")} />}
+                      className="shrink-0" />}
                     <span className="truncate">{t(selectedApproval?.label ?? "settings.general.permissions.title")}</span>
                     <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", isApprovalDropdownOpen && "rotate-180")} />
                   </button>
@@ -2029,6 +2030,7 @@ export function Composer({
                           "focus-visible:outline focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-primary",
                           MOTION.fast,
                           MENU_LIST.choiceFeedback,
+                          isFull && "[&>*]:text-[color:var(--theme-warning-text)]",
                         )}
                         onClick={() => {
                           setIsApprovalDropdownOpen(false);
@@ -2042,7 +2044,7 @@ export function Composer({
                         }}
                       >
                         <opt.icon aria-hidden="true" size={16} strokeWidth={1.8}
-                          className={cn("row-start-1 self-end mb-[1px]", isFull ? "text-[#e25507] dark:text-orange-400" : "text-text-secondary")} />
+                          className="row-start-1 self-end mb-[1px] text-text-secondary" />
                         <span className="col-start-2 row-start-1 self-end text-[13px] font-medium leading-[18px]">{t(opt.label)}</span>
                         {selected && <Check aria-hidden="true" size={16} strokeWidth={1.8} className="col-start-3 row-start-1 self-end mb-[1px]" />}
                         <span className="col-start-2 row-start-2 mt-0.5 self-start text-xs leading-[18px] text-text-secondary">{t(opt.desc)}</span>
