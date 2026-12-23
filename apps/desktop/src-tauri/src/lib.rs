@@ -35,6 +35,7 @@ mod subagent_manager;
 mod ssh_lifecycle;
 mod system_management;
 mod system_integration;
+mod system_tray;
 
 use deepagent_app_core::{
     builtin_resources, data_root, migrate,
@@ -8514,6 +8515,7 @@ pub fn run() {
         .manage(workspace_browser::WorkspaceBrowser::default())
         .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
+        .on_window_event(system_tray::on_window_event)
         .setup(|app| {
             // Main-window chrome is rendered by React, including after a reload.
             let paths = prepare_data_root(app.handle())?;
@@ -9354,6 +9356,7 @@ pub fn run() {
             });
 
             pet::setup(app.handle(), paths.files.join("pets"));
+            system_tray::install(app.handle());
 
             // Never leave the user staring at the splash if a signal is lost.
             let splash_app = app.handle().clone();
@@ -9364,6 +9367,8 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(pet::limit_invoke(tauri::generate_handler![
+            system_tray::tray_sync,
+            system_tray::tray_finish_exit,
             computer_control::computer_status,
             subagent_manager::agent_cli_status,
             subagent_manager::agent_cli_refresh,

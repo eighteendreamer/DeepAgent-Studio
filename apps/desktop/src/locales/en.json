@@ -1,4 +1,5 @@
 {
+  "tray": { "new": "New chat", "exit": "Exit", "untitled": "Untitled chat", "show": "Show window" },
   "feedback": {
     "eventCount": "{{n}} events",
     "fileCount": "{{n}} attachments",

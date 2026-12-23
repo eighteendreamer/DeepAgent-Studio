@@ -1,3 +1,4 @@
+import { useSystemTray } from "./useSystemTray";
 import { observeActions, recordAction } from "./uiDiagnostics";
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
 import { DictationStatus } from "./components/DictationStatus";
@@ -3156,6 +3157,23 @@ export function App() {
     window.addEventListener("deepagent:feedback-turn", fromTurn);
     return () => window.removeEventListener("deepagent:feedback-turn", fromTurn);
   }, [openFeedback]);
+  const selectConversation = (id: string) => {
+    if (sidebarPreferences.unread[id]) {
+      void changeSidebarPreferences({ type: "set_unread", session_id: id, unread: false })
+        .catch(error => message.error(String(error)));
+    }
+    onSelect(id);
+    directoryControl.current.closeIfCompact();
+  };
+  useSystemTray(showOnboarding, sessions, action => {
+    setIsSearchOpen(false);
+    if (action === "feedback") { openFeedback(); return; }
+    setFeedback(previous => previous === undefined ? undefined : null);
+    if (action === "new") {
+      directoryControl.current.closeIfCompact();
+      void onNewChat();
+    } else selectConversation(action.session);
+  });
   useAppKeyboardShortcuts({
     feedback: () => openFeedback(),
     goBack, goForward, toggleSidebar: () => directoryControl.current.toggle(), newChat: onNewChat,
@@ -3361,11 +3379,7 @@ export function App() {
                 onPrepareSession={session => {
                   if (!activeRunIdsRef.current.has(session.id)) sessionPrefetch.warm(session.id, session.updated_at ?? 0);
                 }}
-                onSelect={(id) => {
-                  if (sidebarPreferences.unread[id]) void changeSidebarPreferences({ type: "set_unread", session_id: id, unread: false }).catch((error) => message.error(String(error)));
-                  onSelect(id);
-                  closeCompactSidebar();
-                }}
+                onSelect={selectConversation}
                 sessionMenuOptions={sessionMenuOptions}
                 onSelectProject={onSelectProject}
                 onNewChat={(path) => { void onNewChat(path); closeCompactSidebar(); }}

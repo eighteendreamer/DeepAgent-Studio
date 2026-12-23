@@ -1,4 +1,5 @@
 {
+  "tray": { "new": "新建对话", "exit": "退出", "untitled": "未命名对话", "show": "显示主窗口" },
   "feedback": {
     "title": "发送反馈",
     "turn": "反馈此轮对话",

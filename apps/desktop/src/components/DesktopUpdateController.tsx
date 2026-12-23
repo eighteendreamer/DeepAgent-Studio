@@ -6,8 +6,6 @@ import { useTranslation } from "react-i18next";
 import {
   checkForAvailableUpdate,
   downloadUpdateForNextShutdown,
-  hasDownloadedUpdate,
-  installDownloadedUpdate,
 } from "../update";
 import { NAV_ROW_ID, waitForDecorumElement } from "./decorumTitlebar";
 import { message } from "./message";
@@ -17,12 +15,6 @@ function inTauri(): boolean {
   return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 }
 
-async function currentWindow() {
-  const mod = await import("@tauri-apps/api/window");
-  return mod.getCurrentWindow();
-}
-
-/** Keeps update checks and shutdown installation independent from the window chrome. */
 export function DesktopUpdateController() {
   const { t } = useTranslation();
   const [downloading, setDownloading] = useState(false);
@@ -46,9 +38,6 @@ export function DesktopUpdateController() {
   useEffect(() => {
     if (!inTauri()) return;
     let disposed = false;
-    let installing = false;
-    let unlisten: (() => void) | undefined;
-
     checkForAvailableUpdate()
       .then((available) => {
         if (!disposed) setUpdateAvailable(available);
@@ -57,29 +46,8 @@ export function DesktopUpdateController() {
         if (!disposed) setUpdateAvailable(false);
       });
 
-    currentWindow()
-      .then(async (appWindow) => {
-        if (disposed) return;
-        unlisten = await appWindow.onCloseRequested(async (event) => {
-          if (installing || !hasDownloadedUpdate()) return;
-          event.preventDefault();
-          installing = true;
-          const installed = await installDownloadedUpdate();
-          if (!installed) {
-            installing = false;
-            message.error(t("titleBar.updateInstallFailed"));
-            return;
-          }
-          await appWindow.close();
-        });
-      })
-      .catch(() => {});
-
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, [t]);
+    return () => { disposed = true; };
+  }, []);
 
   const downloadUpdate = async () => {
     if (downloading || !updateAvailable) return;
