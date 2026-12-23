@@ -1877,7 +1877,7 @@ mod tests {
         assert_eq!(messages.len(), before);
     }
 
-    include!("tests/input_memory_surface_tests.rs");
+    include!("../tests/input_memory_surface_tests.rs");
 
     fn boundary(summary: &str, keep_from: Option<u64>) -> EventPayload {
         EventPayload::ContextCompacted {

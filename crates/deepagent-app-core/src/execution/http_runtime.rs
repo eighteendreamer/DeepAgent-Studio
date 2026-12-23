@@ -356,6 +356,7 @@ impl HttpRequestClient for PublicHttpClient {
 }
 
 #[cfg(test)]
+#[path = "http_runtime/tests.rs"]
 mod tests;
 
 #[cfg(test)]

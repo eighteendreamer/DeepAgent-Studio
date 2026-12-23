@@ -157,6 +157,7 @@ pub(crate) fn discover_steps(root: &Path) -> Vec<VerificationStep> {
 }
 
 #[cfg(test)]
+#[path = "completion_plan/audit_tests.rs"]
 mod audit_tests;
 
 #[cfg(test)]

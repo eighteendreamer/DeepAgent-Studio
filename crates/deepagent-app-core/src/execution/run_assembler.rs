@@ -73,15 +73,24 @@ use crate::tool_runtime::{
     ToolRegistryBuildRequest,
 };
 
+#[path = "run_assembler/prepared_tools.rs"]
 mod prepared_tools;
 use prepared_tools::MainRunPreparationRequest;
+#[path = "run_assembler/execution_config.rs"]
 mod execution_config;
+#[path = "run_assembler/integration_validation.rs"]
 mod integration_validation;
+#[path = "run_assembler/maintenance.rs"]
 mod maintenance;
+#[path = "run_assembler/management_plan.rs"]
 mod management_plan;
+#[path = "run_assembler/prepared_chat.rs"]
 mod prepared_chat;
+#[path = "run_assembler/self_management.rs"]
 mod self_management;
+#[path = "run_assembler/self_mcp.rs"]
 mod self_mcp;
+#[path = "run_assembler/session_end.rs"]
 mod session_end;
 pub(crate) use integration_validation::GitValidationRun;
 pub use maintenance::{DesktopUpdater, UpdateInfo};

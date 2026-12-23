@@ -35,7 +35,8 @@ mod sdk_http_fixture;
 #[path = "../../deepagent-models/tests/support/sequence.rs"]
 pub mod test_sequence;
 
-pub mod agent_cli;
+#[path = "execution/agent_cli.rs"]
+mod agent_cli;
 pub mod approval_bridge;
 #[path = "services/archive_service.rs"]
 pub mod archive_service;
@@ -44,6 +45,7 @@ pub(crate) mod atomic_file;
 #[path = "services/attachment_service.rs"]
 pub mod attachment_service;
 pub mod builtin_resources;
+#[path = "execution/call_usage.rs"]
 mod call_usage;
 mod canvas;
 pub use canvas::canvas_artifact_service;
@@ -57,15 +59,19 @@ pub use canvas::canvas_provider_usage;
 pub use canvas::canvas_scope;
 pub use canvas::canvas_workflow_store;
 pub mod chat_service;
-pub mod command_guard_llm;
+#[path = "execution/command_guard_llm.rs"]
+mod command_guard_llm;
 pub mod commands;
-pub mod completion_plan;
-pub mod context_runtime;
+#[path = "execution/completion_plan.rs"]
+mod completion_plan;
+#[path = "execution/context_runtime.rs"]
+mod context_runtime;
 #[path = "services/cost_service.rs"]
 pub mod cost_service;
 #[path = "services/cron_service.rs"]
 pub mod cron_service;
-pub(crate) mod dag_orchestration;
+#[path = "execution/dag_orchestration.rs"]
+mod dag_orchestration;
 #[path = "storage/data_root.rs"]
 pub mod data_root;
 pub mod diff;
@@ -90,8 +96,10 @@ pub mod git_integration;
 #[path = "services/git_service.rs"]
 pub mod git_service;
 pub mod goal_mode;
-pub mod harness_model_resolver;
-pub mod harness_model_service;
+#[path = "execution/harness_model_resolver.rs"]
+mod harness_model_resolver;
+#[path = "execution/harness_model_service.rs"]
+mod harness_model_service;
 #[cfg(test)]
 #[path = "tests/harness_scale_tests/mod.rs"]
 mod harness_scale_tests;
@@ -102,11 +110,14 @@ mod hook_input;
 #[path = "hooks/hook_runtime.rs"]
 pub mod hook_runtime;
 pub mod host_lock;
+#[path = "execution/http_runtime.rs"]
 mod http_runtime;
-pub mod input_runtime;
+#[path = "execution/input_runtime.rs"]
+mod input_runtime;
 #[path = "storage/install_ledger.rs"]
 pub mod install_ledger;
-pub mod kernel_runtime;
+#[path = "execution/kernel_runtime.rs"]
+mod kernel_runtime;
 #[path = "services/knowledge_service.rs"]
 pub mod knowledge_service;
 #[path = "services/lsp_service.rs"]
@@ -125,12 +136,16 @@ pub mod memory_service;
 #[path = "storage/migrate.rs"]
 pub mod migrate;
 pub mod mobile_service;
-pub mod model_runtime;
-pub mod nested_instructions;
+#[path = "execution/model_runtime.rs"]
+mod model_runtime;
+#[path = "execution/nested_instructions.rs"]
+mod nested_instructions;
 #[path = "services/office_service.rs"]
 pub mod office_service;
-pub mod permissions_prompt;
-pub mod plan_mode_reminder;
+#[path = "execution/permissions_prompt.rs"]
+mod permissions_prompt;
+#[path = "execution/plan_mode_reminder.rs"]
+mod plan_mode_reminder;
 pub mod plugin;
 #[path = "plugins/dependency.rs"]
 pub mod plugin_dependency;
@@ -150,24 +165,35 @@ pub mod plugin_storage;
 pub mod project_map_service;
 #[path = "services/project_service.rs"]
 pub mod project_service;
-pub mod prompt_gate;
-pub mod question_bridge;
+#[path = "execution/prompt_gate.rs"]
+mod prompt_gate;
+#[path = "execution/question_bridge.rs"]
+mod question_bridge;
 #[path = "services/recording_service.rs"]
 pub mod recording_service;
 #[cfg(test)]
 #[path = "../tests/kernel_v2_e2e/responses_fixture.rs"]
 mod responses_fixture;
-pub mod run_assembler;
+#[path = "execution/run_assembler.rs"]
+mod run_assembler;
+#[path = "execution/run_capabilities.rs"]
 mod run_capabilities;
-pub mod run_config;
-pub mod run_coordinator;
-pub mod run_environment;
-pub mod run_finalizer;
-pub mod run_graph;
-pub mod runtime_event_log;
+#[path = "execution/run_config.rs"]
+mod run_config;
+#[path = "execution/run_coordinator.rs"]
+mod run_coordinator;
+#[path = "execution/run_environment.rs"]
+mod run_environment;
+#[path = "execution/run_finalizer.rs"]
+mod run_finalizer;
+#[path = "execution/run_graph.rs"]
+mod run_graph;
+#[path = "execution/runtime_event_log.rs"]
+mod runtime_event_log;
 #[path = "plugins/runtime_payload.rs"]
 mod runtime_payload;
 pub mod runtime_service;
+#[path = "execution/runtime_snapshot.rs"]
 mod runtime_snapshot;
 pub mod sandbox_backend;
 pub mod sandboxie_service;
@@ -189,21 +215,31 @@ pub mod skill_catalog_reminder;
 #[path = "services/skills_service.rs"]
 pub mod skills_service;
 pub mod slash_panel;
-pub mod slash_runtime;
+#[path = "execution/slash_runtime.rs"]
+mod slash_runtime;
 #[path = "services/speech_service.rs"]
 pub mod speech_service;
-pub mod stall_classifier;
-pub mod subagent_runner;
+#[path = "execution/stall_classifier.rs"]
+mod stall_classifier;
+#[path = "execution/subagent_runner.rs"]
+mod subagent_runner;
+#[path = "execution/subagent_view.rs"]
 mod subagent_view;
-pub mod system_context;
-pub mod system_prompt;
-pub mod system_reminder;
+#[path = "execution/system_context.rs"]
+mod system_context;
+#[path = "execution/system_prompt.rs"]
+mod system_prompt;
+#[path = "execution/system_reminder.rs"]
+mod system_reminder;
 pub mod terminal_lease;
 #[path = "services/terminal_service.rs"]
 pub mod terminal_service;
-pub mod todo_snapshot_reminder;
-pub mod tool_manifest;
-pub mod tool_runtime;
+#[path = "execution/todo_snapshot_reminder.rs"]
+mod todo_snapshot_reminder;
+#[path = "execution/tool_manifest.rs"]
+mod tool_manifest;
+#[path = "execution/tool_runtime.rs"]
+mod tool_runtime;
 #[path = "services/trust_service.rs"]
 pub mod trust_service;
 #[path = "storage/uninstall.rs"]
@@ -218,6 +254,7 @@ pub mod verification_dispatcher;
 pub mod verification_panel;
 #[cfg(feature = "wasm")]
 pub(crate) mod wasm_tools;
+#[path = "execution/workflow_code.rs"]
 mod workflow_code;
 #[path = "services/workspace_service.rs"]
 pub mod workspace_service;

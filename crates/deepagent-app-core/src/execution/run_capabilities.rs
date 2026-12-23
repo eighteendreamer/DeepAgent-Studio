@@ -577,7 +577,7 @@ mod tests {
         pub(super) static HASH_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     }
 
-    include!("tests/run_capabilities_reuse_tests.rs");
+    include!("../tests/run_capabilities_reuse_tests.rs");
 
     struct CatalogTool(&'static str);
 

@@ -10,6 +10,7 @@ use crate::settings::LocalExecutionMode;
 use crate::settings::{ApprovalPolicy, EffectivePermissionProfile, PermissionPreset, SandboxMode};
 
 #[cfg(test)]
+#[path = "run_config/lsp_tests.rs"]
 mod lsp_tests;
 
 #[derive(Debug, Clone)]

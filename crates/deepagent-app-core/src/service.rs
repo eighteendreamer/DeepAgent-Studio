@@ -47,7 +47,7 @@ use crate::dto::{
 use crate::host_lock::{self, HostRole};
 use crate::{ArchiveService, ProjectService, SessionStateService};
 
-#[path = "run_interruption.rs"]
+#[path = "execution/run_interruption.rs"]
 mod run_interruption;
 
 #[cfg(test)]

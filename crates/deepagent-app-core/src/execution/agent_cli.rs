@@ -9,17 +9,28 @@ use deepagent_persistence::agent_cli_store::{AgentCliInstallation, AgentCliStore
 use deepagent_persistence::Database;
 use serde::{Deserialize, Serialize};
 
+#[path = "agent_cli/discovery.rs"]
 mod discovery;
+#[path = "agent_cli/execution.rs"]
 mod execution;
+#[path = "agent_cli/launch.rs"]
 mod launch;
+#[path = "agent_cli/local_backend.rs"]
 mod local_backend;
+#[path = "agent_cli/managed.rs"]
 mod managed;
+#[path = "agent_cli/management.rs"]
 mod management;
+#[path = "agent_cli/management_tool.rs"]
 mod management_tool;
 #[cfg(any(windows, test))]
+#[path = "agent_cli/protocols.rs"]
 mod protocols;
+#[path = "agent_cli/query.rs"]
 mod query;
+#[path = "agent_cli/query_tool.rs"]
 mod query_tool;
+#[path = "agent_cli/releases.rs"]
 mod releases;
 pub use discovery::LocalCliDiscovery;
 pub use execution::{AgentCliBackend, AgentCliCallbacks, AgentCliExecution};

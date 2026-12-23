@@ -212,4 +212,5 @@ impl Tool for WorkflowCodeTool {
 }
 
 #[cfg(test)]
+#[path = "workflow_code/tests.rs"]
 mod tests;
