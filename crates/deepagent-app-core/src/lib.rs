@@ -103,8 +103,11 @@ pub mod managed_files;
 mod mcp_image_store;
 pub mod mcp_runtime;
 pub mod mcp_service;
+#[path = "memory/memory_consolidation.rs"]
 pub mod memory_consolidation;
+#[path = "memory/memory_migration.rs"]
 pub mod memory_migration;
+#[path = "memory/memory_service.rs"]
 pub mod memory_service;
 #[path = "storage/migrate.rs"]
 pub mod migrate;
@@ -158,8 +161,11 @@ pub mod sandboxie_service;
 mod screen_capture;
 pub mod secret_store;
 pub mod service;
+#[path = "sessions/session_memory.rs"]
 pub mod session_memory;
+#[path = "sessions/session_state_service.rs"]
 pub mod session_state_service;
+#[path = "sessions/session_title.rs"]
 pub mod session_title;
 pub mod settings;
 pub mod skill_catalog_reminder;
