@@ -128,7 +128,7 @@ async fn explicit_chat_entry_uses_chat_codec_even_with_a_different_configured_ro
 
 #[test]
 fn client_does_not_select_protocol_streams_or_decoders() {
-    let client = include_str!("../src/client.rs");
+    let client = include_str!("../src/client/mod.rs");
     let client = client
         .split("pub(crate) fn response_to_chat_completion")
         .next()

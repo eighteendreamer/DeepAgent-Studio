@@ -4,9 +4,9 @@ use async_openai::types::responses as sdk;
 use deepagent_core::error::{CoreError, Result};
 use serde::{Deserialize, Serialize};
 mod items;
-#[path = "stream/stream_metadata.rs"]
+#[path = "stream_metadata.rs"]
 mod metadata;
-#[path = "stream/stream_sequence.rs"]
+#[path = "stream_sequence.rs"]
 mod sequence;
 
 #[derive(Default)]
@@ -565,8 +565,8 @@ fn parse_response_usage(value: Option<&serde_json::Value>) -> Result<Option<Usag
         .transpose()
 }
 #[cfg(test)]
-#[path = "stream/stream_identity_tests.rs"]
+#[path = "stream_identity_tests.rs"]
 mod identity_tests;
 #[cfg(test)]
-#[path = "stream/accumulator_tests.rs"]
+#[path = "accumulator_tests.rs"]
 mod tests;

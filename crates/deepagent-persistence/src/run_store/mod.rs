@@ -10,15 +10,15 @@ use crate::bounded_read::{
 use crate::{map_sqlite, Database};
 
 #[cfg(test)]
-#[path = "run_store/continuation_tests.rs"]
+#[path = "continuation_tests.rs"]
 mod continuation_tests;
 
 #[cfg(test)]
-#[path = "run_store/capability_tests.rs"]
+#[path = "capability_tests.rs"]
 mod capability_tests;
 
 #[cfg(test)]
-#[path = "run_store/admission_tests.rs"]
+#[path = "admission_tests.rs"]
 mod admission_tests;
 mod session_end;
 
@@ -26,15 +26,15 @@ mod session_end;
 mod snapshot_query_tests;
 
 #[cfg(test)]
-#[path = "run_store/cursor_tests.rs"]
+#[path = "cursor_tests.rs"]
 mod cursor_tests;
 
-#[path = "run_store/scheduled.rs"]
+#[path = "scheduled.rs"]
 mod scheduled;
 pub use scheduled::ScheduledRunOrigin;
 
 #[cfg(test)]
-#[path = "run_store/scheduled_tests.rs"]
+#[path = "scheduled_tests.rs"]
 mod scheduled_tests;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1228,7 +1228,7 @@ fn run_event_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoredRunEven
 }
 
 #[cfg(test)]
-#[path = "run_store/terminal_notification_tests.rs"]
+#[path = "terminal_notification_tests.rs"]
 mod terminal_notification_tests;
 
 #[cfg(test)]

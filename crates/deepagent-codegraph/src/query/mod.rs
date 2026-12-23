@@ -14,10 +14,10 @@ use serde::{Deserialize, Serialize};
 use crate::store::GraphStore;
 use crate::types::{Edge, EdgeKind, Node, NodeKind};
 
-#[path = "query/explore.rs"]
+#[path = "explore.rs"]
 pub mod explore;
 
-#[path = "query/traverser.rs"]
+#[path = "traverser.rs"]
 pub mod traverser;
 
 pub use explore::{ExploreBudget, ExploreResult, Explorer, FileGroup, FlowHop, SymbolSource};

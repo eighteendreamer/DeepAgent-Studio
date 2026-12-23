@@ -2704,19 +2704,19 @@ enum VerifyStep {
 }
 
 #[cfg(test)]
-#[path = "loop_engine/post_tool_commit_tests.rs"]
+#[path = "post_tool_commit_tests.rs"]
 mod post_tool_commit_tests;
 
 #[cfg(test)]
-#[path = "loop_engine/edited_files_tests.rs"]
+#[path = "edited_files_tests.rs"]
 mod edited_files_tests;
 
 #[cfg(test)]
-#[path = "loop_engine/completion_policy_tests.rs"]
+#[path = "completion_policy_tests.rs"]
 mod completion_policy_tests;
 
 #[cfg(test)]
-#[path = "loop_engine/tool_observation_tests.rs"]
+#[path = "tool_observation_tests.rs"]
 mod tool_observation_tests;
 
 #[cfg(test)]

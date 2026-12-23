@@ -16,9 +16,9 @@
 //! the facade over the in-memory node set), so the two resolvers coexist
 //! without interfering.
 
-#[path = "resolution/import_resolver.rs"]
+#[path = "import_resolver.rs"]
 pub mod import_resolver;
-#[path = "resolution/name_matcher.rs"]
+#[path = "name_matcher.rs"]
 pub mod name_matcher;
 
 pub use import_resolver::{ImportAlias, ImportResolver, ImportResolverConfig, ResolveImportReport};

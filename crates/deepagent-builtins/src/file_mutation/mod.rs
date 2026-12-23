@@ -309,5 +309,5 @@ fn publish_checked(
 }
 
 #[cfg(test)]
-#[path = "file_mutation/file_mutation_tests.rs"]
+#[path = "tests.rs"]
 mod tests;

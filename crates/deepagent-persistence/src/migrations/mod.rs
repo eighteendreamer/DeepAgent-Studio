@@ -560,15 +560,15 @@ const MIGRATIONS: &[&str] = &[
     // It is also used when disposable search projections are rebuilt.
     "",
     // V28: USD-only accounting and a database-owned, officially sourced price catalog.
-    include_str!("migrations/028_usd_pricing.sql"),
+    include_str!("028_usd_pricing.sql"),
     // V29: verified official USD initialization data; never a runtime fallback.
-    include_str!("migrations/029_official_usd_prices.sql"),
+    include_str!("029_official_usd_prices.sql"),
     // V30: bounded typed projections from the canonical run event ledger.
     "CREATE INDEX IF NOT EXISTS idx_run_events_run_type_seq ON run_events(run_id,event_type,sequence DESC);",
     // V31: skip streamed model deltas when joining the existing usage receipts.
     "CREATE INDEX IF NOT EXISTS idx_run_events_usage_receipts ON run_events(run_id) WHERE event_type='model_call_usage';",
     // V32: discovered CLI instances and explicit user preferences are independent.
-    include_str!("migrations/032_agent_cli_catalog.sql"),
+    include_str!("032_agent_cli_catalog.sql"),
     // V33: shared provider/model capability directory, independent of routing.
     r#"
     CREATE TABLE IF NOT EXISTS model_catalog_models (
@@ -597,11 +597,11 @@ const MIGRATIONS: &[&str] = &[
     "#,
 ];
 
-#[path = "migrations/timestamps.rs"]
+#[path = "timestamps.rs"]
 mod timestamps;
 
 #[cfg(test)]
-#[path = "migrations/cutover_tests.rs"]
+#[path = "cutover_tests.rs"]
 mod cutover_tests;
 
 /// The highest schema version defined by this build.
@@ -721,7 +721,7 @@ fn ensure_session_search_projection(conn: &Connection) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "tests/usd_migration_tests.rs"]
+#[path = "../tests/usd_migration_tests.rs"]
 mod usd_migration_tests;
 
 #[cfg(test)]

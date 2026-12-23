@@ -1098,15 +1098,15 @@ fn now_ms() -> i64 {
 }
 
 #[cfg(test)]
-#[path = "kernel/event_persistence_tests.rs"]
+#[path = "event_persistence_tests.rs"]
 mod event_persistence_tests;
 
 #[cfg(test)]
-#[path = "kernel/terminal_commit_tests.rs"]
+#[path = "terminal_commit_tests.rs"]
 mod terminal_commit_tests;
 
 #[cfg(test)]
-#[path = "kernel/capabilities_tests.rs"]
+#[path = "capabilities_tests.rs"]
 mod capabilities_tests;
 
 #[cfg(test)]

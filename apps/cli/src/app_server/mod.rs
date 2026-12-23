@@ -26,44 +26,44 @@ use deepagent_session::Session;
 use futures::{stream::FuturesUnordered, StreamExt};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt};
 
-#[path = "app_server/event_outbox.rs"]
+#[path = "event_outbox.rs"]
 mod event_outbox;
 use event_outbox::{EventOutbox, OutputState};
-#[path = "app_server/connection.rs"]
+#[path = "connection.rs"]
 mod connection;
-#[path = "app_server/history_cursor.rs"]
+#[path = "history_cursor.rs"]
 mod history_cursor;
-#[path = "app_server/history_page.rs"]
+#[path = "history_page.rs"]
 mod history_page;
-#[path = "app_server/list_page.rs"]
+#[path = "list_page.rs"]
 mod list_page;
 #[cfg(test)]
 use connection::complete_turn_dispatch;
 use connection::run_stdio_with_io;
 
 #[cfg(test)]
-#[path = "app_server/archive_tests.rs"]
+#[path = "archive_tests.rs"]
 mod archive_tests;
 #[cfg(test)]
-#[path = "app_server/fork_tests.rs"]
+#[path = "fork_tests.rs"]
 mod fork_tests;
 #[cfg(test)]
-#[path = "app_server/history_page_tests.rs"]
+#[path = "history_page_tests.rs"]
 mod history_page_tests;
 #[cfg(test)]
-#[path = "app_server/history_test_support.rs"]
+#[path = "history_test_support.rs"]
 mod history_test_support;
 #[cfg(test)]
-#[path = "app_server/list_page_tests.rs"]
+#[path = "list_page_tests.rs"]
 mod list_page_tests;
 #[cfg(test)]
-#[path = "app_server/method_routing_tests.rs"]
+#[path = "method_routing_tests.rs"]
 mod method_routing_tests;
 #[cfg(test)]
-#[path = "app_server/sandbox_status_tests.rs"]
+#[path = "sandbox_status_tests.rs"]
 mod sandbox_status_tests;
 #[cfg(test)]
-#[path = "app_server/sequence_tests.rs"]
+#[path = "sequence_tests.rs"]
 mod sequence_tests;
 
 use crate::args::RunOptions;
@@ -1504,7 +1504,7 @@ async fn write_response<W: AsyncWrite + Unpin>(
 }
 
 #[cfg(test)]
-#[path = "app_server/terminal_audit.rs"]
+#[path = "terminal_audit.rs"]
 mod terminal_audit;
 
 #[cfg(test)]

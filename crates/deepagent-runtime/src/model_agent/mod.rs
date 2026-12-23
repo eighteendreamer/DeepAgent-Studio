@@ -3852,15 +3852,15 @@ fn retry_delay_with_provider(
 }
 
 #[cfg(test)]
-#[path = "model_agent/model_input_presence_tests.rs"]
+#[path = "model_input_presence_tests.rs"]
 mod input_presence_tests;
 
 #[cfg(test)]
-#[path = "model_agent/model_context_authority_tests.rs"]
+#[path = "model_context_authority_tests.rs"]
 mod context_authority_tests;
 
 #[cfg(test)]
-#[path = "model_agent/p0_baseline_tests.rs"]
+#[path = "p0_baseline_tests.rs"]
 mod p0_baseline_tests;
 
 #[cfg(test)]
@@ -3872,15 +3872,15 @@ mod tests {
     use std::sync::Mutex;
 
     // Keep the shared real serializer/attempt fixtures in one test boundary.
-    include!("tests/model_output_limit_tests.rs");
+    include!("../tests/model_output_limit_tests.rs");
 
-    include!("tests/model_reasoning_tests.rs");
+    include!("../tests/model_reasoning_tests.rs");
 
-    include!("tests/model_chat_interrupt_tests.rs");
+    include!("../tests/model_chat_interrupt_tests.rs");
 
-    include!("tests/model_tokenizer_tests.rs");
+    include!("../tests/model_tokenizer_tests.rs");
 
-    include!("tests/model_measurement_reuse_tests.rs");
+    include!("../tests/model_measurement_reuse_tests.rs");
 
     #[test]
     fn h168_runtime_projection_keeps_middle_system_in_place() {
@@ -8119,7 +8119,7 @@ mod tests {
         );
     }
 
-    include!("tests/model_memory_surface_tests.rs");
+    include!("../tests/model_memory_surface_tests.rs");
 
     #[test]
     fn recent_tool_names_are_deduped_in_first_seen_order() {

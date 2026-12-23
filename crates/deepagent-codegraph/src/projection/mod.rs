@@ -4,13 +4,13 @@
 //! This layer is built in stages. The first concrete pieces classify graph
 //! nodes into architectural layers and generate a guided tour over the graph.
 
-#[path = "projection/layers.rs"]
+#[path = "layers.rs"]
 pub mod layers;
 
-#[path = "projection/tour.rs"]
+#[path = "tour.rs"]
 pub mod tour;
 
-#[path = "projection/projector.rs"]
+#[path = "projector.rs"]
 pub mod projector;
 
 pub use layers::{build_layers, classify_path, Layer, LayerKind};
