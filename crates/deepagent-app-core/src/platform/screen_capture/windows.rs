@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use super::{capture_error, check_dimensions, unique_window, Result, RgbaImage};
 
 pub(super) fn capture(title: &str) -> Result<RgbaImage> {

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Compare the actual suspended token with the declared capability set.
 //! Node's only named capability is registryRead; network grants are absent.
 use super::{checked, os_error, wide};

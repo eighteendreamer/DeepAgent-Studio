@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Windows LPAC launch and verification. Successful attribute updates are
 //! mandatory, but never substitute for checking the actual suspended child.
 //! https://learn.microsoft.com/windows/win32/secauthz/implementing-an-appcontainer

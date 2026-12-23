@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use screencapturekit::prelude::*;
 use screencapturekit::screenshot_manager::{CGImageExt, SCScreenshotManager};
 use screencapturekit::shareable_content::SCShareableContentInfo;

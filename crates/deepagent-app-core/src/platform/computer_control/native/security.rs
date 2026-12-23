@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Target token qualification only; never elevates or changes a token.
 use deepagent_core::{CoreError, Result};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};

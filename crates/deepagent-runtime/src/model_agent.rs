@@ -3528,16 +3528,10 @@ impl ModelAgent {
                     // Only classified retryable failures share the admission
                     // budget. Overload is terminal on the first attempt.
                     if attempt >= self.max_model_attempts || !failure.retryable() {
-                        if stream_activity_seen || self.events.is_some() {
-                            emit_attempt_reset(
-                                self.events.as_ref(),
-                                step,
-                                attempt,
-                                self.max_model_attempts,
-                                false,
-                                error.to_string(),
-                            );
-                        }
+                        // A reset is a transition marker for a replacement
+                        // attempt. Terminal failures have no replacement, so
+                        // emitting one would make consumers discard the only
+                        // partial diagnostic and report a phantom retry.
                         return Err(error);
                     }
                     // Rate-limit low cap (Grok retry.rs RATE_LIMIT_RETRY_THRESHOLD):

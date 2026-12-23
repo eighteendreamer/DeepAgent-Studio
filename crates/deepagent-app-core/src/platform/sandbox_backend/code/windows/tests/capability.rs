@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Opt-in production SDK execution and synthetic OS containment acceptance.
 use super::*;
 use deepagent_runtime::workflow::code::{CodeInput, CodeOutput};

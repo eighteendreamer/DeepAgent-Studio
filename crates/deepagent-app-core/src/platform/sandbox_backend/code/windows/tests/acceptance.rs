@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Opt-in real-child checks. All source/data are fixed synthetic fixtures;
 //! they use the production path, not a host Node/shell or a mock receipt.
 use super::*;

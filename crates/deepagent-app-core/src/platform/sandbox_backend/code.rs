@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! The SDK code profile belongs to the selected SandboxBackend. It never
 //! delegates source text to a shell and never changes the managed SDK's ACLs.
 //! Windows implementation: an invocation-local LPAC, exact named Node registry

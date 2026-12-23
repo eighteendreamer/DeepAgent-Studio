@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! H-50 contract tests. The tool bridge is test-only: production registration
 //! of mobile tools does not exist yet, and is not introduced by this repair.
 use super::*;

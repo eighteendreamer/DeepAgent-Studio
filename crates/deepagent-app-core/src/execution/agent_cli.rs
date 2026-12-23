@@ -1,4 +1,3 @@
-#![allow(dead_code, unused_imports)]
 //! Host-owned CLI discovery. Reading settings never starts a process.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};

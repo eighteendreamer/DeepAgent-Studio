@@ -1505,8 +1505,9 @@ mod tests {
     #[cfg(windows)]
     #[tokio::test]
     async fn output_notifications_wake_real_local_pty_without_consuming_cursor_data() {
+        // Database migrations and ConPTY creation precede the notification budget.
+        let (_dir, _svc, backend, session, lease) = h293_shared_fixture().await;
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            let (_dir, _svc, backend, session, lease) = h293_shared_fixture().await;
             let mut notices = backend.subscribe_output(&session).await.unwrap();
             let mut forged = session.clone();
             forged.run_id = "wrong-run".into();

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Sandboxie-Plus integration for the Windows software sandbox.
 //!
 //! This is intentionally a runner layer, not a replacement for the existing

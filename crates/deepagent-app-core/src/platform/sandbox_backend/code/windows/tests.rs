@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use super::process::verify_package_opt_out;
 use super::profile::sid_string;
 use super::*;

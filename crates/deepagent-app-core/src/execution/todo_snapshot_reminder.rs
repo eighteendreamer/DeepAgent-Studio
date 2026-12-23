@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Todo snapshot `<system-reminder>` decorator (Phase 3E of coding-amplifier).
 //!
 //! When the model calls `todo_write`, the [`deepagent_builtins::TodoStore`]

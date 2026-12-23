@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Fixed reviewed DeepAgent build; no PATH fallback or first-use trust for executable code.
 use super::*;
 use crate::runtime_service::RuntimeEntry;

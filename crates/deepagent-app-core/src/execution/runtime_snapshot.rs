@@ -9,11 +9,6 @@ use deepagent_core::runtime_snapshot::{latest_snapshot, RuntimeSnapshot};
 use deepagent_core::{CoreError, Result};
 use sha2::{Digest, Sha256};
 
-#[cfg(all(test, feature = "web"))]
-#[allow(dead_code)]
-#[path = "../../deepagent-models/tests/support/sse_http_fixture.rs"]
-mod cache_http_fixture;
-
 pub(crate) struct SnapshotPlan {
     pub instructions: String,
     pub update: Option<ResponseItem>,
@@ -234,6 +229,8 @@ impl SnapshotPlan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "web")]
+    use crate::cache_http_fixture;
 
     fn manifest(stable: &str, dynamic: &str) -> String {
         format!(

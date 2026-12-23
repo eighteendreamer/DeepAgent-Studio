@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Project OS window ownership onto already-qualified application PIDs.
 //! UWP frames are accepted only from the actual system ApplicationFrameHost;
 //! returned targets are the app-owned CoreWindow, preserving exact PID/HWND checks.

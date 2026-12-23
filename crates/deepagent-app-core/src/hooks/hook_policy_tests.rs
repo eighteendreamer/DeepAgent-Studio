@@ -149,6 +149,8 @@ async fn assembled_read(
         runtime_environment: BTreeMap::new(),
     })
     .unwrap();
+    // These cases exercise policy and dispatch, not SDK setup latency.
+    let preparation = crate::preparation_clock::hold_preparation_clock("policy decision");
     let outcome = tokio::time::timeout(
         std::time::Duration::from_secs(8),
         assembled.hooks.dispatch(&HookContext::new(
@@ -160,6 +162,7 @@ async fn assembled_read(
     .await
     .unwrap()
     .unwrap();
+    crate::preparation_clock::release_preparation_clock(preparation).await;
     assert_eq!(outcome, HookOutcome::Continue);
     assert_eq!(parent_calls.load(Ordering::SeqCst), 1);
     let requests = transport.requests.lock().unwrap();
@@ -183,7 +186,7 @@ async fn assembled_read(
     )
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn hook_policy_forced_dispatch_cannot_expand_parent_capability_bits() {
     for allowed in [false, true] {
         let (output, body_sent, schema_visible) = assembled_read(
@@ -206,7 +209,7 @@ async fn hook_policy_forced_dispatch_cannot_expand_parent_capability_bits() {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn hook_policy_path_guard_is_inherited_even_if_the_source_tool_is_full_access() {
     let (output, body_sent, schema_visible) = assembled_read(
         PermissionRules::default(),
@@ -223,7 +226,7 @@ async fn hook_policy_path_guard_is_inherited_even_if_the_source_tool_is_full_acc
     assert!(!body_sent);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn hook_policy_keeps_user_and_managed_precedence_without_reloading_sources() {
     for (precedence, managed_rule, ui_rule, allowed) in [
         (USER_DEEPAGENT_PRECEDENCE, "deny", "allow", false),

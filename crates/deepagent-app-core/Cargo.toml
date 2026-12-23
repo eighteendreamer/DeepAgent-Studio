@@ -15,6 +15,18 @@ required-features = ["keychain", "runtimes"]
 name = "model_sdk_p1"
 required-features = ["keychain", "web"]
 
+[[example]]
+name = "cache_prefix_p4"
+required-features = ["keychain", "web"]
+
+[[example]]
+name = "configured_services_acceptance"
+required-features = ["keychain"]
+
+[[example]]
+name = "messages_thinking_credential_bridge"
+required-features = ["keychain"]
+
 [[test]]
 name = "office_agent_acceptance"
 required-features = ["runtimes"]

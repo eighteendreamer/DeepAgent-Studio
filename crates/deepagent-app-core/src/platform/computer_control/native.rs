@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Scoped OS identities and window metadata. Cua owns UIA, capture and input.
 use super::*;
 mod browser;

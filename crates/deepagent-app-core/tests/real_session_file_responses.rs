@@ -57,29 +57,98 @@ fn collect_session_files(root: &Path, out: &mut Vec<std::path::PathBuf>) {
     }
 }
 
-/// Records every request body so the run can be inspected for prompt-cache
-/// stability: DeepSeek caches implicitly on the whole prefix, so the first
-/// differing offset between two consecutive turns is exactly the depth at which
-/// the cached prefix stopped paying for this session.
+#[path = "../../deepagent-models/tests/support/sse_http_fixture.rs"]
+mod fixture;
+#[path = "../../deepagent-models/tests/support/sdk_capture.rs"]
+mod sdk_capture;
+
+/// Observe the SDK's actual Responses requests. Discovery GETs are not turns.
 struct RecordingTransport {
-    inner: Arc<ReqwestTransport>,
-    bodies: Arc<Mutex<Vec<String>>>,
+    inner: ReqwestTransport,
+    runtime: deepagent_models::sdk::SdkRuntime,
+}
+
+impl RecordingTransport {
+    fn new(
+        inner: ReqwestTransport,
+        bodies: Arc<Mutex<Vec<String>>>,
+        builder: reqwest_sdk::ClientBuilder,
+    ) -> Self {
+        let timeouts = deepagent_models::TransportTimeouts::default();
+        let client = builder
+            .connect_timeout(timeouts.connect)
+            .redirect(reqwest_sdk::redirect::Policy::none())
+            .retry(reqwest_sdk::retry::never())
+            .build()
+            .unwrap();
+        let runtime = sdk_capture::asynchronous(
+            move |request| {
+                if request.method() == http::Method::POST
+                    && request.url().path().ends_with("/responses")
+                {
+                    bodies
+                        .lock()
+                        .unwrap()
+                        .push(sdk_capture::request(&request).body);
+                }
+                let client = client.clone();
+                Box::pin(async move { Ok(client.execute(request).await?) })
+            },
+            timeouts,
+        )
+        .unwrap();
+        Self { inner, runtime }
+    }
 }
 
 #[async_trait::async_trait]
 impl deepagent_models::transport::HttpTransport for RecordingTransport {
-    async fn stream(
-        &self,
-        request: deepagent_models::transport::TransportRequest,
-        sink: &mut dyn deepagent_models::transport::EventSink,
-    ) -> deepagent_core::error::Result<()> {
-        self.bodies.lock().unwrap().push(request.body.clone());
-        self.inner.stream(request, sink).await
+    fn sdk_runtime(&self) -> deepagent_core::Result<deepagent_models::sdk::SdkRuntime> {
+        Ok(self.runtime.clone())
     }
 
     async fn get_json(&self, url: &str, api_key: &str) -> deepagent_core::error::Result<String> {
         self.inner.get_json(url, api_key).await
     }
+}
+
+#[tokio::test]
+async fn recording_transport_observes_the_sdk_request_without_logging_history() {
+    use deepagent_models::{ModelClient, ResponseRequest, WireMode};
+    let wire = format!("data: {}\n\n", fixture::response_terminal());
+    let server = fixture::Fixture::start(vec![wire.into_bytes()]).await;
+    let bodies = Arc::new(Mutex::new(Vec::new()));
+    let client = ModelClient::new(
+        Arc::new(RecordingTransport::new(
+            fixture::Fixture::transport(),
+            bodies.clone(),
+            reqwest_sdk::Client::builder().no_proxy(),
+        )),
+        server.config(WireMode::Responses),
+    );
+    for text in ["PRIVATE_FIRST", "PRIVATE_SECOND"] {
+        client
+            .stream_response(ResponseRequest::with_instructions_and_user_input(
+                "deepseek-v4-flash",
+                "fixture",
+                text,
+            ))
+            .await
+            .unwrap();
+    }
+    let requests = server.finish().await;
+    let recorded = bodies.lock().unwrap();
+    assert_eq!(recorded.len(), 2);
+    assert_eq!(
+        requests,
+        recorded
+            .iter()
+            .map(|body| serde_json::from_str::<serde_json::Value>(body).unwrap())
+            .collect::<Vec<_>>()
+    );
+    let diagnostics = cache_divergence(&recorded);
+    assert_eq!(diagnostics.len(), 1);
+    assert!(!diagnostics[0].contains("PRIVATE_"));
 }
 
 /// The cache-shape summary for consecutive recorded requests.
@@ -149,11 +218,9 @@ fn cache_divergence(bodies: &[String]) -> Vec<String> {
                 .position(|(a, b)| a != b);
             let history = match first_changed {
                 Some(index) => format!(
-                    "history item {index} re-rendered ({} items -> {}), left={:?} right={:?}",
+                    "history item {index} re-rendered ({} items -> {})",
                     left_items.len(),
                     right_items.len(),
-                    left_items[index].chars().take(180).collect::<String>(),
-                    right_items[index].chars().take(180).collect::<String>(),
                 ),
                 None => format!(
                     "history prefix unchanged ({} items -> {})",
@@ -202,10 +269,11 @@ async fn run_real_responses_session(reasoning_effort: ReasoningEffort) {
     let db = Arc::new(Database::open(&db_path).unwrap());
     let bodies: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let transport: Arc<dyn deepagent_models::transport::HttpTransport> =
-        Arc::new(RecordingTransport {
-            inner: Arc::new(ReqwestTransport::new()),
-            bodies: bodies.clone(),
-        });
+        Arc::new(RecordingTransport::new(
+            ReqwestTransport::new(),
+            bodies.clone(),
+            reqwest_sdk::Client::builder(),
+        ));
     let secrets = Arc::new(MemorySecretStore::new());
     let settings = Arc::new(SettingsService::new(db.clone(), transport.clone(), secrets));
     crate::registry_fixture::configure(&settings, &key)
@@ -398,6 +466,10 @@ async fn run_real_responses_session(reasoning_effort: ReasoningEffort) {
     // bounded spend and persisted cursor below instead of assuming one call per
     // read/edit/answer phase.
     let final_bodies = bodies.lock().unwrap();
+    assert!(
+        !final_bodies.is_empty(),
+        "SDK request capture must be active"
+    );
     let note_requests = final_bodies
         .iter()
         .filter(|body| body.contains("session-memory.md"))

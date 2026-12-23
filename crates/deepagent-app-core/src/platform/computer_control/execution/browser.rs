@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Typed browser route. All native/CDP addresses come from this run's owned launch.
 use super::*;
 use std::collections::HashMap;

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Opt-in native startup diagnostics, never a production stderr disclosure path.
 //! Both fixtures are fixed here: no workflow source, user inputs or credentials.
 //! Fixed fixtures share the production launcher, limits, pipes and AAP gates.

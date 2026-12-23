@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Mobile subsystem integration for the application layer.
 //!
 //! This module bridges `deepagent-mobile-runtime` to the app-core service

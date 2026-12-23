@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! The same private MCP owner lifecycle, with separate immutable capability manifests.
 use super::*;
 

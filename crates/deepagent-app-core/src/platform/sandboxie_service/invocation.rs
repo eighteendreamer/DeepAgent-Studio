@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! A single owned sandbox invocation. Configuration, cancellation, captures and
 //! cleanup all refer to this resource, never the shared UI/status box.
 use super::*;

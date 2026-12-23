@@ -357,7 +357,10 @@ async fn h131_real_http_progress_succeeds_once_but_actual_idle_failure_stays_fai
         if idle_failure {
             let error = result.unwrap_err();
             // SDK errors expose a stable code; internal byte-reader wording is redacted.
-            assert!(error.to_string().contains("[sdk_timeout]"), "{error}");
+            assert!(
+                error.to_string().contains("[stream_idle_timeout]"),
+                "{error}"
+            );
         }
         let live = events.lock().unwrap();
         assert_eq!(

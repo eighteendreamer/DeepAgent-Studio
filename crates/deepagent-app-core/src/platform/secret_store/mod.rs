@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Secret storage for the API key.
 //!
 //! API keys are persisted as authenticated ciphertext in SQLite. The encrypted

@@ -24,7 +24,6 @@ pub fn wire_mode_for_protocol(protocol: &str) -> Result<WireMode> {
 
 /// A credential-free route for one activated model.
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 pub struct ResolvedRoute {
     pub provider_id: String,
     pub model_name: String,

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Resource grants live behind SettingsService, never in a second approval store.
 use super::*;
 use crate::computer_control::{BrowserGrant, ComputerGrant};

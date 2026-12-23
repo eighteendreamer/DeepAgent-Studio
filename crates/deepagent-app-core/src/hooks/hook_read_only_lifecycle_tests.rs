@@ -133,7 +133,7 @@ impl HttpTransport for Attempt {
     }
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn h234_parent_state_survives_allow_deny_invalid_decision_cancel_and_drop() {
     for finish in [
         Finish::Allow,
@@ -179,6 +179,7 @@ async fn h234_parent_state_survives_allow_deny_invalid_decision_cancel_and_drop(
                 text: "H234 synthetic input".into(),
             },
         );
+        let preparation = crate::preparation_clock::hold_preparation_clock("rejected tool call");
         let mut run = Box::pin(hooks.dispatch(&context));
         if matches!(finish, Finish::Cancel | Finish::Drop) {
             tokio::time::timeout(Duration::from_secs(5), async {
@@ -187,6 +188,7 @@ async fn h234_parent_state_survives_allow_deny_invalid_decision_cancel_and_drop(
                     result = &mut run => panic!("must reach rejected-call decision wait: {result:?}"),
                 }
             }).await.unwrap();
+            crate::preparation_clock::release_preparation_clock(preparation).await;
             if matches!(finish, Finish::Cancel) {
                 execution.cancellation_token().cancel();
                 assert!(tokio::time::timeout(Duration::from_secs(2), &mut run)
@@ -203,6 +205,7 @@ async fn h234_parent_state_survives_allow_deny_invalid_decision_cancel_and_drop(
             let result = tokio::time::timeout(Duration::from_secs(5), run)
                 .await
                 .unwrap();
+            crate::preparation_clock::release_preparation_clock(preparation).await;
             match finish {
                 Finish::Allow => assert_eq!(result.unwrap(), HookOutcome::Continue),
                 Finish::Deny => assert!(matches!(result.unwrap(), HookOutcome::Deny { .. })),

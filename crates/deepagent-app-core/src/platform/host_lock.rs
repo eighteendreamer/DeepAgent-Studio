@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Primary-host election for one data root.
 //!
 //! [`crate::AppService::recover_unfinished_runs`] limits its startup sweep to

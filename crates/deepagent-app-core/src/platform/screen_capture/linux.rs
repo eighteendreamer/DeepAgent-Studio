@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 mod portal;
 mod x11;
 

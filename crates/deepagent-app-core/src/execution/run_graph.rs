@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Read-only unified graph projection over main runs and persisted sub-agent
 //! runs. The underlying `runs` and `subagent_runs` tables remain the facts;
 //! this view only gives transports one stable shape.

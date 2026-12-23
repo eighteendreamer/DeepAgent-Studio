@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Hold the process identity returned by our verified Driver, never discover user profiles.
 use super::*;
 

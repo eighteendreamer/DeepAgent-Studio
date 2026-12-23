@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Run-bound adapter over the existing MCP owner/slot and image projection seams.
 use super::*;
 use async_trait::async_trait;

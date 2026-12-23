@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! One resource-grant boundary for native applications and isolated browsers.
 use super::*;
 

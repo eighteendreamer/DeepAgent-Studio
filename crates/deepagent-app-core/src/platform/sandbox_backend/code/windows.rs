@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Strict SDK orchestration: controls, bounded staging and stream capture.
 //! Win32 ownership/ACL and process setup live in private profile/process modules.
 use super::super::SandboxCodeRequest;

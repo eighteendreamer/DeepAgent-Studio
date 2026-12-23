@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! SQLite-backed terminal input leases.
 //!
 //! `execution_leases` remains the single durable lease table. Terminal

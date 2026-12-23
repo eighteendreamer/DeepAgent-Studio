@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Unified sandbox backend boundary for one-shot command execution.
 //!
 //! Existing tools still consume [`deepagent_builtins::bash_tool::CommandExecutor`].

@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Shared adapter frame validation. This module does not execute code and its
 //! synthetic tests are not evidence of SDK execution or OS containment.
 

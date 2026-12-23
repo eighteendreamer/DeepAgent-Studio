@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Exercise dispatch gates without launching a Driver or observing the desktop.
 use super::*;
 use crate::{plugin_loader::PluginRoots, MemorySecretStore};

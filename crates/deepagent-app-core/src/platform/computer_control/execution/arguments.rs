@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Small host protocol. Driver fields are mapped only after schema discovery.
 use super::*;
 

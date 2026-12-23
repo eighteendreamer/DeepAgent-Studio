@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Invocation-local profile and read-only staging DACL ownership.
 use super::{checked, wide};
 use deepagent_core::error::{CoreError, Result};

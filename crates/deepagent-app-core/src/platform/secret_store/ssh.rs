@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use async_trait::async_trait;
 use std::{path::PathBuf, sync::Arc};
 const SSH_CONFIG_SECRET_NAME: &str = "ssh_connection_configs";

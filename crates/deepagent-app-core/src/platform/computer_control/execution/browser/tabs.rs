@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Local host refs over the fixed Driver's native-window bind contract.
 use super::*;
 

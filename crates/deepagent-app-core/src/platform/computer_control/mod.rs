@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Host-owned Cua provider. No agent loop, tool registry, or approval store lives here.
 use crate::settings::ApprovalPolicy;
 use crate::{McpService, PluginService, RuntimeService, SettingsService};
