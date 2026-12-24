@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { MobileDebugSnapshot } from "./mobileDebugTypes";
+import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
 
 type DevtoolsTab = "console" | "network" | "sources";
 type DeviceMode = "sdk" | "adb";
@@ -175,40 +176,60 @@ export function MobileDebugWindow() {
         </div>
       </div>
 
-      <div className="flex min-h-0 flex-1">
-        <section className="relative flex min-w-0 flex-1 items-center justify-center overflow-auto bg-[#f1f3f4] p-6">
-          <div className="absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#6f7378]">
-            <span className={`size-2 rounded-full ${deviceMode === "adb" ? "bg-emerald-500" : "bg-[#8ab4f8]"}`} />
-            {deviceMode === "adb" ? "实时设备画面" : "SDK 模拟预览"}
-          </div>
-          <PhonePreview
-            device={device}
-            pickerEnabled={pickerEnabled}
-            onSelectElement={setSelectedElement}
-          />
-          {pickerEnabled && (
-            <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-[#202124]/90 px-3 py-1.5 text-[11px] text-white shadow-lg">
-              点击预览中的控件可选择元素
+      <ResizablePanels
+        direction="horizontal"
+        label="移动端预览与调试面板"
+        className="min-h-0 flex-1"
+      >
+        <ResizablePanel
+          id="mobile-preview-pane"
+          label="移动端预览"
+          defaultSize={57}
+          minSize={320}
+          className="bg-[#f1f3f4]"
+        >
+          <section className="relative flex h-full min-w-0 items-center justify-center overflow-auto p-6">
+            <div className="absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#6f7378]">
+              <span className={`size-2 rounded-full ${deviceMode === "adb" ? "bg-emerald-500" : "bg-[#8ab4f8]"}`} />
+              {deviceMode === "adb" ? "实时设备画面" : "SDK 模拟预览"}
             </div>
-          )}
-        </section>
+            <PhonePreview
+              device={device}
+              pickerEnabled={pickerEnabled}
+              onSelectElement={setSelectedElement}
+            />
+            {pickerEnabled && (
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-[#202124]/90 px-3 py-1.5 text-[11px] text-white shadow-lg">
+                点击预览中的控件可选择元素
+              </div>
+            )}
+          </section>
+        </ResizablePanel>
 
-        <aside className="flex w-[min(43%,520px)] min-w-[350px] flex-col border-l border-[#d8dadd] bg-white">
-          <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e1e3e6] px-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-[#3c4043]">
-              {activeTab === "console" && <Terminal className="size-3.5 text-[#6f7378]" />}
-              {activeTab === "network" && <Network className="size-3.5 text-[#6f7378]" />}
-              {activeTab === "sources" && <FileCode2 className="size-3.5 text-[#6f7378]" />}
-              {DEVTOOLS_TABS.find(item => item.id === activeTab)?.label}
+        <ResizablePanel
+          id="mobile-debug-pane"
+          label="调试面板"
+          defaultSize={43}
+          minSize={350}
+          className="bg-white"
+        >
+          <aside className="flex h-full min-w-0 flex-col">
+            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e1e3e6] px-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-[#3c4043]">
+                {activeTab === "console" && <Terminal className="size-3.5 text-[#6f7378]" />}
+                {activeTab === "network" && <Network className="size-3.5 text-[#6f7378]" />}
+                {activeTab === "sources" && <FileCode2 className="size-3.5 text-[#6f7378]" />}
+                {DEVTOOLS_TABS.find(item => item.id === activeTab)?.label}
+              </div>
+              <button type="button" onClick={copyOutput} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#6f7378] hover:bg-[#f1f3f4]">
+                {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                {copied ? "已复制" : "复制"}
+              </button>
             </div>
-            <button type="button" onClick={copyOutput} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#6f7378] hover:bg-[#f1f3f4]">
-              {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-              {copied ? "已复制" : "复制"}
-            </button>
-          </div>
-          <DevtoolsPanel activeTab={activeTab} output={activeOutput} />
-        </aside>
-      </div>
+            <DevtoolsPanel activeTab={activeTab} output={activeOutput} />
+          </aside>
+        </ResizablePanel>
+      </ResizablePanels>
 
       <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-[#d8dadd] bg-[#fbfbfc] px-3 text-[10px] text-[#777b82]">
         <span className="inline-flex items-center gap-1"><Code2 className="size-3" />DeepAgent Studio 调试工作台</span>
