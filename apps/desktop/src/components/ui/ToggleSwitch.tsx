@@ -6,6 +6,9 @@ import { MOTION } from "./motion";
 type ToggleSwitchSize = "sm" | "md";
 type ToggleSwitchTone = "primary" | "success";
 
+// Keep focus outlines out of the track and thumb transitions on blur.
+const switchTiming = "duration-300 ease-out motion-reduce:transition-none";
+
 const SIZE: Record<
   ToggleSwitchSize,
   { track: string; thumb: string; thumbOn: string; thumbOff: string }
@@ -54,7 +57,8 @@ export function ToggleSwitch({
       className={cn(
         "relative shrink-0 rounded-full border-0 p-0 outline-none",
         s.track,
-        MOTION.standard,
+        "transition-[background-color]",
+        switchTiming,
         "focus-visible:opacity-70",
         checked
           ? tone === "success"
@@ -71,7 +75,8 @@ export function ToggleSwitch({
         className={cn(
           "pointer-events-none absolute left-0 rounded-full bg-white shadow-sm",
           s.thumb,
-          MOTION.standard,
+          "transition-transform",
+          switchTiming,
           checked ? s.thumbOn : s.thumbOff,
         )}
       />

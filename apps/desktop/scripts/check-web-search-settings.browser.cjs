@@ -75,6 +75,29 @@ fixture.show = visible => root.render(
 fixture.show(true);
 `);
 
+// The flash only lasts a few frames, so a screenshot after settling misses it.
+async function checkSwitchBlur(first, second) {
+  const restingOutline = await first.evaluate(el => getComputedStyle(el).outline);
+  await first.click();
+  await first.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(animation => animation.finished)));
+  const frames = await first.evaluateHandle(el => {
+    const outlines = [];
+    el.addEventListener("blur", () => {
+      const sample = () => {
+        outlines.push(getComputedStyle(el).outline);
+        if (outlines.length < 8) requestAnimationFrame(sample);
+      };
+      requestAnimationFrame(sample);
+    }, { once: true });
+    return outlines;
+  });
+  await second.click();
+  assert.ok(await second.evaluate(el => el === document.activeElement));
+  await first.page().waitForFunction(samples => samples.length === 8, frames);
+  assert.deepEqual(await frames.jsonValue(), Array(8).fill(restingOutline), "the previous switch must not flash an outline");
+  await frames.dispose();
+}
+
 async function run() {
   const { createServer } = await import("vite");
   const server = await createServer({ root, configFile: path.join(root, "vite.config.ts"), logLevel: "error",
@@ -113,6 +136,15 @@ async function run() {
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
     await equalRows();
     assert.equal(await toggle.innerText(), "", "switch must not display a misleading action label");
+    const anySearch = row("anysearch").getByRole("switch");
+    await checkSwitchBlur(anySearch, toggle); // A on, B off
+    await checkSwitchBlur(anySearch, toggle); // Restore both and check A off, B on.
+    await saved(4);
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Tab");
+    assert.ok(await toggle.evaluate(el => el.matches(":focus-visible") && parseFloat(getComputedStyle(el).opacity) < 1),
+      "keyboard navigation still highlights the focused switch");
+    await page.reload({ waitUntil: "networkidle" });
     await toggle.click(); await saved(1);
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
     await page.evaluate(() => window.__searchFixture.show(false));
@@ -294,7 +326,7 @@ async function run() {
     assert.equal(await page.locator('[data-web-search-engines]').evaluate(list => list.scrollWidth <= list.clientWidth), true, "settings must fit a narrow panel");
     fs.writeFileSync(path.join(output, "result.json"), JSON.stringify({
       ok: true, order: await order(), errors,
-      checks: ["strict IPC save", "switch state", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "persisted green/red lights after reload without new requests", "persisted test timestamp", "clickable disabled/incomplete engine feedback", "AnySearch key save/test/clear", "hidden AnySearch endpoint", "official site opener", "keyboard status info", "narrow layout"],
+      checks: ["strict IPC save", "switch state", "no outline flash after switch blur", "keyboard switch focus", "mouse drag", "reload persistence", "keyboard sort", "outside-drop cancellation", "touch drag", "pointercancel", "save rollback and error", "engine test result", "persisted green/red lights after reload without new requests", "persisted test timestamp", "clickable disabled/incomplete engine feedback", "AnySearch key save/test/clear", "hidden AnySearch endpoint", "official site opener", "keyboard status info", "narrow layout"],
     }, null, 2));
     console.log("PASS: search settings IPC, switches, pointer sorting, reload, cancellation and error states. Evidence: " + output);
   } finally {
