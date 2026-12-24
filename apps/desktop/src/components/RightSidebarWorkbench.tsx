@@ -27,6 +27,13 @@ const STUDIO_CANVAS_CARD: ToolLauncherCard = {
   desc: "Open extensible workspace",
 };
 
+const MOBILE_PREVIEW_CARD: ToolLauncherCard = {
+  type: "mobile_preview",
+  icon: ["fas", "mobile-screen-button"],
+  title: "移动端预览",
+  desc: "预览移动端应用",
+};
+
 interface RightSidebarWorkbenchProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -116,7 +123,7 @@ export function RightSidebarWorkbench({
 
   const availablePluginCards = pluginAppCards;
   const launcherCards: ToolLauncherCard[] = useMemo(
-    () => [...availablePluginCards, STUDIO_CANVAS_CARD],
+    () => [...availablePluginCards, MOBILE_PREVIEW_CARD, STUDIO_CANVAS_CARD],
     [availablePluginCards],
   );
 

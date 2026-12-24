@@ -22,6 +22,7 @@ const ProjectMapPlugin = lazy(() => import("./ProjectMapPlugin").then((m) => ({ 
 const RecordingPlugin = lazy(() => import("./RecordingPlugin").then((m) => ({ default: m.RecordingPlugin })));
 const FilePreviewPlugin = lazy(() => import("./FilePreviewPlugin").then((m) => ({ default: m.FilePreviewPlugin })));
 const PluginSettingsSchemaView = lazy(() => import("../settings/PluginSettingsSchemaView").then(m => ({ default: m.PluginSettingsSchemaView })));
+const MobilePreviewPlugin = lazy(() => import("./MobilePreviewPlugin").then(m => ({ default: m.MobilePreviewPlugin })));
 
 function PluginLoading() {
   return (
@@ -68,6 +69,14 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
         projectPath={changesProjectPath} revision={changesRevision} active={active} remote={envMode === "remote"}
         onOpenFile={onOpenWorkspaceFile} target={tab.changeTarget} />,
     ),
+  },
+  {
+    type: "mobile_preview",
+    icon: ["fas", "mobile-screen-button"],
+    titleKey: "mobile_preview", descKey: "mobilePreviewDesc",
+    fallbackTitle: "移动端预览", fallbackDesc: "预览移动端应用",
+    getTabTitle: ({ t }) => t?.("chatView.tools.mobile_preview", { defaultValue: "移动端预览" }) || "移动端预览",
+    render: () => renderLazyPlugin(<MobilePreviewPlugin />),
   },
   {
     type: "utilities",

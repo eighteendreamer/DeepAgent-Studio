@@ -28,6 +28,7 @@ const FALLBACK_TOOL_NAMES: Record<string, string> = {
   recording: "Recording",
   file_preview: "File Preview",
   canvas: "Studio Canvas",
+  mobile_preview: "移动端预览",
 };
 
 const FALLBACK_TOOL_DESCRIPTIONS: Record<string, string> = {
@@ -39,6 +40,7 @@ const FALLBACK_TOOL_DESCRIPTIONS: Record<string, string> = {
   recording: "Meeting recording and transcription",
   file_preview: "Preview office documents",
   canvas: "Open extensible workspace",
+  mobile_preview: "Preview the mobile app",
 };
 
 function toolLabel(type: string) {

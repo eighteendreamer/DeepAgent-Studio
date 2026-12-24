@@ -12,7 +12,8 @@ export type PluginType =
   | "project_map"
   | "recording"
   | "utilities"
-  | "file_preview";
+  | "file_preview"
+  | "mobile_preview";
 
 export type PluginTab = {
   id: string;

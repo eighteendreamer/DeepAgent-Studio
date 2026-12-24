@@ -12,6 +12,7 @@ import {
   Blocks,
   Files,
   MessagesSquare,
+  Smartphone,
   Globe,
   Map as MapIcon,
   LayoutDashboard,
@@ -29,6 +30,7 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   project_map: Network,
   recording: Mic,
   terminal: SquareTerminal,
+  mobile_preview: Smartphone,
 };
 
 const LAUNCHER_ICONS: Record<string, LucideIcon> = {
