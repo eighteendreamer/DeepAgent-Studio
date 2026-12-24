@@ -127,7 +127,37 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await row("hero.webp").click();
     await click("预览");
     assert.match(await drawer.innerText(), /image\/webp/);
+    // Use the desktop file commands' response shapes without accessing host files.
+    await page.evaluate(() => {
+      const root = "/demo";
+      const text = "class MobileScreen {}";
+      const folder = { path: "/demo/app", rel_path: "app", name: "app", is_dir: true, ext: "", size_bytes: null };
+      const file = { path: "/demo/app/Screen.kt", rel_path: "app/Screen.kt", name: "Screen.kt", is_dir: false, ext: "kt", size_bytes: text.length };
+      window.__TAURI_INTERNALS__ = {
+        async invoke(command, args) {
+          if (command === "list_project_files") {
+            return { root_path: root, entries: args.path === folder.path ? [file] : [folder] };
+          }
+          if (command === "preview_open_file" && args.path === file.path) {
+            return { metadata: { ...file, kind: "text" }, text, truncated: false };
+          }
+          throw new Error(command);
+        },
+      };
+    });
     await click("文件树");
+    const files = page.locator("[data-mobile-project-files]");
+    await files.getByRole("treeitem", { name: "app", exact: true }).click();
+    await files.getByRole("treeitem", { name: "Screen.kt" }).click();
+    await files.locator("[data-file-code]").filter({ hasText: "MobileScreen" }).waitFor();
+    const tree = files.getByRole("tree", { name: "项目文件树" });
+    const preview = files.locator("[data-file-preview]");
+    assert.ok((await tree.boundingBox()).x < (await preview.boundingBox()).x);
+    assert.equal(await files.locator('button:not([role="treeitem"]), input, nav, [data-files-workspace]').count(), 0);
+    await files.getByRole("treeitem", { name: "app", exact: true }).click();
+    await files.getByRole("treeitem", { name: "Screen.kt" }).waitFor({ state: "hidden" });
+    assert.match(await preview.innerText(), /MobileScreen/);
+    await page.evaluate(() => { delete window.__TAURI_INTERNALS__; });
     await click("网络");
     await closed();
     await click("全部");
@@ -141,7 +171,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await page.getByRole("option", { name: /Galaxy S24/ }).click();
     assert.match(await page.locator("footer").innerText(), /360 × 780/);
     assert.deepEqual(errors, []);
-    console.log("Mobile debug drawer, theme sync, filtering and device switching passed.");
+    console.log("Mobile debug drawer, theme sync, file workspace, filtering and device switching passed.");
   } finally {
     await browser.close();
   }

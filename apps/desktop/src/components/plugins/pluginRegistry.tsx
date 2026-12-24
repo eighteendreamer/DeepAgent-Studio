@@ -76,7 +76,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     titleKey: "mobile_preview", descKey: "mobilePreviewDesc",
     fallbackTitle: "移动端预览", fallbackDesc: "预览移动端应用",
     getTabTitle: ({ t }) => t?.("chatView.tools.mobile_preview", { defaultValue: "移动端预览" }) || "移动端预览",
-    render: () => renderLazyPlugin(<MobilePreviewPlugin />),
+    render: ({ activeProjectPath }) => renderLazyPlugin(<MobilePreviewPlugin projectPath={activeProjectPath} />),
   },
   {
     type: "utilities",

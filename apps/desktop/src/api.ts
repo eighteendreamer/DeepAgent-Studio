@@ -1,3 +1,4 @@
+import type { MobileDebugSnapshot } from "./components/plugins/mobileDebugTypes";
 import type { UsageCounts, UsageDay } from "./components/settings/usageStatistics";
 import { invoke as invokeQuery } from "./queryDispatcher";
 // API bridge to the Rust kernel via Tauri commands.
@@ -2674,15 +2675,7 @@ export async function openStudioCanvasWindow(): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
-export async function openMobileDebugWindow(snapshot?: {
-  projectName: string;
-  packageName: string;
-  screen: string;
-  uiTree: string;
-  logs: string;
-  connectionMode?: "adb" | "sdk";
-  deviceLabel?: string;
-}): Promise<void> {
+export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Promise<void> {
   const url = `${window.location.origin}${window.location.pathname}${window.location.search}#window=mobile-debug`;
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
@@ -2699,26 +2692,37 @@ export async function openMobileDebugWindow(snapshot?: {
       return;
     }
 
-    const webview = new WebviewWindow(label, {
-      url,
-      title: "DeepAgent Studio · 移动端调试",
-      width: 1120,
-      height: 760,
-      minWidth: 820,
-      minHeight: 560,
-      decorations: true,
-      shadow: true,
-      focus: true,
-    });
-    await new Promise<void>((resolve, reject) => {
-      webview.once("tauri://created", () => resolve());
-      webview.once("tauri://error", (event) => reject(new Error(String(event.payload))));
-    });
-    if (snapshot) {
-      const { emitTo } = await import("@tauri-apps/api/event");
-      window.setTimeout(() => {
-        void emitTo(label, "mobile-debug:snapshot", snapshot).catch(() => {});
-      }, 250);
+    // A created WebView may still be loading React. Wait for its snapshot listener.
+    const { listen, emitTo } = await import("@tauri-apps/api/event");
+    let markReady!: () => void;
+    const ready = new Promise<void>(resolve => { markReady = resolve; });
+    const stop = await listen("mobile-debug:ready", markReady);
+    let timer: number | undefined;
+    try {
+      const webview = new WebviewWindow(label, {
+        url,
+        title: "DeepAgent Studio · 移动端调试",
+        width: 1120,
+        height: 760,
+        minWidth: 820,
+        minHeight: 560,
+        decorations: true,
+        shadow: true,
+        focus: true,
+      });
+      await new Promise<void>((resolve, reject) => {
+        webview.once("tauri://created", () => resolve());
+        webview.once("tauri://error", (event) => reject(new Error(String(event.payload))));
+      });
+      if (snapshot) {
+        await Promise.race([ready, new Promise<never>((_, reject) => {
+          timer = window.setTimeout(() => reject(new Error("等待移动端调试窗口就绪超时")), 15000);
+        })]);
+        await emitTo(label, "mobile-debug:snapshot", snapshot);
+      }
+    } finally {
+      window.clearTimeout(timer);
+      stop();
     }
     return;
   }

@@ -5,7 +5,6 @@ import {
   Eye,
   FileCode2,
   Filter,
-  Folder,
   Gauge,
   Network,
   Search,
@@ -14,7 +13,8 @@ import {
   Trash2,
   Wifi,
 } from "lucide-react";
-import type { MobileDebugSnapshot } from "./mobileDebugTypes";
+import { INITIAL_SNAPSHOT, type MobileDebugSnapshot } from "./mobileDebugTypes";
+import { MobileProjectFiles } from "./MobileProjectFiles";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
 import { Button } from "../arc/button/button";
 import { Select } from "../arc/select/select";
@@ -25,14 +25,6 @@ import { Drawer, DrawerContent, useDrawerItem } from "../arc/drawer/drawer";
 type DevtoolsTab = "console" | "network" | "sources";
 type DeviceMode = "sdk" | "adb";
 type NetworkDetailTab = "headers" | "payload" | "preview" | "response" | "initiator" | "timing";
-
-const INITIAL_SNAPSHOT: MobileDebugSnapshot = {
-  projectName: "Sample App",
-  packageName: "com.example.sample",
-  screen: "截图\nmobile-preview/screenshot-001.png\n状态：等待 Agent 采集",
-  uiTree: "UI hierarchy\nRootFrameLayout\n  ├─ TextView  Sample App\n  ├─ ImageView  hero\n  └─ Button  继续",
-  logs: "I/MainActivity: onCreate\nI/Network: GET /api/profile 200\nW/RenderThread: frame time 18ms",
-};
 
 const DEVTOOLS_TABS: Array<{ id: DevtoolsTab; label: string; icon: typeof Terminal }> = [
   { id: "console", label: "控制台", icon: Terminal },
@@ -62,18 +54,15 @@ export function MobileDebugWindow() {
     let unlisten: (() => void) | undefined;
     let disposed = false;
 
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) => listen<MobileDebugSnapshot>("mobile-debug:snapshot", event => {
-        if (disposed) return;
-        setSnapshot(event.payload);
-      }))
-      .then(stop => {
-        if (disposed) stop();
-        else unlisten = stop;
-      })
-      .catch(() => {
-        // The browser preview has no Tauri event bus. The local sample remains usable.
+    if (!("__TAURI_INTERNALS__" in window)) return;
+    void import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
+      const stop = await listen<MobileDebugSnapshot>("mobile-debug:snapshot", event => {
+        if (!disposed) setSnapshot(event.payload);
       });
+      if (disposed) return stop();
+      unlisten = stop;
+      await emit("mobile-debug:ready");
+    }).catch(error => console.error("移动端调试窗口初始化失败", error));
 
     return () => {
       disposed = true;
@@ -180,6 +169,7 @@ export function MobileDebugWindow() {
             <DevtoolsPanel
               activeTab={activeTab}
               output={snapshot.logs}
+              projectPath={snapshot.projectPath}
               filter={networkFilter}
               onFilterChange={setNetworkFilter}
               type={networkType}
@@ -231,6 +221,7 @@ function PhonePreview(props: {
 function DevtoolsPanel(props: {
   activeTab: DevtoolsTab;
   output: string;
+  projectPath?: string | null;
   filter: string;
   onFilterChange: (value: string) => void;
   type: NetworkType;
@@ -249,20 +240,7 @@ function DevtoolsPanel(props: {
     return <NetworkPanel {...props} />;
   }
 
-  return (
-    <div className="flex min-h-0 flex-1 bg-bg-base text-[11px]">
-      <div className="w-44 shrink-0 overflow-auto border-r border-border-theme bg-sidebar-bg p-2">
-        <div className="mb-1 px-2 text-text-secondary">项目文件</div>
-        {["app", "src", "MainActivity.kt", "AndroidManifest.xml", "res", "build.gradle.kts"].map((name, index) => (
-          <div key={name} className={`flex items-center gap-1 rounded px-2 py-1.5 ${index === 2 ? "bg-selection-bg" : ""}`} style={{ paddingLeft: index === 2 || index === 3 ? 26 : index === 4 ? 14 : 8 }}>
-            {name.includes(".") ? <FileCode2 className="size-3" /> : <Folder className="size-3" />}
-            {name}
-          </div>
-        ))}
-      </div>
-      <pre className="min-w-0 flex-1 overflow-auto bg-bg-base p-4 font-mono text-[11px] leading-5 text-text-base">{SOURCES_CODE}</pre>
-    </div>
-  );
+  return <MobileProjectFiles key={props.projectPath} projectPath={props.projectPath} />;
 }
 
 type NetworkType = "all" | "fetch" | "document" | "image" | "script";
@@ -643,12 +621,3 @@ function PreviewDetails({ request }: { request: NetworkRequest }) {
 function TimingDetails({ request }: { request: NetworkRequest }) {
   return <div className="space-y-2 p-3"><div className="flex items-center justify-between text-xs text-text-base"><span className="inline-flex items-center gap-1"><Gauge className="size-3.5 text-text-secondary" />总耗时</span><strong>{request.duration}</strong></div>{request.timing.map(([label, value], index) => <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)_45px] items-center gap-2 text-[10px]"><span className="text-text-secondary">{label}</span><span className="h-2 overflow-hidden rounded-full bg-selection-bg"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, 22 + index * 13)}%` }} /></span><span className="text-right text-text-secondary">{value}</span></div>)}</div>;
 }
-
-const SOURCES_CODE = `package com.example.sample
-
-class MainActivity : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent { SampleApp() }
-    }
-}`;

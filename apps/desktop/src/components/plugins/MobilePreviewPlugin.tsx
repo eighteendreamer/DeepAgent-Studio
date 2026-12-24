@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Bug, FolderOpen } from "lucide-react";
 import { openMobileDebugWindow } from "../../api";
+import { INITIAL_SNAPSHOT } from "./mobileDebugTypes";
+import { MobileProjectFiles } from "./MobileProjectFiles";
 
 function PhonePreview() {
   return (
@@ -18,13 +20,13 @@ function PhonePreview() {
   );
 }
 
-export function MobilePreviewPlugin() {
+export function MobilePreviewPlugin({ projectPath }: { projectPath?: string | null }) {
   const [view, setView] = useState<"preview" | "files">("preview");
 
   return (
     <div data-app-surface="mobile-preview" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-theme px-2">
-        <button type="button" onClick={() => { void openMobileDebugWindow({ projectName: "Sample App", packageName: "com.example.sample", screen: "截图\nmobile-preview/screenshot-001.png\n状态：等待 Agent 采集", uiTree: "UI hierarchy\nRootFrameLayout\n  ├─ TextView  Sample App\n  ├─ ImageView  hero\n  └─ Button  继续", logs: "Logcat\nI/MainActivity: onCreate\nI/Network: GET /api/profile 200\nW/RenderThread: frame time 18ms", connectionMode: "sdk", deviceLabel: "Pixel 9" }).catch(error => console.error("打开移动端调试窗口失败", error)); }} className="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-ui-tint"><Bug className="mr-1 inline size-3.5" />调试</button>
+        <button type="button" onClick={() => { void openMobileDebugWindow({ ...INITIAL_SNAPSHOT, projectPath }).catch(error => console.error("打开移动端调试窗口失败", error)); }} className="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-ui-tint"><Bug className="mr-1 inline size-3.5" />调试</button>
         <button type="button" onClick={() => setView("preview")} className={`rounded-md px-3 py-1.5 text-sm ${view === "preview" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}>预览</button>
         <button type="button" onClick={() => setView("files")} className={`rounded-md px-3 py-1.5 text-sm ${view === "files" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}><FolderOpen className="mr-1 inline size-3.5" />文件树</button>
       </div>
@@ -34,12 +36,7 @@ export function MobilePreviewPlugin() {
             <PhonePreview />
           </div>
         ) : (
-          <div className="h-full overflow-auto p-4 text-sm text-text-secondary">
-            <div className="overflow-hidden rounded-lg border border-border-theme bg-sidebar-bg">
-              <div className="border-b border-border-theme px-3 py-2 text-xs text-text-secondary">当前项目 · 文件树</div>
-              <div className="space-y-0.5 p-2 font-mono text-xs"><div className="rounded px-2 py-1 hover:bg-ui-tint">▾ app/</div><div className="rounded px-2 py-1 pl-6 hover:bg-ui-tint">▾ src/</div><div className="rounded px-2 py-1 pl-10 hover:bg-ui-tint">▣ MainActivity.kt</div><div className="rounded px-2 py-1 pl-10 hover:bg-ui-tint">▣ AndroidManifest.xml</div><div className="rounded px-2 py-1 pl-6 hover:bg-ui-tint">▾ res/</div><div className="rounded px-2 py-1 hover:bg-ui-tint">▣ build.gradle.kts</div></div>
-            </div>
-          </div>
+          <MobileProjectFiles key={projectPath} projectPath={projectPath} />
         )}
       </div>
     </div>
