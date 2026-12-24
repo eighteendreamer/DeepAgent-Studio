@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  ChevronDown,
   Code2,
   Crosshair,
   Eye,
@@ -8,7 +7,6 @@ import {
   Filter,
   Folder,
   Gauge,
-  Globe2,
   Network,
   Search,
   Smartphone,
@@ -19,7 +17,10 @@ import {
 import type { MobileDebugSnapshot } from "./mobileDebugTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
 import { Button } from "../arc/button/button";
+import { Select } from "../arc/select/select";
+import tokens from "../shadcn/arc/control-tokens.module.css";
 import { Input } from "../arc/input/input";
+import { Drawer, DrawerContent, useDrawerItem } from "../arc/drawer/drawer";
 
 type DevtoolsTab = "console" | "network" | "sources";
 type DeviceMode = "sdk" | "adb";
@@ -51,8 +52,6 @@ export function MobileDebugWindow() {
   const [pickerEnabled, setPickerEnabled] = useState(false);
   const [selectedElement, setSelectedElement] = useState("未选择元素");
   const [selectedDevice, setSelectedDevice] = useState(DEVICES[0].id);
-  const [selectedRequestId, setSelectedRequestId] = useState(NETWORK_REQUESTS[0].id);
-  const [networkDetailTab, setNetworkDetailTab] = useState<NetworkDetailTab>("headers");
   const [networkFilter, setNetworkFilter] = useState("");
   const [networkType, setNetworkType] = useState<NetworkType>("all");
 
@@ -82,58 +81,58 @@ export function MobileDebugWindow() {
     };
   }, []);
 
-  const activeOutput = useMemo(() => snapshot.logs, [snapshot.logs]);
-
   return (
-    <main className="flex h-full min-h-0 flex-col overflow-hidden bg-[#f7f7f8] text-[#202124]">
-      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[#34363b] bg-[#202124] px-2 text-[#d8dbe1]">
-        <button
+    <main className={`${tokens.tokens} flex h-full min-h-0 flex-col overflow-hidden bg-bg-base text-text-base`}>
+      <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border-theme bg-bg-base px-2">
+        <Button
           type="button"
+          variant="ghost"
           aria-pressed={pickerEnabled}
           title="选择页面元素"
           onClick={() => setPickerEnabled(value => !value)}
-          className={`grid size-8 place-items-center rounded-md ${pickerEnabled ? "bg-[#3c4043] text-[#8ab4f8]" : "text-[#bdc1c6] hover:bg-[#303134]"}`}
+          className={`size-8 !rounded-md !p-0 ${pickerEnabled ? "!bg-selection-bg !text-text-base" : ""}`}
         >
           <Crosshair className="size-4" />
-        </button>
+        </Button>
 
         {deviceMode === "adb" ? (
-          <div className="ml-1 flex h-8 items-center gap-2 rounded-md border border-[#4b4e53] px-2.5 text-xs">
-            <Wifi className="size-3.5 text-emerald-400" />
+          <div className="ml-1 flex h-8 items-center gap-2 rounded-md border border-border-theme px-2.5 text-xs">
+            <Wifi className="theme-diff-added size-3.5" />
             <span>{snapshot.deviceLabel ?? "ADB 设备已连接"}</span>
           </div>
         ) : (
-          <label className="relative ml-1 flex h-8 items-center gap-1 rounded-md border border-[#4b4e53] px-2 text-xs hover:bg-[#303134]">
-            <Smartphone className="size-3.5 text-[#aeb4bd]" />
-            <select
-              aria-label="选择模拟设备"
+          <div className="relative ml-1 w-52 [&_label]:sr-only">
+            <Smartphone className="pointer-events-none absolute left-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-text-secondary" />
+            <Select
+              label="选择模拟设备"
               value={selectedDevice}
-              onChange={event => setSelectedDevice(event.target.value)}
-              className="max-w-32 appearance-none bg-transparent pr-4 text-xs text-[#e8eaed] outline-none"
-            >
-              {DEVICES.map(item => <option key={item.id} value={item.id} className="bg-[#202124]">{item.label} · {item.size}</option>)}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-1 size-3 text-[#9aa0a6]" />
-          </label>
+              onValueChange={setSelectedDevice}
+              options={DEVICES.map(item => ({ value: item.id, label: `${item.label} · ${item.size}` }))}
+              className="!rounded-md !pl-7 !text-xs"
+              popupClassName={tokens.tokens}
+            />
+          </div>
         )}
 
-        <div className="ml-2 h-5 w-px bg-[#4b4e53]" />
+        <div className="ml-2 h-5 w-px bg-border-theme" />
         <nav className="flex h-full items-stretch gap-0.5" aria-label="调试面板">
           {DEVTOOLS_TABS.map(({ id, label, icon: Icon }) => (
-            <button
+            <Button
               key={id}
               type="button"
-              aria-selected={activeTab === id}
+              variant="ghost"
+              animateLabel={false}
+              aria-pressed={activeTab === id}
               onClick={() => setActiveTab(id)}
-              className={`relative flex items-center gap-1.5 px-3 text-xs ${activeTab === id ? "text-[#8ab4f8]" : "text-[#bdc1c6] hover:bg-[#303134] hover:text-[#e8eaed]"}`}
+              className={`!rounded-none !px-3 !text-xs ${activeTab === id ? "!text-text-base" : ""}`}
             >
               <Icon className="size-3.5" />
               {label}
-              {activeTab === id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#8ab4f8]" />}
-            </button>
+              {activeTab === id && <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />}
+            </Button>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-1 text-[11px] text-[#9aa0a6]">
+        <div className="ml-auto flex items-center gap-1 text-[11px] text-text-secondary">
           <span>{deviceMode === "adb" ? "ADB" : "SDK 预览"}</span>
           <span>·</span>
           <span>{deviceMode === "adb" ? snapshot.deviceLabel ?? "connected" : `${device.platform} ${device.size}`}</span>
@@ -150,11 +149,11 @@ export function MobileDebugWindow() {
           label="移动端预览"
           defaultSize={57}
           minSize={320}
-          className="bg-[#f1f3f4]"
+          className="bg-sidebar-bg"
         >
           <section className="relative flex h-full min-w-0 items-center justify-center overflow-auto p-6">
-            <div className="absolute left-4 top-3 flex items-center gap-2 text-[11px] text-[#6f7378]">
-              <span className={`size-2 rounded-full ${deviceMode === "adb" ? "bg-emerald-500" : "bg-[#8ab4f8]"}`} />
+            <div className="absolute left-4 top-3 flex items-center gap-2 text-[11px] text-text-secondary">
+              <span className={`size-2 rounded-full ${deviceMode === "adb" ? "theme-diff-added bg-current" : "bg-primary"}`} />
               {deviceMode === "adb" ? "实时设备画面" : "SDK 模拟预览"}
             </div>
             <PhonePreview
@@ -163,7 +162,7 @@ export function MobileDebugWindow() {
               onSelectElement={setSelectedElement}
             />
             {pickerEnabled && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-[#202124]/90 px-3 py-1.5 text-[11px] text-white shadow-lg">
+              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-elevated-bg border border-border-theme px-3 py-1.5 text-[11px] text-text-base shadow-lg">
                 点击预览中的控件可选择元素
               </div>
             )}
@@ -175,16 +174,12 @@ export function MobileDebugWindow() {
           label="调试面板"
           defaultSize={43}
           minSize={350}
-          className="bg-white"
+          className="bg-bg-base"
         >
           <aside className="flex h-full min-w-0 flex-col">
             <DevtoolsPanel
               activeTab={activeTab}
-              output={activeOutput}
-              selectedRequestId={selectedRequestId}
-              onSelectRequest={setSelectedRequestId}
-              detailTab={networkDetailTab}
-              onDetailTabChange={setNetworkDetailTab}
+              output={snapshot.logs}
               filter={networkFilter}
               onFilterChange={setNetworkFilter}
               type={networkType}
@@ -194,7 +189,7 @@ export function MobileDebugWindow() {
         </ResizablePanel>
       </ResizablePanels>
 
-      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-[#d8dadd] bg-[#fbfbfc] px-3 text-[10px] text-[#777b82]">
+      <footer className="flex h-7 shrink-0 items-center gap-3 border-t border-border-theme bg-bg-base px-3 text-[10px] text-text-secondary">
         <span className="inline-flex items-center gap-1"><Code2 className="size-3" />DeepAgent Studio 调试工作台</span>
         <span>{selectedElement}</span>
         <span className="ml-auto">{deviceMode === "adb" ? "ADB 已连接" : `窗口大小 ${device.size}`}</span>
@@ -220,14 +215,14 @@ function PhonePreview(props: {
       <div className="absolute left-1/2 top-3 h-3 w-24 -translate-x-1/2 rounded-full bg-[#2d2f35]" />
       <div className="h-full overflow-hidden rounded-[29px] bg-[linear-gradient(155deg,#9f91ff_0%,#cfc9ff_37%,#f5f5ff_37%,#f5f5ff_100%)] p-4 text-[#3c3e55]">
         <div className="flex justify-between text-xs font-bold"><span>4:11</span><span>5G　▰</span></div>
-        <button type="button" onClick={() => select("TextView · Sample App")} className="mt-7 block w-full text-left text-[clamp(22px,3.4vh,30px)] font-extrabold leading-none hover:outline hover:outline-2 hover:outline-[#8ab4f8]">Sample App</button>
+        <button type="button" onClick={() => select("TextView · Sample App")} className="mt-7 block w-full text-left text-[clamp(22px,3.4vh,30px)] font-extrabold leading-none hover:outline hover:outline-2 hover:outline-primary">Sample App</button>
         <div className="mt-2 text-xs text-[#686b85]">当前项目首页预览</div>
-        <button type="button" onClick={() => select("ImageView · hero")} className="mt-5 h-[clamp(120px,16vh,170px)] w-full rounded-2xl bg-white/80 shadow-[0_5px_13px_rgba(79,70,145,0.12)] hover:outline hover:outline-2 hover:outline-[#8ab4f8]" aria-label="选择 hero 图片" />
+        <button type="button" onClick={() => select("ImageView · hero")} className="mt-5 h-[clamp(120px,16vh,170px)] w-full rounded-2xl bg-white/80 shadow-[0_5px_13px_rgba(79,70,145,0.12)] hover:outline hover:outline-2 hover:outline-primary" aria-label="选择 hero 图片" />
         <div className="mt-3 grid grid-cols-2 gap-3">
-          <button type="button" onClick={() => select("Card · left")} className="h-[clamp(74px,10vh,105px)] rounded-xl bg-white hover:outline hover:outline-2 hover:outline-[#8ab4f8]" aria-label="选择左侧卡片" />
-          <button type="button" onClick={() => select("Card · right")} className="h-[clamp(74px,10vh,105px)] rounded-xl bg-white hover:outline hover:outline-2 hover:outline-[#8ab4f8]" aria-label="选择右侧卡片" />
+          <button type="button" onClick={() => select("Card · left")} className="h-[clamp(74px,10vh,105px)] rounded-xl bg-[#fff] hover:outline hover:outline-2 hover:outline-primary" aria-label="选择左侧卡片" />
+          <button type="button" onClick={() => select("Card · right")} className="h-[clamp(74px,10vh,105px)] rounded-xl bg-[#fff] hover:outline hover:outline-2 hover:outline-primary" aria-label="选择右侧卡片" />
         </div>
-        <button type="button" onClick={() => select("Button · 继续")} className="mt-4 h-12 w-full rounded-xl bg-[#6154c6] hover:outline hover:outline-2 hover:outline-[#8ab4f8]" aria-label="选择继续按钮" />
+        <button type="button" onClick={() => select("Button · 继续")} className="mt-4 h-12 w-full rounded-xl bg-[#6154c6] hover:outline hover:outline-2 hover:outline-primary" aria-label="选择继续按钮" />
       </div>
     </div>
   );
@@ -236,10 +231,6 @@ function PhonePreview(props: {
 function DevtoolsPanel(props: {
   activeTab: DevtoolsTab;
   output: string;
-  selectedRequestId: string;
-  onSelectRequest: (id: string) => void;
-  detailTab: NetworkDetailTab;
-  onDetailTabChange: (tab: NetworkDetailTab) => void;
   filter: string;
   onFilterChange: (value: string) => void;
   type: NetworkType;
@@ -247,8 +238,8 @@ function DevtoolsPanel(props: {
 }) {
   if (props.activeTab === "console") {
     return (
-      <div className="min-h-0 flex-1 overflow-auto bg-[#202124] p-3 font-mono text-[11px] leading-5 text-[#d8dbe1]">
-        <div className="mb-3 flex items-center gap-2 border-b border-[#3c4043] pb-2 text-[#9aa0a6]"><span className="rounded bg-[#303134] px-1.5 py-0.5 text-[10px]">Logcat</span><span>实时输出</span></div>
+      <div className="min-h-0 flex-1 overflow-auto bg-bg-base p-3 font-mono text-[11px] leading-5 text-text-base">
+        <div className="mb-3 flex items-center gap-2 border-b border-border-theme pb-2 text-text-secondary"><span className="rounded bg-hover-bg px-1.5 py-0.5 text-[10px]">Logcat</span><span>实时输出</span></div>
         <pre className="whitespace-pre-wrap">{props.output}</pre>
       </div>
     );
@@ -259,17 +250,17 @@ function DevtoolsPanel(props: {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 bg-white text-[11px]">
-      <div className="w-44 shrink-0 overflow-auto border-r border-[#e1e3e6] bg-[#f8f9fa] p-2">
-        <div className="mb-1 px-2 text-[#6f7378]">项目文件</div>
+    <div className="flex min-h-0 flex-1 bg-bg-base text-[11px]">
+      <div className="w-44 shrink-0 overflow-auto border-r border-border-theme bg-sidebar-bg p-2">
+        <div className="mb-1 px-2 text-text-secondary">项目文件</div>
         {["app", "src", "MainActivity.kt", "AndroidManifest.xml", "res", "build.gradle.kts"].map((name, index) => (
-          <div key={name} className={`flex items-center gap-1 rounded px-2 py-1.5 ${index === 2 ? "bg-[#e8f0fe] text-[#1967d2]" : "text-[#4f5357]"}`} style={{ paddingLeft: index === 2 || index === 3 ? 26 : index === 4 ? 14 : 8 }}>
+          <div key={name} className={`flex items-center gap-1 rounded px-2 py-1.5 ${index === 2 ? "bg-selection-bg" : ""}`} style={{ paddingLeft: index === 2 || index === 3 ? 26 : index === 4 ? 14 : 8 }}>
             {name.includes(".") ? <FileCode2 className="size-3" /> : <Folder className="size-3" />}
             {name}
           </div>
         ))}
       </div>
-      <pre className="min-w-0 flex-1 overflow-auto bg-[#202124] p-4 font-mono text-[11px] leading-5 text-[#d8dbe1]">{SOURCES_CODE}</pre>
+      <pre className="min-w-0 flex-1 overflow-auto bg-bg-base p-4 font-mono text-[11px] leading-5 text-text-base">{SOURCES_CODE}</pre>
     </div>
   );
 }
@@ -284,7 +275,7 @@ type NetworkRequest = {
   path: string;
   url: string;
   duration: string;
-  size: string;
+  bytes: number;
   type: Exclude<NetworkType, "all">;
   mimeType: string;
   initiator: string;
@@ -305,7 +296,7 @@ const NETWORK_REQUESTS: NetworkRequest[] = [
     path: "/api/profile",
     url: "https://api.sample.app/api/profile",
     duration: "124 ms",
-    size: "2.4 kB",
+    bytes: 2460,
     type: "fetch",
     mimeType: "application/json",
     initiator: "MainActivity.kt:42",
@@ -324,7 +315,7 @@ const NETWORK_REQUESTS: NetworkRequest[] = [
     path: "/assets/hero.webp",
     url: "https://cdn.sample.app/assets/hero.webp",
     duration: "86 ms",
-    size: "128 kB",
+    bytes: 128000,
     type: "image",
     mimeType: "image/webp",
     initiator: "HomeScreen.kt:18",
@@ -343,7 +334,7 @@ const NETWORK_REQUESTS: NetworkRequest[] = [
     path: "/api/config",
     url: "https://api.sample.app/api/config",
     duration: "41 ms",
-    size: "0 B",
+    bytes: 0,
     type: "fetch",
     mimeType: "application/json",
     initiator: "AppConfig.kt:27",
@@ -351,7 +342,7 @@ const NETWORK_REQUESTS: NetworkRequest[] = [
     responseHeaders: [["Cache-Control", "max-age=60"], ["ETag", "\"config-2026\""]],
     query: [],
     payload: "无请求体",
-    response: "304 Not Modified\\n响应来自本地缓存",
+    response: "304 Not Modified\n响应来自本地缓存",
     timing: [["排队", "1 ms"], ["连接", "8 ms"], ["缓存检查", "32 ms"]],
   },
   {
@@ -362,7 +353,7 @@ const NETWORK_REQUESTS: NetworkRequest[] = [
     path: "/api/session",
     url: "https://api.sample.app/api/session",
     duration: "210 ms",
-    size: "418 B",
+    bytes: 418,
     type: "fetch",
     mimeType: "application/json",
     initiator: "SessionRepository.kt:61",
@@ -392,119 +383,152 @@ const NETWORK_DETAIL_TABS: Array<{ id: NetworkDetailTab; label: string }> = [
   { id: "timing", label: "时间" },
 ];
 
+const REQUEST_COLUMNS = "!grid grid-cols-[44px_50px_minmax(0,1fr)_56px] items-center !gap-2 !px-3";
+
 function NetworkPanel(props: {
-  selectedRequestId: string;
-  onSelectRequest: (id: string) => void;
-  detailTab: NetworkDetailTab;
-  onDetailTabChange: (tab: NetworkDetailTab) => void;
   filter: string;
   onFilterChange: (value: string) => void;
   type: NetworkType;
   onTypeChange: (type: NetworkType) => void;
 }) {
   const [cleared, setCleared] = useState(false);
+  const [selected, setSelected] = useState<NetworkRequest | null>(null);
+  const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
   const availableRequests = cleared ? [] : NETWORK_REQUESTS;
-  const selected = availableRequests.find(request => request.id === props.selectedRequestId) ?? availableRequests[0];
+  const drawerItem = useDrawerItem(selected);
   const filtered = availableRequests.filter(request =>
     (props.type === "all" || request.type === props.type) &&
     `${request.path} ${request.method} ${request.url}`.toLowerCase().includes(props.filter.toLowerCase()),
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-white text-[11px]">
-      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-[#e1e3e6] bg-[#f8f9fa] px-3">
-        <Button type="button" variant="ghost" size="sm" className="!h-7 !px-2 !text-[#5f6368]" title="清空请求" onClick={() => { setCleared(true); props.onSelectRequest(""); }}>
+    <div ref={setContainer} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-bg-base text-xs">
+      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border-theme bg-sidebar-bg px-3">
+        <Button type="button" variant="ghost" size="sm" className="!px-2" title="清空请求" onClick={() => { setCleared(true); setSelected(null); }}>
           <Trash2 className="size-3.5" />
         </Button>
         <div className="relative min-w-0 flex-1 [&>div>label]:sr-only">
-          <Search className="pointer-events-none absolute left-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-[#8a9098]" />
+          <Search className="pointer-events-none absolute left-2 top-1/2 z-[1] size-3.5 -translate-y-1/2 text-text-secondary" />
           <Input
             label="过滤请求"
             aria-label="过滤请求"
             value={props.filter}
             onChange={event => props.onFilterChange(event.target.value)}
             placeholder="过滤请求"
-            className="!h-7 !rounded-md !border-[#d8dadd] !bg-white !pl-7 !text-[11px]"
+            className="!min-h-7 !rounded-md !bg-bg-base !pl-7 !text-xs focus-visible:!border-primary"
           />
         </div>
-        <span className="hidden items-center gap-1 text-[10px] text-[#7c828a] sm:flex"><Filter className="size-3" />{filtered.length}/{NETWORK_REQUESTS.length}</span>
+        <span className="hidden items-center gap-1 text-[10px] text-text-secondary sm:flex"><Filter className="size-3" />{filtered.length}/{availableRequests.length}</span>
       </div>
-      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#e1e3e6] bg-white px-3 py-1.5">
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-bg-base px-3 py-1.5">
         {NETWORK_TYPES.map(item => (
           <Button
             key={item.id}
             type="button"
             variant={props.type === item.id ? "secondary" : "ghost"}
             size="sm"
-            className={`!h-6 !rounded-full !px-2.5 !text-[10px] ${props.type === item.id ? "!border-[#8ab4f8] !bg-[#e8f0fe] !text-[#1967d2]" : "!text-[#5f6368]"}`}
+            aria-pressed={props.type === item.id}
+            className={`!min-h-6 !rounded-full !px-2.5 !text-[11px] ${props.type === item.id ? "!bg-selection-bg !text-text-base" : ""}`}
             onClick={() => props.onTypeChange(item.id)}
           >
             {item.label}
           </Button>
         ))}
       </div>
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-w-[260px] flex-1 flex-col border-r border-[#d8dadd]">
-          <div className="grid h-8 shrink-0 grid-cols-[45px_55px_minmax(0,1fr)_58px] items-center gap-2 border-b border-[#e1e3e6] bg-[#f8f9fa] px-3 text-[#6f7378]">
-            <span>状态</span><span>方法</span><span>名称</span><span className="text-right">耗时</span>
+      <div className={`${REQUEST_COLUMNS} h-8 shrink-0 border-b border-border-theme bg-sidebar-bg text-text-secondary`}>
+        <span>状态</span><span>方法</span><span>名称</span><span className="text-right">耗时</span>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {filtered.map(request => (
+          <Button
+            key={request.id}
+            type="button"
+            variant="ghost"
+            size="sm"
+            animateLabel={false}
+            aria-haspopup="dialog"
+            aria-expanded={selected === request}
+            onClick={event => {
+              trigger.current = event.currentTarget;
+              setSelected(request);
+            }}
+            className={`${REQUEST_COLUMNS} w-full !rounded-none !border-0 !border-b !border-border-theme !py-2 text-left !text-xs !font-normal aria-expanded:!bg-selection-bg`}
+          >
+            <span className={statusColor(request.status)}>{request.status}</span>
+            <span>{request.method}</span>
+            <span className="min-w-0 truncate font-mono text-text-base" title={request.url}>{request.path}</span>
+            <span className="text-right">{request.duration}</span>
+          </Button>
+        ))}
+        {filtered.length === 0 && (
+          <div className="p-5 text-center text-text-secondary">
+            {cleared ? (
+              <Button type="button" variant="secondary" size="sm" onClick={() => setCleared(false)}>恢复示例请求</Button>
+            ) : "没有匹配的请求"}
           </div>
-          <div className="min-h-0 flex-1 overflow-auto">
-            {filtered.map(request => (
-              <button
-                key={request.id}
-                type="button"
-                onClick={() => props.onSelectRequest(request.id)}
-                className={`grid w-full grid-cols-[45px_55px_minmax(0,1fr)_58px] items-center gap-2 border-b border-[#f1f3f4] px-3 py-2 text-left ${selected.id === request.id ? "bg-[#e8f0fe]" : "hover:bg-[#f8f9fa]"}`}
-              >
-                <span className={request.status >= 400 ? "text-red-600" : request.status >= 300 ? "text-amber-600" : "text-emerald-600"}>{request.status}</span>
-                <span className="text-[#5f6368]">{request.method}</span>
-                <span className="min-w-0 truncate font-mono text-[#3c4043]" title={request.url}>{request.path}</span>
-                <span className="text-right text-[#777b82]">{request.duration.replace(" ", "")}</span>
-              </button>
-            ))}
-            {filtered.length === 0 && <div className="p-5 text-center text-[#777b82]">没有匹配的请求</div>}
-          </div>
-          <div className="flex h-7 shrink-0 items-center border-t border-[#e1e3e6] px-3 text-[10px] text-[#777b82]">
-            <span>{filtered.length} 个请求</span><span className="ml-auto">已传输 {NETWORK_REQUESTS.reduce((sum, request) => sum + (parseFloat(request.size) || 0), 0).toFixed(1)} kB</span>
-          </div>
-        </div>
-        {selected ? (
-          <NetworkRequestDetails request={selected} tab={props.detailTab} onTabChange={props.onDetailTabChange} />
-        ) : (
-          <section className="grid min-w-[320px] flex-[1.25] place-items-center bg-[#fbfbfc] p-6 text-center text-[#777b82]">
-            <div>
-              <Network className="mx-auto mb-2 size-7 text-[#aeb4bd]" />
-              <p className="text-xs">请求详情</p>
-              <p className="mt-1 text-[10px]">选择一条请求查看标头、响应和时间信息</p>
-              {cleared && (
-                <Button type="button" variant="secondary" size="sm" className="mt-3 !text-[10px]" onClick={() => setCleared(false)}>
-                  恢复示例请求
-                </Button>
-              )}
-            </div>
-          </section>
         )}
       </div>
+      <div className="flex h-7 shrink-0 items-center justify-between border-t border-border-theme px-3 text-[11px] text-text-secondary">
+        <span>{filtered.length} 个请求</span>
+        <span>已传输 {formatTransferredBytes(filtered.reduce((sum, request) => sum + request.bytes, 0))}</span>
+      </div>
+      <Drawer modal={false} open={selected !== null} onOpenChange={open => { if (!open) setSelected(null); }}>
+        {drawerItem && (
+          <DrawerContent
+            container={container}
+            side="right"
+            title={`${drawerItem.method} ${drawerItem.path}`}
+            description={drawerItem.url}
+            closeLabel="关闭请求详情"
+            className="!shadow-lg"
+            onInteractOutside={event => {
+              if (event.target instanceof Element && event.target.closest('[aria-haspopup="dialog"]')) event.preventDefault();
+            }}
+            onCloseAutoFocus={event => {
+              event.preventDefault();
+              if (document.activeElement === document.body || container?.querySelector('[role="dialog"]')?.contains(document.activeElement)) {
+                trigger.current?.focus({ preventScroll: true });
+              }
+            }}
+          >
+            <NetworkRequestDetails key={drawerItem.id} request={drawerItem} />
+          </DrawerContent>
+        )}
+      </Drawer>
     </div>
   );
 }
 
-function NetworkRequestDetails({ request, tab, onTabChange }: { request: NetworkRequest; tab: NetworkDetailTab; onTabChange: (tab: NetworkDetailTab) => void }) {
+function statusColor(status: number) {
+  if (status >= 400) return "theme-diff-removed";
+  if (status >= 300) return "text-[var(--theme-warning-text)]";
+  return "theme-diff-added";
+}
+
+function formatTransferredBytes(bytes: number): string {
+  return bytes >= 1000 ? `${Number((bytes / 1000).toFixed(1))} kB` : `${bytes} B`;
+}
+
+function NetworkRequestDetails({ request }: { request: NetworkRequest }) {
+  const [tab, setTab] = useState<NetworkDetailTab>("headers");
   return (
-    <section className="flex min-w-[320px] flex-[1.25] flex-col bg-white">
-      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-[#d8dadd] px-2">
-        <span className="mr-1 grid size-6 shrink-0 place-items-center rounded-md bg-[#e8f0fe] text-[#1967d2]"><Globe2 className="size-3.5" /></span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-[#3c4043]" title={request.url}>{request.path}</span>
+    <section className="flex min-h-0 flex-1 flex-col">
+      <nav aria-label="请求详情" className="flex shrink-0 overflow-x-auto border-b border-border-theme px-2">
         {NETWORK_DETAIL_TABS.map(item => (
-          <button key={item.id} type="button" onClick={() => onTabChange(item.id)} className={`hidden px-1.5 py-2 text-[10px] md:block ${tab === item.id ? "border-b-2 border-[#1a73e8] text-[#1967d2]" : "text-[#6f7378] hover:text-[#3c4043]"}`}>
+          <Button
+            key={item.id}
+            type="button"
+            variant="ghost"
+            aria-pressed={tab === item.id}
+            onClick={() => setTab(item.id)}
+            className={`h-9 flex-1 !rounded-none !px-1 !text-xs ${tab === item.id ? "!border-b-primary !text-text-base" : ""}`}
+          >
             {item.label}
-          </button>
+          </Button>
         ))}
-        <select aria-label="请求详情标签" value={tab} onChange={event => onTabChange(event.target.value as NetworkDetailTab)} className="ml-auto max-w-20 border-0 bg-transparent text-[10px] text-[#5f6368] outline-none md:hidden">
-          {NETWORK_DETAIL_TABS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
-      </div>
-      <div className="min-h-0 flex-1 overflow-auto">
+      </nav>
+      <div key={tab} className="min-h-0 flex-1 overflow-auto">
         {tab === "headers" && <HeadersDetails request={request} />}
         {tab === "payload" && <CodeDetails title="请求负载" value={request.payload} />}
         {tab === "preview" && <PreviewDetails request={request} />}
@@ -518,7 +542,7 @@ function NetworkRequestDetails({ request, tab, onTabChange }: { request: Network
 
 function HeadersDetails({ request }: { request: NetworkRequest }) {
   return (
-    <div className="space-y-3 p-3 text-[10px]">
+    <div className="space-y-2 p-3 text-xs">
       <HeaderGroup title="常规">
         <KeyValue label="请求网址" value={request.url} />
         <KeyValue label="请求方法" value={request.method} />
@@ -527,7 +551,7 @@ function HeadersDetails({ request }: { request: NetworkRequest }) {
         <KeyValue label="资源类型" value={`${request.type} · ${request.mimeType}`} />
       </HeaderGroup>
       <HeaderGroup title="查询字符串参数" open={request.query.length > 0}>
-        {request.query.length ? request.query.map(([label, value]) => <KeyValue key={label} label={label} value={value} />) : <p className="px-2 pb-2 text-[#777b82]">无查询参数</p>}
+        {request.query.length ? request.query.map(([label, value]) => <KeyValue key={label} label={label} value={value} />) : <p className="px-2 pb-2 text-text-secondary">无查询参数</p>}
       </HeaderGroup>
       <HeaderGroup title="请求标头">
         {request.requestHeaders.map(([label, value]) => <KeyValue key={label} label={label} value={value} />)}
@@ -540,24 +564,24 @@ function HeadersDetails({ request }: { request: NetworkRequest }) {
 }
 
 function HeaderGroup({ title, children, open = true }: { title: string; children: React.ReactNode; open?: boolean }) {
-  return <details open={open} className="border-b border-[#f1f3f4] pb-2"><summary className="cursor-pointer list-none px-1 py-1.5 text-xs font-medium text-[#3c4043]">▾ {title}</summary>{children}</details>;
+  return <details open={open} className="border-b border-border-theme pb-2"><summary className="cursor-pointer px-1 py-1.5 text-xs font-medium text-text-base">{title}</summary>{children}</details>;
 }
 
 function KeyValue({ label, value, status }: { label: string; value: string; status?: number }) {
-  return <div className="grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-2 px-2 py-1"><span className="text-[#6f7378]">{label}</span><span className={`break-all font-mono ${status && status < 300 ? "text-emerald-600" : "text-[#3c4043]"}`}>{value}</span></div>;
+  return <div className="grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-2 px-2 py-1"><span className="text-text-secondary">{label}</span><span className={`break-all font-mono ${status ? statusColor(status) : "text-text-base"}`}>{value}</span></div>;
 }
 
 function CodeDetails({ title, value }: { title: string; value: string }) {
-  return <div className="p-3"><h4 className="mb-2 text-xs font-medium text-[#3c4043]">{title}</h4><pre className="overflow-auto rounded-md bg-[#202124] p-3 font-mono text-[10px] leading-5 text-[#d8dbe1]">{value}</pre></div>;
+  return <div className="p-3"><h4 className="mb-2 text-xs font-medium text-text-base">{title}</h4><pre className="overflow-auto rounded-md bg-sidebar-bg p-3 font-mono text-xs leading-5 text-text-base">{value}</pre></div>;
 }
 
 function PreviewDetails({ request }: { request: NetworkRequest }) {
-  if (request.type === "image") return <div className="grid h-full min-h-40 place-items-center p-5 text-center text-[#777b82]"><div><Eye className="mx-auto mb-2 size-6 text-[#8ab4f8]" /><p>图片资源预览</p><p className="mt-1 text-[10px]">{request.mimeType} · {request.size}</p></div></div>;
-  return <div className="p-3"><h4 className="mb-2 text-xs font-medium text-[#3c4043]">JSON 预览</h4><pre className="rounded-md bg-[#f8f9fa] p-3 font-mono text-[10px] leading-5 text-[#3c4043]">{request.response}</pre></div>;
+  if (request.type === "image") return <div className="grid h-full min-h-40 place-items-center p-5 text-center text-text-secondary"><div><Eye className="mx-auto mb-2 size-6 text-primary" /><p>图片资源预览</p><p className="mt-1 text-[10px]">{request.mimeType} · {formatTransferredBytes(request.bytes)}</p></div></div>;
+  return <CodeDetails title="JSON 预览" value={request.response} />;
 }
 
 function TimingDetails({ request }: { request: NetworkRequest }) {
-  return <div className="space-y-2 p-3"><div className="flex items-center justify-between text-xs text-[#3c4043]"><span className="inline-flex items-center gap-1"><Gauge className="size-3.5 text-[#6f7378]" />总耗时</span><strong>{request.duration}</strong></div>{request.timing.map(([label, value], index) => <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)_45px] items-center gap-2 text-[10px]"><span className="text-[#6f7378]">{label}</span><span className="h-2 overflow-hidden rounded-full bg-[#e8f0fe]"><span className="block h-full rounded-full bg-[#8ab4f8]" style={{ width: `${Math.min(100, 22 + index * 13)}%` }} /></span><span className="text-right text-[#5f6368]">{value}</span></div>)}</div>;
+  return <div className="space-y-2 p-3"><div className="flex items-center justify-between text-xs text-text-base"><span className="inline-flex items-center gap-1"><Gauge className="size-3.5 text-text-secondary" />总耗时</span><strong>{request.duration}</strong></div>{request.timing.map(([label, value], index) => <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)_45px] items-center gap-2 text-[10px]"><span className="text-text-secondary">{label}</span><span className="h-2 overflow-hidden rounded-full bg-selection-bg"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, 22 + index * 13)}%` }} /></span><span className="text-right text-text-secondary">{value}</span></div>)}</div>;
 }
 
 const SOURCES_CODE = `package com.example.sample
