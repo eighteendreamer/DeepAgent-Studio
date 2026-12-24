@@ -40,6 +40,8 @@ mod resource;
 /// Reserved tool name for the `skill` discovery channel.
 pub const SKILL_TOOL_NAME: &str = "skill";
 
+type SkillAccessCheck = Arc<dyn Fn(&Skill) -> bool + Send + Sync>;
+
 /// The built-in `skill` tool.
 ///
 /// Shares an [`Arc`]-wrapped [`SkillRegistry`] snapshot with the rest of the
@@ -52,7 +54,7 @@ pub const SKILL_TOOL_NAME: &str = "skill";
 pub struct SkillTool {
     lookup: Option<deepagent_tools::McpToolLookup>,
     registry: Arc<SkillRegistry>,
-    access_check: Option<Arc<dyn Fn(&Skill) -> bool + Send + Sync>>,
+    access_check: Option<SkillAccessCheck>,
 }
 
 impl SkillTool {

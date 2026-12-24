@@ -50,34 +50,6 @@ impl Index {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn p41_cover_all_terms_before_top_k_without_bypassing_access() {
-        let mut docs = vec![
-            "read_spreadsheet spreadsheet spreadsheet".to_string(),
-            "export_report Export report as a spreadsheet".to_string(),
-        ];
-        docs.extend((0..1000).map(|i| format!("archive_report_{i} report")));
-        let index = IndexCache::new().get(docs);
-        let q = "spreadsheet report";
-        assert_eq!(index.search(q, 1, |_| true), vec![1]);
-        assert_eq!(index.search(q, 1, |i| i != 1), vec![0]);
-        assert_eq!(index.search(q, 2, |_| true), vec![1, 0]);
-        assert!(index.search(q, 5, |_| false).is_empty());
-    }
-
-    #[test]
-    fn reuse_only_an_unchanged_catalog() {
-        let cache = IndexCache::new();
-        let index = cache.get(vec!["alpha".into()]);
-        assert!(Arc::ptr_eq(&index, &cache.get(vec!["alpha".into()])));
-        assert!(!Arc::ptr_eq(&index, &cache.get(vec!["beta".into()])));
-    }
-}
-
 // Adjacent Han characters preserve words in unsegmented Chinese queries.
 // Canonical English terms also let English queries find Chinese descriptions.
 fn terms(text: &str) -> String {
@@ -170,5 +142,33 @@ pub(crate) fn schema_terms(schema: &serde_json::Value, out: &mut String) {
                 schema_terms(child, out);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn p41_cover_all_terms_before_top_k_without_bypassing_access() {
+        let mut docs = vec![
+            "read_spreadsheet spreadsheet spreadsheet".to_string(),
+            "export_report Export report as a spreadsheet".to_string(),
+        ];
+        docs.extend((0..1000).map(|i| format!("archive_report_{i} report")));
+        let index = IndexCache::new().get(docs);
+        let q = "spreadsheet report";
+        assert_eq!(index.search(q, 1, |_| true), vec![1]);
+        assert_eq!(index.search(q, 1, |i| i != 1), vec![0]);
+        assert_eq!(index.search(q, 2, |_| true), vec![1, 0]);
+        assert!(index.search(q, 5, |_| false).is_empty());
+    }
+
+    #[test]
+    fn reuse_only_an_unchanged_catalog() {
+        let cache = IndexCache::new();
+        let index = cache.get(vec!["alpha".into()]);
+        assert!(Arc::ptr_eq(&index, &cache.get(vec!["alpha".into()])));
+        assert!(!Arc::ptr_eq(&index, &cache.get(vec!["beta".into()])));
     }
 }

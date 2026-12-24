@@ -7,10 +7,11 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { getVersion } from "@tauri-apps/api/app";
 import { openExternalUrl } from "../../api";
-import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown } from "../../update";
+import { useUpdateState, hasDownloadedUpdate, checkForAvailableUpdateInfo, downloadUpdateForNextShutdown } from "../../update";
 import { message } from "../message";
 
 import {
@@ -208,18 +209,22 @@ function DeveloperBlock({ developer }: { developer: DeveloperId }) {
 
 export function AboutSettings() {
   const { t } = useTranslation();
-  const [updateBusy, setUpdateBusy] = useState<"checking" | "downloading" | null>(null);
+  const [appVersion, setAppVersion] = useState<string | null>(null);
+  useEffect(() => { getVersion().then(setAppVersion).catch(() => setAppVersion(null)); }, []);
+  const { snapshot, busy } = useUpdateState();
   const checkUpdate = async () => {
-    if (updateBusy) return;
-    setUpdateBusy("checking");
+    if (busy) return;
     try {
       const found = await checkForAvailableUpdateInfo();
+      if (hasDownloadedUpdate()) {
+        message.success("更新已下载，退出应用时自动安装");
+        return;
+      }
       if (!found) {
         message.info("当前已是最新版本");
         return;
       }
       message.success(`发现新版本 ${found.version}，正在下载`);
-      setUpdateBusy("downloading");
       const downloaded = await downloadUpdateForNextShutdown();
       if (downloaded) {
         message.success("更新已下载，退出应用时自动安装");
@@ -228,8 +233,6 @@ export function AboutSettings() {
       }
     } catch {
       message.error("更新检查失败，请稍后重试");
-    } finally {
-      setUpdateBusy(null);
     }
   };
 
@@ -239,10 +242,10 @@ export function AboutSettings() {
         <div className="flex items-baseline justify-between gap-4">
           <h1 className="text-2xl font-semibold text-text-base">DeepAgent Studio</h1>
           <div className="flex items-center gap-2">
-            <span className="text-xs text-text-secondary">{t("settings.about.project.version")}</span>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={updateBusy !== null} onClick={() => void checkUpdate()}>
-              {updateBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
-              {updateBusy === "checking" ? "检查中" : updateBusy === "downloading" ? "下载中" : "检查更新"}
+            <span className="text-xs text-text-secondary">{appVersion ? t("settings.about.project.version", { version: appVersion }) : "—"}</span>
+            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={busy} onClick={() => void checkUpdate()}>
+              {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
+              {snapshot.kind === "downloading" ? "下载中" : "检查更新"}
             </Button>
           </div>
         </div>

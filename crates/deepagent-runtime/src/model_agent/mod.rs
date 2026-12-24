@@ -6832,8 +6832,10 @@ mod tests {
         }
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
-        let mut timeouts = deepagent_models::TransportTimeouts::default();
-        timeouts.first_byte = std::time::Duration::from_millis(100);
+        let timeouts = deepagent_models::TransportTimeouts {
+            first_byte: std::time::Duration::from_millis(100),
+            ..Default::default()
+        };
         let runtime = crate::test_sdk::asynchronous(
             move |_| {
                 count.fetch_add(1, Ordering::SeqCst);

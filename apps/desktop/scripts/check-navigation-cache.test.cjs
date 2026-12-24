@@ -7,7 +7,7 @@ test('catalog snapshots expire by domain, isolate projects and fence late scans'
   let now=0, calls=0;
   const invoke=createQueryDispatcher(async()=>++calls,{now:()=>now});
   for (const [cmd,ttl,write] of [
-    ['list_skills',300000,'skill_market_install'],['list_plugins',300000,'commit_plugin_install'],
+    ['list_skills',300000,'skill_market_install'],['list_plugins',300000,'skill_market_install'],
     ['runtime_list',300000,'runtime_migrate_resources'],['kb_summaries',60000,'kb_save'],
     ['harness_models_list',300000,'harness_models_fetch'],['get_usage_statistics',30000,'set_active_project'],
   ]) {

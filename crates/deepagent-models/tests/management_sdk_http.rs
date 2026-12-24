@@ -352,7 +352,7 @@ async fn p35_discovery_keeps_declared_counter_for_each_count_protocol() {
             .await
             .unwrap();
         assert_eq!(
-            serde_json::to_value(&models[0].deepagent_metering).unwrap()["remote_input_count"],
+            serde_json::to_value(models[0].deepagent_metering).unwrap()["remote_input_count"],
             true,
             "{mode:?}"
         );

@@ -55,14 +55,9 @@ import type {
   PermissionRules,
   PersistedAttachment,
   QuestionRequest,
-  PreparedPluginInstall,
   CreatePluginDraft,
   Plugin,
   PluginApp,
-  PluginMarketplace,
-  PluginMarketplaceEntriesQuery,
-  PluginMarketplaceEntry,
-  PluginMarketplacePage,
   PluginOutputStyle,
   PluginScanReport,
   PluginSummary,
@@ -1031,81 +1026,6 @@ export async function scanPluginZip(zipPath: string): Promise<PluginScanReport> 
     risks: [],
     errors: ["desktop runtime is unavailable"],
   };
-}
-
-export async function listPluginMarketplaces(): Promise<PluginMarketplace[]> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<PluginMarketplace[]>("list_plugin_marketplaces");
-  return [];
-}
-
-export async function listPluginMarketplaceEntries(): Promise<PluginMarketplaceEntry[]> {
-  const invoke = getInvoke();
-  if (invoke) {
-    return invoke<PluginMarketplaceEntry[]>("list_plugin_marketplace_entries");
-  }
-  return [];
-}
-
-export async function searchPluginMarketplaceEntries(
-  input: PluginMarketplaceEntriesQuery,
-): Promise<PluginMarketplacePage> {
-  const invoke = getInvoke();
-  if (invoke) {
-    return invoke<PluginMarketplacePage>("search_plugin_marketplace_entries", { input });
-  }
-  return {
-    entries: [],
-    total_count: 0,
-    page: input.page || 1,
-    per_page: input.per_page || 100,
-    has_next: false,
-    query: input.query || "",
-  };
-}
-
-export async function removePluginMarketplace(name: string): Promise<boolean> {
-  const invoke = getInvoke();
-  if (invoke) {
-    const removed = await invoke<boolean>("remove_plugin_marketplace", { name });
-    emitPluginsChanged();
-    return removed;
-  }
-  throw new Error("removing a plugin marketplace requires the desktop app");
-}
-
-export async function preparePluginInstall(
-  marketplace: string,
-  plugin: string,
-  authConfirmed = false
-): Promise<PreparedPluginInstall> {
-  const invoke = getInvoke();
-  if (invoke) {
-    return invoke<PreparedPluginInstall>("prepare_plugin_install", {
-      marketplace,
-      plugin,
-      authConfirmed,
-    });
-  }
-  throw new Error("plugin marketplace prepare requires the desktop app");
-}
-
-export async function commitPluginInstall(token: string): Promise<Plugin> {
-  const invoke = getInvoke();
-  if (invoke) {
-    const installed = await invoke<Plugin>("commit_plugin_install", { token });
-    emitPluginsChanged();
-    return installed;
-  }
-  throw new Error("plugin marketplace commit requires the desktop app");
-}
-
-export async function cancelPluginInstall(token: string): Promise<boolean> {
-  const invoke = getInvoke();
-  if (invoke) {
-    return invoke<boolean>("cancel_plugin_install", { token });
-  }
-  return false;
 }
 
 // ---- skill marketplace (skillsmp.com + GitHub install flow) ---------------

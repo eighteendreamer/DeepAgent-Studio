@@ -878,7 +878,7 @@
       "subtitle": "面向 DeepSeek 的 Agent 运行时平台与桌面工作台。",
       "project": {
         "title": "项目信息",
-        "version": "桌面端 v1.0.0",
+        "version": "v{{version}}",
         "description": "DeepAgent Studio 不只是聊天应用，而是一个可验证、可回放的 Agent 运行时平台，提供上下文工程、工具执行、权限控制、MCP 扩展与桌面工作流。本系统已软著登记。"
       },
       "stack": {

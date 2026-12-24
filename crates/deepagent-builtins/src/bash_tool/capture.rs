@@ -124,6 +124,36 @@ impl CapturedStream {
     }
 }
 
+fn write_escaped(writer: &mut impl Write, text: &str) -> std::io::Result<()> {
+    let encoded = serde_json::to_vec(text).map_err(std::io::Error::other)?;
+    writer.write_all(&encoded[1..encoded.len() - 1])
+}
+
+pub(super) fn stage(
+    stdout: &mut CapturedStream,
+    stderr: &mut CapturedStream,
+    exit_code: Option<i32>,
+    timed_out: bool,
+    cancelled: bool,
+) -> std::io::Result<deepagent_tools::StagedToolOutput> {
+    let mut file = tempfile::NamedTempFile::new()?;
+    let mut writer = std::io::BufWriter::new(file.as_file_mut());
+    // Preserve multiline JSON: line-range reads can inspect execution facts
+    // without retrieving a potentially huge stream field.
+    write!(
+        writer,
+        "{{\n  \"cancelled\": {cancelled},\n  \"exit_code\": {},\n  \"stderr\": ",
+        serde_json::to_string(&exit_code).map_err(std::io::Error::other)?
+    )?;
+    stderr.write_json(&mut writer)?;
+    writer.write_all(b",\n  \"stdout\": ")?;
+    stdout.write_json(&mut writer)?;
+    write!(writer, ",\n  \"timed_out\": {timed_out}\n}}")?;
+    writer.flush()?;
+    drop(writer);
+    deepagent_tools::StagedToolOutput::new(file)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,34 +197,4 @@ mod tests {
         stream.push(text.as_bytes());
         assert_eq!(stream.preview(), text);
     }
-}
-
-fn write_escaped(writer: &mut impl Write, text: &str) -> std::io::Result<()> {
-    let encoded = serde_json::to_vec(text).map_err(std::io::Error::other)?;
-    writer.write_all(&encoded[1..encoded.len() - 1])
-}
-
-pub(super) fn stage(
-    stdout: &mut CapturedStream,
-    stderr: &mut CapturedStream,
-    exit_code: Option<i32>,
-    timed_out: bool,
-    cancelled: bool,
-) -> std::io::Result<deepagent_tools::StagedToolOutput> {
-    let mut file = tempfile::NamedTempFile::new()?;
-    let mut writer = std::io::BufWriter::new(file.as_file_mut());
-    // Preserve multiline JSON: line-range reads can inspect execution facts
-    // without retrieving a potentially huge stream field.
-    write!(
-        writer,
-        "{{\n  \"cancelled\": {cancelled},\n  \"exit_code\": {},\n  \"stderr\": ",
-        serde_json::to_string(&exit_code).map_err(std::io::Error::other)?
-    )?;
-    stderr.write_json(&mut writer)?;
-    writer.write_all(b",\n  \"stdout\": ")?;
-    stdout.write_json(&mut writer)?;
-    write!(writer, ",\n  \"timed_out\": {timed_out}\n}}")?;
-    writer.flush()?;
-    drop(writer);
-    deepagent_tools::StagedToolOutput::new(file)
 }
