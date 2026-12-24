@@ -1,3 +1,4 @@
+import { useThreadText } from "./settings/appearancePreferences";
 import { lazy, memo, Suspense, useState } from "react";
 import type { MarkdownTextProps } from "./MarkdownText.shared";
 import { MarkdownLoading } from "./MarkdownLoading";
@@ -49,6 +50,9 @@ export async function preloadMarkdownRenderers(texts: string[]): Promise<void> {
 }
 
 export const MarkdownText = memo(function MarkdownText(props: MarkdownTextProps) {
+  const display = useThreadText(props.text);
+  // A masked URL or code fence must never become a different actionable target.
+  if (display !== props.text) return <PlainMarkdownText {...props} text={display} />;
   if (props.streaming && (containsRichMarkdown(props.text) || containsMath(props.text))) {
     return <StreamingMarkdown {...props} />;
   }

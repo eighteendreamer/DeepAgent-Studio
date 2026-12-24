@@ -24,7 +24,7 @@ export function GitConnectionSettings({ path }: { path: string }) {
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     <div className="grid grid-cols-2 gap-3">
       <Label>用户名称<Input aria-label="Git 用户名称" value={settings.name} onChange={e => setSettings({ ...settings, name: e.target.value })} /></Label>
-      <Label>邮箱<Input aria-label="Git 邮箱" value={settings.email} onChange={e => setSettings({ ...settings, email: e.target.value })} /></Label>
+      <Label>邮箱<Input data-sensitive-value aria-label="Git 邮箱" value={settings.email} onChange={e => setSettings({ ...settings, email: e.target.value })} /></Label>
     </div>
     <Button size="sm" disabled={busy} onClick={async () => { setBusy(true); try { await gitIdentitySave(settings.path, settings.name, settings.email); message.success("仓库身份已保存"); } catch (e) { message.error(String(e)); } finally { setBusy(false); } }}>保存身份</Button>
     {settings.remotes.map(remote => <div key={remote.name} className="divide-y divide-border-theme border-y border-border-theme">

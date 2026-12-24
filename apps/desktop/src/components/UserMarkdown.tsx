@@ -1,3 +1,4 @@
+import { useThreadText } from "./settings/appearancePreferences";
 import { lazy, memo, Suspense } from "react";
 import type { ReactNode } from "react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
@@ -20,7 +21,8 @@ function openWeb(url: string) {
 const UserMarkdown = memo(function UserMarkdown({text, inline = false, onOpenUrl = openWeb}: {
   text: string; inline?: boolean; onOpenUrl?: (url: string) => void;
 }) {
-  if (!hasUserMarkdown(text)) return <>{text}</>;
+  const display = useThreadText(text);
+  if (display !== text || !hasUserMarkdown(text)) return <>{display}</>;
   return <Suspense fallback={<span className="whitespace-pre-wrap">{text}</span>}>
     <RenderMarkdown text={text} inline={inline} onOpenUrl={onOpenUrl}/>
   </Suspense>;

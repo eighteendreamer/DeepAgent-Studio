@@ -245,7 +245,11 @@ function DiffLine({ line, lineNo }: { line: string; lineNo: number }) {
       <span className="select-none border-r border-black/5 pr-2 text-right text-[11px] text-text-secondary">
         {lineNo}
       </span>
-      <code className="px-3 pr-6 font-mono">{line || " "}</code>
+      <code className="px-3 pr-6 font-mono">
+        {kind === "add" || kind === "remove"
+          ? <><span className="diff-sign">{line[0]}</span>{line.slice(1)}</>
+          : line || " "}
+      </code>
     </div>
   );
 }

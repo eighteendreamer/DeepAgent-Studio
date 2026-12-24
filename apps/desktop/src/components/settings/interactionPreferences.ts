@@ -1,23 +1,31 @@
 type InteractionPreferences = Readonly<{
   reduceMotion: "system" | "on" | "off";
   pointerCursor: boolean;
+  streamerMode: boolean;
+  spellCheck: boolean;
+  diffMarker: "symbols" | "color";
 }>;
 
 const STORAGE_KEY = "deepagent.interaction-preferences.v1";
 export const INTERACTION_PREFERENCES_CHANGED = "deepagent:interaction-preferences-changed";
-const defaults: InteractionPreferences = { reduceMotion: "system", pointerCursor: false };
+export const defaultInteractions: InteractionPreferences = {
+  reduceMotion: "system", pointerCursor: false, streamerMode: false, spellCheck: true, diffMarker: "color",
+};
 
 function readPreferences(): InteractionPreferences {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return defaults;
+    if (!raw) return defaultInteractions;
     const stored = JSON.parse(raw);
     return {
       reduceMotion: stored?.reduceMotion === "on" || stored?.reduceMotion === "off" ? stored.reduceMotion : "system",
       pointerCursor: stored?.pointerCursor === true,
+      streamerMode: stored?.streamerMode === true,
+      spellCheck: stored?.spellCheck !== false,
+      diffMarker: stored?.diffMarker === "symbols" ? "symbols" : "color",
     };
   } catch {
-    return defaults;
+    return defaultInteractions;
   }
 }
 
@@ -37,6 +45,8 @@ export function shouldReduceMotion(): boolean {
 function applyPreferences() {
   const root = document.documentElement;
   root.dataset.pointerCursor = String(preferences.pointerCursor);
+  root.dataset.streamerMode = String(preferences.streamerMode);
+  root.dataset.diffMarker = preferences.diffMarker;
   root.dataset.motionPreference = preferences.reduceMotion;
   root.dataset.reduceMotion = String(shouldReduceMotion());
   window.dispatchEvent(new Event(INTERACTION_PREFERENCES_CHANGED));

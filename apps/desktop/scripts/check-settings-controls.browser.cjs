@@ -100,7 +100,12 @@ async function main() {
     await accent.click(); await picker.waitFor();
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(output, 'color-dark.png') });
-    assert.equal(await picker.evaluate(node => getComputedStyle(node.querySelector('[data-spring-shell]')).backgroundColor), 'rgb(25, 25, 25)', 'dark popup uses its current theme material');
+    assert.equal(await picker.evaluate(node => node.hasAttribute('data-spring-shell')), true);
+    const expectedFill = await page.evaluate(() => {
+      const color = window.__getTheme().workingPalettes.dark.elevated;
+      return 'rgb(' + color.slice(1).match(/../g).map(pair => parseInt(pair,16)).join(', ') + ')';
+    });
+    assert.equal(await picker.evaluate(node => getComputedStyle(node).backgroundColor), expectedFill, 'dark popup uses its current theme material');
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__selectPane('shortcuts'));
     const row = id => page.locator('[data-shortcut-command="' + id + '"]');

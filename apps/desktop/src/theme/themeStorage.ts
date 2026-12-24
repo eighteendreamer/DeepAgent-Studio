@@ -27,8 +27,16 @@ function defaultPalette(variant: ThemeVariant): ThemePalette {
 
 function defaultPreferences(): ThemePreferences {
   return {
+    separateThemeModes: true,
     uiFont: "system",
+    uiFontStyle: "normal",
+    contentFont: "system",
+    contentFontSameAsUi: true,
+    contentFontStyle: "normal",
     codeFont: "system",
+    codeFontStyle: "normal",
+    uiFontSize: 14,
+    codeFontSize: 12,
     translucentSidebar: true,
     backgroundImage: null,
     backgroundStrength: DEFAULT_BACKGROUND_STRENGTH,
@@ -55,6 +63,24 @@ export function defaultV2State(): PersistedThemeStateV2 {
 
 function isValidHex(v: unknown): boolean {
   return typeof v === "string" && /^#[0-9A-Fa-f]{3,8}$/.test(v);
+}
+
+export const FONT_SIZE_LIMITS = {
+  uiFontSize: { min: 12, max: 20 },
+  codeFontSize: { min: 10, max: 24 },
+};
+
+function normalizeFontSize(value: unknown, key: keyof typeof FONT_SIZE_LIMITS): number {
+  const { min, max } = FONT_SIZE_LIMITS[key];
+  const fallback = defaultPreferences()[key];
+  const parsed = typeof value === "number" ? value : NaN;
+  return Number.isFinite(parsed) ? Math.min(max, Math.max(min, Math.round(parsed))) : fallback;
+}
+
+function normalizeFontStyle(value: unknown): ThemePreferences["uiFontStyle"] {
+  return value === "medium" || value === "semibold" || value === "bold" || value === "italic"
+    ? value
+    : "normal";
 }
 
 function isValidPalette(p: unknown): p is ThemePalette {
@@ -96,6 +122,7 @@ function migrateFromLegacy(): PersistedThemeStateV2 | null {
       state.mode = old.mode;
     }
     state.preferences.uiFont = resolveFont("ui", old.light?.uiFont).id;
+    state.preferences.contentFont = resolveFont("ui", old.light?.contentFont ?? old.light?.uiFont).id;
     state.preferences.codeFont = resolveFont("code", old.light?.codeFont).id;
     if (typeof old.light?.translucentSidebar === "boolean") {
       state.preferences.translucentSidebar = old.light.translucentSidebar;
@@ -145,7 +172,15 @@ export function migrateThemeState(input: unknown): PersistedThemeStateV2 {
         ...defaultPreferences(),
         ...preferences,
         uiFont: resolveFont("ui", state.preferences?.uiFont).id,
+        contentFont: resolveFont("ui", state.preferences?.contentFont).id,
         codeFont: resolveFont("code", state.preferences?.codeFont).id,
+        separateThemeModes: preferences.separateThemeModes !== false,
+        uiFontStyle: normalizeFontStyle(state.preferences?.uiFontStyle),
+        contentFontSameAsUi: state.preferences?.contentFontSameAsUi !== false,
+        contentFontStyle: normalizeFontStyle(state.preferences?.contentFontStyle),
+        codeFontStyle: normalizeFontStyle(state.preferences?.codeFontStyle),
+        uiFontSize: normalizeFontSize(state.preferences?.uiFontSize, "uiFontSize"),
+        codeFontSize: normalizeFontSize(state.preferences?.codeFontSize, "codeFontSize"),
         backgroundImage: normalizeBackgroundImage(state.preferences?.backgroundImage),
         backgroundStrength: normalizeBackgroundStrength(preferences.backgroundStrength ?? legacyStrength),
       },

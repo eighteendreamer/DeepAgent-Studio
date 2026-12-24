@@ -84,12 +84,69 @@
   body {
     background-color: var(--theme-bg, #ffffff);
     color: var(--theme-fg, #1F2937);
+    font-family: var(--ui-font, system-ui, sans-serif);
+    font-size: var(--ui-font-size, 14px);
+    font-weight: var(--ui-font-weight, 400);
   }
 
   html {
     overflow-x: hidden;
   }
 }
+
+html {
+  /* Keep the normal rem scale (16px) at the default interface size (14px). */
+  font-size: calc(var(--ui-font-size, 14px) * 8 / 7);
+}
+body { font-style: var(--ui-font-style, normal); }
+:is(.markdown-body, [data-user-message-id], [data-message-composer-content], .composer-textarea) {
+  font-family: var(--content-font, var(--ui-font, system-ui, sans-serif));
+  font-style: var(--content-font-style, normal);
+  font-weight: var(--content-font-weight, 400);
+}
+:is(.markdown-body, [data-user-message-id]) { font-size: calc(var(--ui-font-size, 14px) + 1px); }
+:is([data-message-composer-content], .composer-textarea) { font-size: var(--ui-font-size, 14px); }
+:is(.markdown-body, [data-user-message-id], [data-slot="code-block-content"]) :is(code, pre),
+[data-slot="code-block-content"], code.font-mono, .change-diff-scroll {
+  font-family: var(--code-font, monospace);
+  font-size: var(--code-font-size, 12px);
+  font-style: var(--code-font-style, normal);
+  font-weight: var(--code-font-weight, 400);
+  line-height: 1.6;
+}
+html[data-pointer-cursor] :is(button, [role="button"], [role="switch"], [role="tab"], [role="option"], [role="menuitem"], input:is([type="checkbox"], [type="radio"], [type="range"])):not(:disabled, [aria-disabled="true"]) {
+  cursor: var(--interactive-cursor, default);
+}
+html[data-pointer-cursor="true"] { --interactive-cursor: pointer; }
+html[data-reduce-motion="true"] *, html[data-reduce-motion="true"] *::before, html[data-reduce-motion="true"] *::after {
+  transition-duration: 0s !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+}
+.appearance-contrast-slider > :first-child {
+  height: 3px;
+  background: linear-gradient(to right, var(--theme-border), var(--theme-accent));
+}
+.appearance-contrast-slider > :first-child > span { background: transparent; }
+.appearance-contrast-slider [role="slider"] {
+  width: 18px;
+  height: 18px;
+  background: var(--theme-fg);
+  box-shadow: none;
+  border: 0;
+}
+
+html[data-streamer-mode="true"] :is(input[type="password"], input[type="email"], [data-sensitive-value]) {
+  -webkit-text-security: disc;
+}
+html[data-diff-marker="color"] :is(.diff-sign, .change-line-sign) { visibility: hidden; }
+html[data-diff-marker="symbols"] :is(.theme-diff-row, .change-diff-add, .change-diff-remove) {
+  background-color: transparent;
+  color: var(--theme-fg);
+}
+html[data-diff-marker="symbols"] code.theme-diff-added::before { content: "+ "; }
+html[data-diff-marker="symbols"] code.theme-diff-removed::before { content: "− "; }
 
 /* Arc owns pane sizing; internal seams stay square beside the feature rail. */
 .app-workspace {

@@ -121,7 +121,10 @@ test("settings return and tool tab labels keep the primary foreground in both se
     activeCategoryId: "general", onBack() {}, onSelectCategory() {},
   }));
   const buttons = sidebar.match(/<button[^>]*>/g);
-  assert.equal(buttons.length, 20);
+  // One return button, 19 built-in categories (including system) and the fixture plugin.
+  assert.equal(buttons.length, 21);
+  assert.equal(buttons.filter(button => button.includes('data-cat="appearance"')).length, 1);
+  assert.match(sidebar, /data-cat="system"/);
   assert.match(sidebar, /data-cat="plugin:fixture:options"/);
   assert.doesNotMatch(sidebar, /data-cat="worktree"/);
   for (const button of buttons) assert.match(button, /(?: |\")text-text-base(?: |\")/);

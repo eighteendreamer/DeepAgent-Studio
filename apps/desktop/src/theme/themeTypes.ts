@@ -4,6 +4,7 @@ import type { FontId } from "./themeFonts";
 export type ThemeMode = "light" | "dark" | "system";
 export type ThemeVariant = "light" | "dark";
 export type ThemePresetSource = "builtin" | "custom" | "imported";
+export type ThemeFontStyle = "normal" | "medium" | "semibold" | "bold" | "italic";
 
 export interface ThemeSwitchOrigin {
   x: number;
@@ -54,8 +55,16 @@ export interface ThemeBackgroundImage {
 }
 
 export interface ThemePreferences {
+  separateThemeModes: boolean;
   uiFont: FontId<"ui">;
+  uiFontStyle: ThemeFontStyle;
+  contentFont: FontId<"ui">;
+  contentFontSameAsUi: boolean;
+  contentFontStyle: ThemeFontStyle;
   codeFont: FontId<"code">;
+  codeFontStyle: ThemeFontStyle;
+  uiFontSize: number;
+  codeFontSize: number;
   translucentSidebar: boolean;
   backgroundImage: ThemeBackgroundImage | null;
   /** Requested wallpaper strength, before the active palette’s contrast limit. */

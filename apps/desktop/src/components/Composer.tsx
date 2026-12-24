@@ -28,6 +28,7 @@ import { loadComposerPreferences, useComposerPreferences } from "./composerPrefe
 import { composerEnterAction, isProtectedLongPrompt, type FollowUpBehavior } from "./composerSendPolicy";
 import type { ComposerQueueEdit } from "./useFollowUpEditor";
 import { cn } from "./shadcn/utils";
+import { maskThreadText, useInteractionPreferences } from "./settings/appearancePreferences";
 import {
   PLUGINS_CHANGED_EVENT,
   SETTINGS_CHANGED_EVENT,
@@ -260,6 +261,7 @@ export function Composer({
   const remote = controls === "remote";
   const showPermissions = fullControls || remote;
   const { t } = useTranslation();
+  const { spellCheck, streamerMode } = useInteractionPreferences();
   const composerPreferences = useComposerPreferences();
   const [submittingFollowUp, setSubmittingFollowUp] = useState(false);
   const pendingFollowUp = useRef<{ key: string; id: string } | null>(null);
@@ -1438,6 +1440,8 @@ export function Composer({
   };
 
   const editorPlaceholder = mode ? t(`composer.${mode}.placeholder`) : placeholder ?? t("composer.placeholder");
+  const inputText = queueEdit ? queueEdit.text : draftValue;
+  const privateDraft = streamerMode && maskThreadText(inputText) !== inputText;
   const mirrorContent = (() => {
     const showMirrorCaret = editorFocused && !selectionRange;
     let caretRendered = false;
@@ -1865,6 +1869,7 @@ export function Composer({
       <div className={cn("relative w-full", canPreview && "pr-8", showingPreview && "absolute! h-px overflow-hidden opacity-0 pointer-events-none")}>
         <div
           ref={mirrorRef}
+          data-sensitive-value={privateDraft || undefined}
           data-message-composer-content
           aria-hidden="true"
           className={cn("pointer-events-none absolute inset-x-0 top-0 overflow-hidden custom-scrollbar whitespace-pre-wrap break-words bg-transparent text-sm leading-6 text-text-base",canPreview && "mr-8")}
@@ -1894,6 +1899,8 @@ export function Composer({
             caretColor: queueEdit ? "var(--theme-fg, #1f2937)" : undefined,
           }}
           placeholder={editorPlaceholder}
+          data-sensitive-value={privateDraft || undefined}
+          spellCheck={spellCheck}
           value={queueEdit ? queueEdit.text : editorValue}
           onChange={queueEdit ? event => queueEdit.onChange(event.target.value) : handleEditorChange}
           onPaste={queueEdit ? undefined : onPaste}

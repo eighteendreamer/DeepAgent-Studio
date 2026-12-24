@@ -6,8 +6,10 @@ import "./styles.css";
 import { bootstrapTheme } from "./theme/themeBootstrap";
 import { ThemeProvider } from "./theme/ThemeProvider";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
+import { initializeInteractionPreferences } from "./components/settings/interactionPreferences";
 
 bootstrapTheme();
+initializeInteractionPreferences();
 
 const MainApp = lazy(() => import("./App").then((module) => ({ default: module.App })));
 const StudioCanvasApp = lazy(() =>

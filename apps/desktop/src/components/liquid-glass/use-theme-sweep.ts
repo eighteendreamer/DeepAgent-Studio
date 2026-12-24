@@ -1,3 +1,4 @@
+import { shouldReduceMotion } from "../settings/interactionPreferences";
 import { useRef } from "react";
 import { flushSync } from "react-dom";
 import type { ThemeMode } from "@/theme/themeTypes";
@@ -43,7 +44,7 @@ export function useThemeSweep(theme: ThemeMode, onThemeChange: (theme: ThemeMode
     const effective = next === "system" ? system : next;
     if (
       effective === (theme === "system" ? system : theme) ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      shouldReduceMotion() ||
       !document.startViewTransition
     ) {
       onThemeChange(next);

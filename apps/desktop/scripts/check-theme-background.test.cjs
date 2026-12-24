@@ -98,6 +98,7 @@ function host(options = {}) {
       if (name === "react") return react;
       if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       if (name.endsWith(".css")) return {};
+      if (name === "../components/settings/interactionPreferences") return load(name + ".ts");
       if (name === "../api") return { setWindowTranslucent: async enable => { nativeMaterial.push(enable); } };
       assert.ok(name.startsWith("./"), `Unexpected dependency: ${name}`);
       return load(name.replace("./", "") + ".ts");
@@ -472,4 +473,41 @@ test("multi-window broadcasts and storage updates normalize incoming background 
   incoming.revision++; incoming.preferences.backgroundImage = image;
   h.listeners.storage({ key: "deepagent:theme:v2", newValue: JSON.stringify(incoming) });
   assert.deepEqual(plain(h.states.at(-1).preferences.backgroundImage), image);
+});
+
+test("linking variants shares future presets and font edits without copying light surfaces to dark", () => {
+  const h = host(), storage = h.load("themeStorage.ts");
+  const context = h.load("ThemeProvider.tsx").ThemeProvider({ children: null }).props.value;
+  context.updatePreferences({ separateThemeModes: false });
+  context.selectPreset("light", "paper");
+  const paired = storage.loadThemeState();
+  assert.deepEqual(plain(paired.selectedPresetIds), { light: "paper", dark: "paper" });
+  context.updateWorkingPalette("light", { background: "#FEFDFD", accent: "#FF3377", codeFont: "fira-code" });
+  context.updatePreferences({ separateThemeModes: true });
+  context.updateWorkingPalette("light", { codeFont: "cascadia-mono" });
+  const { light, dark } = storage.loadThemeState().workingPalettes;
+  assert.equal(dark.background, paired.workingPalettes.dark.background);
+  assert.equal(dark.accent, light.accent);
+  assert.equal(dark.codeFont, "fira-code");
+  assert.equal(light.codeFont, "cascadia-mono");
+});
+
+test("advanced reset preserves the wallpaper, scheme, interface font and saved palettes", () => {
+  const h = host(), storage = h.load("themeStorage.ts");
+  const context = h.load("ThemeProvider.tsx").ThemeProvider({ children: null }).props.value;
+  context.setMode("dark");
+  context.updatePreferences({ backgroundImage: image, backgroundStrength: 17, uiFontSize: 18, codeFontStyle: "italic" });
+  context.updateWorkingPalette("dark", { background: "#010101", uiFont: "inter", contrast: 80 });
+  context.saveWorkingPalette("dark", "Fixture");
+  context.resetAdvanced();
+  const state = storage.loadThemeState();
+  assert.equal(state.mode, "dark");
+  assert.equal(state.preferences.backgroundStrength, 17);
+  assert.equal(state.preferences.backgroundImage.dataUrl, image.dataUrl);
+  assert.equal(state.preferences.uiFontSize, 14);
+  assert.equal(state.preferences.codeFontStyle, "normal");
+  assert.equal(state.workingPalettes.dark.background, "#010101");
+  assert.equal(state.workingPalettes.dark.uiFont, "inter");
+  assert.equal(state.workingPalettes.dark.contrast, 50);
+  assert.equal(state.customPresets[0].variants.dark.contrast, 80);
 });

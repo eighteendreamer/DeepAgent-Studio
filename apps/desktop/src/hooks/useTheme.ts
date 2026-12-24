@@ -81,24 +81,10 @@ export function useTheme() {
     if (updates.bg !== undefined) palettePatch.background = updates.bg;
     if (updates.fg !== undefined) palettePatch.foreground = updates.fg;
     if (updates.contrast !== undefined) palettePatch.contrast = updates.contrast;
-    const palette = ctx.state.workingPalettes[variant];
-    const prefPatch: Partial<ThemePreferences> = {};
-    if (updates.uiFont !== undefined) {
-      if (palette.uiFont !== undefined) palettePatch.uiFont = updates.uiFont;
-      else prefPatch.uiFont = updates.uiFont;
-    }
-    if (updates.codeFont !== undefined) {
-      if (palette.codeFont !== undefined) palettePatch.codeFont = updates.codeFont;
-      else prefPatch.codeFont = updates.codeFont;
-    }
-    if (updates.translucentSidebar !== undefined) {
-      if (palette.opaqueWindows !== undefined) palettePatch.opaqueWindows = !updates.translucentSidebar;
-      else prefPatch.translucentSidebar = updates.translucentSidebar;
-    }
+    if (updates.uiFont !== undefined) palettePatch.uiFont = updates.uiFont;
+    if (updates.codeFont !== undefined) palettePatch.codeFont = updates.codeFont;
+    if (updates.translucentSidebar !== undefined) palettePatch.opaqueWindows = !updates.translucentSidebar;
     if (Object.keys(palettePatch).length > 0) ctx.updateWorkingPalette(variant, palettePatch);
-    if (Object.keys(prefPatch).length > 0) {
-      ctx.updatePreferences(prefPatch);
-    }
   };
 
   const updateConfig = (

@@ -122,9 +122,17 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
 }
 
 export function resolveThemeAppearance(palette: ThemePalette, preferences: ThemePreferences) {
+  const uiFont = palette.uiFont ?? preferences.uiFont;
+  const contentFont = preferences.contentFontSameAsUi ? uiFont : preferences.contentFont;
   return {
-    uiFont: palette.uiFont ?? preferences.uiFont,
+    uiFont,
+    uiFontStyle: preferences.uiFontStyle,
+    contentFont,
+    contentFontStyle: preferences.contentFontSameAsUi ? preferences.uiFontStyle : preferences.contentFontStyle,
     codeFont: palette.codeFont ?? preferences.codeFont,
+    codeFontStyle: preferences.codeFontStyle,
+    uiFontSize: preferences.uiFontSize,
+    codeFontSize: preferences.codeFontSize,
     translucentSidebar: typeof palette.opaqueWindows === "boolean"
       ? !palette.opaqueWindows
       : preferences.translucentSidebar,
@@ -133,15 +141,23 @@ export function resolveThemeAppearance(palette: ThemePalette, preferences: Theme
 
 export function applyTokens(
   tokens: Record<string, string>,
-  fontTokens: Pick<ThemePreferences, "uiFont" | "codeFont">,
-  isDark: boolean
+  appearance: ReturnType<typeof resolveThemeAppearance>,
+  isDark: boolean,
 ): void {
   const root = document.documentElement;
   for (const [k, v] of Object.entries(tokens)) {
     root.style.setProperty(k, v);
   }
-  root.style.setProperty("--ui-font", fontStack("ui", fontTokens.uiFont));
-  root.style.setProperty("--code-font", fontStack("code", fontTokens.codeFont));
+  const weights = { normal: 400, medium: 500, semibold: 600, bold: 700, italic: 400 };
+  for (const kind of ["ui", "content", "code"] as const) {
+    const style = appearance[`${kind}FontStyle`];
+    const family = fontStack(kind === "code" ? "code" : "ui", appearance[`${kind}Font`]);
+    root.style.setProperty(`--${kind}-font`, family);
+    root.style.setProperty(`--${kind}-font-style`, style === "italic" ? "italic" : "normal");
+    root.style.setProperty(`--${kind}-font-weight`, String(weights[style]));
+  }
+  root.style.setProperty("--ui-font-size", `${appearance.uiFontSize}px`);
+  root.style.setProperty("--code-font-size", `${appearance.codeFontSize}px`);
   for (const [name, enabled] of Object.entries({
     dark: isDark,
     "theme-has-diff-added": tokens["--theme-diff-added"],

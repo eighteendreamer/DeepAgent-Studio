@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { BUILTIN_PRESETS, getPresetById } from "./themePresets";
-import { loadThemeState, migrateThemeState, saveThemeState } from "./themeStorage";
+import { shouldReduceMotion } from "../components/settings/interactionPreferences";
+import { defaultV2State, loadThemeState, migrateThemeState, saveThemeState } from "./themeStorage";
 import { applyThemeBackground } from "./themeBackground";
 import "./themeBackground.css";
 import { applyTokens, paletteToTokens, resolveThemeAppearance } from "./themeTokens";
@@ -42,6 +43,7 @@ interface ThemeContextValue {
   renameCustomPreset: (id: string, name: string) => void;
   deleteCustomPreset: (id: string) => void;
   updatePreferences: (patch: Partial<ThemePreferences>) => void;
+  resetAdvanced: () => void;
   exportTheme: (variant: ThemeVariant) => string;
   importTheme: (value: string) => ThemeImportResult;
 }
@@ -53,10 +55,6 @@ const THEME_COLOR_FADE_DURATION_MS = 180;
 let activeThemeRevealRaf: number | null = null;
 let activeThemeRevealOverlay: HTMLDivElement | null = null;
 let activeThemeColorFadeTimer: number | null = null;
-
-function prefersReducedMotion(): boolean {
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
 
 function cancelActiveThemeReveal() {
   if (activeThemeRevealRaf !== null) {
@@ -75,7 +73,7 @@ function playThemeReveal(
 ) {
   cancelActiveThemeReveal();
 
-  if (prefersReducedMotion()) {
+  if (shouldReduceMotion()) {
     onCommit();
     return;
   }
@@ -120,6 +118,7 @@ function playThemeReveal(
 }
 
 function beginColorFade() {
+  if (shouldReduceMotion()) return;
   const root = document.documentElement;
   if (activeThemeColorFadeTimer !== null) {
     window.clearTimeout(activeThemeColorFadeTimer);
@@ -133,6 +132,23 @@ function beginColorFade() {
 
 function isCustomPresetId(id: string): boolean {
   return id.startsWith("custom-");
+}
+
+function editPalette(state: PersistedThemeStateV2, variant: ThemeVariant, patch: Partial<ThemePalette>): PersistedThemeStateV2 {
+  const current = state.workingPalettes[variant];
+  if ((Object.keys(patch) as (keyof ThemePalette)[]).every(key => current[key] === patch[key])) return state;
+  const palette = { ...current, ...patch };
+  const match = [...BUILTIN_PRESETS, ...state.customPresets].find(preset => {
+    const source = preset.variants[variant];
+    if (!source) return false;
+    const keys = Object.keys({ ...palette, ...source }) as (keyof ThemePalette)[];
+    return keys.every(key => palette[key] === source[key]);
+  });
+  return {
+    ...state,
+    workingPalettes: { ...state.workingPalettes, [variant]: palette },
+    selectedPresetIds: { ...state.selectedPresetIds, [variant]: match?.id ?? `custom-${variant}` },
+  };
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
@@ -155,11 +171,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const activePalette = state.workingPalettes[activeVariant];
 
-  const { uiFont, codeFont, translucentSidebar } = resolveThemeAppearance(activePalette, state.preferences);
-
+  const appearance = useMemo(
+    () => resolveThemeAppearance(activePalette, state.preferences),
+    [activePalette, state.preferences],
+  );
+  const { translucentSidebar } = appearance;
   useEffect(() => {
-    applyTokens(paletteToTokens(activePalette), { uiFont, codeFont }, activeVariant === "dark");
-  }, [activePalette, activeVariant, uiFont, codeFont]);
+    applyTokens(paletteToTokens(activePalette), appearance, activeVariant === "dark");
+  }, [activePalette, activeVariant, appearance]);
 
   useEffect(() => {
     const translucentWindow = applyThemeBackground({ ...state.preferences, translucentSidebar }, activePalette);
@@ -270,6 +289,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
           [variant]: { ...palette },
         },
       };
+      const other = variant === "dark" ? "light" : "dark";
+      if (!current.preferences.separateThemeModes && preset.variants[other]) {
+        next.selectedPresetIds[other] = presetId;
+        next.workingPalettes[other] = { ...preset.variants[other] };
+      }
       // Only run the color fade when the visible variant is affected.
       const currentVariant: ThemeVariant =
         current.mode === "system"
@@ -277,7 +301,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             ? "dark"
             : "light"
           : current.mode;
-      if (currentVariant === variant) {
+      if (currentVariant === variant || next.workingPalettes[currentVariant] !== current.workingPalettes[currentVariant]) {
         beginColorFade();
       }
       commit(next);
@@ -288,30 +312,30 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const updateWorkingPalette = useCallback(
     (variant: ThemeVariant, patch: Partial<ThemePalette>) => {
       const current = stateRef.current;
-      const nextPalette = { ...current.workingPalettes[variant], ...patch };
-      const currentId = current.selectedPresetIds[variant];
-      const preset =
-        getPresetById(currentId) ??
-        current.customPresets.find((p) => p.id === currentId);
-      const source = preset?.variants[variant];
-      const isSame =
-        source &&
-        (Object.keys(nextPalette) as Array<keyof ThemePalette>).every(
-          (k) => nextPalette[k] === source[k],
-        );
-      const nextId = isSame ? currentId : `custom-${variant}`;
-      const next: PersistedThemeStateV2 = {
-        ...current,
-        workingPalettes: { ...current.workingPalettes, [variant]: nextPalette },
-        selectedPresetIds: {
-          ...current.selectedPresetIds,
-          [variant]: nextId,
-        },
-      };
-      commit(next);
+      let next = editPalette(current, variant, patch);
+      if (!current.preferences.separateThemeModes) {
+        // Keep light and dark surfaces readable. Only share edits that make sense in both.
+        const linked = { ...patch };
+        delete linked.foreground;
+        delete linked.background;
+        next = editPalette(next, variant === "light" ? "dark" : "light", linked);
+      }
+      if (next !== current) commit(next);
     },
     [commit],
   );
+
+  const resetAdvanced = useCallback(() => {
+    const current = stateRef.current;
+    const defaults = defaultV2State();
+    const { backgroundImage, backgroundStrength, uiFont } = current.preferences;
+    let next = { ...current, preferences: { ...defaults.preferences, backgroundImage, backgroundStrength, uiFont } };
+    for (const variant of ["light", "dark"] as const) {
+      const { contrast, opaqueWindows, codeFont } = defaults.workingPalettes[variant];
+      next = editPalette(next, variant, { contrast, opaqueWindows, codeFont });
+    }
+    commit(next);
+  }, [commit]);
 
   const saveWorkingPalette = useCallback(
     (variant: ThemeVariant, name: string): string => {
@@ -464,6 +488,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     renameCustomPreset,
     deleteCustomPreset,
     updatePreferences,
+    resetAdvanced,
     exportTheme,
     importTheme,
   };

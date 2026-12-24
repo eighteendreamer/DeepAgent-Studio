@@ -9,7 +9,7 @@
 .changes-stats{display:flex;flex-shrink:0;gap:5px;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .changes-added{color:#18844b}.changes-removed{color:#c44d50}
 .changes-file-actions{display:flex;flex-shrink:0;gap:0}.changes-file-actions>button{width:23px;height:25px;opacity:0;pointer-events:none}.changes-file-header:hover .changes-file-actions>button,.changes-file-header:focus-within .changes-file-actions>button,.changes-file[data-expanded=true] .changes-file-actions>button{opacity:1;pointer-events:auto}
-.change-diff-scroll{min-width:0;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:thin;font:12px/23px Consolas,"Cascadia Code",monospace}
+.change-diff-scroll{min-width:0;overflow-x:auto;overscroll-behavior-x:contain;touch-action:pan-x pan-y;scrollbar-width:thin;line-height:max(23px,1.5em)}
 .change-diff-content{width:max-content;min-width:100%}.change-diff-line{display:flex;min-width:100%;white-space:pre}.change-diff-line code{font:inherit;padding-right:18px}
 .change-diff-add{background:color-mix(in srgb,#269851 11%,var(--theme-bg))}.change-diff-remove{background:color-mix(in srgb,#d84a4e 11%,var(--theme-bg))}
 .change-line-number{width:33px;flex-shrink:0;user-select:none;text-align:right;padding-right:7px;color:var(--theme-text-secondary,#687079);font-size:10px}.change-line-sign{width:23px;flex-shrink:0;text-align:center;user-select:none}
