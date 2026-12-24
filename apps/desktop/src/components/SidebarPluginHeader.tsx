@@ -81,8 +81,8 @@ export function SidebarPluginHeader({
   return (
     <div data-app-surface="card" className={`studio-workbench-tabs min-w-0 max-w-full bg-bg-base ${className}`.trim()}>
       <div
-        className={`grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-1 ${
-          reserveRightActionsSpace ? "h-[50px] pl-4 pr-[88px]" : "h-[38px] px-3"
+        className={`grid h-8 min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-1 ${
+          reserveRightActionsSpace ? "pl-4 pr-[88px]" : "px-3"
         }`}
       >
         <div className="min-w-0 flex-1 overflow-hidden">
