@@ -62,20 +62,12 @@ impl ServerSlot {
                 };
                 #[cfg(test)]
                 attempts.fetch_add(1, Ordering::AcqRel);
-                let timeout = cfg.startup_timeout()?;
                 if managed {
                     // Complete native spawn ownership before cancellation can
                     // release the managed instance's state directory.
                     return connect(&name, &cfg, phase, Some((&cancellation, &transport))).await;
                 }
-                tokio::time::timeout(timeout, connect(&name, &cfg, phase, None))
-                    .await
-                    .unwrap_or_else(|_| {
-                        Err(CoreError::other(format!(
-                            "MCP startup timed out after {} seconds",
-                            timeout.as_secs()
-                        )))
-                    })
+                connect(&name, &cfg, phase, None).await
             };
             let result = if managed {
                 startup.await
@@ -212,7 +204,7 @@ async fn connect(
             *slot.lock().unwrap_or_else(|p| p.into_inner()) = Some(value);
         }
     };
-    let (client, instructions) = McpService::connect_one_progress(
+    let (client, instructions, deadline) = McpService::connect_one_progress(
         name,
         cfg,
         Some(&phase),
@@ -223,20 +215,18 @@ async fn connect(
     .await?;
     phase.send_replace("discovering".into());
     let mut registry = McpRegistry::new();
-    let discovery = tokio::time::timeout(
-        cfg.startup_timeout()?,
+    let discovery = deadline.run(
+        "tools/list",
         registry.register_with_instructions(name, client.clone(), instructions),
     );
     let result = if let Some((cancel, _)) = managed {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(CoreError::other("managed MCP discovery cancelled")),
-            result = discovery => result.unwrap_or_else(|_|Err(CoreError::other("MCP tool discovery timed out"))),
+            result = discovery => result,
         }
     } else {
-        discovery
-            .await
-            .unwrap_or_else(|_| Err(CoreError::other("MCP tool discovery timed out")))
+        discovery.await
     };
     if let Err(error) = result {
         let _ = client.close().await;

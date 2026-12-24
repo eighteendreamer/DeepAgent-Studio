@@ -301,6 +301,40 @@ pub struct McpService {
     status_feed: Arc<status_feed::StatusFeed>,
 }
 
+/// Transport, initialization and discovery consume one budget per attempt.
+struct StartupDeadline {
+    at: tokio::time::Instant,
+    limit: Duration,
+}
+
+impl StartupDeadline {
+    fn new(limit: Duration) -> Self {
+        Self {
+            at: tokio::time::Instant::now() + limit,
+            limit,
+        }
+    }
+
+    async fn run<T>(
+        &self,
+        phase: &'static str,
+        work: impl std::future::Future<Output = Result<T>>,
+    ) -> Result<T> {
+        let expired = || {
+            CoreError::other(format!(
+                "MCP startup timed out after {} seconds [MCP_STARTUP_TIMEOUT phase={phase}]",
+                self.limit.as_secs()
+            ))
+        };
+        if tokio::time::Instant::now() >= self.at {
+            return Err(expired());
+        }
+        tokio::time::timeout_at(self.at, work)
+            .await
+            .map_err(|_| expired())?
+    }
+}
+
 impl McpService {
     /// Build over the shared database.
     pub fn new(db: Arc<Database>) -> Self {
@@ -950,7 +984,9 @@ impl McpService {
         cfg: &McpServerConfig,
         phase: Option<&tokio::sync::watch::Sender<String>>,
     ) -> Result<(Arc<McpClient>, Option<String>)> {
-        Self::connect_one_progress(name, cfg, phase, true, None, None).await
+        Self::connect_one_progress(name, cfg, phase, true, None, None)
+            .await
+            .map(|(client, instructions, _)| (client, instructions))
     }
 
     async fn connect_one_progress(
@@ -960,8 +996,15 @@ impl McpService {
         reconnect: bool,
         capture: Option<&(dyn Fn(Arc<dyn deepagent_mcp::McpTransport>) + Send + Sync)>,
         cancellation: Option<&deepagent_runtime::CancellationTree>,
-    ) -> Result<(Arc<McpClient>, Option<String>)> {
-        let transport = deepagent_mcp::lifecycle::connect::connect_transport_async(cfg).await?;
+    ) -> Result<(Arc<McpClient>, Option<String>, StartupDeadline)> {
+        let deadline = StartupDeadline::new(cfg.startup_timeout()?);
+        let spawn = deepagent_mcp::lifecycle::connect::connect_transport_async(cfg);
+        let transport = if cancellation.is_some() {
+            // Managed spawn must transfer ownership before the state directory is released.
+            spawn.await?
+        } else {
+            deadline.run("transport", spawn).await?
+        };
         if let Some(capture) = capture {
             capture(transport.clone());
         }
@@ -981,29 +1024,29 @@ impl McpService {
         if let Some(phase) = phase {
             phase.send_replace(physical.startup_phase().into());
         }
-        let initialize = async {
-            tokio::time::timeout(
-                cfg.startup_timeout()?,
-                client.initialize("deepagent-studio"),
-            )
-            .await
-            .unwrap_or_else(|_| Err(CoreError::other("MCP initialize timed out")))
-        };
-        let init = if let Some(cancellation) = cancellation {
+        let initialize = deadline.run("initialize", client.initialize("deepagent-studio"));
+        let result = if let Some(cancellation) = cancellation {
             tokio::select! {
                 biased;
-                _ = cancellation.cancelled() => return Err(CoreError::other("managed MCP preparation cancelled")),
-                result = initialize => result?,
+                _ = cancellation.cancelled() => Err(CoreError::other("managed MCP preparation cancelled")),
+                result = initialize => result,
             }
         } else {
-            initialize.await?
+            initialize.await
+        };
+        let init = match result {
+            Ok(init) => init,
+            Err(error) => {
+                let _ = client.close().await;
+                return Err(error);
+            }
         };
         let instructions = init
             .get("instructions")
             .and_then(|value| value.as_str())
             .map(str::to_string);
         tracing::info!(server = name, "MCP server initialized (self-healing)");
-        Ok((client, instructions))
+        Ok((client, instructions, deadline))
     }
 
     /// Test-connect a single (possibly unsaved) server config: expand `${VAR}`
@@ -1090,18 +1133,26 @@ impl McpService {
             error: Some(e.to_string()),
             tools: Vec::new(),
         };
-        let transport = match deepagent_mcp::lifecycle::connect::connect_transport_async(cfg).await
+        let deadline = StartupDeadline::new(startup_timeout);
+        let transport = match deadline
+            .run(
+                "transport",
+                deepagent_mcp::lifecycle::connect::connect_transport_async(cfg),
+            )
+            .await
         {
             Ok(transport) => transport,
             Err(error) => return failed(error),
         };
         let client = Arc::new(McpClient::new(transport));
-        let handshake = async {
-            client.initialize("deepagent-studio").await?;
+        let result = async {
+            deadline
+                .run("initialize", client.initialize("deepagent-studio"))
+                .await?;
             tracing::info!(server = name, "MCP server initialized for connection test");
-            client.list_tools().await
-        };
-        let result = tokio::time::timeout(startup_timeout, handshake).await;
+            deadline.run("tools/list", client.list_tools()).await
+        }
+        .await;
         let close_result = tokio::time::timeout(MCP_PROBE_SHUTDOWN_TIMEOUT, client.close()).await;
         let close_error = match close_result {
             Ok(Ok(())) => None,
@@ -1112,21 +1163,12 @@ impl McpService {
             )),
         };
         match result {
-            Err(_) => failed(CoreError::other(format!(
-                "MCP startup timed out after {} seconds{}",
-                startup_timeout.as_secs(),
-                close_error
-                    .map(|error| format!("; {error}"))
-                    .unwrap_or_default()
-            ))),
-            Ok(Err(error)) => failed(CoreError::other(match close_error {
+            Err(error) => failed(CoreError::other(match close_error {
                 Some(close_error) => format!("{error}; {close_error}"),
                 None => error.to_string(),
             })),
-            Ok(Ok(_)) if close_error.is_some() => {
-                failed(CoreError::other(close_error.expect("checked above")))
-            }
-            Ok(Ok(defs)) => McpConnectionStatusDto {
+            Ok(_) if close_error.is_some() => failed(CoreError::other(close_error.unwrap())),
+            Ok(defs) => McpConnectionStatusDto {
                 lifecycle: McpStatusDetail {
                     phase: "connected".into(),
                     ..Default::default()

@@ -18,7 +18,7 @@ import { Switch } from "../shadcn/arc/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
 import { message } from "../message";
 import { WorkspaceToolsSettings } from "./WorkspaceToolsSettings";
-import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown, type AvailableUpdateInfo } from "../../update";
+import { checkForAvailableUpdateInfo, downloadUpdateForNextShutdown, useUpdateState, hasDownloadedUpdate } from "../../update";
 
 type Props = {
   onOpenResources?: () => void;
@@ -71,8 +71,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
   const [validatedBackupId, setValidatedBackupId] = useState<string | null>(null);
   const [diagnostics, setDiagnostics] = useState<DiagnosticResult[] | null>(null);
   const [diagnosisBusy, setDiagnosisBusy] = useState(false);
-  const [update, setUpdate] = useState<AvailableUpdateInfo | null>(null);
-  const [updateBusy, setUpdateBusy] = useState<"check" | "download">();
+  const { snapshot, busy, downloadable } = useUpdateState();
   const [integration, setIntegration] = useState<SystemIntegrationStatus>();
   const [integrationBusy, setIntegrationBusy] = useState<"startup" | "path">();
 
@@ -153,31 +152,21 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
   };
 
   const checkUpdate = async () => {
-    setUpdateBusy("check");
     try {
       const found = await checkForAvailableUpdateInfo();
-      setUpdate(found);
+      if (hasDownloadedUpdate()) {
+        message.success("更新已下载，退出应用时自动安装");
+        return;
+      }
       message[found ? "success" : "info"](found ? `发现新版本 ${found.version}` : "当前没有可用更新");
     } catch {
       message.error("更新检查失败");
-    } finally {
-      setUpdateBusy(undefined);
     }
   };
 
   const downloadUpdate = async () => {
-    setUpdateBusy("download");
-    try {
-      const downloaded = await downloadUpdateForNextShutdown();
-      if (downloaded) {
-        setUpdate(null);
-        message.success("更新已下载");
-      } else {
-        message.error("更新下载失败");
-      }
-    } finally {
-      setUpdateBusy(undefined);
-    }
+    if (await downloadUpdateForNextShutdown()) message.success("更新已下载");
+    else message.error("更新下载失败");
   };
 
   const restoreBackup = async () => {
@@ -244,14 +233,14 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
 
       <Section title="软件更新">
         <Row icon={RefreshCw} title="DeepAgent Studio">
-          {update ? (
-            <Button variant="secondary" size="sm" disabled={updateBusy !== undefined} onClick={() => void downloadUpdate()}>
-              {updateBusy === "download" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
+          {downloadable ? (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void downloadUpdate()}>
+              {snapshot.kind === "downloading" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Download size={14} aria-hidden="true" />}
               下载更新
             </Button>
           ) : (
-            <Button variant="secondary" size="sm" disabled={updateBusy !== undefined} onClick={() => void checkUpdate()}>
-              {updateBusy === "check" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void checkUpdate()}>
+              {snapshot.kind === "checking" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw size={14} aria-hidden="true" />}
               检查更新
             </Button>
           )}

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
+  useUpdateState,
   checkForAvailableUpdate,
   downloadUpdateForNextShutdown,
 } from "../update";
@@ -17,10 +18,10 @@ function inTauri(): boolean {
 
 export function DesktopUpdateController() {
   const { t } = useTranslation();
-  const [downloading, setDownloading] = useState(false);
-  const [downloadPercent, setDownloadPercent] = useState<number | null>(null);
-  const [downloadedMB, setDownloadedMB] = useState<number | null>(null);
-  const [updateAvailable, setUpdateAvailable] = useState(false);
+  const { snapshot, downloadable: updateAvailable } = useUpdateState();
+  const downloading = snapshot.kind === "downloading";
+  const downloadPercent = downloading ? snapshot.progress.percent ?? null : null;
+  const downloadedMB = downloading ? Math.round(snapshot.progress.downloadedBytes / 1024 / 1024 * 10) / 10 : null;
   const [navRow, setNavRow] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -36,42 +37,16 @@ export function DesktopUpdateController() {
   }, []);
 
   useEffect(() => {
-    if (!inTauri()) return;
-    let disposed = false;
-    checkForAvailableUpdate()
-      .then((available) => {
-        if (!disposed) setUpdateAvailable(available);
-      })
-      .catch(() => {
-        if (!disposed) setUpdateAvailable(false);
-      });
-
-    return () => { disposed = true; };
+    if (inTauri()) void checkForAvailableUpdate().catch(() => {});
   }, []);
 
   const downloadUpdate = async () => {
     if (downloading || !updateAvailable) return;
-    setDownloading(true);
-    setDownloadPercent(0);
-    setDownloadedMB(0);
-
-    const ready = await downloadUpdateForNextShutdown((progress) => {
-      if (typeof progress.percent === "number") {
-        setDownloadPercent(progress.percent);
-      }
-      setDownloadedMB(Math.round((progress.downloadedBytes / 1024 / 1024) * 10) / 10);
-    });
-
-    setUpdateAvailable(!ready);
-    if (ready) {
-      setDownloadPercent(100);
+    if (await downloadUpdateForNextShutdown()) {
       message.success(t("titleBar.updateReady"));
     } else {
-      setDownloadPercent(null);
-      setDownloadedMB(null);
       message.error(t("titleBar.updateDownloadFailed"));
     }
-    setDownloading(false);
   };
 
   if (!updateAvailable) return null;

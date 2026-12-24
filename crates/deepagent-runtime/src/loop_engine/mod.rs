@@ -924,6 +924,15 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                                 .verify_after_completion(session, session_id, plan, engine)
                                 .await?
                             {
+                                VerifyStep::Cancelled => {
+                                    session.transition_task(task, TaskState::Failed)?;
+                                    self.emit(RuntimeEvent::RunCancelled {
+                                        edited_files: self.collect_edited_files(),
+                                    });
+                                    outcome = RunOutcome::Cancelled;
+                                    finished = true;
+                                    break;
+                                }
                                 VerifyStep::Passed | VerifyStep::GaveUp => {
                                     // Either clean or exhausted: accept completion.
                                 }
@@ -1005,6 +1014,15 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                                 .verify_after_completion(session, session_id, plan, engine)
                                 .await?
                             {
+                                VerifyStep::Cancelled => {
+                                    session.transition_task(task, TaskState::Failed)?;
+                                    self.emit(RuntimeEvent::RunCancelled {
+                                        edited_files: self.collect_edited_files(),
+                                    });
+                                    outcome = RunOutcome::Cancelled;
+                                    finished = true;
+                                    break;
+                                }
                                 VerifyStep::Passed | VerifyStep::GaveUp => {
                                     // Either clean or exhausted: accept completion.
                                 }
@@ -2454,7 +2472,12 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
             kind: "commands".into(),
         });
         let verifier = Verifier::new(plan.runner.clone());
-        let report = verifier.run_suite(steps).await?;
+        let context = self.execution_context();
+        let report = tokio::select! {
+            biased;
+            _ = context.cancelled() => return Ok(VerifyStep::Cancelled),
+            result = verifier.run_suite(steps) => result?,
+        };
         let reflection = engine.reflect(&report);
 
         if report.passed {
@@ -2693,6 +2716,7 @@ enum CompletionDecision {
 
 /// Result of a post-completion verification pass.
 enum VerifyStep {
+    Cancelled,
     /// Verification passed; accept completion.
     Passed,
     /// Verification failed but the loop should retry; carry the observation to

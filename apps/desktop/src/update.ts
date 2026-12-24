@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import {
   check,
   type CheckOptions,
@@ -14,10 +15,40 @@ export interface UpdateDownloadProgress {
 
 type UpdateDownloadProgressHandler = (progress: UpdateDownloadProgress) => void;
 
-let downloadedUpdate: Update | null = null;
-let availableUpdate: Update | null = null;
+export type UpdateState =
+  | { kind: "idle" | "checking" | "current" }
+  | { kind: "available" | "downloaded" | "installing"; info: AvailableUpdateInfo }
+  | { kind: "downloading"; info: AvailableUpdateInfo; progress: UpdateDownloadProgress }
+  | { kind: "error"; operation: "check" | "download" | "install"; message: string };
+
+let update: Update | null = null;
+let state: UpdateState = { kind: "idle" };
 let checkPromise: Promise<boolean> | null = null;
 let downloadPromise: Promise<boolean> | null = null;
+let installPromise: Promise<boolean> | null = null;
+const listeners = new Set<() => void>();
+
+function publish(next: UpdateState) {
+  state = next;
+  listeners.forEach((notify) => notify());
+}
+
+function subscribe(notify: () => void) {
+  listeners.add(notify);
+  return () => listeners.delete(notify);
+}
+
+export function getUpdateState() {
+  return state;
+}
+
+export function useUpdateState() {
+  const snapshot = useSyncExternalStore(subscribe, getUpdateState);
+  const busy = ["checking", "downloading", "installing"].includes(snapshot.kind);
+  const downloadable = snapshot.kind === "available" || snapshot.kind === "downloading"
+    || (snapshot.kind === "error" && snapshot.operation === "download");
+  return { snapshot, busy, downloadable };
+}
 
 // Update discovery is best-effort background work. Bound both a single
 // endpoint and the complete proxy fallback chain so an unreachable update
@@ -72,34 +103,34 @@ export interface AvailableUpdateInfo {
   body?: string;
 }
 
-export function getAvailableUpdateInfo(): AvailableUpdateInfo | null {
-  if (!availableUpdate) return null;
-  return { currentVersion: availableUpdate.currentVersion, version: availableUpdate.version, date: availableUpdate.date ?? undefined, body: availableUpdate.body ?? undefined };
+function infoOf(handle: Update): AvailableUpdateInfo {
+  const { currentVersion, version, date, body } = handle;
+  return { currentVersion, version, date, body };
 }
 
 export function hasDownloadedUpdate(): boolean {
-  return downloadedUpdate !== null;
+  return state.kind === "downloaded" || state.kind === "installing"
+    || (state.kind === "error" && state.operation === "install");
 }
 
 export async function checkForAvailableUpdateInfo(): Promise<AvailableUpdateInfo | null> {
   await checkForAvailableUpdate();
-  return getAvailableUpdateInfo();
+  return update && infoOf(update);
 }
 
 export function checkForAvailableUpdate(): Promise<boolean> {
   if (!inTauri()) return Promise.resolve(false);
-  if (downloadedUpdate || availableUpdate) return Promise.resolve(availableUpdate !== null);
+  if (update) return Promise.resolve(true);
   if (checkPromise) return checkPromise;
-
-  checkPromise = (async () => {
-    try {
-      availableUpdate = await checkWithFallbacks();
-      return availableUpdate !== null;
-    } finally {
-      checkPromise = null;
-    }
-  })();
-
+  publish({ kind: "checking" });
+  checkPromise = checkWithFallbacks().then((found) => {
+    update = found;
+    publish(found ? { kind: "available", info: infoOf(found) } : { kind: "current" });
+    return !!found;
+  }).catch((error) => {
+    publish({ kind: "error", operation: "check", message: String(error) });
+    throw error;
+  }).finally(() => { checkPromise = null; });
   return checkPromise;
 }
 
@@ -131,45 +162,40 @@ function toProgressHandler(
 export function downloadUpdateForNextShutdown(
   onProgress?: UpdateDownloadProgressHandler,
 ): Promise<boolean> {
-  if (!inTauri()) return Promise.resolve(false);
-  if (downloadedUpdate) return Promise.resolve(true);
+  if (hasDownloadedUpdate()) return Promise.resolve(true);
   if (downloadPromise) return downloadPromise;
-
-  downloadPromise = (async () => {
+  downloadPromise = checkForAvailableUpdate().then(async () => {
+    if (!update) return false;
+    const info = infoOf(update);
+    publish({ kind: "downloading", info, progress: { downloadedBytes: 0 } });
     try {
-      const update = availableUpdate ?? (await checkWithFallbacks());
-      if (!update) return false;
-      await update.download(toProgressHandler(onProgress), { timeout: 120_000 });
-      downloadedUpdate = update;
-      availableUpdate = null;
+      await update.download(toProgressHandler((progress) => {
+        publish({ kind: "downloading", info, progress });
+        onProgress?.(progress);
+      }), { timeout: 120_000 });
+      publish({ kind: "downloaded", info });
       return true;
     } catch (error) {
-      console.warn("update download failed", error);
-      availableUpdate = null;
+      publish({ kind: "error", operation: "download", message: String(error) });
       return false;
-    } finally {
-      downloadPromise = null;
     }
-  })();
-
+  }, () => false).finally(() => { downloadPromise = null; });
   return downloadPromise;
 }
 
-export async function installDownloadedUpdate(): Promise<boolean> {
-  const update = downloadedUpdate;
-  if (!update) return false;
-
-  try {
-    await runtimePrepareForUpdate();
-    await update.install();
-    downloadedUpdate = null;
+export function installDownloadedUpdate(): Promise<boolean> {
+  if (installPromise) return installPromise;
+  if (!update || !hasDownloadedUpdate()) return Promise.resolve(false);
+  const handle = update;
+  publish({ kind: "installing", info: infoOf(handle) });
+  installPromise = runtimePrepareForUpdate().then(() => handle.install()).then(() => {
+    update = null;
+    publish({ kind: "idle" });
+    handle.close().catch(() => {});
     return true;
-  } catch (error) {
-    console.warn("update install failed", error);
+  }).catch((error) => {
+    publish({ kind: "error", operation: "install", message: String(error) });
     return false;
-  } finally {
-    if (downloadedUpdate === null) {
-      update.close().catch(() => {});
-    }
-  }
+  }).finally(() => { installPromise = null; });
+  return installPromise;
 }

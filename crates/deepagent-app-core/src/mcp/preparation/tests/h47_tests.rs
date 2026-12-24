@@ -608,10 +608,15 @@ async fn h47_unrelated_view_keeps_the_real_startup_timeout_and_caches_its_failur
     .expect("the real production startup deadline must settle the unchanged identity");
     let status = service.cached_status("a");
     assert_eq!(status.status, "failed");
-    assert!(status
-        .error
-        .unwrap()
-        .contains("MCP startup timed out after 30 seconds"));
+    let message = status.error.unwrap();
+    assert!(
+        message.contains("MCP startup timed out after 30 seconds"),
+        "{message}"
+    );
+    assert!(
+        message.contains("MCP_STARTUP_TIMEOUT phase=initialize"),
+        "{message}"
+    );
     #[cfg(windows)]
     process.exited().await;
     assert_eq!(fixture.starts("a1"), 1);
@@ -624,6 +629,14 @@ async fn h47_unrelated_view_keeps_the_real_startup_timeout_and_caches_its_failur
         1,
         "a deadline is a cached real failure, not a waiter cancellation"
     );
+    fixture.open("a1");
+    let retried = service
+        .prepare_server_with_cancel("a", fixture.config("a1"), None, true)
+        .await
+        .unwrap();
+    assert_eq!(fixture.starts("a1"), 2);
+    assert_echo(&retried, "a", "a1").await;
+    retried.close_all().await.unwrap();
     assert_echo(&b, "b", "b1").await;
     b.close_all().await.unwrap();
 }

@@ -57,7 +57,7 @@ async fn audit_real_build(interruption: Interruption) -> (bool, bool) {
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=DEEPAGENT_H64_DISCOVERED_PREPARE");
-    if std::env::var_os("DEEPAGENT_H64_DISCOVERED_PREPARE").is_some() { return; }
+    if std::env::var_os("DEEPAGENT_H64_DISCOVERED_PREPARE").is_some() || Path::new("release-build").exists() { return; }
     fs::write("build-started", std::process::id().to_string()).unwrap();
     let began = Instant::now();
     while !Path::new("release-build").exists() {
@@ -239,10 +239,10 @@ fn main() {
             before.terminal_kind,
             late_path.exists(),
         );
-        // Release BEFORE asserting the defect; wait for the real subprocess's
-        // side effect, then let the normal Kernel/runner unwind.
         std::fs::write(&release_path, "release").unwrap();
-        wait_for_file(&late_path, Duration::from_secs(3)).await;
+        if matches!(interruption, Interruption::None) {
+            wait_for_file(&late_path, Duration::from_secs(3)).await;
+        }
         (exited_before_release, terminal_before_release)
     };
     let (terminal, (exited_before_release, terminal_before_release)) =
@@ -251,9 +251,8 @@ fn main() {
         })
         .await
         .expect("fixture kernel and observer must settle");
-    // On deadline the original spawn_blocking may still be returning from
-    // cmd.output(). A second real Cargo check waits for its target-directory
-    // lock, ensuring cleanup before TempDir removal. build.rs is unchanged.
+    // Reacquire Cargo's build lock before inspecting the side effect. The
+    // cleanup invocation sees release-build on entry and never writes it.
     let cleanup = tokio::time::timeout(
         Duration::from_secs(5),
         plan.runner.run(&plan.steps[0].command),
@@ -279,6 +278,13 @@ fn main() {
         cleanup.success(),
     );
     assert_eq!(terminal_count, 1);
+    if matches!(interruption, Interruption::Cancel) {
+        assert_eq!(terminal.kind, TerminalKind::Cancelled);
+    }
+    if !matches!(interruption, Interruption::None) {
+        assert!(terminal_before_release);
+        assert!(!late_path.exists(), "build script wrote after termination");
+    }
     if matches!(interruption, Interruption::None) {
         assert!(!exited_before_release);
         assert_eq!(terminal.kind, TerminalKind::Succeeded);
@@ -298,7 +304,6 @@ async fn discovered_real_build_completes_after_release() {
 }
 
 #[tokio::test]
-#[ignore = "audit probe: run cancellation must stop the discovered real build"]
 async fn audit_cancel_stops_discovered_real_build() {
     audit_real_build(Interruption::None).await;
     let (exited, _) = audit_real_build(Interruption::Cancel).await;
@@ -309,7 +314,6 @@ async fn audit_cancel_stops_discovered_real_build() {
 }
 
 #[tokio::test]
-#[ignore = "audit probe: run deadline must own the discovered build process"]
 async fn audit_deadline_prevents_real_build_side_effect_after_terminal() {
     audit_real_build(Interruption::None).await;
     let (_, wrote_after_terminal) = audit_real_build(Interruption::Deadline).await;

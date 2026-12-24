@@ -12,8 +12,18 @@ use async_trait::async_trait;
 
 use deepagent_core::error::Result;
 
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
+#[cfg(unix)]
+struct ProcessGroup(libc::pid_t);
+
+#[cfg(unix)]
+impl Drop for ProcessGroup {
+    fn drop(&mut self) {
+        // SAFETY: process_group(0) creates a private group led by our child.
+        unsafe {
+            libc::killpg(self.0, libc::SIGKILL);
+        }
+    }
+}
 
 /// A command to execute as part of verification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,33 +127,36 @@ pub struct SystemCommandRunner;
 #[async_trait]
 impl CommandRunner for SystemCommandRunner {
     async fn run(&self, command: &Command) -> Result<CommandOutput> {
-        use std::process::Command as StdCommand;
+        use std::process::Stdio;
 
-        let program = command.program.clone();
-        let args = command.args.clone();
-        let cwd = command.cwd.clone();
-
-        // Run on a blocking thread; process spawning is blocking IO.
-        let output = tokio::task::spawn_blocking(move || {
-            let mut cmd = StdCommand::new(&program);
-            cmd.args(&args);
-            if let Some(dir) = cwd {
-                cmd.current_dir(dir);
-            }
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(CREATE_NO_WINDOW);
-            }
-            cmd.output()
-        })
-        .await
-        .map_err(|e| deepagent_core::error::CoreError::other(format!("join error: {e}")))?
-        .map_err(|e| {
+        let mut cmd = tokio::process::Command::new(&command.program);
+        cmd.args(&command.args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        if let Some(dir) = &command.cwd {
+            cmd.current_dir(dir);
+        }
+        let spawn_error = |e: std::io::Error| {
             deepagent_core::error::CoreError::other(format!(
                 "failed to spawn '{}': {e}",
                 command.program
             ))
+        };
+        // Dropping the verification future must also stop grandchildren such as
+        // cargo's build scripts. Own the job/group for the entire output read.
+        #[cfg(windows)]
+        let (child, _job) =
+            deepagent_mcp::stdio::ProcessJob::spawn(&mut cmd).map_err(spawn_error)?;
+        #[cfg(unix)]
+        cmd.process_group(0);
+        #[cfg(not(windows))]
+        let child = cmd.spawn().map_err(spawn_error)?;
+        #[cfg(unix)]
+        let _group = child.id().map(|pid| ProcessGroup(pid as libc::pid_t));
+        let output = child.wait_with_output().await.map_err(|e| {
+            deepagent_core::error::CoreError::other(format!("wait for '{}': {e}", command.program))
         })?;
 
         Ok(CommandOutput {
