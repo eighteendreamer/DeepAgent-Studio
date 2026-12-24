@@ -76,11 +76,11 @@ export function AppearanceBackgroundSection() {
   };
 
   return (
-    <section data-appearance-part data-appearance-card className="mb-6 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg shadow-sm"
+    <section data-appearance-part data-appearance-card className="overflow-hidden rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_1px_2px_rgba(0,0,0,0.03)]"
       aria-labelledby={`${sliderId}-title`}>
-      <div className="space-y-4 p-4">
+      <div className="space-y-4 p-5">
         <div className="flex items-center gap-1.5">
-          <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>
+          <h2 id={`${sliderId}-title`} className="text-[16px] font-semibold text-text-base">{t(`${KEY}.title`)}</h2>
           <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p>{t(`${KEY}.description`)}</p><p>{t(`${KEY}.formats`)}</p></div>}>
             <Button variant="ghost" size="icon" className="size-6 rounded-md" aria-label={t(`${KEY}.formats`)}>
               <Info className="size-3.5" aria-hidden="true" />

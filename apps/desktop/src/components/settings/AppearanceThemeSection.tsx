@@ -1,5 +1,15 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Monitor,
+  Moon,
+  Palette,
+  Save,
+  Sun,
+  Upload,
+} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../../hooks/useTheme";
 import { useThemeContext } from "../../theme/ThemeProvider";
@@ -11,14 +21,22 @@ import { useThemeSweep } from "../liquid-glass/use-theme-sweep";
 import { ThemePresetMenu } from "./ThemePresetMenu";
 import { processModes, setProcessViewMode, useProcessViewMode } from "../chat-timeline/processViewMode";
 
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
+function ToggleSwitch({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
   return (
-    <div
-      className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors ${checked ? 'bg-blue-500' : 'bg-gray-300'}`}
+    <button
+      type="button"
+      role="switch"
+      aria-label={label}
+      aria-checked={checked}
       onClick={onChange}
+      className={`relative h-5 w-9 shrink-0 rounded-full transition-colors ${
+        checked ? "bg-blue-500" : "bg-ui-tint-strong"
+      }`}
     >
-      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${checked ? 'translate-x-[20px]' : 'translate-x-[3px]'}`} />
-    </div>
+      <span className={`absolute top-0.5 size-4 rounded-full bg-white shadow-sm transition-transform ${
+        checked ? "translate-x-4" : "translate-x-0.5"
+      }`} />
+    </button>
   );
 }
 
@@ -28,29 +46,31 @@ function SegmentedControl<T extends string>({
   onChange,
   indicatorLayoutId,
 }: {
-  options: { label: React.ReactNode, value: T }[];
+  options: { label: ReactNode; value: T }[];
   value: T;
-  onChange: (val: T, control: HTMLButtonElement) => void;
+  onChange: (value: T, control: HTMLButtonElement) => void;
   indicatorLayoutId?: string;
 }) {
   return (
-    <div className="relative flex items-center bg-black/5 p-0.5 rounded-lg" data-sweep-keep={indicatorLayoutId ? "" : undefined}>
-      {options.map((opt) => {
-        const selected = value === opt.value;
+    <div
+      className="inline-flex items-center rounded-xl bg-ui-tint p-1"
+      data-sweep-keep={indicatorLayoutId ? "" : undefined}
+    >
+      {options.map(option => {
+        const selected = value === option.value;
         return (
           <button
             type="button"
-            key={opt.value}
+            key={option.value}
             aria-pressed={selected}
-            onClick={(event) => onChange(opt.value, event.currentTarget)}
-            className={`relative flex items-center justify-center px-3 py-1 text-[12px] font-medium transition-colors rounded-md ${selected ? `text-text-base ${indicatorLayoutId ? '' : 'bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]'}` : 'text-text-secondary hover:text-text-base'}`}
+            onClick={event => onChange(option.value, event.currentTarget)}
+            className={`relative inline-flex h-7 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
+              selected
+                ? "bg-elevated-bg text-text-base shadow-[0_1px_2px_rgba(0,0,0,0.12)]"
+                : "text-text-secondary hover:text-text-base"
+            }`}
           >
-            {selected && indicatorLayoutId && (
-              <span
-                className="absolute inset-0 z-0 rounded-md bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)]"
-              />
-            )}
-            <span className="relative z-10 flex items-center">{opt.label}</span>
+            {option.label}
           </button>
         );
       })}
@@ -58,7 +78,12 @@ function SegmentedControl<T extends string>({
   );
 }
 
-function FontSelect<K extends FontKind>({ kind, value, label, onChange }: {
+function FontSelect<K extends FontKind>({
+  kind,
+  value,
+  label,
+  onChange,
+}: {
   kind: K;
   value: FontId<K>;
   label: string;
@@ -68,7 +93,7 @@ function FontSelect<K extends FontKind>({ kind, value, label, onChange }: {
   const systemLabel = t("settings.appearance.system");
   return (
     <Select value={value} onValueChange={id => onChange(resolveFont(kind, id).id)}>
-      <SelectTrigger aria-label={label} className="h-8 w-[200px] max-w-[55%] text-[12px]">
+      <SelectTrigger aria-label={label} className="h-8 w-[190px] max-w-[48%] rounded-lg text-xs">
         <SelectValue placeholder={resolveFont(kind, value).label || systemLabel} />
       </SelectTrigger>
       <SelectContent align="end">
@@ -80,12 +105,96 @@ function FontSelect<K extends FontKind>({ kind, value, label, onChange }: {
   );
 }
 
+function AppearanceRow({
+  title,
+  description,
+  children,
+  last = false,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+  last?: boolean;
+}) {
+  return (
+    <div className={`flex min-h-[68px] items-center justify-between gap-8 px-5 py-3.5 ${
+      last ? "" : "border-b border-border-theme"
+    }`}>
+      <div className="min-w-0">
+        <div className="text-sm font-medium text-text-base">{title}</div>
+        {description && <div className="mt-1 text-xs leading-5 text-text-secondary">{description}</div>}
+      </div>
+      <div className="flex shrink-0 items-center justify-end">{children}</div>
+    </div>
+  );
+}
+
+function ThemePreview({
+  background,
+  foreground,
+  accent,
+  selected,
+  label,
+  onClick,
+}: {
+  background: string;
+  foreground: string;
+  accent: string;
+  selected: boolean;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={onClick}
+      className={`group relative overflow-hidden rounded-xl border text-left transition ${
+        selected ? "border-blue-500 ring-2 ring-blue-500/20" : "border-border-theme hover:border-text-secondary"
+      }`}
+      style={{ backgroundColor: background, color: foreground }}
+    >
+      <div className="flex h-[92px]">
+        <div className="w-1/4 border-r border-black/10 p-2">
+          <div className="mb-2 h-1.5 w-8 rounded-full opacity-50" style={{ backgroundColor: accent }} />
+          <div className="space-y-1.5 opacity-60">
+            <div className="h-1 w-full rounded-full bg-current" />
+            <div className="h-1 w-3/4 rounded-full bg-current" />
+            <div className="h-1 w-5/6 rounded-full bg-current" />
+          </div>
+        </div>
+        <div className="flex-1 p-2.5">
+          <div className="mb-2 h-1.5 w-10 rounded-full opacity-40" style={{ backgroundColor: accent }} />
+          <div className="space-y-2">
+            <div className="h-1.5 w-4/5 rounded-full bg-current opacity-60" />
+            <div className="h-1.5 w-2/3 rounded-full bg-current opacity-30" />
+            <div className="h-5 rounded-md border border-current opacity-20" />
+          </div>
+        </div>
+      </div>
+      {selected && (
+        <span className="absolute right-2 top-2 flex size-5 items-center justify-center rounded-full bg-blue-500 text-white">
+          <Check className="size-3.5" aria-hidden="true" />
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function AppearanceThemeSection() {
   const { t } = useTranslation();
   const processMode = useProcessViewMode();
   const { config, activeIsDark, updateThemeDetails } = useTheme();
-  const { isCustom, saveWorkingPalette, activeVariant, exportTheme, importTheme, activePalette, setMode } =
-    useThemeContext();
+  const {
+    isCustom,
+    saveWorkingPalette,
+    activeVariant,
+    exportTheme,
+    importTheme,
+    activePalette,
+    setMode,
+  } = useThemeContext();
   const selectTheme = useThemeSweep(config.mode, setMode);
 
   const [reduceMotion, setReduceMotion] = useState("system");
@@ -95,15 +204,12 @@ export function AppearanceThemeSection() {
 
   const isEditingDark = activeIsDark;
   const activeDetails = isEditingDark ? config.dark : config.light;
-
   const fgBgRatio = contrastRatio(activePalette.foreground, activePalette.background);
   const contrastLow = fgBgRatio < 4.5;
 
   const handleSavePreset = () => {
     const name = window.prompt(t("settings.appearance.savePresetPrompt", "输入方案名称"));
-    if (name && name.trim()) {
-      saveWorkingPalette(activeVariant, name.trim());
-    }
+    if (name && name.trim()) saveWorkingPalette(activeVariant, name.trim());
   };
 
   const handleCopyTheme = async () => {
@@ -126,228 +232,190 @@ export function AppearanceThemeSection() {
       return;
     }
     if (result.variant && result.variant !== activeVariant) {
-      window.alert(
-        t(
-          "settings.appearance.importVariantMismatch",
-          "该主题属于另一种明暗模式，已保存到自定义方案列表。",
-        ),
-      );
+      window.alert(t(
+        "settings.appearance.importVariantMismatch",
+        "该主题属于另一种明暗模式，已保存到自定义方案列表。",
+      ));
     }
   };
 
+  const applyThemeMode = (mode: "light" | "dark" | "system") => {
+    setMode(mode);
+  };
+
   return (
-    <>
-      {/* Section: 主题 */}
-      <div data-appearance-part className="mb-6 max-w-[700px]">
-        <div data-appearance-part="frame" data-appearance-card className="border border-border-theme rounded-xl overflow-hidden shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
-
-          {/* Header & Preview */}
-          <div className="p-4 border-b border-border-theme">
-            <div className="flex items-start justify-between mb-4">
-              <div>
-                <div className="text-[15px] font-medium text-text-base mb-1">{t("settings.appearance.theme")}</div>
-                <div className="text-[12px] text-text-secondary">{t("settings.appearance.themeDesc")}</div>
-              </div>
-              <SegmentedControl
-                options={[
-                  {label: <><FontAwesomeIcon icon={["far", "sun"]} className="mr-1.5"/>{t("settings.appearance.light")}</>, value: 'light'},
-                  {label: <><FontAwesomeIcon icon={["fas", "circle-user"]} className="mr-1.5"/>{t("settings.appearance.dark")}</>, value: 'dark'},
-                  {label: <><FontAwesomeIcon icon={["fas", "desktop"]} className="mr-1.5"/>{t("settings.appearance.system")}</>, value: 'system'}
-                ]}
-                value={config.mode}
-                onChange={selectTheme}
-                indicatorLayoutId="appearance-theme-mode"
-              />
+    <div className="space-y-5">
+      <section data-appearance-part data-appearance-card className="overflow-hidden rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <div className="border-b border-border-theme p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <h2 className="text-base font-semibold text-text-base">
+                {t("settings.appearance.visualStyle", "视觉风格")}
+              </h2>
+              <p className="mt-1 text-sm text-text-secondary">
+                {t("settings.appearance.visualStyleDesc", "选择应用中显示的颜色和字体")}
+              </p>
             </div>
-
-            {/* Theme Preview Box */}
-            <div className="flex border border-border-theme rounded-lg overflow-hidden text-[11px] font-mono shadow-sm">
-              <div className="flex-1 border-r border-border-theme" style={{ backgroundColor: activeDetails.bg }}>
-                <div className="flex">
-                  <div className="w-8 text-right pr-2 text-gray-400 select-none py-2 border-r border-border-theme" style={{ backgroundColor: `color-mix(in srgb, ${activeDetails.bg} 95%, black)` }}>
-                    1<br/>2<br/>3<br/>4<br/>5
-                  </div>
-                  <div className="flex-1 py-2 relative" style={{ color: activeDetails.fg }}>
-                    <div className="pl-3"><span className="text-purple-500">const</span> <span className="text-blue-500">themePreview</span>: <span className="text-green-500">ThemeConfig</span> = {'{'}</div>
-                    <div className="pl-3 border-l-2" style={{ backgroundColor: `color-mix(in srgb, ${activeDetails.accent} 10%, transparent)`, borderColor: activeDetails.accent, color: activeDetails.accent }}>  surface: <span>"sidebar"</span>,</div>
-                    <div className="pl-3 border-l-2" style={{ backgroundColor: `color-mix(in srgb, ${activeDetails.accent} 10%, transparent)`, borderColor: activeDetails.accent, color: activeDetails.accent }}>  accent: <span>"{activeDetails.accent}"</span>,</div>
-                    <div className="pl-3 border-l-2" style={{ backgroundColor: `color-mix(in srgb, ${activeDetails.accent} 10%, transparent)`, borderColor: activeDetails.accent, color: activeDetails.accent }}>  contrast: <span className="text-orange-500">{activeDetails.contrast}</span>,</div>
-                    <div className="pl-3">{'}'};</div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex justify-between items-center p-1 bg-black/5 border-t border-border-theme">
-              <button className="text-gray-400 hover:text-text-base px-2"><FontAwesomeIcon icon={["fas", "caret-left"]} /></button>
-              <div className="flex space-x-1">
-                <div className="w-1.5 h-1.5 rounded-full bg-gray-300"></div>
-                <div className="w-1.5 h-1.5 rounded-full bg-blue-500"></div>
-              </div>
-              <button className="text-gray-400 hover:text-text-base px-2"><FontAwesomeIcon icon={["fas", "caret-right"]} /></button>
-            </div>
+            <SegmentedControl
+              options={[
+                { label: <><Sun className="size-3.5" aria-hidden="true" />{t("settings.appearance.light")}</>, value: "light" },
+                { label: <><Moon className="size-3.5" aria-hidden="true" />{t("settings.appearance.dark")}</>, value: "dark" },
+                { label: <><Monitor className="size-3.5" aria-hidden="true" />{t("settings.appearance.system")}</>, value: "system" },
+              ]}
+              value={config.mode}
+              onChange={(value, control) => void selectTheme(value, control)}
+              indicatorLayoutId="appearance-theme-mode"
+            />
           </div>
+          <div className="mt-5 grid grid-cols-3 gap-3">
+            <ThemePreview
+              background={config.light.bg}
+              foreground={config.light.fg}
+              accent={config.light.accent}
+              selected={config.mode === "light"}
+              label={t("settings.appearance.light")}
+              onClick={() => applyThemeMode("light")}
+            />
+            <ThemePreview
+              background={config.dark.bg}
+              foreground={config.dark.fg}
+              accent={config.dark.accent}
+              selected={config.mode === "dark"}
+              label={t("settings.appearance.dark")}
+              onClick={() => applyThemeMode("dark")}
+            />
+            <ThemePreview
+              background={activeDetails.bg}
+              foreground={activeDetails.fg}
+              accent={activeDetails.accent}
+              selected={config.mode === "system"}
+              label={t("settings.appearance.system")}
+              onClick={() => applyThemeMode("system")}
+            />
+          </div>
+        </div>
 
-          <div data-appearance-part className={`p-4 border-t border-border-theme space-y-6 ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/50'}`}>
-            {/* 浅色/深色主题 Config Nested Card */}
-            <div data-appearance-part className="border border-border-theme rounded-xl bg-white shadow-sm overflow-hidden">
-              <div data-appearance-part className={`flex items-center justify-between p-3 border-b border-border-theme ${isEditingDark ? 'bg-sidebar-bg' : 'bg-gray-50/80'}`}>
-                <div className="text-[14px] font-medium text-text-base flex items-center">
-                  {isEditingDark ? t("settings.appearance.darkTheme") : t("settings.appearance.lightTheme")}
-                  {isCustom && (
-                    <span className="ml-2 text-[11px] font-normal text-text-secondary">
-                      · {t("settings.appearance.customTheme", "自定义")}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center space-x-3">
-                  {isCustom && (
-                    <button
-                      onClick={handleSavePreset}
-                      className="text-[12px] text-text-secondary hover:text-text-base"
-                    >
-                      {t("settings.appearance.saveAsPreset", "保存为方案")}
-                    </button>
-                  )}
-                  <button
-                    onClick={handleImportTheme}
-                    className="text-[12px] text-text-secondary hover:text-text-base"
-                  >
-                    {t("settings.appearance.import")}
-                  </button>
-                  <button
-                    onClick={handleCopyTheme}
-                    className="text-[12px] text-text-secondary hover:text-text-base"
-                  >
-                    {copyFeedback ?? t("settings.appearance.copyTheme")}
-                  </button>
-                  <ThemePresetMenu variant={activeVariant} />
-                </div>
-              </div>
-
-              {contrastLow && (
-                <div className="px-4 py-2 border-b border-border-theme bg-yellow-50 text-yellow-800 text-[12px] flex items-center">
-                  <FontAwesomeIcon icon={["fas", "triangle-exclamation"]} className="mr-2" />
-                  {t(
-                    "settings.appearance.lowContrastWarning",
-                    "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
-                    { ratio: fgBgRatio.toFixed(2) },
-                  )}
-                </div>
+        <div className="divide-y divide-border-theme">
+          <AppearanceRow
+            title={t("settings.appearance.theme", "主题")}
+            description={t("settings.appearance.themeDesc", "使用浅色、深色，或匹配系统设置")}
+          >
+            <div className="flex items-center gap-1.5">
+              {isCustom && (
+                <button type="button" onClick={handleSavePreset} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={t("settings.appearance.saveAsPreset", "保存为方案")}>
+                  <Save className="size-4" aria-hidden="true" />
+                </button>
               )}
-
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.accentColor")}</div>
-                <ColorPicker key={`${activeVariant}-accent`} label={t("settings.appearance.accentColor")} value={activeDetails.accent}
-                  background={activeDetails.bg} onValueChange={accent => updateThemeDetails(isEditingDark, { accent })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.background")}</div>
-                <ColorPicker key={`${activeVariant}-bg`} label={t("settings.appearance.background")} value={activeDetails.bg}
-                  background={activeDetails.bg} onValueChange={bg => updateThemeDetails(isEditingDark, { bg })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.foreground")}</div>
-                <ColorPicker key={`${activeVariant}-fg`} label={t("settings.appearance.foreground")} value={activeDetails.fg}
-                  background={activeDetails.bg} onValueChange={fg => updateThemeDetails(isEditingDark, { fg })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.uiFont")}</div>
-                <FontSelect kind="ui" label={t("settings.appearance.uiFont")} value={activeDetails.uiFont}
-                  onChange={uiFont => updateThemeDetails(isEditingDark, { uiFont })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.codeFont")}</div>
-                <FontSelect kind="code" label={t("settings.appearance.codeFont")} value={activeDetails.codeFont}
-                  onChange={codeFont => updateThemeDetails(isEditingDark, { codeFont })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3 border-b border-border-theme">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.translucentSidebar")}</div>
-                <ToggleSwitch checked={activeDetails.translucentSidebar} onChange={() => updateThemeDetails(isEditingDark, { translucentSidebar: !activeDetails.translucentSidebar })} />
-              </div>
-              <div className="flex items-center justify-between px-4 py-3">
-                <div className="text-[13px] text-text-base">{t("settings.appearance.contrast")}</div>
-                <div className="flex items-center space-x-3">
-                  <input type="range" min="0" max="100" value={activeDetails.contrast} onChange={(e) => updateThemeDetails(isEditingDark, { contrast: parseInt(e.target.value) })} className="w-32 accent-text-base" />
-                  <div className="text-[12px] text-text-secondary w-6 text-right">{activeDetails.contrast}</div>
-                </div>
-              </div>
+              <button type="button" onClick={handleImportTheme} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={t("settings.appearance.import", "导入")}>
+                <Upload className="size-4" aria-hidden="true" />
+              </button>
+              <button type="button" onClick={() => void handleCopyTheme()} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={copyFeedback ?? t("settings.appearance.copyTheme", "复制主题")}>
+                {copyFeedback ? <Check className="size-4 text-emerald-500" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
+              </button>
+              <ThemePresetMenu variant={activeVariant} />
             </div>
-          </div>
+          </AppearanceRow>
+          {contrastLow && (
+            <div className="flex items-center gap-2 bg-amber-50 px-5 py-3 text-xs text-amber-800 dark:bg-amber-950/20 dark:text-amber-200" role="alert">
+              <Palette className="size-4 shrink-0" aria-hidden="true" />
+              {t(
+                "settings.appearance.lowContrastWarning",
+                "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
+                { ratio: fgBgRatio.toFixed(2) },
+              )}
+            </div>
+          )}
+          <AppearanceRow title={t("settings.appearance.accentColor")} description={t("settings.appearance.accentColorDesc", "设置高亮和选中控件的颜色")}>
+            <ColorPicker key={`${activeVariant}-accent`} label={t("settings.appearance.accentColor")} value={activeDetails.accent}
+              background={activeDetails.bg} onValueChange={accent => updateThemeDetails(isEditingDark, { accent })} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.background")} description={t("settings.appearance.backgroundDesc", "设置应用内容的背景颜色")}>
+            <ColorPicker key={`${activeVariant}-bg`} label={t("settings.appearance.background")} value={activeDetails.bg}
+              background={activeDetails.bg} onValueChange={bg => updateThemeDetails(isEditingDark, { bg })} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.foreground")} description={t("settings.appearance.foregroundDesc", "设置主要文本的颜色")}>
+            <ColorPicker key={`${activeVariant}-fg`} label={t("settings.appearance.foreground")} value={activeDetails.fg}
+              background={activeDetails.bg} onValueChange={fg => updateThemeDetails(isEditingDark, { fg })} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.uiFont")} description={t("settings.appearance.uiFontDesc", "设置菜单和控件使用的字体")}>
+            <FontSelect kind="ui" label={t("settings.appearance.uiFont")} value={activeDetails.uiFont}
+              onChange={uiFont => updateThemeDetails(isEditingDark, { uiFont })} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.codeFont")} description={t("settings.appearance.codeFontDesc", "设置代码和差异视图使用的字体")} last>
+            <FontSelect kind="code" label={t("settings.appearance.codeFont")} value={activeDetails.codeFont}
+              onChange={codeFont => updateThemeDetails(isEditingDark, { codeFont })} />
+          </AppearanceRow>
         </div>
-      </div>
+      </section>
 
-      {/* 其他 UI 选项 */}
-      <div data-appearance-part data-appearance-card className="overflow-hidden rounded-xl border border-border-theme bg-white">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border-theme p-4">
-          <div className="text-[14px] font-medium text-text-base">{t("settings.appearance.reasoning.title")}</div>
-          <SegmentedControl
-            options={processModes.map(value => ({ value, label: t(`settings.appearance.reasoning.${value}`) }))}
-            value={processMode}
-            onChange={setProcessViewMode}
-          />
-        </div>
-        <div className="flex items-center justify-between p-4 border-b border-border-theme">
+      <section data-appearance-part data-appearance-card className="overflow-hidden rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <div className="flex items-center justify-between border-b border-border-theme px-5 py-4">
           <div>
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.usePointerCursor")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.appearance.usePointerCursorDesc")}</div>
+            <h2 className="text-base font-semibold text-text-base">{t("settings.appearance.interface", "界面")}</h2>
+            <p className="mt-1 text-sm text-text-secondary">{t("settings.appearance.interfaceDesc", "调整工作区中的交互和信息显示方式")}</p>
           </div>
-          <ToggleSwitch checked={pointerCursor} onChange={() => setPointerCursor(!pointerCursor)} />
         </div>
+        <div className="divide-y divide-border-theme">
+          <AppearanceRow title={t("settings.appearance.reasoning.title")} description={t("settings.appearance.reasoningDesc", "控制思考过程在对话中的显示密度")}>
+            <SegmentedControl
+              options={processModes.map(value => ({ value, label: t(`settings.appearance.reasoning.${value}`) }))}
+              value={processMode}
+              onChange={setProcessViewMode}
+            />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.translucentSidebar")} description={t("settings.appearance.translucentSidebarDesc", "让背景透过侧边栏显示")}>
+            <ToggleSwitch label={t("settings.appearance.translucentSidebar")} checked={activeDetails.translucentSidebar}
+              onChange={() => updateThemeDetails(isEditingDark, { translucentSidebar: !activeDetails.translucentSidebar })} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.usePointerCursor")} description={t("settings.appearance.usePointerCursorDesc")}>
+            <ToggleSwitch label={t("settings.appearance.usePointerCursor")} checked={pointerCursor} onChange={() => setPointerCursor(!pointerCursor)} />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.reduceMotion")} description={t("settings.appearance.reduceMotionDesc")}>
+            <SegmentedControl
+              options={[
+                { label: t("settings.appearance.system"), value: "system" },
+                { label: t("settings.appearance.on"), value: "on" },
+                { label: t("settings.appearance.off"), value: "off" },
+              ]}
+              value={reduceMotion}
+              onChange={value => setReduceMotion(value)}
+            />
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.diffMarkers")} description={t("settings.appearance.diffMarkersDesc")} last>
+            <SegmentedControl
+              options={[
+                { label: t("settings.appearance.color"), value: "color" },
+                { label: "+/-", value: "symbols" },
+              ]}
+              value={diffMarker}
+              onChange={value => setDiffMarker(value)}
+            />
+          </AppearanceRow>
+        </div>
+      </section>
 
-        <div className="flex items-center justify-between p-4 border-b border-border-theme">
-          <div>
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.reduceMotion")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.appearance.reduceMotionDesc")}</div>
-          </div>
-          <SegmentedControl
-            options={[
-              {label: t("settings.appearance.system"), value: 'system'},
-              {label: t("settings.appearance.on"), value: 'on'},
-              {label: t("settings.appearance.off"), value: 'off'}
-            ]}
-            value={reduceMotion}
-            onChange={(val) => setReduceMotion(val)}
-          />
+      <details className="group overflow-hidden rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_1px_2px_rgba(0,0,0,0.03)]">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-sm font-semibold text-text-base [&::-webkit-details-marker]:hidden">
+          <span>{t("settings.appearance.advanced", "高级")}</span>
+          <ChevronDown className="size-4 text-text-secondary transition-transform group-open:rotate-180" aria-hidden="true" />
+        </summary>
+        <div className="divide-y divide-border-theme border-t border-border-theme">
+          <AppearanceRow title={t("settings.appearance.uiFontSize")} description={t("settings.appearance.uiFontSizeDesc")}>
+            <div className="flex items-center gap-2 text-xs text-text-secondary"><span className="rounded-lg border border-border-theme bg-ui-tint px-3 py-1.5 text-text-base">14</span>px</div>
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.codeFontSize")} description={t("settings.appearance.codeFontSizeDesc")}>
+            <div className="flex items-center gap-2 text-xs text-text-secondary"><span className="rounded-lg border border-border-theme bg-ui-tint px-3 py-1.5 text-text-base">12</span>px</div>
+          </AppearanceRow>
+          <AppearanceRow title={t("settings.appearance.contrast")} description={t("settings.appearance.contrastDesc", "调整文字和控件与背景的对比度")} last>
+            <div className="flex items-center gap-3">
+              <input type="range" min="0" max="100" value={activeDetails.contrast}
+                onChange={event => updateThemeDetails(isEditingDark, { contrast: Number(event.target.value) })}
+                className="w-32 accent-text-base" aria-label={t("settings.appearance.contrast")} />
+              <span className="w-7 text-right text-xs tabular-nums text-text-secondary">{activeDetails.contrast}</span>
+            </div>
+          </AppearanceRow>
         </div>
-
-        <div className="flex items-center justify-between p-4 border-b border-border-theme">
-          <div>
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.uiFontSize")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.appearance.uiFontSizeDesc")}</div>
-          </div>
-          <div className="flex items-center">
-            <div className="w-12 py-1 bg-white border border-border-theme rounded-md text-center text-[13px] text-text-base shadow-sm">14</div>
-            <span className="text-[12px] text-text-secondary ml-2">px</span>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between p-4 border-b border-border-theme">
-          <div>
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.codeFontSize")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.appearance.codeFontSizeDesc")}</div>
-          </div>
-          <div className="flex items-center">
-            <div className="w-12 py-1 bg-white border border-border-theme rounded-md text-center text-[13px] text-text-base shadow-sm">12</div>
-            <span className="text-[12px] text-text-secondary ml-2">px</span>
-          </div>
-        </div>
-
-        <div className="flex items-center justify-between p-4">
-          <div>
-            <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.appearance.diffMarkers")}</div>
-            <div className="text-[12px] text-text-secondary">{t("settings.appearance.diffMarkersDesc")}</div>
-          </div>
-          <SegmentedControl
-            options={[
-              {label: t("settings.appearance.color"), value: 'color'},
-              {label: '+/-', value: 'symbols'}
-            ]}
-            value={diffMarker}
-            onChange={(val) => setDiffMarker(val)}
-          />
-        </div>
-      </div>
-    </>
+      </details>
+    </div>
   );
 }

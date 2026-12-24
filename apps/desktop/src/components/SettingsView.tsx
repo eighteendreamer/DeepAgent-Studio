@@ -32,6 +32,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     : `stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pt-10 ${activeCategory === "system" ? "pb-6" : "pb-16"}`;
   const widths: Record<string, string> = {
     env: "h-full", models: "h-full min-h-0 max-w-[1040px]", usage: "max-w-[1120px]",
+    appearance: "max-w-[780px]",
     resources: "max-w-[900px]", subagents: "max-w-[900px]",
   };
   return (

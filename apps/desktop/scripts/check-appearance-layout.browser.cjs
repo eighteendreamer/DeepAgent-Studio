@@ -56,8 +56,9 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     async function inspect() {
       return page.evaluate(() => {
         const group = document.querySelector('[data-appearance-group]');
-        const parts = [...group.children];
-        const background = parts[0], theme = parts[1].querySelector('[data-appearance-part="frame"]');
+        const cards = [...group.querySelectorAll('[data-appearance-card]')];
+        const background = cards[0], theme = cards[1];
+        if (!background || !theme) throw new Error('appearance cards are missing');
         const b = background.getBoundingClientRect(), t = theme.getBoundingClientRect();
         const style = el => { const css = getComputedStyle(el); return { border: parseFloat(css.borderTopWidth), radius: css.borderTopLeftRadius, bottomRadius: css.borderBottomLeftRadius, fill: css.backgroundColor, shadow: css.boxShadow }; };
         return { gap: t.top-b.bottom, width: b.width, background: style(background), theme: style(theme), group: style(group), active: document.documentElement.classList.contains('theme-custom-background') };
