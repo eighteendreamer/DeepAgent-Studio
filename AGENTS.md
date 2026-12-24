@@ -50,9 +50,16 @@
 - 共用后端权限模型，界面只映射配置。通过 `SandboxBackend` 选择执行方式。沙箱不可用时不得静默转为直接执行，例外路径须有明确授权、审计和测试。
 - 映射目录遵循最小权限，检查宿主路径、工作区、临时目录与日志目录的读写边界。Windows Sandbox 配置以微软官方文档和目标系统支持情况为准。
 
-### 5.6 Tauri 桌面与前端
+### 5.6 UI 设计与规范同步
 
-- 保持 `start_chat_v2`、事件订阅、审批和完成通知兼容。React 页面优先复用 `apps/desktop/src/components/` 下的 shadcn 和 Arc 组件，沿用现有主题与交互。文件选择等场景可用原生控件。
+- [DeepAgent Studio 的 Figma 原稿](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio) 是所有 UI 的唯一设计源。项目已有实现和组件库默认值仅供实现时参考。
+- 日常开发、修复和验收使用当前 Git 版本的 [DESIGN.md](docs/design/DESIGN.md) 查规则和数值，用浏览器离线打开 [DESIGN.html](docs/design/DESIGN.html) 查看示例和交互。已覆盖的内容无需 Figma 账号、客户端或访问权限。按涉及的页面和状态检查浅色、深色、对比度与交互。
+- 新增或变更设计时，由有权限的成员先更新 Figma，再将两份文档的规则、数值、示例与节点链接同步到同一提交。仅修正实现偏差且规范未变时，无需改动文档。
+- 遇到缺项、歧义或冲突，记录页面、主题和状态，由有权限的成员对照 Figma 核实并同步两份文档。其余已明确的部分继续开发，未核实的部分不作为定稿验收。
+
+### 5.7 Tauri 桌面与前端
+
+- 保持 `start_chat_v2`、事件订阅、审批和完成通知兼容。React 页面优先复用 `apps/desktop/src/components/` 下的 shadcn 和 Arc 组件，按第 5.6 节适配主题与交互。文件选择等场景可用原生控件。
 
 ## 6. 跨层契约与错误处理
 
