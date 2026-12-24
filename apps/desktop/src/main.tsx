@@ -42,7 +42,12 @@ function isOnboardingPending(): boolean {
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
+// Vite can re-evaluate this entry while React still owns the same DOM container.
+const root: ReactDOM.Root = import.meta.hot?.data.root
+  ?? ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
+if (import.meta.hot) import.meta.hot.data.root = root;
+
+root.render(
   <React.StrictMode>
     <ThemeProvider>
       <ViewLoadBoundary>
