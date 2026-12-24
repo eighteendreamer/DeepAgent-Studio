@@ -47,8 +47,8 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
   return <div data-app-surface="card" data-model-name={model.modelName} className="models-table-line items-center border-b border-border-theme py-3">
-    <div className="min-w-0"><div className="truncate text-[13px] font-medium" title={model.displayName}>{model.displayName}</div></div>
-    <span className="models-table-capability truncate text-xs text-text-secondary" title={modelCapabilitySummary(model)}>{modelCapabilitySummary(model)}</span>
+    <div className="min-w-0"><HoverInfo content={model.displayName}><div className="truncate text-[13px] font-medium">{model.displayName}</div></HoverInfo></div>
+    <HoverInfo content={modelCapabilitySummary(model)}><span className="models-table-capability truncate text-xs text-text-secondary">{modelCapabilitySummary(model)}</span></HoverInfo>
     <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString()}</span>
     <div className="flex items-center justify-end gap-2">
       <Checkbox aria-label={`激活 ${model.modelName}`} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />

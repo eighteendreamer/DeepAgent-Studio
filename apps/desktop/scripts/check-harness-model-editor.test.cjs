@@ -253,7 +253,10 @@ function settingsHost() {
     reads, toggles, notices, render, find,
     select(channel) { find(node => node.props?.["aria-label"] === `选择供应商 ${channel}`).props.onClick(); render(); },
     active() { return find(node => node.props?.["aria-label"] === "激活 shared-model"); },
-    rowName() { return find(node => node.props?.["data-model-name"])?.props.children[0].props.children.props.children; },
+    rowName() {
+      const row = find(node => node.props?.["data-model-name"]);
+      return walk(node => node.type === "div" && typeof node.props.children === "string", row)?.props.children;
+    },
     fetch() { return find(node => node.type === "Button" && node.props.children?.includes?.("拉取模型")).props.onClick(); },
   };
 }

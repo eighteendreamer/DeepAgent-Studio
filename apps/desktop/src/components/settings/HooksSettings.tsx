@@ -248,12 +248,11 @@ function HookList({
               </span>
             )}
           </div>
-          <span
+          <HoverInfo content={primaryCommand(item.actions)}><span
             className="min-w-0 truncate font-mono text-[12px] text-text-secondary"
-            title={primaryCommand(item.actions)}
           >
             {primaryCommand(item.actions)}
-          </span>
+          </span></HoverInfo>
           <div className="flex min-w-0 shrink-0 items-center gap-2 max-[560px]:gap-1.5">
             {item.source && (
               <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${

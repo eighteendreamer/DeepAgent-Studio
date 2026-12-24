@@ -100,11 +100,9 @@ mod tests {
         let mut progress = ToolProgress::default();
         progress.start(1, 0, Some("write".into()), "write_file".into());
         progress.start(1, 1, Some("edit".into()), "edit_file".into());
-        assert!(
-            progress
-                .delta(1, 0, r#"{"path":"a.html","content":"first"#)
-                .is_none()
-        );
+        assert!(progress
+            .delta(1, 0, r#"{"path":"a.html","content":"first"#)
+            .is_none());
         progress.calls.get_mut(&0).unwrap().last_emit -= Duration::from_millis(151);
         let event = progress.delta(1, 0, r#"\nsecond"#).unwrap();
         assert!(matches!(event, RuntimeEvent::ModelToolProgress {

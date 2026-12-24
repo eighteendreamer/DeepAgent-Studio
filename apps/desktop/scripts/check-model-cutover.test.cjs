@@ -324,7 +324,7 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.match(onboardingStyles, /\.onboarding-resource-timeline\s*\{[^}]*max-height:\s*248px/);
   assert.doesNotMatch(onboardingStyles, /\.onboarding-resource-timeline\s*\{[^}]*[;\s]height:\s*248px/);
   assert.doesNotMatch(onboardingStyles, /\.onboarding-resource-timeline\s*\{[^}]*[;\s]min-height:\s*248px/);
-  assert.match(fs.readFileSync(path.join(__dirname, "../../../crates/deepagent-app-core/src/runtime_service.rs"), "utf8"), /pub fn has_local_capability\(/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../../../crates/deepagent-app-core/src/runtime_service/mod.rs"), "utf8"), /pub fn has_local_capability\(/);
   assert.match(fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8"), /has_local_capability\(&runtime\.capability\)/);
   assert.match(source, /title: t\("onboarding\.resourceInit"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /resourceInitSkipped/);

@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { ArrowRightLeft, ArrowUpRight, BookKey, KeyRound, Network, Server, ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -129,7 +130,7 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
                 <section className={styles.card} aria-labelledby={`${id}-target`}>
                   <div className={styles.cardHeader}>
                     <h3 id={`${id}-target`}><Server size={15} aria-hidden="true" />{label("editor.target")}</h3>
-                    {preview && <span className={styles.endpoint} title={preview}>{preview}</span>}
+                    {preview && <HoverInfo content={preview}><span className={styles.endpoint}>{preview}</span></HoverInfo>}
                   </div>
                   <div className="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-2.5 min-[500px]:grid-cols-[minmax(0,1fr)_5.5rem]">
                     <Input id={`${id}-host`} label={label("hostAddress")} autoFocus required spellCheck={false} autoComplete="off"

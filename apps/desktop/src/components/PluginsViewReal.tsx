@@ -620,7 +620,7 @@ function PluginRow({
       >
         <CustomizeItem icon={<PluginIcon plugin={plugin} />} name={plugin.display_name}
           description={plugin.description}
-          badge={<span title={plugin.capabilities.join(" · ")}>{plugin.available ? originLabel(plugin.origin) : "不可用"}</span>} />
+          badge={<HoverInfo content={plugin.capabilities.join(" · ")}><span>{plugin.available ? originLabel(plugin.origin) : "不可用"}</span></HoverInfo>} />
       </Button>
       <Switch
         checked={plugin.enabled}

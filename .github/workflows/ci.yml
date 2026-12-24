@@ -99,6 +99,19 @@ jobs:
       - name: Smoke-test runtime CLI
         run: cargo run -p deepagent-cli
 
+  # GPUI has its own lockfile and consumes both AppCore and desktop source assets.
+  gpui:
+    name: GPUI locked check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop-gpui
+      - name: Check native preview and test fixtures
+        run: cargo check --locked --all-targets --manifest-path apps/desktop-gpui/Cargo.toml -j 2
+
   # ---------------------------------------------------------------------------
   # Frontend
   # ---------------------------------------------------------------------------

@@ -348,11 +348,7 @@ impl RuntimeService {
             },
         )?;
         tracing::info!(id = %entry.id, version = %entry.version, "workspace tool activated");
-        Ok(self.describe(
-            entry,
-            Some((destination, "active")),
-            None,
-        ))
+        Ok(self.describe(entry, Some((destination, "active")), None))
     }
 }
 

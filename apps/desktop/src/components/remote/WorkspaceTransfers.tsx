@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { X } from "lucide-react";
@@ -187,7 +188,7 @@ function WorkspaceTransfers({ active, connectionId }, ref) {
         const original = items.current.get(row.id);
         const name = original?.entry.name ?? operationPath(row.request);
         return <div key={row.id} className="flex flex-wrap items-center gap-2 py-1">
-          <span className="min-w-0 flex-1 truncate" title={operationPath(row.request)}>{name} · {tr(row.state)}</span>
+          <HoverInfo content={operationPath(row.request)}><span className="min-w-0 flex-1 truncate">{name} · {tr(row.state)}</span></HoverInfo>
           {row.state === "failed" ? <>
             <p className="max-w-[60%] break-all text-red-500" role="alert">{row.error?.message} {row.error?.cleanupWarnings?.join(" ")}</p>
             {(original || isTransferRequest(row.request)) && <Button size="sm" variant="ghost" disabled={busy} onClick={() => {

@@ -120,12 +120,10 @@ async fn onboarding_authenticates_both_builtin_routes_without_configuring_chat()
             .await
             .unwrap();
         assert_eq!(secrets.get(&reference).unwrap().as_deref(), Some(key));
-        assert!(
-            service
-                .connect_provider(id, "fixture-rejected-key")
-                .await
-                .is_err()
-        );
+        assert!(service
+            .connect_provider(id, "fixture-rejected-key")
+            .await
+            .is_err());
         assert_eq!(secrets.get(&reference).unwrap().as_deref(), Some(key));
         assert!(service.list_models(id).unwrap().is_empty());
     }
@@ -137,19 +135,15 @@ async fn onboarding_authenticates_both_builtin_routes_without_configuring_chat()
 async fn onboarding_rejects_a_success_body_without_a_model_listing() {
     let (service, secrets) =
         service_with_models_response(r#"{"error":{"message":"gateway error"}}"#);
-    assert!(
-        service
-            .connect_provider("layso", "fixture-key")
-            .await
-            .is_err()
-    );
-    assert!(
-        !service
-            .list_providers()
-            .unwrap()
-            .iter()
-            .any(|provider| provider.has_api_key)
-    );
+    assert!(service
+        .connect_provider("layso", "fixture-key")
+        .await
+        .is_err());
+    assert!(!service
+        .list_providers()
+        .unwrap()
+        .iter()
+        .any(|provider| provider.has_api_key));
     assert!(secrets.get("harness_provider:layso").unwrap().is_none());
 }
 
@@ -220,11 +214,9 @@ fn website_and_uploaded_logo_round_trip_without_exposing_credentials() {
     assert_eq!(saved.website_url, "https://provider.test/");
     assert!(saved.logo.starts_with("data:image/png;base64,"));
     assert!(saved.has_api_key);
-    assert!(
-        !serde_json::to_string(&saved)
-            .unwrap()
-            .contains("synthetic-provider-key")
-    );
+    assert!(!serde_json::to_string(&saved)
+        .unwrap()
+        .contains("synthetic-provider-key"));
     let saved = service.save_provider(input("custom", None)).unwrap();
     assert_eq!(
         saved.website_url, "https://provider.test/",
@@ -277,12 +269,10 @@ async fn balance_none_is_a_real_noop_and_does_not_require_a_secret() {
     assert_eq!(result.balance_kind, "none");
     assert_eq!(result.amount.amount, None);
     assert!(!result.amount.unlimited);
-    assert!(
-        secrets
-            .get("harness_provider:no-balance")
-            .unwrap()
-            .is_none()
-    );
+    assert!(secrets
+        .get("harness_provider:no-balance")
+        .unwrap()
+        .is_none());
 }
 
 // V24 imports the existing key by reference rather than copying its plaintext.
@@ -386,13 +376,11 @@ fn legacy_provider_removal_deletes_its_referenced_secret() {
         secrets.get("another-provider-key").unwrap().as_deref(),
         Some("test-unrelated-key")
     );
-    assert!(
-        service
-            .list_providers()
-            .unwrap()
-            .iter()
-            .all(|provider| provider.id != "deepseek")
-    );
+    assert!(service
+        .list_providers()
+        .unwrap()
+        .iter()
+        .all(|provider| provider.id != "deepseek"));
 }
 
 #[test]
@@ -707,12 +695,10 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         "deepseek-flash",
     )
     .unwrap();
-    assert!(
-        route
-            .capability
-            .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::High))
-            .is_err()
-    );
+    assert!(route
+        .capability
+        .resolve_reasoning_effort(Some(deepagent_models::ReasoningEffort::High))
+        .is_err());
     futures_block_on(service.fetch_models("deepseek")).unwrap();
     assert_eq!(service.list_models("deepseek").unwrap()[0], saved);
 
@@ -737,14 +723,12 @@ fn model_editor_updates_registry_capabilities_and_preserves_activation_and_other
         assert!(service.save_model(invalid).is_err());
         assert_eq!(service.list_models("deepseek").unwrap()[0], saved);
     }
-    assert!(
-        service
-            .save_model(HarnessModelInput {
-                model_name: "missing".into(),
-                ..input
-            })
-            .is_err()
-    );
+    assert!(service
+        .save_model(HarnessModelInput {
+            model_name: "missing".into(),
+            ..input
+        })
+        .is_err());
     assert_eq!(service.list_models("deepseek").unwrap().len(), 1);
 }
 
@@ -1176,11 +1160,9 @@ fn explicit_empty_thinking_levels_override_legacy_and_invalid_metadata_is_report
     };
     db.save_harness_models("deepseek", &[model.clone()])
         .unwrap();
-    assert!(
-        service.active_models().unwrap()[0]
-            .thinking_levels
-            .is_empty()
-    );
+    assert!(service.active_models().unwrap()[0]
+        .thinking_levels
+        .is_empty());
     for invalid in [
         "[]",
         "{\"thinking_levels\":true}",
@@ -1216,13 +1198,11 @@ fn removing_a_provider_deletes_its_key_and_models() {
     assert!(service.remove_provider("alpha").unwrap());
 
     assert!(secrets.get("harness_provider:alpha").unwrap().is_none());
-    assert!(
-        service
-            .list_providers()
-            .unwrap()
-            .iter()
-            .all(|provider| provider.id != "alpha")
-    );
+    assert!(service
+        .list_providers()
+        .unwrap()
+        .iter()
+        .all(|provider| provider.id != "alpha"));
     assert!(service.list_models("alpha").unwrap().is_empty());
 }
 

@@ -93,9 +93,11 @@ test("failed plan display does not leave a warning banner; the active indicator 
   assert.doesNotMatch(source, /计划模式状态尚未确认|planMode === null/);
   assert.match(source, /planMode === true/);
 });
-test("model menu uses the original shared morph timing, not a speed override", () => {
+test("model menu uses the shared spring surface without a speed override", () => {
   const menu = fs.readFileSync(path.join(root, "src/components/ModelThinkingSelector.tsx"), "utf8");
   const shell = fs.readFileSync(path.join(root, "src/components/ui/MorphingMenuShell.tsx"), "utf8");
   assert.doesNotMatch(menu + shell, /durationScale|timeline\.timeScale/);
-  assert.match(shell, /SHARE_MOTION\.open/);
+  // check-menu-mount exercises the shared shell's exit, interrupted reopen and reduced motion.
+  assert.match(menu, /<MorphingMenuShell\b[^>]*\bopen=\{open\}/);
+  assert.match(shell, /<SpringSurface\b[^>]*\bdata-morph-panel\b/);
 });

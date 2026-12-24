@@ -38,7 +38,11 @@ impl Render for ShortcutsPage {
             cx,
         ));
         for def in CATALOG.iter() {
-            let name = copy::text(&format!("settings.shortcuts.{}", def.id));
+            let name = if def.id == "openCanvas" {
+                copy::text("chatView.tools.canvas")
+            } else {
+                copy::text(&format!("settings.shortcuts.{}", def.id))
+            };
             let desc = copy::text(&format!("settings.shortcuts.{}Desc", def.id));
             let slots = b.slots(&def.id);
             if !format!(

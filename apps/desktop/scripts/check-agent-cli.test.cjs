@@ -6,7 +6,7 @@ const status = (enabled = false) => ({plugin_enabled: enabled, refreshing: false
 
 test('office and game CLIs expose their actual command capabilities',()=>{
   const fs=require('node:fs'),path=require('node:path');
-  const catalog=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/agent_cli/catalog.json'),'utf8'));
+  const catalog=JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/execution/agent_cli/catalog.json'),'utf8'));
   for(const [id,capability] of [['libreoffice','office_documents'],['godot','build_games']]){
     const entry=catalog.find(row=>row.id===id);assert(entry,`missing ${id}`);
     assert.equal(entry.protocol,'command');assert(entry.declared_capabilities.includes(capability));

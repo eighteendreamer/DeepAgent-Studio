@@ -1,6 +1,6 @@
 # GPUI 页面与功能迁移台账
 
-更新：2026-12-21。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
+更新：2026-12-25。方案见 [gpui-migration-plan.md](gpui-migration-plan.md)。
 
 ## 当前状态：前端迁移已暂停
 
@@ -9,6 +9,13 @@
 后续恢复时从远程连接界面的剩余功能续接：P7 搜索、快捷命令、历史、高亮、广播、批量锁定、录制/回放、ZMODEM、Shell metadata/终端偏好；P5 本地目录终端与实时跟随 cwd；P8 文件预览、辅助面板及完整专项验收。收到用户恢复指令前不继续推进前端迁移。
 
 原 Tauri/React 前端保留，生产入口未切换，桌宠继续暂缓。工作区其他未提交改动不随本次推送自动纳入。
+
+## P0 独立构建和设置页回归（2026-12-25）
+
+- 同步 GPUI 独立锁文件与共享 AppCore 依赖，在 Windows CI 增加 `cargo check --locked --all-targets --manifest-path apps/desktop-gpui/Cargo.toml`。快捷键生成器按 JSON 数组读取按键，兼容可选的 `tool` 字段和 `mod+]`。
+- 配置、钩子和快捷键页面移除失效文案引用，画布名称复用 `chatView.tools.canvas`。编辑模型时保留 `use_full_context`、`catalog_model_id`、`inline_thinking_tags`。资源测试同步当前 DTO，搜索断言使用资源行，避免依赖宿主机是否已安装 Python。
+- 本机独立工作区格式、锁定全目标检查及 `cargo build --locked --offline` 通过。GPUI 测试 207 项通过、5 项忽略、0 项失败，覆盖设置页挂载、主题切换和重载、快捷键录入、离线 MCP 删除取消、资源过滤和临时项目导航。
+- 验证使用 GPUI 测试窗口，未做原生窗口视觉验收，未执行真实下载、诊断或重装。设置页工作空间工具的实际操作接入仍待迁移。前端迁移继续暂停，生产入口和回退路径仍为 Tauri/React。
 
 ## 项目许可证同步（2026-12-21）
 

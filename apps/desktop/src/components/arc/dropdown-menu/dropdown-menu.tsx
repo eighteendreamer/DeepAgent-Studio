@@ -1,6 +1,7 @@
 // Adapted from https://uiarc.dev/r/dropdown-menu.json (MIT). Uses existing Radix and Framer Motion runtimes.
 "use client";
 
+import { HoverInfo } from "../../ui/HoverInfo";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, FocusEvent, ReactNode } from "react";
 import { DropdownMenu as DropdownPrimitive } from "radix-ui";
@@ -88,7 +89,7 @@ export function DropdownMenu({ label, trailing, items, icon, ariaLabel, classNam
             </DropdownPrimitive.SubContent>
           </DropdownPrimitive.Portal>
         </DropdownPrimitive.Sub>
-      ) : <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} style={{ "--i": index } as CSSProperties} disabled={item.disabled} onSelect={item.onSelect}>{item.icon && <span className={styles.icon} aria-hidden="true">{item.icon}</span>}{item.id !== undefined ? <span className="truncate" title={item.label}>{item.label}</span> : item.label}{item.trailing}</DropdownPrimitive.Item></Fragment>)}
+      ) : <Fragment key={item.id ?? item.label}>{item.separatorBefore && <DropdownPrimitive.Separator className={styles.separator}/>}<DropdownPrimitive.Item className={[styles.item, item.destructive ? styles.destructive : ""].filter(Boolean).join(" ")} data-tone={item.destructive ? "danger" : undefined} style={{ "--i": index } as CSSProperties} disabled={item.disabled} onSelect={item.onSelect}>{item.icon && <span className={styles.icon} aria-hidden="true">{item.icon}</span>}{item.id !== undefined ? <HoverInfo content={item.label}><span className="truncate">{item.label}</span></HoverInfo> : item.label}{item.trailing}</DropdownPrimitive.Item></Fragment>)}
     </DropdownPrimitive.Content></DropdownPrimitive.Portal>
   </DropdownPrimitive.Root>;
 }

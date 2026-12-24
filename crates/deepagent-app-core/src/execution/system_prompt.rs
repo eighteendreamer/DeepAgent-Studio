@@ -307,10 +307,8 @@ mod tests {
     #[test]
     fn tool_selection_uses_live_schemas_without_a_static_tool_catalog() {
         assert!(SECTION_USING_YOUR_TOOLS.contains("Use only tools available in this run"));
-        assert!(
-            SECTION_USING_YOUR_TOOLS
-                .contains("Tool descriptions and schemas provide operation details")
-        );
+        assert!(SECTION_USING_YOUR_TOOLS
+            .contains("Tool descriptions and schemas provide operation details"));
         assert!(!SECTION_USING_YOUR_TOOLS.contains("code_map_"));
         assert!(!SECTION_USING_YOUR_TOOLS.contains("codegraph_"));
     }

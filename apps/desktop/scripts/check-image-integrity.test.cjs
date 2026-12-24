@@ -36,10 +36,15 @@ test("legacy composer state cannot synthesize a content identity", () => {
 
 // Execute the real picker/drop/paste handler, not a second upload implementation.
 const composer = fs.readFileSync(path.join(__dirname, "../src/components/Composer.tsx"), "utf8");
-const addStart = composer.indexOf("const addFiles = async");
-const addEnd = composer.indexOf("const onPaste =", addStart);
-assert.ok(addStart >= 0 && addEnd > addStart);
-const handler = ts.transpileModule(composer.slice(addStart, addEnd), {
+const ast = ts.createSourceFile("Composer.tsx", composer, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const declarations = [];
+function collect(node) {
+  if (ts.isVariableDeclaration(node) && node.name.getText(ast) === "addFiles") declarations.push(node);
+  ts.forEachChild(node, collect);
+}
+collect(ast);
+assert.equal(declarations.length, 1, "expected one production addFiles handler");
+const handler = ts.transpileModule(`const ${declarations[0].getText(ast)};`, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
 }).outputText;
 const guardSource = fs.readFileSync(path.join(__dirname, "../src/components/composerImageInput.ts"), "utf8");

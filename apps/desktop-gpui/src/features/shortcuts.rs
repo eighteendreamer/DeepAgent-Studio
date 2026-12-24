@@ -165,6 +165,18 @@ pub fn command(event: &KeyDownEvent, w: &mut Window, cx: &mut App) -> Option<Str
 mod tests {
     use super::*;
     #[::core::prelude::v1::test]
+    fn generated_catalog_preserves_tool_bindings_and_bracket_keys() {
+        let bindings = Bindings::default();
+        for (id, key) in [
+            ("openSideChat", "mod+alt+s"),
+            ("toggleTerminal", "mod+j"),
+            ("goForward", "mod+]"),
+        ] {
+            assert_eq!(bindings.slots(id), vec![Some(key.to_owned())]);
+        }
+    }
+
+    #[::core::prelude::v1::test]
     fn assignment_clears_conflicts_preserves_other_slots_and_rejects_unsupported_commands() {
         let mut b = Bindings::default();
         let original = b.slots("newChat");

@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex};
 use async_trait::async_trait;
 use deepagent_core::{error::Result, message::Message};
 use deepagent_models::{
-    ModelCapabilityResolver, ModelClient, ModelConfig, ReasoningEffort, ResponseDefaults,
-    ResponseRequest, WireMode,
     thinking::ThinkingCapabilities,
     transport::{EventSink, HttpTransport, TransportRequest},
+    ModelCapabilityResolver, ModelClient, ModelConfig, ReasoningEffort, ResponseDefaults,
+    ResponseRequest, WireMode,
 };
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 
 #[allow(dead_code)]
 #[path = "../../../tests/sdk-protocol-p0/tests/support/http_fixture.rs"]
@@ -212,11 +212,9 @@ async fn thinking_declaration_rejects_unoffered_levels_before_transport() {
                 .await
                 .unwrap_err();
             assert!(transport.requests().is_empty(), "{mode:?}: {error}");
-            assert!(
-                error
-                    .to_string()
-                    .contains("does not support reasoning effort")
-            );
+            assert!(error
+                .to_string()
+                .contains("does not support reasoning effort"));
         }
     }
 }
@@ -256,12 +254,10 @@ async fn declared_default_uses_the_same_wire_mapping_as_an_explicit_choice() {
         }
     }
     for default in [json!("high"), json!("high"), Value::Null] {
-        assert!(
-            ThinkingCapabilities::from_registry_json(&json!({
-                "reasoning_efforts":{"max":"high"},"reasoning_default":default
-            }))
-            .is_err()
-        );
+        assert!(ThinkingCapabilities::from_registry_json(&json!({
+            "reasoning_efforts":{"max":"high"},"reasoning_default":default
+        }))
+        .is_err());
     }
 }
 

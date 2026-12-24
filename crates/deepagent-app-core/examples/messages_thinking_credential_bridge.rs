@@ -71,9 +71,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
         .arg(format!("--base-url={}", provider.model_url))
         .arg(format!("--model={model}"))
         .env("DEEPAGENT_MESSAGES_PROBE_KEY", api_key);
-    for case in std::env::args()
-        .filter_map(|arg| arg.strip_prefix("--case=").map(str::to_owned))
-    {
+    for case in std::env::args().filter_map(|arg| arg.strip_prefix("--case=").map(str::to_owned)) {
         command.arg("--case").arg(case);
     }
     if let Some(timeout) = argument("--timeout-seconds=") {

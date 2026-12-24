@@ -21,8 +21,8 @@ const ROOT = path.resolve(__dirname, "..");
 const read = (relative) =>
   fs.readFileSync(path.resolve(ROOT, relative), "utf8");
 
-const SERVICE_RS = read("../../crates/deepagent-app-core/src/service.rs");
-const DTO_RS = read("../../crates/deepagent-app-core/src/dto.rs");
+const SERVICE_RS = read("../../crates/deepagent-app-core/src/service/mod.rs");
+const DTO_RS = read("../../crates/deepagent-app-core/src/api/dto.rs");
 const API_TS = read("src/api.ts");
 const TYPES_TS = read("src/types.ts");
 const MAPPER_TS = read("src/components/chat-timeline/chatMessageMapper.ts");

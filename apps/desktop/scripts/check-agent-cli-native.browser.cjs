@@ -21,7 +21,7 @@ async function main(){
     const initial=await invoke('agent_cli_status');
     assert(initial.plugin_enabled,'manager must already be enabled');
     assert(initial.management_available,'new native management backend is present');
-    assert.equal(initial.entries.length,JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/agent_cli/catalog.json'),'utf8')).length);
+    assert.equal(initial.entries.length,JSON.parse(fs.readFileSync(path.resolve(__dirname,'../../../crates/deepagent-app-core/src/execution/agent_cli/catalog.json'),'utf8')).length);
     await page.locator('.app-navigation-rail').waitFor({timeout:120000});
     await page.keyboard.press('Escape');await page.keyboard.press('Control+,');
     await page.locator('[data-settings-viewport]:visible').waitFor();

@@ -36,7 +36,7 @@ function HoverCardContent({
     data-slot="hover-card-content"
     data-hover-info-continuous={continuous || undefined}
     className={cn(
-      "z-[70] max-w-sm origin-(--transform-origin) rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] leading-snug text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.12)] outline-none",
+      "z-[70] max-w-sm [overflow-wrap:anywhere] origin-(--transform-origin) rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] leading-snug text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.12)] outline-none",
       className,
     )}
     {...props}

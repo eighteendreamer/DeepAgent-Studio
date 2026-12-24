@@ -209,12 +209,6 @@ impl Render for HooksPage {
                     .child(actions),
             )
             .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(cx.theme().muted_foreground)
-                    .child(copy::text("settings.hooks.editorDesc")),
-            )
-            .child(
                 div().id("hook-draft").test_support().child(
                     Textarea::new(&self.draft)
                         .h(px(310.))

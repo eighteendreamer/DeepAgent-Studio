@@ -405,7 +405,7 @@ impl ConfigPage {
                 .expect("package JSON");
         let card = ui::card(cx)
             .child(ui::row(
-                copy::text("settings.config.currentVersion"),
+                "当前版本",
                 "",
                 div()
                     .text_size(px(13.))
@@ -415,12 +415,12 @@ impl ConfigPage {
                 cx,
             ))
             .child(ui::row(
-                copy::text("settings.config.codexDependencies"),
-                copy::text("settings.config.codexDependenciesDesc"),
+                copy::text("settings.config.workspaceTools.enable"),
+                copy::text("settings.config.workspaceTools.enableHint"),
                 CompactSwitch::new("config-dependencies")
                     .checked(v.ui.dependencies)
                     .disabled(self.testing.is_some())
-                    .accessibility_label(copy::text("settings.config.codexDependencies"))
+                    .accessibility_label(copy::text("settings.config.workspaceTools.enable"))
                     .on_checked_change(cx.listener(|p, on: &bool, w, cx| {
                         if let Some(v) = &p.value {
                             let mut ui = v.ui.clone();
@@ -431,26 +431,32 @@ impl ConfigPage {
                 cx,
             ))
             .child(ui::row(
-                copy::text("settings.config.diagnose"),
-                copy::text("settings.config.diagnoseDesc"),
-                CompactButton::new("config-diagnose", copy::text("settings.config.diagnoseBtn"))
-                    .kind(CompactButtonKind::Secondary)
-                    .icon(IconName::Search),
+                copy::text("settings.config.workspaceTools.check"),
+                copy::text("settings.config.workspaceTools.checkHint"),
+                CompactButton::new(
+                    "config-diagnose",
+                    copy::text("settings.config.workspaceTools.diagnose"),
+                )
+                .kind(CompactButtonKind::Secondary)
+                .icon(IconName::Search),
                 cx,
             ))
             .child(ui::last_row(
-                copy::text("settings.config.resetWorkspace"),
-                copy::text("settings.config.resetDesc"),
-                CompactButton::new("config-reinstall", copy::text("settings.config.reinstall"))
-                    .kind(CompactButtonKind::Danger)
-                    .icon(IconName::Download),
+                copy::text("settings.config.workspaceTools.reinstallTitle"),
+                copy::text("settings.config.workspaceTools.reinstallHint"),
+                CompactButton::new(
+                    "config-reinstall",
+                    copy::text("settings.config.workspaceTools.reinstall"),
+                )
+                .kind(CompactButtonKind::Danger)
+                .icon(IconName::Download),
                 cx,
             ));
         div()
             .flex()
             .flex_col()
             .child(ui::section_header(
-                copy::text("settings.config.dependencies"),
+                copy::text("settings.config.workspaceTools.title"),
                 None,
                 cx,
             ))

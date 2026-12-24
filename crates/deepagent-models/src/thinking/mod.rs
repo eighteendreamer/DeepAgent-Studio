@@ -545,12 +545,10 @@ mod tests {
         assert!(known.wire_effort(ThinkingLevel::Minimal).is_err());
         assert!(known.wire_effort(ThinkingLevel::Xhigh).is_err());
         let value = json!({"reasoning_efforts":false});
-        assert!(
-            ThinkingCapabilities::for_model("deepseek-flash", &value)
-                .unwrap()
-                .levels()
-                .is_empty()
-        );
+        assert!(ThinkingCapabilities::for_model("deepseek-flash", &value)
+            .unwrap()
+            .levels()
+            .is_empty());
     }
 
     #[test]

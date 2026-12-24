@@ -8,8 +8,8 @@ use serde::{Deserialize, Serialize};
 
 use deepagent_core::error::{CoreError, Result};
 
-use crate::ReasoningEffort;
 use crate::discovery::{ModelEffortMetadata, ModelInfo};
+use crate::ReasoningEffort;
 
 /// Where a model capability came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -419,16 +419,12 @@ mod tests {
                 .unwrap(),
             Some(ReasoningEffort::Xhigh)
         );
-        assert!(
-            capability
-                .resolve_reasoning_effort(Some(ReasoningEffort::High))
-                .is_err()
-        );
-        assert!(
-            capability
-                .resolve_reasoning_effort(Some(ReasoningEffort::Max))
-                .is_err()
-        );
+        assert!(capability
+            .resolve_reasoning_effort(Some(ReasoningEffort::High))
+            .is_err());
+        assert!(capability
+            .resolve_reasoning_effort(Some(ReasoningEffort::Max))
+            .is_err());
     }
 
     #[test]
@@ -490,11 +486,9 @@ mod tests {
             default_level: None,
         });
         assert_eq!(capability.resolve_reasoning_effort(None).unwrap(), None);
-        assert!(
-            capability
-                .resolve_reasoning_effort(Some(ReasoningEffort::High))
-                .is_err()
-        );
+        assert!(capability
+            .resolve_reasoning_effort(Some(ReasoningEffort::High))
+            .is_err());
     }
 
     #[test]

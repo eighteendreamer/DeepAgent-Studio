@@ -110,6 +110,15 @@ async fn mcp_real_form_adds_disabled_fixture_and_confirmation_can_be_cancelled(
     cx: &mut TestAppContext,
 ) {
     let h = host::tests::open_with_height(cx, 1600.);
+    // Disabled fixture is inserted through the production service without a server test.
+    cx.update(|cx| {
+        let s = backend::test_services(cx);
+        let mut server = backend::mcp::empty();
+        server.name = "离线 MCP 样例".into();
+        server.command = Some("fixture-never-launched".into());
+        server.enabled = false;
+        backend::mcp::save(&s, server).unwrap();
+    });
     navigate(h, "settings.mcp", cx);
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
         w.try_find("mcp-add")
@@ -121,17 +130,6 @@ async fn mcp_real_form_adds_disabled_fixture_and_confirmation_can_be_cancelled(
         assert!(w.find("settings-mcp-editor").visible());
         w.click("mcp-back", cx);
         assert!(w.find("settings-mcp").visible());
-    })
-    .unwrap();
-    // Disabled fixture is inserted through the production service without a server test.
-    cx.update_window(h, |_, w, cx| {
-        let s = backend::test_services(cx);
-        let mut server = backend::mcp::empty();
-        server.name = "离线 MCP 样例".into();
-        server.command = Some("fixture-never-launched".into());
-        server.enabled = false;
-        backend::mcp::save(&s, server).unwrap();
-        w.click("mcp-reload", cx);
     })
     .unwrap();
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
@@ -263,6 +261,7 @@ async fn resource_filters_search_and_env_navigation_use_registered_project(
     cx: &mut TestAppContext,
 ) {
     let h = host::tests::open_with_height(cx, 1600.);
+    let project = tempfile::tempdir().unwrap();
     navigate(h, "settings.resources", cx);
     cx.wait_for(h, Duration::from_secs(5), |w, _| {
         w.try_find("resource-refresh")
@@ -293,8 +292,8 @@ async fn resource_filters_search_and_env_navigation_use_registered_project(
         })
         .unwrap();
     cx.update_window(h, |_, w, _| {
-        assert!(w.try_find(format!("resource-install-{}", ids.0)).is_none());
-        assert!(w.find(format!("resource-install-{}", ids.1)).visible());
+        assert!(w.try_find(format!("resource-row-{}", ids.0)).is_none());
+        assert!(w.find(format!("resource-row-{}", ids.1)).visible());
     })
     .unwrap();
     cx.update_window(h, |_, w, cx| {
@@ -303,7 +302,7 @@ async fn resource_filters_search_and_env_navigation_use_registered_project(
         backend::test_services(cx)
             .ext
             .projects
-            .add_project("/work/Environment")
+            .add_project(project.path().to_str().unwrap())
             .unwrap();
         w.click("settings.env", cx);
     })

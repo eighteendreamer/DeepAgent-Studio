@@ -352,22 +352,6 @@ impl Render for ConfigPage {
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().foreground)
                             .child(copy::text("settings.config.title")),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .text_size(px(13.))
-                            .text_color(cx.theme().muted_foreground)
-                            .child(copy::text("settings.config.desc"))
-                            .child(
-                                div()
-                                    .id("config-learn-more")
-                                    .text_color(cx.theme().primary)
-                                    .cursor_pointer()
-                                    .child(copy::text("settings.config.learnMore")),
-                            ),
                     ),
             )
             .child(body)

@@ -217,6 +217,7 @@ async fn real_mode_controls_persist_reload_apply_globally_and_keep_variants(
 ) {
     let handle = host::tests::open_with_height(cx, 1080.);
     ready(handle, cx).await;
+    let before = cx.update(|cx| theme::snapshot(cx));
     cx.update_window(handle, |_, w, cx| {
         w.render_frame(cx);
         w.click("nav-settings", cx);
@@ -229,10 +230,13 @@ async fn real_mode_controls_persist_reload_apply_globally_and_keep_variants(
         );
         w.click(arc_child("appearance-mode", "seg-dark"), cx);
         assert!(Theme::global(cx).mode.is_dark());
-        assert_eq!(cx.theme().foreground, theme::color("#EDEDED"));
         assert_eq!(
-            theme::snapshot(cx).palette(Variant::Light).background,
-            "#FFFFFF"
+            cx.theme().foreground,
+            theme::color(&before.palette(Variant::Dark).foreground)
+        );
+        assert_eq!(
+            theme::snapshot(cx).palette(Variant::Light),
+            before.palette(Variant::Light)
         );
     })
     .unwrap();
@@ -259,7 +263,10 @@ async fn real_mode_controls_persist_reload_apply_globally_and_keep_variants(
         assert!(Theme::global(cx).mode.is_dark());
         w.click("nav-chat", cx);
         assert!(w.find("chat-page").visible());
-        assert_eq!(cx.theme().foreground, theme::color("#EDEDED"));
+        assert_eq!(
+            cx.theme().foreground,
+            theme::color(&before.palette(Variant::Dark).foreground)
+        );
     })
     .unwrap();
 }

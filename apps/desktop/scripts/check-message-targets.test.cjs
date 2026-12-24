@@ -42,13 +42,20 @@ test('message targets resolve local files against the actual project and keep we
   }
 });
 
+function loadMarkdownLink(targets) {
+  return load('src/components/MarkdownLink.tsx', id => {
+    if (id === './messageTargets') return targets;
+    if (id === './ui/HoverInfo') return { HoverInfo: ({ children }) => children };
+    return require(id);
+  });
+}
+
 test('the Markdown parser retains custom labels and Windows paths with line numbers', () => {
   const { jsx } = require('react/jsx-runtime');
   const { renderToStaticMarkup } = require('react-dom/server');
   const Markdown = require('react-markdown').default;
   const targets = load('src/components/messageTargets.ts');
-  const { markdownUrlTransform, renderMarkdownLink } = load('src/components/MarkdownLink.tsx', id =>
-    id === './messageTargets' ? targets : require(id));
+  const { markdownUrlTransform, renderMarkdownLink } = loadMarkdownLink(targets);
   for (const [source, path] of [
     ['D:/code/Composer.tsx:1247', 'D:/code/Composer.tsx'],
     ['D:\\code\\Composer.tsx:1247', 'D:/code/Composer.tsx'],
@@ -112,19 +119,21 @@ test('markdown file links and inline filenames use the same click handler; code 
   const handlers = load('src/components/MarkdownText.shared.tsx', id => {
     if (id === 'react') return { lazy: () => 'Lazy', useMemo: fn => fn(), Suspense: 'Suspense' };
     if (id === './messageTargets') return targets;
-    if (id === './MarkdownLink') return load('src/components/MarkdownLink.tsx', module =>
-      module === './messageTargets' ? targets : require(module));
+    if (id === './MarkdownLink') return loadMarkdownLink(targets);
     if (id === './shadcn/button') return { Button: 'Button' };
     if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     return {};
   }).useMarkdownComponents(value => opened.push(value));
   const opened = []; let prevented = 0;
-  handlers.a({ href: 'pelican-cycling.html', children: 'file' }).props.onClick({ preventDefault: () => prevented++ });
+  handlers.a({ href: 'pelican-cycling.html', children: 'file' }).props.children.props.onClick({ preventDefault: () => prevented++ });
   const inline = handlers.code({ inline: true, children: 'D:\\code\\a.html' });
   inline.props.onClick();
   assert.deepEqual(opened, ['pelican-cycling.html', 'D:\\code\\a.html']);
   assert.equal(prevented, 1);
-  const named = handlers.a({ href: 'D:/code/Composer.tsx:1247', children: '自定义名称' });
+  const hint = handlers.a({ href: 'D:/code/Composer.tsx:1247', children: '自定义名称' });
+  assert.equal(hint.props.content.props.children, 'D:/code/Composer.tsx:1247');
+  const named = hint.props.children;
+  assert.equal(named.props['aria-label'], undefined);
   assert.equal(named.props.children.props.children[1], '自定义名称');
   named.props.onClick({ preventDefault() {} });
   assert.equal(opened.at(-1), 'D:/code/Composer.tsx:1247');
@@ -139,11 +148,11 @@ test('markdown file links and inline filenames use the same click handler; code 
   assert.equal(paragraph([image, { type: 'element', tagName: 'br' }]).props['data-image-group'], undefined);
   assert.equal(paragraph([image, { type: 'text', value: 'caption' }, image]).props['data-image-group'], undefined);
   assert.equal(paragraph([image]).props['data-image-group'], undefined);
-  const localImage = handlers.img({ src: 'D:/test.png', alt: '截图' });
+  const localImage = handlers.img({ src: 'D:/test.png', alt: '截图' }).props.children;
   assert.equal(localImage.type, 'button');
   assert.equal(localImage.props.src, undefined);
   const protocolRelative = handlers.a({ href: '//example.org/docs', children: 'docs' });
-  assert.equal(protocolRelative.props.href, 'https://example.org/docs');
+  assert.equal(protocolRelative.props.children.props.href, 'https://example.org/docs');
   assert.equal(handlers.img({ src: '//example.org/example.png', alt: '图' }).props.src, 'https://example.org/example.png');
   assert.equal(handlers.a({href: 'javascript:invalid', children: 'label'}).props.onClick, undefined);
   const block = handlers.code({ className: 'language-html', children: '<p>code</p>\n' });

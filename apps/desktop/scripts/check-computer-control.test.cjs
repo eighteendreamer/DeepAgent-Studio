@@ -9,7 +9,7 @@ const filename = path.resolve(__dirname, "../src/components/settings/ComputerSet
 test("computer resource installation uses the backend's stable registry identity", () => {
   const component = fs.readFileSync(filename, "utf8");
   const resource = fs.readFileSync(path.resolve(__dirname,
-    "../../../crates/deepagent-app-core/src/computer_control/resource.rs"), "utf8");
+    "../../../crates/deepagent-app-core/src/platform/computer_control/resource.rs"), "utf8");
   const frontend = component.match(/const DRIVER = "([^"]+)"/);
   const backend = resource.match(/pub const ID: &str = "([^"]+)"/);
   assert.ok(frontend && backend, "both resource consumers must expose their registry identity");

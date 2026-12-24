@@ -10,9 +10,9 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_core::message::MessageAttachment;
 use deepagent_core::response_item::ResponseItem;
 use deepagent_core::tool_content::{ToolResultBody, ToolResultPart};
-use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
 #[cfg(test)]
@@ -493,24 +493,20 @@ mod tests {
         let config = body.output_config.unwrap();
         assert!(matches!(config.effort, Some(Effort::High)));
         assert_eq!(config.format.unwrap().schema, json!({"type":"object"}));
-        assert!(
-            project_request(
-                &request,
-                4096,
-                Some("ultra"),
-                crate::thinking::ThinkingFormat::Adaptive
-            )
-            .is_err()
-        );
-        assert!(
-            project_request(
-                &request,
-                4096,
-                Some("high"),
-                crate::thinking::ThinkingFormat::Enabled
-            )
-            .is_err()
-        );
+        assert!(project_request(
+            &request,
+            4096,
+            Some("ultra"),
+            crate::thinking::ThinkingFormat::Adaptive
+        )
+        .is_err());
+        assert!(project_request(
+            &request,
+            4096,
+            Some("high"),
+            crate::thinking::ThinkingFormat::Enabled
+        )
+        .is_err());
     }
 
     #[test]
@@ -549,17 +545,15 @@ mod tests {
                 },
             ],
         );
-        assert!(
-            project_request(
-                &request,
-                4096,
-                None,
-                crate::thinking::ThinkingFormat::EffortOnly
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("no Messages representation")
-        );
+        assert!(project_request(
+            &request,
+            4096,
+            None,
+            crate::thinking::ThinkingFormat::EffortOnly
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("no Messages representation"));
         let mut schema = ToolSchema::function("apply_patch", "Apply", json!({"type":"object"}));
         schema.kind = "custom".into();
         assert!(project_tools(&[schema]).is_err());
@@ -573,12 +567,10 @@ mod tests {
         };
         let request =
             ResponseRequest::from_response_items("claude-fixture", None, vec![system.clone()]);
-        assert!(
-            project_messages(&request)
-                .unwrap_err()
-                .to_string()
-                .contains("requires at least one user or assistant message")
-        );
+        assert!(project_messages(&request)
+            .unwrap_err()
+            .to_string()
+            .contains("requires at least one user or assistant message"));
 
         let mut request = ResponseRequest::from_response_items("claude-fixture", None, vec![]);
         // Check the codec boundary directly; the constructor repairs tool order.
@@ -594,12 +586,10 @@ mod tests {
                 output: deepagent_core::tool_content::ToolResultBody::Text("ok".into()),
             },
         ];
-        assert!(
-            project_messages(&request)
-                .unwrap_err()
-                .to_string()
-                .contains("must immediately follow")
-        );
+        assert!(project_messages(&request)
+            .unwrap_err()
+            .to_string()
+            .contains("must immediately follow"));
     }
 
     #[test]
@@ -711,16 +701,14 @@ mod tests {
                 output: deepagent_core::tool_content::ToolResultBody::Text("x".into()),
             },
         ];
-        assert!(
-            encode_request(
-                &request,
-                128,
-                request.reasoning_effort.map(crate::ReasoningEffort::label)
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("must match")
-        );
+        assert!(encode_request(
+            &request,
+            128,
+            request.reasoning_effort.map(crate::ReasoningEffort::label)
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("must match"));
     }
 
     #[test]
@@ -749,16 +737,14 @@ mod tests {
                 },
             ],
         );
-        assert!(
-            encode_request(
-                &request,
-                128,
-                request.reasoning_effort.map(crate::ReasoningEffort::label)
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("must match")
-        );
+        assert!(encode_request(
+            &request,
+            128,
+            request.reasoning_effort.map(crate::ReasoningEffort::label)
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("must match"));
     }
 
     #[test]

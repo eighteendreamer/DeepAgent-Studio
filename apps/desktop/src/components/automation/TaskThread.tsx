@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover } from "radix-ui";
@@ -135,7 +136,7 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
     return <section>
       <div className="au-row">{title}<Menu disabled={saving} label="" ariaLabel={"添加" + title} icon={<Plus/>} items={items}/></div>
       {!rows.length && <Menu disabled={saving} label={empty} align="start" className="au-hint" items={items}/>}
-      {rows.map((name,index) => <div className="au-row" key={index}><span className="truncate" title={name}>{name.split(/[\\/]/).pop() || name}</span>
+      {rows.map((name,index) => <div className="au-row" key={index}><HoverInfo content={name}><span className="truncate">{name.split(/[\\/]/).pop() || name}</span></HoverInfo>
         <Button disabled={saving} variant="ghost" title={"移除" + name} onClick={() => configure(field==="outputs" ?
           {outputs:requested.filter((_,i)=>i!==index)} : {sources:bound.filter((_,i)=>i!==index)})}><X/></Button></div>)}
     </section>;
@@ -169,14 +170,14 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   const header = (
     <div className="au-bar">
       <Menu label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
-      <small className="truncate" title={project ?? undefined}>{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small>
+      <HoverInfo content={project ?? undefined}><small className="truncate">{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small></HoverInfo>
       <div className="flex-1"/>
       {popup("info", "任务信息", <List/>, <>
         <button type="button" className="au-row au-edit" onClick={()=>{setPanel(null); edit();}}>
           <Clock3/><span className="truncate">{task.title}</span><small>{schedule}</small>
         </button>
         <div className="au-row">模型<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"}</span></div>
-        <div className="au-row">项目<span className="truncate" title={project ?? undefined}>{projectLabel(project)}</span></div>
+        <div className="au-row">项目<HoverInfo content={project ?? undefined}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
         <div className="au-row">权限<span>{readOnly ? "只读" : "跟随系统"}</span></div>
         <div className="au-row">聊天<span>{reuseSession ? "复用上次聊天" : "每次新建"}</span></div>
         {section("outputs","输出内容","创建输出内容",outputs)}

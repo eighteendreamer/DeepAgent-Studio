@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {chromium} = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const output = path.resolve(__dirname, '../target/agent-cli-p4-ui');
-const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../crates/deepagent-app-core/src/agent_cli/catalog.json'), 'utf8'));
+const catalog = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../../crates/deepagent-app-core/src/execution/agent_cli/catalog.json'), 'utf8'));
 fs.mkdirSync(output, {recursive:true});
 fs.writeFileSync(path.join(output, 'fixture.html'), `<!doctype html><html style="--theme-bg:#ffffff;--theme-fg:#1f2937;--theme-border:#e5e7eb;--theme-hover:#f3f4f6"><head><meta charset="utf-8"></head><body class="bg-bg-base font-sans text-text-base"><div id="root"></div><script type="module" src="./entry.tsx?run=${Date.now()}"></script></body></html>`);
 fs.writeFileSync(path.join(output, 'entry.tsx'), `

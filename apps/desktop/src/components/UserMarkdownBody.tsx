@@ -1,3 +1,4 @@
+import { HoverInfo } from "./ui/HoverInfo";
 import { lazy, Suspense } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { markdownUrlTransform, renderMarkdownLink } from "./MarkdownLink";
@@ -21,10 +22,10 @@ const elements: Components = {
     return <div className="my-1 rounded-lg border border-border-theme bg-hover-bg">
       <div className="flex items-center justify-between px-2 py-1 text-xs text-text-secondary">
         {language || "text"}
-        <button type="button" title={t("composer.copyCode")} className="p-1 hover:text-text-base"
+        <HoverInfo content={t("composer.copyCode")}><button type="button" className="p-1 hover:text-text-base"
           onClick={() => void writeClipboardText(content).then(() => message.success(t("composer.codeCopied"))).catch(e => message.error(String(e)))}>
           <Copy size={14}/>
-        </button>
+        </button></HoverInfo>
       </div>
       <div className="overflow-x-auto px-2 pb-2 text-[13px]">
         <Suspense fallback={<pre>{content}</pre>}><Highlight language={language} content={content}/></Suspense>

@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useRef, useState } from "react";
 import {
   Code2,
@@ -368,6 +369,7 @@ const NETWORK_DETAIL_TABS: Array<{ id: NetworkDetailTab; label: string }> = [
 
 const REQUEST_COLUMNS = "!grid grid-cols-[44px_50px_minmax(0,1fr)_56px] items-center !gap-2 !px-3";
 const DEFAULT_DETAILS_WIDTH = 480;
+const RESIZE_DETAILS_HINT = "拖动调整详情宽度，双击恢复默认宽度";
 const MIN_DETAILS_WIDTH = 300;
 // Leave the outer panel divider's hit area clear even when the drawer is fully expanded.
 const DIVIDER_GAP = 8;
@@ -464,7 +466,7 @@ function NetworkPanel(props: {
           >
             <span className={statusColor(request.status)}>{request.status}</span>
             <span>{request.method}</span>
-            <span className="min-w-0 truncate font-mono text-text-base" title={request.url}>{request.path}</span>
+            <HoverInfo content={request.url}><span className="min-w-0 truncate font-mono text-text-base">{request.path}</span></HoverInfo>
             <span className="text-right">{request.duration}</span>
           </Button>
         ))}
@@ -499,7 +501,7 @@ function NetworkPanel(props: {
               }
             }}
           >
-            <div
+            <HoverInfo content={RESIZE_DETAILS_HINT}><div
               role="separator"
               aria-label="调整请求详情宽度"
               aria-orientation="vertical"
@@ -508,7 +510,7 @@ function NetworkPanel(props: {
               aria-valuenow={drawerWidth}
               aria-valuetext={`${drawerWidth} 像素`}
               tabIndex={0}
-              title="拖动调整详情宽度，双击恢复默认宽度"
+              aria-description={RESIZE_DETAILS_HINT}
               className="group absolute inset-y-0 left-0 z-10 flex w-3 cursor-col-resize touch-none select-none items-center outline-none"
               onPointerDown={event => {
                 if (!event.isPrimary || event.button !== 0) return;
@@ -534,7 +536,7 @@ function NetworkPanel(props: {
               }}
             >
               <span className="ml-0.5 h-8 w-1 rounded-full bg-border-theme transition-colors group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary" />
-            </div>
+            </div></HoverInfo>
             <NetworkRequestDetails key={drawerItem.id} request={drawerItem} />
           </DrawerContent>
         )}

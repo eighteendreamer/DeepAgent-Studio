@@ -183,6 +183,10 @@ impl ModelEditor {
             protocol: (!self.protocol.is_empty()).then(|| self.protocol.clone()),
             context_window,
             output_limit,
+            // Preserve settings managed by other clients when editing this model.
+            use_full_context: self.model.use_full_context,
+            catalog_model_id: self.model.catalog_model_id.clone(),
+            inline_thinking_tags: self.model.inline_thinking_tags,
             reasoning_efforts,
             default_reasoning_effort: (self.mode != "disabled").then_some(self.default),
             thinking_format,

@@ -1,3 +1,4 @@
+import { HoverInfo } from "./ui/HoverInfo";
 import { startTransition, useEffect, useEffectEvent, useState, useRef, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { Archive, CalendarCheck, Check, CirclePause, CirclePlay, Clock, Copy, Ellipsis, FolderInput,
@@ -419,10 +420,10 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
           return groupRows.length ? <section key={i}>
             <h2 className="sidebar-section-heading mb-1 flex items-center px-2">{filters[i]}</h2>
             {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
-              <button type="button" title={task.title} onClick={()=>open(task)}>
+              <HoverInfo content={<span>{task.title}</span>}><button type="button" onClick={()=>open(task)}>
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
                 <small>{subtitle(task)}{task.preview ? " · 预览" : task.lastRun && " · "+runLabel(task)}</small>
-              </button>
+              </button></HoverInfo>
               <Menu label="" ariaLabel={task.title+" 的操作"} icon={<Ellipsis/>} items={itemMenu(task)}/>
             </div>)}
           </section> : null;

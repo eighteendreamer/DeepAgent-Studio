@@ -292,16 +292,14 @@ mod tests {
         assert_eq!(first.model, "deepseek-flash");
         assert_eq!(next.model, "deepseek-v4-pro");
         assert_eq!(next.provider_id, "deepseek");
-        assert!(
-            resolve_run_model(
-                &db,
-                &settings.load().unwrap().unwrap(),
-                Some("missing"),
-                None,
-                None
-            )
-            .is_err()
-        );
+        assert!(resolve_run_model(
+            &db,
+            &settings.load().unwrap().unwrap(),
+            Some("missing"),
+            None,
+            None
+        )
+        .is_err());
         db.set_harness_model_active("deepseek", "deepseek-v4-pro", false)
             .unwrap();
         assert!(

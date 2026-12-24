@@ -1,3 +1,4 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useRef, useState } from "react";
 import {
   Bug,
@@ -153,7 +154,7 @@ function ScopePicker({
     {
       key: "label",
       label: t("feedback.messageColumn"),
-      render: (row) => <span title={row.label}>{row.label || t("feedback.noTitle")}</span>,
+      render: (row) => <HoverInfo content={row.label}><span>{row.label || t("feedback.noTitle")}</span></HoverInfo>,
     },
     {
       key: "timestamp",
@@ -164,10 +165,10 @@ function ScopePicker({
         if (!ts) return "—";
         const date = new Date(ts < 1e11 ? ts * 1000 : ts);
         return (
-          <time title={date.toLocaleString()} className="tabular-nums text-text-secondary text-xs">
+          <HoverInfo content={date.toLocaleString()}><time className="tabular-nums text-text-secondary text-xs">
             {date.toLocaleDateString(undefined, { year: "numeric", month: "2-digit", day: "2-digit" })}{" "}
             {date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })}
-          </time>
+          </time></HoverInfo>
         );
       },
     },

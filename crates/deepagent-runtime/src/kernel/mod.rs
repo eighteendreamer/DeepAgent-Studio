@@ -424,13 +424,17 @@ impl RuntimeEventSink for PersistentEventSink {
             match &event {
                 RuntimeEvent::ContentDelta { text } => {
                     self.buffer_delta(&mut state, "content_delta_batch", text)?;
-                    if state.flush_first_delta || state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY {
+                    if state.flush_first_delta
+                        || state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY
+                    {
                         self.flush_delta(&mut state)?;
                     }
                 }
                 RuntimeEvent::ReasoningDelta { text } => {
                     self.buffer_delta(&mut state, "reasoning_delta_batch", text)?;
-                    if state.flush_first_delta || state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY {
+                    if state.flush_first_delta
+                        || state.last_delta_flush.elapsed() >= PERSISTED_DELTA_MAX_DELAY
+                    {
                         self.flush_delta(&mut state)?;
                     }
                 }
@@ -698,7 +702,11 @@ impl<'a, C: Clock> AgentKernel<'a, C> {
 
     /// Ledger-only readers must see the first chunk even if the provider stalls.
     pub fn persist_first_delta(&mut self) {
-        self.events.state.lock().unwrap_or_else(|p| p.into_inner()).flush_first_delta = true;
+        self.events
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .flush_first_delta = true;
     }
 
     /// The same durable event entry point used by this kernel and its agent.

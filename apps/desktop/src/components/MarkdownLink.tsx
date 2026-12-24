@@ -1,3 +1,4 @@
+import { HoverInfo } from "./ui/HoverInfo";
 import type { ReactNode } from "react";
 import { Atom, FileCode2, FileText, ImageIcon, Sheet } from "lucide-react";
 import { defaultUrlTransform } from "react-markdown";
@@ -29,20 +30,20 @@ export function renderMarkdownLink(href: string | undefined, children: ReactNode
     const Icon = fileIcon(href);
     const label = <><Icon aria-hidden size="1em" className="mr-1 inline-block align-[-0.14em]" />{children}</>;
     const style = "text-blue-600 dark:text-blue-400 font-medium [overflow-wrap:anywhere]";
-    return open ? (
-      <button type="button" data-file-reference title={href} onClick={event => {
+    return <HoverInfo content={<span>{href}</span>}>{open ? (
+      <button type="button" data-file-reference onClick={event => {
         event.preventDefault();
         open(href);
       }} className={style + " inline max-w-full cursor-pointer text-left align-baseline hover:underline"}>{label}</button>
-    ) : <span title={href} className={style}>{label}</span>;
+    ) : <span className={style}>{label}</span>}</HoverInfo>;
   }
   const target = resolveMessageTarget(href);
   if (target?.kind !== "web") return <>{children}</>;
-  return <a href={target.url} title={target.url} target={open ? undefined : "_blank"} rel="noreferrer"
+  return <HoverInfo content={target.url}><a href={target.url} target={open ? undefined : "_blank"} rel="noreferrer"
     className="text-blue-600 dark:text-blue-400 hover:underline"
     onClick={event => {
       if (!open) return;
       event.preventDefault();
       open(target.url);
-    }}>{children}</a>;
+    }}>{children}</a></HoverInfo>;
 }

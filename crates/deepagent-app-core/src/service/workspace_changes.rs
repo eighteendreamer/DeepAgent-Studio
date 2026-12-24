@@ -40,7 +40,8 @@ impl AppService {
                 continue;
             }
             let files = CheckpointManager::review_files(&record)?;
-            let undone = serde_json::from_str::<serde_json::Value>(&record.manifest)?["review_undone"]
+            let undone = serde_json::from_str::<serde_json::Value>(&record.manifest)?
+                ["review_undone"]
                 == true;
             turns.push(WorkspaceChangeTurn {
                 version: 1,
