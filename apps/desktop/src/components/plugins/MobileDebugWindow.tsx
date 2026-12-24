@@ -5,20 +5,29 @@ import {
   Code2,
   Copy,
   Crosshair,
+  Eye,
   FileCode2,
+  Filter,
   Folder,
+  Gauge,
+  Globe2,
   Network,
   RefreshCw,
+  Search,
   Smartphone,
   Terminal,
+  Trash2,
   Wifi,
   X,
 } from "lucide-react";
 import type { MobileDebugSnapshot } from "./mobileDebugTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
+import { Button } from "../arc/button/button";
+import { Input } from "../arc/input/input";
 
 type DevtoolsTab = "console" | "network" | "sources";
 type DeviceMode = "sdk" | "adb";
+type NetworkDetailTab = "headers" | "payload" | "preview" | "response" | "initiator" | "timing";
 
 const INITIAL_SNAPSHOT: MobileDebugSnapshot = {
   projectName: "Sample App",
@@ -48,6 +57,10 @@ export function MobileDebugWindow() {
   const [selectedElement, setSelectedElement] = useState("未选择元素");
   const [selectedDevice, setSelectedDevice] = useState(DEVICES[0].id);
   const [updatedAt, setUpdatedAt] = useState(() => new Date());
+  const [selectedRequestId, setSelectedRequestId] = useState(NETWORK_REQUESTS[0].id);
+  const [networkDetailTab, setNetworkDetailTab] = useState<NetworkDetailTab>("headers");
+  const [networkFilter, setNetworkFilter] = useState("");
+  const [networkType, setNetworkType] = useState<NetworkType>("all");
 
   const deviceMode: DeviceMode = snapshot.connectionMode ?? "sdk";
   const device = DEVICES.find(item => item.id === selectedDevice) ?? DEVICES[0];
@@ -82,7 +95,7 @@ export function MobileDebugWindow() {
     const output = activeTab === "console"
       ? activeOutput
       : activeTab === "network"
-        ? NETWORK_ROWS.map(row => row.join(" | ")).join("\n")
+        ? NETWORK_REQUESTS.map(request => `${request.status} ${request.method} ${request.path} ${request.duration}`).join("\n")
         : SOURCES_CODE;
     await navigator.clipboard?.writeText(output);
     setCopied(true);
@@ -226,7 +239,18 @@ export function MobileDebugWindow() {
                 {copied ? "已复制" : "复制"}
               </button>
             </div>
-            <DevtoolsPanel activeTab={activeTab} output={activeOutput} />
+            <DevtoolsPanel
+              activeTab={activeTab}
+              output={activeOutput}
+              selectedRequestId={selectedRequestId}
+              onSelectRequest={setSelectedRequestId}
+              detailTab={networkDetailTab}
+              onDetailTabChange={setNetworkDetailTab}
+              filter={networkFilter}
+              onFilterChange={setNetworkFilter}
+              type={networkType}
+              onTypeChange={setNetworkType}
+            />
           </aside>
         </ResizablePanel>
       </ResizablePanels>
@@ -270,7 +294,18 @@ function PhonePreview(props: {
   );
 }
 
-function DevtoolsPanel(props: { activeTab: DevtoolsTab; output: string }) {
+function DevtoolsPanel(props: {
+  activeTab: DevtoolsTab;
+  output: string;
+  selectedRequestId: string;
+  onSelectRequest: (id: string) => void;
+  detailTab: NetworkDetailTab;
+  onDetailTabChange: (tab: NetworkDetailTab) => void;
+  filter: string;
+  onFilterChange: (value: string) => void;
+  type: NetworkType;
+  onTypeChange: (type: NetworkType) => void;
+}) {
   if (props.activeTab === "console") {
     return (
       <div className="min-h-0 flex-1 overflow-auto bg-[#202124] p-3 font-mono text-[11px] leading-5 text-[#d8dbe1]">
@@ -281,14 +316,7 @@ function DevtoolsPanel(props: { activeTab: DevtoolsTab; output: string }) {
   }
 
   if (props.activeTab === "network") {
-    return (
-      <div className="min-h-0 flex-1 overflow-auto bg-white text-[11px]">
-        <div className="flex h-8 items-center gap-2 border-b border-[#e1e3e6] bg-[#f8f9fa] px-3 text-[#6f7378]"><span className="w-10">状态</span><span className="w-14">方法</span><span className="flex-1">请求</span><span className="w-16 text-right">耗时</span></div>
-        {NETWORK_ROWS.map(([status, method, path, duration]) => (
-          <div key={path} className="flex items-center gap-2 border-b border-[#f1f3f4] px-3 py-2 text-[#3c4043] hover:bg-[#f8f9fa]"><span className="w-10 text-emerald-600">{status}</span><span className="w-14 text-[#5f6368]">{method}</span><span className="flex-1 truncate font-mono">{path}</span><span className="w-16 text-right text-[#777b82]">{duration}</span></div>
-        ))}
-      </div>
-    );
+    return <NetworkPanel {...props} />;
   }
 
   return (
@@ -307,12 +335,291 @@ function DevtoolsPanel(props: { activeTab: DevtoolsTab; output: string }) {
   );
 }
 
-const NETWORK_ROWS = [
-  ["200", "GET", "/api/profile", "124 ms"],
-  ["200", "GET", "/assets/hero.webp", "86 ms"],
-  ["304", "GET", "/api/config", "41 ms"],
-  ["200", "POST", "/api/session", "210 ms"],
-] as const;
+type NetworkType = "all" | "fetch" | "document" | "image" | "script";
+
+type NetworkRequest = {
+  id: string;
+  status: number;
+  statusText: string;
+  method: string;
+  path: string;
+  url: string;
+  duration: string;
+  size: string;
+  type: Exclude<NetworkType, "all">;
+  mimeType: string;
+  initiator: string;
+  requestHeaders: Array<[string, string]>;
+  responseHeaders: Array<[string, string]>;
+  query: Array<[string, string]>;
+  payload: string;
+  response: string;
+  timing: Array<[string, string]>;
+};
+
+const NETWORK_REQUESTS: NetworkRequest[] = [
+  {
+    id: "profile",
+    status: 200,
+    statusText: "OK",
+    method: "GET",
+    path: "/api/profile",
+    url: "https://api.sample.app/api/profile",
+    duration: "124 ms",
+    size: "2.4 kB",
+    type: "fetch",
+    mimeType: "application/json",
+    initiator: "MainActivity.kt:42",
+    requestHeaders: [["Accept", "application/json"], ["X-Client-Version", "1.0.0"], ["User-Agent", "DeepAgent Mobile Preview"]],
+    responseHeaders: [["Content-Type", "application/json; charset=utf-8"], ["Cache-Control", "no-store"], ["Content-Length", "2460"]],
+    query: [["locale", "zh-CN"], ["include", "profile,preferences"]],
+    payload: "无请求体",
+    response: '{\n  "id": "user_018",\n  "name": "Eighteen",\n  "role": "developer",\n  "preferences": {\n    "theme": "dark"\n  }\n}',
+    timing: [["排队", "2 ms"], ["连接", "18 ms"], ["请求发送", "1 ms"], ["等待响应", "96 ms"], ["内容下载", "7 ms"]],
+  },
+  {
+    id: "hero",
+    status: 200,
+    statusText: "OK",
+    method: "GET",
+    path: "/assets/hero.webp",
+    url: "https://cdn.sample.app/assets/hero.webp",
+    duration: "86 ms",
+    size: "128 kB",
+    type: "image",
+    mimeType: "image/webp",
+    initiator: "HomeScreen.kt:18",
+    requestHeaders: [["Accept", "image/avif,image/webp,image/*"], ["Cache-Control", "no-cache"]],
+    responseHeaders: [["Content-Type", "image/webp"], ["Cache-Control", "public, max-age=3600"], ["ETag", "\"hero-2026\""]],
+    query: [],
+    payload: "无请求体",
+    response: "[图片响应] 预览面板中显示资源缩略图",
+    timing: [["排队", "1 ms"], ["连接", "12 ms"], ["等待响应", "58 ms"], ["内容下载", "15 ms"]],
+  },
+  {
+    id: "config",
+    status: 304,
+    statusText: "Not Modified",
+    method: "GET",
+    path: "/api/config",
+    url: "https://api.sample.app/api/config",
+    duration: "41 ms",
+    size: "0 B",
+    type: "fetch",
+    mimeType: "application/json",
+    initiator: "AppConfig.kt:27",
+    requestHeaders: [["Accept", "application/json"], ["If-None-Match", "\"config-2026\""]],
+    responseHeaders: [["Cache-Control", "max-age=60"], ["ETag", "\"config-2026\""]],
+    query: [],
+    payload: "无请求体",
+    response: "304 Not Modified\\n响应来自本地缓存",
+    timing: [["排队", "1 ms"], ["连接", "8 ms"], ["缓存检查", "32 ms"]],
+  },
+  {
+    id: "session",
+    status: 200,
+    statusText: "OK",
+    method: "POST",
+    path: "/api/session",
+    url: "https://api.sample.app/api/session",
+    duration: "210 ms",
+    size: "418 B",
+    type: "fetch",
+    mimeType: "application/json",
+    initiator: "SessionRepository.kt:61",
+    requestHeaders: [["Content-Type", "application/json"], ["Accept", "application/json"], ["X-Request-ID", "req_8f22c"]],
+    responseHeaders: [["Content-Type", "application/json"], ["X-Request-ID", "req_8f22c"], ["Server-Timing", "app;dur=184"]],
+    query: [],
+    payload: '{\n  "device": "pixel-9",\n  "source": "preview"\n}',
+    response: '{\n  "sessionId": "sess_preview_001",\n  "expiresIn": 3600\n}',
+    timing: [["排队", "3 ms"], ["连接", "21 ms"], ["请求发送", "2 ms"], ["等待响应", "176 ms"], ["内容下载", "8 ms"]],
+  },
+];
+
+const NETWORK_TYPES: Array<{ id: NetworkType; label: string }> = [
+  { id: "all", label: "全部" },
+  { id: "fetch", label: "Fetch/XHR" },
+  { id: "document", label: "文档" },
+  { id: "image", label: "图片" },
+  { id: "script", label: "JS" },
+];
+
+const NETWORK_DETAIL_TABS: Array<{ id: NetworkDetailTab; label: string }> = [
+  { id: "headers", label: "标头" },
+  { id: "payload", label: "负载" },
+  { id: "preview", label: "预览" },
+  { id: "response", label: "响应" },
+  { id: "initiator", label: "启动器" },
+  { id: "timing", label: "时间" },
+];
+
+function NetworkPanel(props: {
+  selectedRequestId: string;
+  onSelectRequest: (id: string) => void;
+  detailTab: NetworkDetailTab;
+  onDetailTabChange: (tab: NetworkDetailTab) => void;
+  filter: string;
+  onFilterChange: (value: string) => void;
+  type: NetworkType;
+  onTypeChange: (type: NetworkType) => void;
+}) {
+  const [cleared, setCleared] = useState(false);
+  const availableRequests = cleared ? [] : NETWORK_REQUESTS;
+  const selected = availableRequests.find(request => request.id === props.selectedRequestId) ?? availableRequests[0];
+  const filtered = availableRequests.filter(request =>
+    (props.type === "all" || request.type === props.type) &&
+    `${request.path} ${request.method} ${request.url}`.toLowerCase().includes(props.filter.toLowerCase()),
+  );
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-white text-[11px]">
+      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-[#e1e3e6] bg-[#f8f9fa] px-3">
+        <Button type="button" variant="ghost" size="sm" className="!h-7 !px-2 !text-[#5f6368]" title="清空请求" onClick={() => { setCleared(true); props.onSelectRequest(""); }}>
+          <Trash2 className="size-3.5" />
+        </Button>
+        <div className="relative min-w-0 flex-1 [&>div>label]:sr-only">
+          <Search className="pointer-events-none absolute left-2 top-1/2 z-10 size-3.5 -translate-y-1/2 text-[#8a9098]" />
+          <Input
+            label="过滤请求"
+            aria-label="过滤请求"
+            value={props.filter}
+            onChange={event => props.onFilterChange(event.target.value)}
+            placeholder="过滤请求"
+            className="!h-7 !rounded-md !border-[#d8dadd] !bg-white !pl-7 !text-[11px]"
+          />
+        </div>
+        <span className="hidden items-center gap-1 text-[10px] text-[#7c828a] sm:flex"><Filter className="size-3" />{filtered.length}/{NETWORK_REQUESTS.length}</span>
+      </div>
+      <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-[#e1e3e6] bg-white px-3 py-1.5">
+        {NETWORK_TYPES.map(item => (
+          <Button
+            key={item.id}
+            type="button"
+            variant={props.type === item.id ? "secondary" : "ghost"}
+            size="sm"
+            className={`!h-6 !rounded-full !px-2.5 !text-[10px] ${props.type === item.id ? "!border-[#8ab4f8] !bg-[#e8f0fe] !text-[#1967d2]" : "!text-[#5f6368]"}`}
+            onClick={() => props.onTypeChange(item.id)}
+          >
+            {item.label}
+          </Button>
+        ))}
+      </div>
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-[260px] flex-1 flex-col border-r border-[#d8dadd]">
+          <div className="grid h-8 shrink-0 grid-cols-[45px_55px_minmax(0,1fr)_58px] items-center gap-2 border-b border-[#e1e3e6] bg-[#f8f9fa] px-3 text-[#6f7378]">
+            <span>状态</span><span>方法</span><span>名称</span><span className="text-right">耗时</span>
+          </div>
+          <div className="min-h-0 flex-1 overflow-auto">
+            {filtered.map(request => (
+              <button
+                key={request.id}
+                type="button"
+                onClick={() => props.onSelectRequest(request.id)}
+                className={`grid w-full grid-cols-[45px_55px_minmax(0,1fr)_58px] items-center gap-2 border-b border-[#f1f3f4] px-3 py-2 text-left ${selected.id === request.id ? "bg-[#e8f0fe]" : "hover:bg-[#f8f9fa]"}`}
+              >
+                <span className={request.status >= 400 ? "text-red-600" : request.status >= 300 ? "text-amber-600" : "text-emerald-600"}>{request.status}</span>
+                <span className="text-[#5f6368]">{request.method}</span>
+                <span className="min-w-0 truncate font-mono text-[#3c4043]" title={request.url}>{request.path}</span>
+                <span className="text-right text-[#777b82]">{request.duration.replace(" ", "")}</span>
+              </button>
+            ))}
+            {filtered.length === 0 && <div className="p-5 text-center text-[#777b82]">没有匹配的请求</div>}
+          </div>
+          <div className="flex h-7 shrink-0 items-center border-t border-[#e1e3e6] px-3 text-[10px] text-[#777b82]">
+            <span>{filtered.length} 个请求</span><span className="ml-auto">已传输 {NETWORK_REQUESTS.reduce((sum, request) => sum + (parseFloat(request.size) || 0), 0).toFixed(1)} kB</span>
+          </div>
+        </div>
+        {selected ? (
+          <NetworkRequestDetails request={selected} tab={props.detailTab} onTabChange={props.onDetailTabChange} />
+        ) : (
+          <section className="grid min-w-[320px] flex-[1.25] place-items-center bg-[#fbfbfc] p-6 text-center text-[#777b82]">
+            <div>
+              <Network className="mx-auto mb-2 size-7 text-[#aeb4bd]" />
+              <p className="text-xs">请求详情</p>
+              <p className="mt-1 text-[10px]">选择一条请求查看标头、响应和时间信息</p>
+              {cleared && (
+                <Button type="button" variant="secondary" size="sm" className="mt-3 !text-[10px]" onClick={() => setCleared(false)}>
+                  恢复示例请求
+                </Button>
+              )}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function NetworkRequestDetails({ request, tab, onTabChange }: { request: NetworkRequest; tab: NetworkDetailTab; onTabChange: (tab: NetworkDetailTab) => void }) {
+  return (
+    <section className="flex min-w-[320px] flex-[1.25] flex-col bg-white">
+      <div className="flex h-10 shrink-0 items-center gap-1 border-b border-[#d8dadd] px-2">
+        <span className="mr-1 grid size-6 shrink-0 place-items-center rounded-md bg-[#e8f0fe] text-[#1967d2]"><Globe2 className="size-3.5" /></span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[10px] text-[#3c4043]" title={request.url}>{request.path}</span>
+        {NETWORK_DETAIL_TABS.map(item => (
+          <button key={item.id} type="button" onClick={() => onTabChange(item.id)} className={`hidden px-1.5 py-2 text-[10px] md:block ${tab === item.id ? "border-b-2 border-[#1a73e8] text-[#1967d2]" : "text-[#6f7378] hover:text-[#3c4043]"}`}>
+            {item.label}
+          </button>
+        ))}
+        <select aria-label="请求详情标签" value={tab} onChange={event => onTabChange(event.target.value as NetworkDetailTab)} className="ml-auto max-w-20 border-0 bg-transparent text-[10px] text-[#5f6368] outline-none md:hidden">
+          {NETWORK_DETAIL_TABS.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+        </select>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {tab === "headers" && <HeadersDetails request={request} />}
+        {tab === "payload" && <CodeDetails title="请求负载" value={request.payload} />}
+        {tab === "preview" && <PreviewDetails request={request} />}
+        {tab === "response" && <CodeDetails title="响应正文" value={request.response} />}
+        {tab === "initiator" && <CodeDetails title="启动器" value={`由 ${request.initiator} 发起\n\n调用链\n  MainActivity.onCreate\n  └─ ${request.initiator}\n     └─ ${request.method} ${request.path}`} />}
+        {tab === "timing" && <TimingDetails request={request} />}
+      </div>
+    </section>
+  );
+}
+
+function HeadersDetails({ request }: { request: NetworkRequest }) {
+  return (
+    <div className="space-y-3 p-3 text-[10px]">
+      <HeaderGroup title="常规">
+        <KeyValue label="请求网址" value={request.url} />
+        <KeyValue label="请求方法" value={request.method} />
+        <KeyValue label="状态代码" value={`${request.status} ${request.statusText}`} status={request.status} />
+        <KeyValue label="远程地址" value="127.0.0.1:443" />
+        <KeyValue label="资源类型" value={`${request.type} · ${request.mimeType}`} />
+      </HeaderGroup>
+      <HeaderGroup title="查询字符串参数" open={request.query.length > 0}>
+        {request.query.length ? request.query.map(([label, value]) => <KeyValue key={label} label={label} value={value} />) : <p className="px-2 pb-2 text-[#777b82]">无查询参数</p>}
+      </HeaderGroup>
+      <HeaderGroup title="请求标头">
+        {request.requestHeaders.map(([label, value]) => <KeyValue key={label} label={label} value={value} />)}
+      </HeaderGroup>
+      <HeaderGroup title="响应标头">
+        {request.responseHeaders.map(([label, value]) => <KeyValue key={label} label={label} value={value} />)}
+      </HeaderGroup>
+    </div>
+  );
+}
+
+function HeaderGroup({ title, children, open = true }: { title: string; children: React.ReactNode; open?: boolean }) {
+  return <details open={open} className="border-b border-[#f1f3f4] pb-2"><summary className="cursor-pointer list-none px-1 py-1.5 text-xs font-medium text-[#3c4043]">▾ {title}</summary>{children}</details>;
+}
+
+function KeyValue({ label, value, status }: { label: string; value: string; status?: number }) {
+  return <div className="grid grid-cols-[minmax(90px,35%)_minmax(0,1fr)] gap-2 px-2 py-1"><span className="text-[#6f7378]">{label}</span><span className={`break-all font-mono ${status && status < 300 ? "text-emerald-600" : "text-[#3c4043]"}`}>{value}</span></div>;
+}
+
+function CodeDetails({ title, value }: { title: string; value: string }) {
+  return <div className="p-3"><h4 className="mb-2 text-xs font-medium text-[#3c4043]">{title}</h4><pre className="overflow-auto rounded-md bg-[#202124] p-3 font-mono text-[10px] leading-5 text-[#d8dbe1]">{value}</pre></div>;
+}
+
+function PreviewDetails({ request }: { request: NetworkRequest }) {
+  if (request.type === "image") return <div className="grid h-full min-h-40 place-items-center p-5 text-center text-[#777b82]"><div><Eye className="mx-auto mb-2 size-6 text-[#8ab4f8]" /><p>图片资源预览</p><p className="mt-1 text-[10px]">{request.mimeType} · {request.size}</p></div></div>;
+  return <div className="p-3"><h4 className="mb-2 text-xs font-medium text-[#3c4043]">JSON 预览</h4><pre className="rounded-md bg-[#f8f9fa] p-3 font-mono text-[10px] leading-5 text-[#3c4043]">{request.response}</pre></div>;
+}
+
+function TimingDetails({ request }: { request: NetworkRequest }) {
+  return <div className="space-y-2 p-3"><div className="flex items-center justify-between text-xs text-[#3c4043]"><span className="inline-flex items-center gap-1"><Gauge className="size-3.5 text-[#6f7378]" />总耗时</span><strong>{request.duration}</strong></div>{request.timing.map(([label, value], index) => <div key={label} className="grid grid-cols-[90px_minmax(0,1fr)_45px] items-center gap-2 text-[10px]"><span className="text-[#6f7378]">{label}</span><span className="h-2 overflow-hidden rounded-full bg-[#e8f0fe]"><span className="block h-full rounded-full bg-[#8ab4f8]" style={{ width: `${Math.min(100, 22 + index * 13)}%` }} /></span><span className="text-right text-[#5f6368]">{value}</span></div>)}</div>;
+}
 
 const SOURCES_CODE = `package com.example.sample
 
