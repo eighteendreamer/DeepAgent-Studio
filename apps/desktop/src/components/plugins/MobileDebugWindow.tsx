@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Check,
   ChevronDown,
   Code2,
-  Copy,
   Crosshair,
   Eye,
   FileCode2,
@@ -12,13 +10,11 @@ import {
   Gauge,
   Globe2,
   Network,
-  RefreshCw,
   Search,
   Smartphone,
   Terminal,
   Trash2,
   Wifi,
-  X,
 } from "lucide-react";
 import type { MobileDebugSnapshot } from "./mobileDebugTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
@@ -52,11 +48,9 @@ const DEVICES = [
 export function MobileDebugWindow() {
   const [activeTab, setActiveTab] = useState<DevtoolsTab>("console");
   const [snapshot, setSnapshot] = useState<MobileDebugSnapshot>(INITIAL_SNAPSHOT);
-  const [copied, setCopied] = useState(false);
   const [pickerEnabled, setPickerEnabled] = useState(false);
   const [selectedElement, setSelectedElement] = useState("未选择元素");
   const [selectedDevice, setSelectedDevice] = useState(DEVICES[0].id);
-  const [updatedAt, setUpdatedAt] = useState(() => new Date());
   const [selectedRequestId, setSelectedRequestId] = useState(NETWORK_REQUESTS[0].id);
   const [networkDetailTab, setNetworkDetailTab] = useState<NetworkDetailTab>("headers");
   const [networkFilter, setNetworkFilter] = useState("");
@@ -73,7 +67,6 @@ export function MobileDebugWindow() {
       .then(({ listen }) => listen<MobileDebugSnapshot>("mobile-debug:snapshot", event => {
         if (disposed) return;
         setSnapshot(event.payload);
-        setUpdatedAt(new Date());
       }))
       .then(stop => {
         if (disposed) stop();
@@ -91,50 +84,8 @@ export function MobileDebugWindow() {
 
   const activeOutput = useMemo(() => snapshot.logs, [snapshot.logs]);
 
-  const copyOutput = async () => {
-    const output = activeTab === "console"
-      ? activeOutput
-      : activeTab === "network"
-        ? NETWORK_REQUESTS.map(request => `${request.status} ${request.method} ${request.path} ${request.duration}`).join("\n")
-        : SOURCES_CODE;
-    await navigator.clipboard?.writeText(output);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1200);
-  };
-
-  const closeWindow = async () => {
-    try {
-      const { getCurrentWebviewWindow } = await import("@tauri-apps/api/webviewWindow");
-      await getCurrentWebviewWindow().close();
-    } catch {
-      window.close();
-    }
-  };
-
-  const refresh = () => {
-    setUpdatedAt(new Date());
-    setSnapshot(current => ({
-      ...current,
-      logs: `${current.logs}\nI/DebugPanel: refreshed at ${new Date().toLocaleTimeString()}`,
-    }));
-  };
-
   return (
     <main className="flex h-full min-h-0 flex-col overflow-hidden bg-[#f7f7f8] text-[#202124]">
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#d8dadd] bg-[#fbfbfc] px-4">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="grid size-6 shrink-0 place-items-center rounded-md bg-primary/15 text-primary"><Smartphone className="size-3.5" /></span>
-          <span className="truncate text-sm font-semibold">移动端调试</span>
-          <span className="hidden truncate text-xs text-[#70757d] sm:inline">{snapshot.projectName} · {snapshot.packageName}</span>
-          <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600">自定义面板</span>
-        </div>
-        <div className="flex items-center gap-1">
-          <span className="mr-2 hidden text-[11px] text-[#858990] md:inline">更新于 {updatedAt.toLocaleTimeString()}</span>
-          <button type="button" onClick={refresh} title="刷新调试数据" className="rounded-md p-1.5 text-[#5f6368] hover:bg-[#eceef1]"><RefreshCw className="size-4" /></button>
-          <button type="button" onClick={closeWindow} title="关闭窗口" className="rounded-md p-1.5 text-[#5f6368] hover:bg-red-500/10 hover:text-red-500"><X className="size-4" /></button>
-        </div>
-      </header>
-
       <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[#34363b] bg-[#202124] px-2 text-[#d8dbe1]">
         <button
           type="button"
@@ -227,18 +178,6 @@ export function MobileDebugWindow() {
           className="bg-white"
         >
           <aside className="flex h-full min-w-0 flex-col">
-            <div className="flex h-10 shrink-0 items-center justify-between border-b border-[#e1e3e6] px-3">
-              <div className="flex items-center gap-2 text-xs font-medium text-[#3c4043]">
-                {activeTab === "console" && <Terminal className="size-3.5 text-[#6f7378]" />}
-                {activeTab === "network" && <Network className="size-3.5 text-[#6f7378]" />}
-                {activeTab === "sources" && <FileCode2 className="size-3.5 text-[#6f7378]" />}
-                {DEVTOOLS_TABS.find(item => item.id === activeTab)?.label}
-              </div>
-              <button type="button" onClick={copyOutput} className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] text-[#6f7378] hover:bg-[#f1f3f4]">
-                {copied ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
-                {copied ? "已复制" : "复制"}
-              </button>
-            </div>
             <DevtoolsPanel
               activeTab={activeTab}
               output={activeOutput}
