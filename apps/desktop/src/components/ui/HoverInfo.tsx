@@ -1,4 +1,4 @@
-import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
+import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
 import { createHoverCardHandle, HoverCard, HoverCardContent, HoverCardTrigger, type HoverCardHandle } from "../shadcn/hover-card";
 import { MenuTriggerOpenContext } from "./MorphPanelLayoutContext";
@@ -19,19 +19,36 @@ const HoverInfoGroupContext = createContext<{
 
 /** One information surface for one navigation/toolbar region. First hover waits;
  * sibling triggers update the existing payload and anchor without reopening it. */
-export function HoverInfoGroup({ children, side, delay = 350, closeDelay = 150 }: {
+export function HoverInfoGroup({ children, side, delay = 350, closeDelay = 150, passive = false, dismissKey }: {
   children: ReactElement<HTMLAttributes<HTMLElement>>;
   side?: HoverInfoProps["side"];
   delay?: number;
   closeDelay?: number;
+  /** Keep pointer and wheel events on the underlying list, including between rows. */
+  passive?: boolean;
+  dismissKey?: number;
 }) {
   const [handle] = useState(() => createHoverCardHandle<HintPayload>());
   const [open, setOpen] = useState(false);
   const inside = useRef(false);
   const dismiss = useCallback(() => handle.close(), [handle]);
+  useLayoutEffect(() => {
+    // Keyboard navigation can change the selection without moving the pointer.
+    if (dismissKey === undefined) return;
+    inside.current = false;
+    if (handle.isOpen) dismiss();
+  }, [dismissKey, handle, dismiss]);
   const context = useMemo(() => ({ handle, dismiss, delay, closeDelay }), [handle, dismiss, delay, closeDelay]);
   const region = cloneElement(children, {
     onPointerEnter: event => { inside.current = true; children.props.onPointerEnter?.(event); },
+    onPointerOver: event => {
+      // Wheel scrolling can put a section heading under a stationary pointer.
+      if (passive && event.target instanceof Element) {
+        inside.current = !!event.target.closest('[data-slot="hover-card-trigger"]');
+        if (!inside.current && handle.isOpen) dismiss();
+      }
+      children.props.onPointerOver?.(event);
+    },
     onPointerLeave: event => { inside.current = false; dismiss(); children.props.onPointerLeave?.(event); },
     onPointerDownCapture: event => { dismiss(); children.props.onPointerDownCapture?.(event); },
     onBlurCapture: event => {
@@ -42,12 +59,13 @@ export function HoverInfoGroup({ children, side, delay = 350, closeDelay = 150 }
   return <HoverInfoGroupContext.Provider value={context}>
     <HoverCard handle={handle} open={open} onOpenChange={(next, details) => {
       if ((next && details.trigger?.hasAttribute("data-hover-info-disabled"))
+        || (next && passive && details.reason === "trigger-hover" && !inside.current)
         || (!next && details.reason === "trigger-hover" && inside.current)) {
         details.cancel(); return;
       }
       setOpen(next);
     }}>
-      {({ payload }) => <>{region}<HoverCardContent side={payload?.side ?? side} continuous>{payload?.content}</HoverCardContent></>}
+      {({ payload }) => <>{region}<HoverCardContent side={payload?.side ?? side} continuous passive={passive}>{payload?.content}</HoverCardContent></>}
     </HoverCard>
   </HoverInfoGroupContext.Provider>;
 }

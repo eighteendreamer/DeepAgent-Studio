@@ -26,8 +26,9 @@ function HoverCardContent({
   alignOffset = 0,
   motionTone = "hint",
   continuous = false,
+  passive = false,
   ...props
-}: PreviewCardPrimitive.Popup.Props & { motionTone?: "hint" | "menu"; continuous?: boolean } &
+}: PreviewCardPrimitive.Popup.Props & { motionTone?: "hint" | "menu"; continuous?: boolean; passive?: boolean } &
   Pick<PreviewCardPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
   const { positionerRef, shiftRef } = useHintPositionMotion(continuous);
   const popup = <PreviewCardPrimitive.Popup
@@ -48,7 +49,7 @@ function HoverCardContent({
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        className="isolate z-[70]"
+        className={cn("isolate z-[70]", passive && "pointer-events-none")}
       >
         {continuous ? <div ref={shiftRef}>{popup}</div> : popup}
       </PreviewCardPrimitive.Positioner>

@@ -1798,9 +1798,9 @@ export function Composer({
         onHover={setSlashSelected}
         renderTooltip={(cmd) => (
           <>
-            <div className="font-medium">{cmd.title}</div>
+            <div className="line-clamp-2 font-medium">{cmd.title}</div>
             {cmd.description && (
-              <div className="mt-1 max-w-sm text-bg-base/80">{cmd.description}</div>
+              <div className="mt-1 line-clamp-6 max-w-sm text-bg-base/80">{cmd.description}</div>
             )}
           </>
         )}

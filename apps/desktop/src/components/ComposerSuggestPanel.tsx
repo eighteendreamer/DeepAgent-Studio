@@ -1,6 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { Panel } from "./ui/Panel";
-import { HoverInfo } from "./ui/HoverInfo";
+import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 
 export type ComposerSuggestSection<T> = {
@@ -80,13 +80,12 @@ export function ComposerSuggestPanel<T>({
   }, [open, sections, navigationKey]);
 
   if (!open) return null;
-  return (
-    <>
-      <Panel
-        ref={panelRef}
-        data-composer-suggest
-        className={`absolute inset-x-0 bottom-full z-50 mb-2 w-auto overflow-hidden p-1.5 ${className}`}
-      >
+  const panel = (
+    <Panel
+      ref={panelRef}
+      data-composer-suggest
+      className={`absolute inset-x-0 bottom-full z-50 mb-2 w-auto overflow-hidden p-1.5 ${className}`}
+    >
       <div ref={scrollRef} className="composer-suggest-scroll custom-scrollbar max-h-[var(--suggest-list-height,240px)] overflow-y-auto overscroll-contain">
       <SlidingMenuList id={id} role="listbox" aria-label={sections.map(section => section.label).join("、")} activeId={activeId} pillClassName="left-0 right-0">
         {sections.map((section, sectionIndex) => {
@@ -133,7 +132,9 @@ export function ComposerSuggestPanel<T>({
         })}
       </SlidingMenuList>
       </div>
-      </Panel>
-    </>
+    </Panel>
   );
+  return renderTooltip ? (
+    <HoverInfoGroup passive closeDelay={0} dismissKey={navigationKey}>{panel}</HoverInfoGroup>
+  ) : panel;
 }
