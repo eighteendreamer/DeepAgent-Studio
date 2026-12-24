@@ -44,6 +44,7 @@ html.theme-custom-background :is(
   .app-sidebar-region .app-conversation-sidebar,
   .app-sidebar-region .remote-sidebar
 ) {
+  border-width: 0 !important;
   background-color: transparent !important;
 }
 
@@ -164,6 +165,17 @@ html.theme-custom-background .settings-section [data-appearance-card] {
 html.theme-custom-background .settings-section [data-appearance-part]:not([data-appearance-card]) {
   background-color: transparent !important;
   box-shadow: none;
+}
+
+/* Flat settings pages keep the wallpaper readable without restoring card
+   surfaces that are intentionally removed from the preference layout. */
+html.theme-custom-background [data-settings-flat] .settings-section :is(
+  [data-app-surface="card"],
+  [data-appearance-card],
+  .usage-panel
+) {
+  background-color: transparent !important;
+  box-shadow: none !important;
 }
 
 /* Selection and hover tint only the active control or sliding indicator. */

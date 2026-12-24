@@ -36,7 +36,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     resources: "max-w-[900px]", subagents: "max-w-[900px]",
   };
   return (
-    <div data-settings-viewport data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base ${viewport}`}>
+    <div data-settings-viewport data-settings-flat data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base ${viewport}`}>
       <div className={`mx-auto w-full ${widths[activeCategory] ?? "max-w-[700px]"}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);

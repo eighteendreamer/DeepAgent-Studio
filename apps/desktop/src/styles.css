@@ -735,6 +735,42 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   min-width: 0;
 }
 
+/* Settings follow a flat document layout. Cards are reserved for dialogs and
+   workspace content, while preference pages use dividers and row spacing. */
+[data-settings-flat] .settings-section :is(
+  [data-app-surface="card"],
+  [data-appearance-card],
+  .usage-panel
+) {
+  border-width: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
+[data-settings-flat] .settings-section :is(
+  section,
+  article,
+  div,
+  ul
+)[class*="border-border-theme"][class*="rounded-xl"]:is(
+  [class*="shadow"],
+  [class*="bg-white"],
+  [class*="bg-elevated-bg"],
+  article
+):not(
+  [data-app-surface="popover"],
+  [data-app-surface="dialog"],
+  [data-app-surface="sheet"]
+) {
+  border-width: 0 !important;
+  border-color: transparent !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+}
+
 .plugin-list-grid > * {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 64px;

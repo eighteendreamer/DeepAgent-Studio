@@ -31,7 +31,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     state.preferences.backgroundStrength=Number(params.get('strength') || 0);
     localStorage.setItem('deepagent:theme:v2',JSON.stringify(state));
     createRoot(document.getElementById('root')).render(React.createElement(ThemeProvider,null,
-      React.createElement('main',{className:'settings-section',style:{width:'min(780px,100%)',margin:'0 auto',padding:24}},React.createElement(AppearanceSettings))));
+      React.createElement('div',{'data-settings-flat':true},
+        React.createElement('main',{className:'settings-section',style:{width:'min(780px,100%)',margin:'0 auto',padding:24}},React.createElement(AppearanceSettings)))));
   `;
   fs.writeFileSync(path.join(out, 'index.html'), fixture);
   fs.writeFileSync(path.join(out, 'fixture.jsx'), source);
@@ -86,10 +87,10 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
         await page.screenshot({ path: path.join(out, `${theme}-${strength}.png`) });
         console.log(JSON.stringify({ theme, strength, gap: measured.gap, border: measured.background.border, radius: measured.background.radius }));
         assert.ok(Math.abs(measured.gap-baseline.gap)<1 && measured.gap>=20, 'wallpaper strength must preserve independent card spacing');
-        assert.equal(measured.background.border, baseline.background.border, 'wallpaper must retain the background card border');
-        assert.equal(measured.theme.border, baseline.theme.border, 'wallpaper must retain the theme card border');
-        assert.equal(measured.background.radius, baseline.background.radius, 'wallpaper must retain rounded card corners');
-        assert.equal(measured.theme.radius, baseline.theme.radius, 'wallpaper must retain theme corners');
+        assert.equal(measured.background.border, 0, 'settings should use flat sections without card borders');
+        assert.equal(measured.theme.border, 0, 'settings should use flat sections without card borders');
+        assert.equal(measured.background.radius, '0px', 'settings should use flat sections without card corners');
+        assert.equal(measured.theme.radius, '0px', 'settings should use flat sections without card corners');
         assert.equal(measured.active, strength>0);
       }
     }
