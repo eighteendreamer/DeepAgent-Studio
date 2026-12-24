@@ -182,6 +182,7 @@ export function MobileDebugWindow() {
             {deviceMode === "adb" ? "实时设备画面" : "SDK 模拟预览"}
           </div>
           <PhonePreview
+            device={device}
             pickerEnabled={pickerEnabled}
             onSelectElement={setSelectedElement}
           />
@@ -219,15 +220,19 @@ export function MobileDebugWindow() {
 }
 
 function PhonePreview(props: {
+  device: { id: string };
   pickerEnabled: boolean;
   onSelectElement: (element: string) => void;
 }) {
   const select = (element: string) => {
     if (props.pickerEnabled) props.onSelectElement(element);
   };
+  const frame = props.device.id === "galaxy-s24"
+    ? { width: 270, height: 585 }
+    : { width: 300, height: 650 };
 
   return (
-    <div className="relative h-[min(78vh,650px)] w-[min(34vh,330px)] min-w-[250px] rounded-[42px] border-[6px] border-[#34363e] bg-[#f4f5ff] p-[14px] pt-[34px] shadow-[0_18px_40px_rgba(0,0,0,0.28)]">
+    <div style={{ width: frame.width, height: frame.height }} className="relative min-w-[250px] max-w-full rounded-[42px] border-[6px] border-[#34363e] bg-[#f4f5ff] p-[14px] pt-[34px] shadow-[0_18px_40px_rgba(0,0,0,0.28)]">
       <div className="absolute left-1/2 top-3 h-3 w-24 -translate-x-1/2 rounded-full bg-[#2d2f35]" />
       <div className="h-full overflow-hidden rounded-[29px] bg-[linear-gradient(155deg,#9f91ff_0%,#cfc9ff_37%,#f5f5ff_37%,#f5f5ff_100%)] p-4 text-[#3c3e55]">
         <div className="flex justify-between text-xs font-bold"><span>4:11</span><span>5G　▰</span></div>
