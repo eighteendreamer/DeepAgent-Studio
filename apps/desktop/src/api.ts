@@ -2680,6 +2680,8 @@ export async function openMobileDebugWindow(snapshot?: {
   screen: string;
   uiTree: string;
   logs: string;
+  connectionMode?: "adb" | "sdk";
+  deviceLabel?: string;
 }): Promise<void> {
   const url = `${window.location.origin}${window.location.pathname}${window.location.search}#window=mobile-debug`;
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {

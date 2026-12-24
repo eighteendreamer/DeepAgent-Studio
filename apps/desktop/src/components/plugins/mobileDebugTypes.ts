@@ -4,4 +4,6 @@ export type MobileDebugSnapshot = {
   screen: string;
   uiTree: string;
   logs: string;
+  connectionMode?: "adb" | "sdk";
+  deviceLabel?: string;
 };
