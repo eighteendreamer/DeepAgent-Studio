@@ -17,6 +17,21 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     const drawer = page.locator('[data-slot="arc-drawer"][data-side="right"]');
     const panel = page.locator("aside");
     const row = path => panel.getByRole("button").filter({ hasText: path });
+    const resize = drawer.getByRole("separator", { name: "调整请求详情宽度" });
+    const drag = async (handle, dx) => {
+      const box = await handle.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y, { steps: 8 });
+      await page.mouse.up();
+    };
+    const waitForDrawer = () => page.waitForFunction(() => {
+      const bounds = document.querySelector("aside").getBoundingClientRect();
+      const details = document.querySelector('[data-slot="arc-drawer"]').getBoundingClientRect();
+      return details.left >= bounds.left - 0.5 && Math.abs(details.right - bounds.right) < 0.5;
+    });
     const closed = async () => {
       await drawer.waitFor({ state: "detached" });
       assert.equal(await panel.getByText("请求网址").count(), 0);
@@ -36,6 +51,39 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await click("响应");
     assert.match(await drawer.innerText(), /sess_preview_001/);
     assert.equal((await session.boundingBox()).width, width);
+
+    // The drawer resizes independently of the preview divider and stays pinned to the right.
+    await page.setViewportSize({ width: 1700, height: 900 });
+    await waitForDrawer();
+    const initial = await drawer.boundingBox();
+    const widePanel = await panel.boundingBox();
+    await drag(resize, -120);
+    const expanded = await drawer.boundingBox();
+    assert.equal(expanded.width, initial.width + 120);
+    assert.equal(expanded.x + expanded.width, initial.x + initial.width);
+    assert.deepEqual(await panel.boundingBox(), widePanel);
+    assert.match(await drawer.innerText(), /sess_preview_001/);
+    await drag(resize, 340);
+    assert.equal((await drawer.boundingBox()).width, Number(await resize.getAttribute("aria-valuemin")));
+    await resize.dblclick();
+    assert.equal((await drawer.boundingBox()).width, initial.width);
+    await resize.press("ArrowLeft");
+    assert.equal((await drawer.boundingBox()).width, initial.width + 16);
+    await drag(resize, -500);
+    assert.equal((await drawer.boundingBox()).width, Number(await resize.getAttribute("aria-valuemax")));
+    await drag(resize, 100);
+    const preferred = (await drawer.boundingBox()).width;
+    await drag(page.locator('[data-slot="resizable-handle"]'), 180);
+    await page.waitForFunction(previous => {
+      const details = document.querySelector('[data-slot="arc-drawer"]');
+      return details && details.getBoundingClientRect().width < previous;
+    }, preferred);
+    await waitForDrawer();
+    await drag(page.locator('[data-slot="resizable-handle"]'), -180);
+    await page.waitForFunction(previous =>
+      document.querySelector('[data-slot="arc-drawer"]').getBoundingClientRect().width === previous, preferred);
+    await click("时间");
+    assert.match(await drawer.innerText(), /总耗时/);
     const light = await background(drawer);
     assert.equal(light, await background(page.locator("main > div").first()));
 
@@ -62,14 +110,17 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await closed();
     await page.waitForFunction(() => document.activeElement?.textContent.includes("/api/session"));
 
+    await row("/api/config").click();
+    await waitForDrawer();
+    assert.equal((await drawer.boundingBox()).width, preferred);
+    await click("关闭请求详情");
+    await closed();
     await page.setViewportSize({ width: 820, height: 560 });
     await row("/api/profile").click();
     await drawer.getByText("请求网址").waitFor();
-    await page.waitForFunction(() => {
-      const bounds = document.querySelector("aside").getBoundingClientRect();
-      const details = document.querySelector('[data-slot="arc-drawer"]').getBoundingClientRect();
-      return details.left >= bounds.left - 0.5 && Math.abs(details.right - bounds.right) < 0.5;
-    });
+    await waitForDrawer();
+    await drag(resize, 24);
+    assert.equal((await drawer.boundingBox()).width, Number(await resize.getAttribute("aria-valuemax")) - 24);
     await click("关闭请求详情");
     await closed();
     await click("图片");

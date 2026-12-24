@@ -384,6 +384,10 @@ const NETWORK_DETAIL_TABS: Array<{ id: NetworkDetailTab; label: string }> = [
 ];
 
 const REQUEST_COLUMNS = "!grid grid-cols-[44px_50px_minmax(0,1fr)_56px] items-center !gap-2 !px-3";
+const DEFAULT_DETAILS_WIDTH = 480;
+const MIN_DETAILS_WIDTH = 300;
+// Leave the outer panel divider's hit area clear even when the drawer is fully expanded.
+const DIVIDER_GAP = 8;
 
 function NetworkPanel(props: {
   filter: string;
@@ -394,6 +398,11 @@ function NetworkPanel(props: {
   const [cleared, setCleared] = useState(false);
   const [selected, setSelected] = useState<NetworkRequest | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const [preferredWidth, setPreferredWidth] = useState(DEFAULT_DETAILS_WIDTH);
+  const [panelWidth, setPanelWidth] = useState(0);
+  const maxWidth = Math.max(0, panelWidth - DIVIDER_GAP);
+  const drawerWidth = Math.min(preferredWidth, maxWidth);
+  const drag = useRef<{ x: number; width: number } | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const availableRequests = cleared ? [] : NETWORK_REQUESTS;
   const drawerItem = useDrawerItem(selected);
@@ -402,8 +411,23 @@ function NetworkPanel(props: {
     `${request.path} ${request.method} ${request.url}`.toLowerCase().includes(props.filter.toLowerCase()),
   );
 
+  useEffect(() => {
+    if (!container) return;
+    const observer = new ResizeObserver(([entry]) => setPanelWidth(Math.floor(entry.contentRect.width)));
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [container]);
+
+  function resizeDetails(width: number) {
+    setPreferredWidth(Math.max(MIN_DETAILS_WIDTH, Math.min(width, maxWidth)));
+  }
+
   return (
-    <div ref={setContainer} className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-bg-base text-xs">
+    <div
+      ref={setContainer}
+      className="relative isolate flex min-h-0 flex-1 flex-col overflow-hidden bg-bg-base text-xs"
+      style={{ "--request-drawer-width": `${drawerWidth}px` } as React.CSSProperties}
+    >
       <div className="flex min-h-10 shrink-0 items-center gap-2 border-b border-border-theme bg-sidebar-bg px-3">
         <Button type="button" variant="ghost" size="sm" className="!px-2" title="清空请求" onClick={() => { setCleared(true); setSelected(null); }}>
           <Trash2 className="size-3.5" />
@@ -481,9 +505,9 @@ function NetworkPanel(props: {
             title={`${drawerItem.method} ${drawerItem.path}`}
             description={drawerItem.url}
             closeLabel="关闭请求详情"
-            className="!shadow-lg"
+            className="!w-[var(--request-drawer-width)] !shadow-lg"
             onInteractOutside={event => {
-              if (event.target instanceof Element && event.target.closest('[aria-haspopup="dialog"]')) event.preventDefault();
+              if (event.target instanceof Element && event.target.closest('[aria-haspopup="dialog"], [data-slot="resizable-handle"]')) event.preventDefault();
             }}
             onCloseAutoFocus={event => {
               event.preventDefault();
@@ -492,6 +516,42 @@ function NetworkPanel(props: {
               }
             }}
           >
+            <div
+              role="separator"
+              aria-label="调整请求详情宽度"
+              aria-orientation="vertical"
+              aria-valuemin={Math.min(MIN_DETAILS_WIDTH, maxWidth)}
+              aria-valuemax={maxWidth}
+              aria-valuenow={drawerWidth}
+              aria-valuetext={`${drawerWidth} 像素`}
+              tabIndex={0}
+              title="拖动调整详情宽度，双击恢复默认宽度"
+              className="group absolute inset-y-0 left-0 z-10 flex w-3 cursor-col-resize touch-none select-none items-center outline-none"
+              onPointerDown={event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                event.preventDefault();
+                event.currentTarget.setPointerCapture(event.pointerId);
+                drag.current = { x: event.clientX, width: drawerWidth };
+              }}
+              onPointerMove={event => {
+                if (drag.current && event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  resizeDetails(drag.current.width + drag.current.x - event.clientX);
+                }
+              }}
+              onLostPointerCapture={() => { drag.current = null; }}
+              onDoubleClick={() => setPreferredWidth(DEFAULT_DETAILS_WIDTH)}
+              onKeyDown={event => {
+                const step = event.shiftKey ? 64 : 16;
+                if (event.key === "ArrowLeft") resizeDetails(drawerWidth + step);
+                else if (event.key === "ArrowRight") resizeDetails(drawerWidth - step);
+                else if (event.key === "Home") resizeDetails(MIN_DETAILS_WIDTH);
+                else if (event.key === "End") resizeDetails(maxWidth);
+                else return;
+                event.preventDefault();
+              }}
+            >
+              <span className="ml-0.5 h-8 w-1 rounded-full bg-border-theme transition-colors group-hover:bg-primary group-focus-visible:bg-primary group-active:bg-primary" />
+            </div>
             <NetworkRequestDetails key={drawerItem.id} request={drawerItem} />
           </DrawerContent>
         )}
