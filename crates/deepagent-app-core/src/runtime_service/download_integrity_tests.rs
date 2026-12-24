@@ -1,4 +1,4 @@
-use super::tests::{noop_progress, raw_entry, sha256_of, BytesDownloader};
+use super::tests::{multi_file_entry, noop_progress, raw_entry, sha256_of, BytesDownloader};
 use super::*;
 
 fn service(root: &Path, bytes: &[u8], entry: RuntimeEntry) -> RuntimeService {
@@ -39,6 +39,31 @@ async fn failed_ledger_write_restores_raw_file_and_preserves_siblings() {
         );
         assert_eq!(std::fs::read(models.join("other.bin")).unwrap(), b"sibling");
     }
+}
+
+#[tokio::test]
+async fn failed_ledger_write_restores_multi_file_directory() {
+    let root = tempfile::tempdir().unwrap();
+    let destination = root.path().join("runtimes/vision/model");
+    std::fs::create_dir_all(destination.join("nested")).unwrap();
+    std::fs::write(destination.join("config.json"), b"old").unwrap();
+    std::fs::write(destination.join("nested/tokenizer.json"), b"old").unwrap();
+    std::fs::write(ledger(root.path()).path(), b"invalid json").unwrap();
+
+    let svc = service(root.path(), b"new", multi_file_entry());
+    let error = svc
+        .install("vision-test", noop_progress())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("parse ledger"), "{error}");
+    assert_eq!(
+        std::fs::read(destination.join("config.json")).unwrap(),
+        b"old"
+    );
+    assert_eq!(
+        std::fs::read(destination.join("nested/tokenizer.json")).unwrap(),
+        b"old"
+    );
 }
 
 #[tokio::test]
@@ -208,4 +233,44 @@ async fn fallback_records_the_url_that_supplied_the_bytes() {
         .await
         .unwrap_err();
     assert!(error.to_string().contains("checksum mismatch"));
+}
+
+#[tokio::test]
+async fn failed_ledger_write_restores_single_member_zip() {
+    use std::io::Write;
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    writer
+        .start_file("model.bin", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    writer.write_all(b"new").unwrap();
+    let bytes = writer.finish().unwrap().into_inner();
+    for upgrade in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("runtimes/speech/models");
+        if upgrade {
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("model.bin"), b"old").unwrap();
+        }
+        std::fs::write(ledger(root.path()).path(), b"invalid json").unwrap();
+        let mut entry = raw_entry(Some(sha256_of(&bytes)));
+        entry
+            .artifacts
+            .get_mut(&Platform::current())
+            .unwrap()
+            .archive = ArchiveKind::ZipSingleFile;
+        let error = service(root.path(), &bytes, entry)
+            .install("test-model", noop_progress())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("parse ledger"), "{error}");
+        assert_eq!(dir.exists(), upgrade);
+        assert_eq!(
+            std::fs::read(dir.join("model.bin")).ok(),
+            upgrade.then(|| b"old".to_vec())
+        );
+        assert_eq!(
+            std::fs::read(ledger(root.path()).path()).unwrap(),
+            b"invalid json"
+        );
+    }
 }

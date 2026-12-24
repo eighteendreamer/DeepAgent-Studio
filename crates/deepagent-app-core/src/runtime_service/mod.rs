@@ -694,13 +694,15 @@ impl RuntimeService {
             .default_selections
             .lock()
             .map_err(|_| CoreError::Other("runtime selections lock poisoned".into()))?;
-        selections.insert(entry.capability.clone(), entry.id.clone());
+        let mut candidate = selections.clone();
+        candidate.insert(entry.capability.clone(), entry.id.clone());
         if let Some(path) = &self.selection_path {
-            let bytes = serde_json::to_vec_pretty(&*selections).map_err(|error| {
+            let bytes = serde_json::to_vec_pretty(&candidate).map_err(|error| {
                 CoreError::Persistence(format!("serialize runtime selections: {error}"))
             })?;
             write_file_atomically(path, &bytes)?;
         }
+        *selections = candidate;
         Ok(())
     }
 
@@ -1749,16 +1751,10 @@ impl RuntimeService {
         let id = &entry.id;
         let cancel = &op.token;
         if !artifact.files.is_empty() {
-            self.install_multi_file_artifact(entry, artifact, staging, op, progress)
-                .await?;
-            self.record_install(entry, artifact, &artifact.url, artifact.sha256.as_deref())?;
             return self
-                .status(id)
-                .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
+                .install_multi_file_artifact(entry, artifact, staging, op, progress)
+                .await;
         }
-        // Installer-type artifacts run silently into the managed directory.
-        let is_installer = matches!(artifact.archive, ArchiveKind::Installer | ArchiveKind::Msi);
-
         let expected = self.expected_checksum(entry, artifact)?;
 
         let tmp = staging.join(download_filename(artifact));
@@ -1840,86 +1836,75 @@ impl RuntimeService {
                     .map(|_| ())
                     .map_err(|error| CoreError::Other(format!("stage runtime file: {error}")))
             }
-            ArchiveKind::Installer => run_installer_silent(&tmp, &dest_dir),
+            ArchiveKind::Installer => run_installer_silent(&tmp, &staged_dir),
             ArchiveKind::Msi => {
                 let package = tmp.clone();
-                let destination = dest_dir.clone();
-                let payload = staging.join("payload");
-                let probe = artifact
-                    .probe
-                    .clone()
-                    .unwrap_or_else(|| entry.probe.clone());
-                let root = self.active_root.clone();
-                tokio::task::spawn_blocking(move || {
-                    msi::extract_into(&package, &payload)?;
-                    if !payload.join(&probe).is_file() {
-                        return Err(CoreError::Other(format!(
-                            "MSI extraction finished but executable probe was not found: {probe}"
-                        )));
-                    }
-                    crate::plugin_service::replace_plugin_dir(&payload, &destination, &root)
-                })
-                .await
-                .map_err(|error| CoreError::Other(format!("MSI extraction task failed: {error}")))?
+                let payload = staged_dir.clone();
+                tokio::task::spawn_blocking(move || msi::extract_into(&package, &payload))
+                    .await
+                    .map_err(|error| {
+                        CoreError::Other(format!("MSI extraction task failed: {error}"))
+                    })?
             }
             ArchiveKind::ZipSingleFile => {
-                let stage = staging.join("payload");
-                extract_zip_member(&tmp, &stage, &artifact.file_name)?;
-                crate::plugin_service::replace_plugin_dir(&stage, &dest_dir, &self.active_root)
+                extract_zip_member(&tmp, &staged_dir, &artifact.file_name)
             }
             ArchiveKind::TarGzBundle => Err(CoreError::invalid("tar bundle requires pinned parts")),
         };
         install_result?;
-        if artifact.archive == ArchiveKind::Raw && artifact.files.is_empty() {
+        if artifact.archive == ArchiveKind::Raw {
             let destination = dest_dir.join(&artifact.file_name);
             replace_managed_file(
                 &staging.join("payload"),
                 &destination,
                 &self.active_root,
-                || self.record_install(entry, artifact, downloaded_url, Some(&actual)),
+                || {
+                    self.verify_payload(entry, artifact, &dest_dir)?;
+                    self.record_install(entry, artifact, downloaded_url, Some(&actual))
+                },
             )?;
-            return self
-                .status(id)
-                .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
+            return Ok(self.describe(entry, Some((dest_dir, "active")), None));
         }
+        self.activate_directory(entry, artifact, &staged_dir, downloaded_url, Some(&actual))
+    }
+
+    fn verify_payload(
+        &self,
+        entry: &RuntimeEntry,
+        artifact: &RuntimeArtifact,
+        dir: &Path,
+    ) -> Result<()> {
+        let probe = dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
         if matches!(
             artifact.archive,
-            ArchiveKind::Zip | ArchiveKind::TarGz | ArchiveKind::TarXz
-        ) {
-            let probe = staged_dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
-            if !probe.exists() {
-                return Err(CoreError::Other(format!(
-                    "runtime install finished but probe was not found: {}",
-                    probe.display()
-                )));
-            }
-            crate::plugin_service::replace_managed_dir(
-                &staged_dir,
-                &dest_dir,
-                &self.active_root,
-                || self.record_install(entry, artifact, downloaded_url, Some(&actual)),
-            )?;
-            return self
-                .status(id)
-                .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")));
-        }
-        let probe = dest_dir.join(artifact.probe.as_deref().unwrap_or(&entry.probe));
-        let probe_found = if is_installer {
-            probe.is_file()
-        } else {
-            probe.exists()
-        };
-        if !probe_found {
-            let _ = std::fs::remove_dir_all(&dest_dir);
-            return Err(CoreError::Other(format!(
-                "runtime install finished but probe was not found: {}",
+            ArchiveKind::Installer | ArchiveKind::Msi | ArchiveKind::ZipSingleFile
+        ) && !probe.is_file()
+            || !entry.probe_is_compatible(&probe, &self.probes)
+        {
+            return Err(CoreError::other(format!(
+                "runtime '{}' probe was not found or incompatible: {}",
+                entry.id,
                 probe.display()
             )));
         }
+        Ok(())
+    }
 
-        self.record_install(entry, artifact, downloaded_url, Some(&actual))?;
-        self.status(id)
-            .ok_or_else(|| CoreError::Other(format!("runtime '{id}' vanished after install")))
+    fn activate_directory(
+        &self,
+        entry: &RuntimeEntry,
+        artifact: &RuntimeArtifact,
+        stage: &Path,
+        source: &str,
+        checksum: Option<&str>,
+    ) -> Result<RuntimeStatusDto> {
+        self.verify_payload(entry, artifact, stage)?;
+        let dest = self.active_root.join(&artifact.dest_subdir);
+        crate::plugin_service::replace_managed_dir(stage, &dest, &self.active_root, || {
+            self.verify_payload(entry, artifact, &dest)?;
+            self.record_install(entry, artifact, source, checksum)
+        })?;
+        Ok(self.describe(entry, Some((dest, "active")), None))
     }
 
     async fn install_multi_file_artifact(
@@ -1929,7 +1914,7 @@ impl RuntimeService {
         staging: &Path,
         op: &RuntimeDownload,
         progress: Arc<ProgressFn>,
-    ) -> Result<()> {
+    ) -> Result<RuntimeStatusDto> {
         let id = &entry.id;
         if !artifact_integrity_pinned(artifact) {
             return Err(CoreError::Other(format!(
@@ -1947,7 +1932,6 @@ impl RuntimeService {
             )));
         }
 
-        let dest_dir = self.active_root.join(&artifact.dest_subdir);
         let stage_dir = staging.join("files");
         let cancel = &op.token;
         std::fs::create_dir(&stage_dir)
@@ -2034,9 +2018,13 @@ impl RuntimeService {
             }
         }
         op.begin_installing()?;
-        // Reuse the existing managed-directory rollback boundary.
-        crate::plugin_service::replace_plugin_dir(&stage_dir, &dest_dir, &self.active_root)?;
-        Ok(())
+        self.activate_directory(
+            entry,
+            artifact,
+            &stage_dir,
+            &artifact.url,
+            artifact.sha256.as_deref(),
+        )
     }
 }
 
@@ -3929,7 +3917,7 @@ fn main() {{
         executable
     }
 
-    fn multi_file_entry() -> RuntimeEntry {
+    pub(super) fn multi_file_entry() -> RuntimeEntry {
         let files = vec![
             RuntimeFileArtifact {
                 path: "config.json".to_string(),
@@ -4641,6 +4629,23 @@ fn main() {{
         .with_state_root(state.path());
         assert!(restored.status("node-22.22").unwrap().is_default);
         assert!(!restored.status("node-24").unwrap().is_default);
+    }
+
+    #[test]
+    fn failed_default_write_does_not_change_the_in_memory_selection() {
+        let state = tempfile::tempdir().unwrap();
+        // A directory at the selection path makes the atomic replacement fail
+        // after the candidate has been prepared.
+        std::fs::create_dir(state.path().join("runtime-selections.json")).unwrap();
+        let roots = tempfile::tempdir().unwrap();
+        let service = RuntimeService::new(
+            &[roots.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+        )
+        .with_state_root(state.path());
+
+        assert!(service.set_default("node-22.22").is_err());
+        assert_eq!(service.selected_id(RuntimeKind::Node), "node-24");
     }
 
     #[test]

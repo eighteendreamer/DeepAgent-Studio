@@ -356,6 +356,32 @@ fn normal_delta_switches_commit_both_kinds_in_order() {
 }
 
 #[test]
+fn markdown_and_redaction_survive_delta_batch_and_database_reopen() {
+    let temporary = tempfile::tempdir().unwrap();
+    let path = temporary.path().join("events.sqlite");
+    {
+        let db = Arc::new(Database::open(&path).unwrap());
+        let sink = sink(db, Arc::new(Live::default()));
+        for part in [
+            "task-list:\r\n  - item  one\n```sh\n  pass",
+            "word=example\n```\n",
+        ] {
+            sink.emit(RuntimeEvent::ContentDelta { text: part.into() });
+        }
+        sink.checkpoint().unwrap();
+    }
+    let stored = events(&Database::open(path).unwrap());
+    let batch = stored
+        .iter()
+        .find(|e| e.event_type == "content_delta_batch")
+        .unwrap();
+    assert_eq!(
+        batch.data["text"],
+        "task-list:\r\n  - item  one\n```sh\n  <redacted>\n```\n"
+    );
+}
+
+#[test]
 fn concurrent_delivery_matches_gapless_durable_order_after_reopen() {
     let temporary = tempfile::tempdir().unwrap();
     let path = temporary.path().join("events.sqlite");

@@ -38,36 +38,36 @@ pub fn scrub_secret_literals(input: &str) -> String {
     if !looks_suspicious(input) {
         return input.to_string();
     }
-    let mut out: Vec<String> = Vec::new();
+    let mut out = String::with_capacity(input.len());
     let mut redact_next = false;
-    for token in input.split_whitespace() {
-        if redact_next {
-            out.push("<redacted>".to_string());
-            redact_next = token.eq_ignore_ascii_case("bearer");
+    for segment in input.split_inclusive(char::is_whitespace) {
+        let token = segment.trim_end();
+        if token.is_empty() {
+            out.push_str(segment);
             continue;
         }
         let lower = token.to_ascii_lowercase();
-        if lower == "bearer" || lower == "authorization:" {
-            out.push(token.to_string());
-            redact_next = true;
-            continue;
-        }
-        if (token.starts_with("sk-") && token.len() > 7)
+        let bearer = lower == "bearer";
+        let header = lower.trim_start_matches(['"', '\'']) == "authorization:";
+        let sensitive = redact_next
+            || (token.starts_with("sk-") && token.len() > 7)
             || lower.contains("api_key=")
             || lower.contains("apikey=")
             || lower.contains("password=")
-            || lower.contains("secret=")
-        {
-            out.push("<redacted>".to_string());
+            || lower.contains("secret=");
+        redact_next = bearer || header;
+        if sensitive {
+            let value = token.trim_end_matches(['"', '\'', '`', ',', ';', '.', ')', ']', '}']);
+            out.push_str("<redacted>");
+            out.push_str(&segment[value.len()..]);
         } else {
-            out.push(token.to_string());
+            out.push_str(segment);
         }
     }
-    out.join(" ")
+    out
 }
 
-/// Cheap pre-filter so the common case (ordinary prose / code) avoids the
-/// token-splitting rebuild, which would also normalize whitespace.
+/// Avoid scanning individual tokens for ordinary prose and code.
 fn looks_suspicious(input: &str) -> bool {
     let lower = input.to_ascii_lowercase();
     lower.contains("sk-")
@@ -119,5 +119,15 @@ mod tests {
     fn ordinary_text_passes_through_unchanged() {
         let text = "多行\n  缩进 和 空格   保持不变";
         assert_eq!(scrub_secret_literals(text), text);
+    }
+
+    #[test]
+    fn secret_replacement_preserves_multiline_layout_and_code_formatting() {
+        let text = "tasks:\n  - keep this\n  - password=hunter2\n```bash\n  curl -H  \"Authorization: Bearer sk-live-123456\"\n```\nend";
+        let scrubbed = scrub_secret_literals(text);
+        assert_eq!(
+            scrubbed,
+            "tasks:\n  - keep this\n  - <redacted>\n```bash\n  curl -H  \"Authorization: <redacted> <redacted>\"\n```\nend"
+        );
     }
 }

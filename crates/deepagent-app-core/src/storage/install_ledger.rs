@@ -274,7 +274,11 @@ impl LedgerStore {
         let text = std::fs::read_to_string(&self.path).map_err(|error| {
             CoreError::Persistence(format!("read ledger {}: {error}", self.path.display()))
         })?;
-        let ledger: InstallLedger = serde_json::from_str(&text)
+        self.parse(&text)
+    }
+
+    fn parse(&self, text: &str) -> Result<InstallLedger> {
+        let ledger: InstallLedger = serde_json::from_str(text)
             .map_err(|error| CoreError::invalid(format!("parse ledger: {error}")))?;
         if ledger.version > LEDGER_SCHEMA_VERSION {
             return Err(CoreError::invalid(format!(
@@ -357,19 +361,42 @@ impl LedgerStore {
         change: impl FnOnce(&mut InstallLedger) -> Result<T>,
     ) -> Result<T> {
         let guard = LedgerLock::acquire(&self.lock_path, &self.owner_path)?;
-        let mut ledger = if self.path.is_file() {
-            self.read_at()?
-        } else {
-            InstallLedger::default()
+        let previous = match std::fs::read_to_string(&self.path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(CoreError::Persistence(format!("read ledger: {e}"))),
         };
+        let mut ledger = previous
+            .as_deref()
+            .map(|text| self.parse(text))
+            .transpose()?
+            .unwrap_or_default();
         let result = change(&mut ledger)?;
         ledger.version = LEDGER_SCHEMA_VERSION;
-        write_file_atomically(
-            &self.path,
-            serde_json::to_string_pretty(&ledger)
-                .map_err(CoreError::from)?
-                .as_bytes(),
-        )?;
+        let bytes = serde_json::to_vec_pretty(&ledger)?;
+        write_file_atomically(&self.path, &bytes)?;
+        // Keep the lock through readback and rollback, so a concurrent writer's
+        // transaction can never be overwritten by this recovery.
+        let verified = std::fs::read(&self.path).and_then(|actual| {
+            if actual == bytes {
+                Ok(())
+            } else {
+                Err(std::io::Error::other("ledger content mismatch"))
+            }
+        });
+        if let Err(error) = verified {
+            let rollback = match previous {
+                Some(text) => write_file_atomically(&self.path, text.as_bytes()),
+                None => std::fs::remove_file(&self.path)
+                    .map_err(|e| CoreError::Persistence(e.to_string())),
+            };
+            rollback.map_err(|e| {
+                CoreError::Persistence(format!("ledger verification: {error}; rollback: {e}"))
+            })?;
+            return Err(CoreError::Persistence(format!(
+                "ledger verification: {error}"
+            )));
+        }
         drop(guard);
         Ok(result)
     }
