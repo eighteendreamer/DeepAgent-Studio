@@ -56,11 +56,16 @@ export function MobileDebugWindow() {
 
     if (!("__TAURI_INTERNALS__" in window)) return;
     void import("@tauri-apps/api/event").then(async ({ listen, emit }) => {
-      const stop = await listen<MobileDebugSnapshot>("mobile-debug:snapshot", event => {
+      const stopSnapshot = await listen<MobileDebugSnapshot>("mobile-debug:snapshot", event => {
         if (!disposed) setSnapshot(event.payload);
       });
-      if (disposed) return stop();
-      unlisten = stop;
+      if (disposed) return stopSnapshot();
+      unlisten = stopSnapshot;
+      const stopProject = await listen<string | null>("mobile-debug:project", event => {
+        if (!disposed) setSnapshot(current => ({ ...current, projectPath: event.payload }));
+      });
+      if (disposed) return stopProject();
+      unlisten = () => { stopSnapshot(); stopProject(); };
       await emit("mobile-debug:ready");
     }).catch(error => console.error("移动端调试窗口初始化失败", error));
 

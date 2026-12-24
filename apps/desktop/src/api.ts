@@ -2675,11 +2675,27 @@ export async function openStudioCanvasWindow(): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+// Only the window that opened the debugger should forward its project changes.
+// undefined means it hasn't opened one, null is an explicit "no project".
+let mobileDebugProjectPath: string | null | undefined;
+
+export async function syncMobileDebugProject(projectPath: string | null): Promise<void> {
+  if (mobileDebugProjectPath === undefined || mobileDebugProjectPath === projectPath) return;
+  mobileDebugProjectPath = projectPath;
+  const { emitTo } = await import("@tauri-apps/api/event");
+  if (mobileDebugProjectPath === projectPath) {
+    await emitTo("mobile-debug", "mobile-debug:project", projectPath);
+  }
+}
+
 export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Promise<void> {
   const url = `${window.location.origin}${window.location.pathname}${window.location.search}#window=mobile-debug`;
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    mobileDebugProjectPath = snapshot?.projectPath ?? null;
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const label = "mobile-debug";
+    // Project selection can change while the debug WebView is starting up.
+    const currentSnapshot = () => ({ ...snapshot, projectPath: mobileDebugProjectPath });
     const existing = await WebviewWindow.getByLabel(label);
     if (existing) {
       await existing.unminimize().catch(() => {});
@@ -2687,7 +2703,7 @@ export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Pro
       await existing.setFocus();
       if (snapshot) {
         const { emitTo } = await import("@tauri-apps/api/event");
-        await emitTo(label, "mobile-debug:snapshot", snapshot);
+        await emitTo(label, "mobile-debug:snapshot", currentSnapshot());
       }
       return;
     }
@@ -2714,11 +2730,12 @@ export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Pro
         webview.once("tauri://created", () => resolve());
         webview.once("tauri://error", (event) => reject(new Error(String(event.payload))));
       });
+      await webview.once("tauri://destroyed", () => { mobileDebugProjectPath = undefined; });
       if (snapshot) {
         await Promise.race([ready, new Promise<never>((_, reject) => {
           timer = window.setTimeout(() => reject(new Error("等待移动端调试窗口就绪超时")), 15000);
         })]);
-        await emitTo(label, "mobile-debug:snapshot", snapshot);
+        await emitTo(label, "mobile-debug:snapshot", currentSnapshot());
       }
     } finally {
       window.clearTimeout(timer);

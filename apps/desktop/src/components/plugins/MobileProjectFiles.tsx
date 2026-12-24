@@ -6,9 +6,16 @@ import { WorkspaceFilePreview } from "./WorkspaceFilePreview";
 export function MobileProjectFiles({ projectPath = null }: { projectPath?: string | null }) {
   const { t } = useTranslation();
   const {
-    treeProps, treeLoading, treeError, directoryErrors, selectedPath,
+    hasProject, treeProps, treeLoading, treeError, directoryErrors, selectedPath,
     preview, previewError, previewLoading, imageUrl, pdfPages,
   } = useProjectFiles(projectPath, { selectDirectories: false });
+  if (!hasProject) {
+    return (
+      <div className="grid h-full place-items-center bg-bg-base text-xs text-text-secondary" data-mobile-project-files role="status">
+        {t("plugins.files.noProject")}
+      </div>
+    );
+  }
   const error = treeError || previewError;
 
   return (

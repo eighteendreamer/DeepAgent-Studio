@@ -84,7 +84,7 @@ function fileIcon(entry: ProjectFileEntry): LucideIcon {
 export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
   const { t } = useTranslation();
   const {
-    filter, setFilter, rootPath, treeLoading, treeError, selectedPath, setSelectedPath,
+    hasProject, filter, setFilter, rootPath, treeLoading, treeError, selectedPath, setSelectedPath,
     selectedEntry, selectedIsDirectory, selectedDirectoryEntries, directoryErrors, loadingDirs,
     loadDirectory, selectEntry, previewLoading, previewError, preview, imageUrl, pdfPages, treeProps,
   } = useProjectFiles(projectPath);
@@ -134,6 +134,14 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
     const files = selectedDirectoryEntries.filter((entry) => !entry.is_dir).length;
     return { dirs, files };
   }, [selectedDirectoryEntries]);
+
+  if (!hasProject) {
+    return (
+      <div className={cn(styles.workspace, "grid h-full place-items-center bg-bg-base text-xs text-text-secondary")} data-files-workspace data-app-surface="copy" role="status">
+        {t("plugins.files.noProject")}
+      </div>
+    );
+  }
 
   const breadcrumbItems: BreadcrumbItem[] = [{
     id: rootPath ?? "root", label: projectLabel,

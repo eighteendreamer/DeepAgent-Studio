@@ -2784,6 +2784,7 @@
   },
   "plugins": {
     "files": {
+      "noProject": "选择项目后可查看文件",
       "specTitle": "CPI Trinity 鉴权规范",
       "specDesc": "本文档面向子系统开发者，描述如何对接 Trinity 统一鉴权。",
       "corePrinciples": "核心原则",

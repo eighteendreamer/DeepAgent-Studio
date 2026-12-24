@@ -19,7 +19,7 @@ async function main() {
     import { FilesPlugin } from '/src/components/plugins/FilesPlugin';
     i18n.changeLanguage('zh');
     function Fixture() {
-      const [project, setProject] = useState('D:\\\\fixture-project');
+      const [project, setProject] = useState(null);
       const theme = useThemeContext();
       window.__switchProject = setProject;
       window.__setTheme = mode => theme.setMode(mode);
@@ -156,6 +156,17 @@ async function main() {
       await page.waitForFunction(() => [...document.querySelectorAll('[role="treeitem"]')].every(node => getComputedStyle(node).backgroundColor === 'rgba(0, 0, 0, 0)'));
       results.push({ themeSurface: label, colors });
     }
+    const workspace = page.locator('[data-files-workspace]');
+    const reads = () => page.evaluate(() => [window.__filesFixture.lists.length, window.__filesFixture.previews.length]);
+    async function checkNoProject(expectedReads) {
+      await workspace.waitFor({ timeout: 60000 });
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.deepEqual(await reads(), expectedReads, 'no project must not read the fallback directory or preview');
+      assert.equal(await workspace.innerText(), '选择项目后可查看文件');
+      assert.equal(await workspace.locator('button, [role="tree"], [data-file-preview]').count(), 0);
+    }
+    await checkNoProject([0, 0]);
+    await page.evaluate(() => window.__switchProject('D:\\fixture-project'));
     await preview.getByRole('heading', { name: 'Workspace preview' }).waitFor({ timeout: 60000 });
     assert.equal(await row('README.md').getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => window.__filesFixture.lists.length), 1, 'initially loads only the root');
@@ -298,8 +309,16 @@ async function main() {
     assert.ok(!(await crumbs.innerText()).includes('fixture-project'));
     await page.getByRole('searchbox').fill('');
     await preview.locator('[data-file-code]').waitFor();
-    assert.deepEqual(errors, []);
     results.push('project switching rejects stale directory responses');
+    const previousReads = await reads();
+    for (const path of [null, '', '  ']) {
+      await page.evaluate(value => window.__switchProject(value), path);
+      await checkNoProject(previousReads);
+    }
+    await page.evaluate(() => window.__switchProject('/second-project'));
+    await preview.locator('[data-file-code]').waitFor();
+    assert.deepEqual(errors, []);
+    results.push('no implicit workspace before selection or after clearing a project');
     fs.writeFileSync(path.join(output, 'results.json'), JSON.stringify({ results, errors }, null, 2));
     console.log('PASS: ' + JSON.stringify(results) + '\nEvidence: ' + output);
   } catch (error) {

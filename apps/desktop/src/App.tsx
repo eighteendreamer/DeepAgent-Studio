@@ -47,6 +47,7 @@ import {
   listProjects,
   getActiveProject,
   setActiveProject,
+  syncMobileDebugProject,
   addProject,
   createProject,
   archiveProjectConversations,
@@ -650,6 +651,9 @@ export function App() {
   }));
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProjectPath, setActiveProjectPath] = useState<string | null>(null);
+  useEffect(() => {
+    void syncMobileDebugProject(activeProjectPath).catch(error => console.error("同步移动调试项目失败", error));
+  }, [activeProjectPath]);
   const [projectMapOpenSignal, setProjectMapOpenSignal] = useState(0);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [detail, setDetail] = useState<SessionDetail | null>(null);

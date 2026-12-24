@@ -111,6 +111,8 @@ function pickInitialFile(entries: ProjectFileEntry[]): ProjectFileEntry | null {
 }
 
 export function useProjectFiles(projectPath: string | null, { selectDirectories = true } = {}) {
+  // An omitted path makes the desktop command fall back to Studio's working directory.
+  const hasProject = !!projectPath?.trim();
   const [filter, setFilter] = useState("");
   const [rootPath, setRootPath] = useState<string | null>(null);
   const [directoryMap, setDirectoryMap] = useState<Record<string, ProjectFileEntry[]>>({});
@@ -152,7 +154,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
   }, [directoryMap, rootEntries, rootPath, selectedEntry, selectedPath]);
 
   const loadDirectory = useCallback(async (targetPath: string) => {
-    if (directoryMap[targetPath] || pendingDirsRef.current.has(targetPath)) return;
+    if (!hasProject || directoryMap[targetPath] || pendingDirsRef.current.has(targetPath)) return;
     const runId = browseRunRef.current;
     pendingDirsRef.current.add(targetPath);
     setLoadingDirs(prev => ({ ...prev, [targetPath]: true }));
@@ -171,7 +173,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
         setLoadingDirs(prev => ({ ...prev, [targetPath]: false }));
       }
     }
-  }, [directoryMap, projectPath]);
+  }, [directoryMap, hasProject, projectPath]);
 
   useEffect(() => {
     let disposed = false;
@@ -191,7 +193,8 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
     setPreview(null);
     setImageUrl(null);
     setPdfPages(null);
-    setTreeLoading(true);
+    setTreeLoading(hasProject);
+    if (!hasProject) return;
 
     void (async () => {
       try {
@@ -216,10 +219,10 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
       disposed = true;
       if (browseRunRef.current === runId) browseRunRef.current += 1;
     };
-  }, [projectPath]);
+  }, [hasProject, projectPath]);
 
   useEffect(() => {
-    if (!rootPath || !selectedPath || selectedIsDirectory) {
+    if (!hasProject || !rootPath || !selectedPath || selectedIsDirectory) {
       setPreviewLoading(false);
       setPreviewError(null);
       setPreview(null);
@@ -251,6 +254,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
           }
         } else if (result.metadata.kind === "pdf") {
           const rendered = await previewRenderPages(selectedPath).catch(() => null);
+          if (disposed || previewRunRef.current !== runId) return;
           if (rendered && rendered.rendered && rendered.pages.length > 0) {
             const urls = await Promise.all(
               rendered.pages.map((pagePath) => previewReadDataUrl(pagePath).catch(() => null)),
@@ -274,7 +278,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
     return () => {
       disposed = true;
     };
-  }, [rootPath, selectedIsDirectory, selectedPath]);
+  }, [hasProject, rootPath, selectedIsDirectory, selectedPath]);
 
   const selectEntry = (path: string) => {
     setSelectedPath(path);
@@ -308,6 +312,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
   };
 
   return {
+    hasProject,
     filter, setFilter, rootPath, treeLoading, treeError, selectedPath, setSelectedPath,
     selectedEntry, selectedIsDirectory, selectedDirectoryEntries, directoryErrors, loadingDirs,
     loadDirectory, selectEntry, previewLoading, previewError, preview, imageUrl, pdfPages,

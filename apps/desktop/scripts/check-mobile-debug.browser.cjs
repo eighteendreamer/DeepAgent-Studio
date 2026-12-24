@@ -11,6 +11,30 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     const page = await context.newPage();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    // Mount the real snapshot listener before the first project is selected.
+    await page.addInitScript(() => {
+      const listeners = new Map();
+      window.__emitDebug = (event, payload) => {
+        for (const [handler, name] of listeners) {
+          if (name === event) handler({ payload });
+        }
+      };
+      window.__fileReads = [];
+      window.__TAURI_INTERNALS__ = {
+        transformCallback: handler => handler,
+        async invoke(command, args) {
+          if (command === "plugin:event|listen") {
+            listeners.set(args.handler, args.event);
+            return args.handler;
+          }
+          if (command === "list_project_files" || command === "preview_open_file") {
+            window.__fileReads.push([command, args.projectPath ?? args.path]);
+            return window.__readFixture(command, args);
+          }
+        },
+      };
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_, id) => listeners.delete(id) };
+    });
     const url = new URL("/#window=mobile-debug", process.env.MOBILE_DEBUG_URL || "http://127.0.0.1:1420");
     await page.goto(url.href);
     const click = name => page.getByRole("button", { name, exact: true }).click();
@@ -133,20 +157,22 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
       const text = "class MobileScreen {}";
       const folder = { path: "/demo/app", rel_path: "app", name: "app", is_dir: true, ext: "", size_bytes: null };
       const file = { path: "/demo/app/Screen.kt", rel_path: "app/Screen.kt", name: "Screen.kt", is_dir: false, ext: "kt", size_bytes: text.length };
-      window.__TAURI_INTERNALS__ = {
-        async invoke(command, args) {
-          if (command === "list_project_files") {
-            return { root_path: root, entries: args.path === folder.path ? [file] : [folder] };
-          }
-          if (command === "preview_open_file" && args.path === file.path) {
-            return { metadata: { ...file, kind: "text" }, text, truncated: false };
-          }
-          throw new Error(command);
-        },
+      window.__readFixture = (command, args) => {
+        if (command === "list_project_files" && args.projectPath === root) {
+          return { root_path: root, entries: args.path === folder.path ? [file] : [folder] };
+        }
+        if (command === "preview_open_file" && args.path === file.path) {
+          return { metadata: { ...file, kind: "text" }, text, truncated: false };
+        }
+        throw new Error(command);
       };
     });
     await click("文件树");
     const files = page.locator("[data-mobile-project-files]");
+    const emptyFiles = page.locator('[data-mobile-project-files][role="status"]');
+    await emptyFiles.waitFor();
+    assert.deepEqual(await page.evaluate(() => window.__fileReads), []);
+    await page.evaluate(() => window.__emitDebug("mobile-debug:snapshot", { projectPath: "/demo", logs: "" }));
     await files.getByRole("treeitem", { name: "app", exact: true }).click();
     await files.getByRole("treeitem", { name: "Screen.kt" }).click();
     await files.locator("[data-file-code]").filter({ hasText: "MobileScreen" }).waitFor();
@@ -157,7 +183,11 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await files.getByRole("treeitem", { name: "app", exact: true }).click();
     await files.getByRole("treeitem", { name: "Screen.kt" }).waitFor({ state: "hidden" });
     assert.match(await preview.innerText(), /MobileScreen/);
-    await page.evaluate(() => { delete window.__TAURI_INTERNALS__; });
+    const reads = await page.evaluate(() => window.__fileReads);
+    await page.evaluate(() => window.__emitDebug("mobile-debug:project", null));
+    await emptyFiles.waitFor();
+    assert.equal(await files.locator('[role="tree"], [data-file-preview]').count(), 0);
+    assert.deepEqual(await page.evaluate(() => window.__fileReads), reads);
     await click("网络");
     await closed();
     await click("全部");

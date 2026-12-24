@@ -2788,6 +2788,7 @@
   },
   "plugins": {
     "files": {
+      "noProject": "Select a project to view files",
       "specTitle": "CPI Trinity Auth Spec",
       "specDesc": "This document is intended for subsystem developers to describe how to connect to Trinity unified auth.",
       "corePrinciples": "Core Principles",
