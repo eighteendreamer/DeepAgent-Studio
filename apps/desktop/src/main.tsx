@@ -13,6 +13,9 @@ const MainApp = lazy(() => import("./App").then((module) => ({ default: module.A
 const StudioCanvasApp = lazy(() =>
   import("./canvas/CanvasApp").then((module) => ({ default: module.CanvasApp })),
 );
+const MobileDebugWindow = lazy(() =>
+  import("./components/plugins/MobileDebugWindow").then((module) => ({ default: module.MobileDebugWindow })),
+);
 
 function resolveRootView() {
   const rawHash = window.location.hash.startsWith("#")
@@ -21,6 +24,7 @@ function resolveRootView() {
   const params = new URLSearchParams(rawHash);
   const windowKind = params.get("window");
   if (windowKind === "canvas") return <StudioCanvasApp />;
+  if (windowKind === "mobile-debug") return <MobileDebugWindow />;
   return <MainApp />;
 }
 
@@ -29,7 +33,7 @@ function isOnboardingPending(): boolean {
     const rawHash = window.location.hash.startsWith("#")
       ? window.location.hash.slice(1)
       : window.location.hash;
-    if (new URLSearchParams(rawHash).get("window") === "canvas") return false;
+    if (["canvas", "mobile-debug"].includes(new URLSearchParams(rawHash).get("window") ?? "")) return false;
     return !window.localStorage.getItem("onboarding_complete");
   } catch {
     return false;

@@ -22,6 +22,8 @@
     "core:webview:allow-webview-close",
     "core:webview:allow-webview-hide",
     "core:webview:allow-webview-show",
+    "core:event:allow-emit",
+    "core:event:allow-emit-to",
     "dialog:allow-open",
     "dialog:allow-save",
     "opener:default",

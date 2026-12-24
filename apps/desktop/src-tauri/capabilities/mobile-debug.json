@@ -1,0 +1,11 @@
+{
+  "identifier": "mobile-debug-capability",
+  "description": "Custom mobile debugging panel window.",
+  "windows": ["mobile-debug"],
+  "permissions": [
+    "core:default",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close"
+  ]
+}

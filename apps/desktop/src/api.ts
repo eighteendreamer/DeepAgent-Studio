@@ -2674,6 +2674,55 @@ export async function openStudioCanvasWindow(): Promise<void> {
   window.open(url, "_blank", "noopener,noreferrer");
 }
 
+export async function openMobileDebugWindow(snapshot?: {
+  projectName: string;
+  packageName: string;
+  screen: string;
+  uiTree: string;
+  logs: string;
+}): Promise<void> {
+  const url = `${window.location.origin}${window.location.pathname}${window.location.search}#window=mobile-debug`;
+  if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+    const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
+    const label = "mobile-debug";
+    const existing = await WebviewWindow.getByLabel(label);
+    if (existing) {
+      await existing.unminimize().catch(() => {});
+      await existing.show().catch(() => {});
+      await existing.setFocus();
+      if (snapshot) {
+        const { emitTo } = await import("@tauri-apps/api/event");
+        await emitTo(label, "mobile-debug:snapshot", snapshot);
+      }
+      return;
+    }
+
+    const webview = new WebviewWindow(label, {
+      url,
+      title: "DeepAgent Studio · 移动端调试",
+      width: 1120,
+      height: 760,
+      minWidth: 820,
+      minHeight: 560,
+      decorations: true,
+      shadow: true,
+      focus: true,
+    });
+    await new Promise<void>((resolve, reject) => {
+      webview.once("tauri://created", () => resolve());
+      webview.once("tauri://error", (event) => reject(new Error(String(event.payload))));
+    });
+    if (snapshot) {
+      const { emitTo } = await import("@tauri-apps/api/event");
+      window.setTimeout(() => {
+        void emitTo(label, "mobile-debug:snapshot", snapshot).catch(() => {});
+      }, 250);
+    }
+    return;
+  }
+  window.open(url, "_blank", "noopener,noreferrer");
+}
+
 export async function gitChanges(path: string): Promise<GitChanges> {
   const invoke = getInvoke();
   if (invoke) return invoke<GitChanges>("git_changes", { path });

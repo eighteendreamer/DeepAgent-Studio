@@ -1,13 +1,6 @@
 import { useState } from "react";
-import { Bug, FolderOpen, X } from "lucide-react";
-
-const DEBUG_OUTPUTS = {
-  screen: "截图\nmobile-preview/screenshot-001.png\n状态：等待 Agent 采集",
-  ui: "UI hierarchy\nRootFrameLayout\n  ├─ TextView  Sample App\n  ├─ ImageView  hero\n  └─ Button  继续",
-  logs: "Logcat\nI/MainActivity: onCreate\nI/Network: GET /api/profile 200\nW/RenderThread: frame time 18ms",
-} as const;
-
-type DebugKind = keyof typeof DEBUG_OUTPUTS;
+import { Bug, FolderOpen } from "lucide-react";
+import { openMobileDebugWindow } from "../../api";
 
 function PhonePreview() {
   return (
@@ -27,15 +20,13 @@ function PhonePreview() {
 
 export function MobilePreviewPlugin() {
   const [view, setView] = useState<"preview" | "files">("preview");
-  const [debugOpen, setDebugOpen] = useState(false);
-  const [debugKind, setDebugKind] = useState<DebugKind>("screen");
 
   return (
     <div data-app-surface="mobile-preview" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-theme px-2">
-        <button type="button" onClick={() => setDebugOpen(value => !value)} className={`rounded-md px-3 py-1.5 text-sm ${debugOpen ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}><Bug className="mr-1 inline size-3.5" />调试</button>
-        <button type="button" onClick={() => { setView("preview"); setDebugOpen(false); }} className={`rounded-md px-3 py-1.5 text-sm ${view === "preview" && !debugOpen ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}>预览</button>
-        <button type="button" onClick={() => { setView("files"); setDebugOpen(false); }} className={`rounded-md px-3 py-1.5 text-sm ${view === "files" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}><FolderOpen className="mr-1 inline size-3.5" />文件树</button>
+        <button type="button" onClick={() => { void openMobileDebugWindow({ projectName: "Sample App", packageName: "com.example.sample", screen: "截图\nmobile-preview/screenshot-001.png\n状态：等待 Agent 采集", uiTree: "UI hierarchy\nRootFrameLayout\n  ├─ TextView  Sample App\n  ├─ ImageView  hero\n  └─ Button  继续", logs: "Logcat\nI/MainActivity: onCreate\nI/Network: GET /api/profile 200\nW/RenderThread: frame time 18ms" }).catch(error => console.error("打开移动端调试窗口失败", error)); }} className="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-ui-tint"><Bug className="mr-1 inline size-3.5" />调试</button>
+        <button type="button" onClick={() => setView("preview")} className={`rounded-md px-3 py-1.5 text-sm ${view === "preview" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}>预览</button>
+        <button type="button" onClick={() => setView("files")} className={`rounded-md px-3 py-1.5 text-sm ${view === "files" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}><FolderOpen className="mr-1 inline size-3.5" />文件树</button>
       </div>
       <div className="relative min-h-0 flex-1 overflow-hidden">
         {view === "preview" ? (
@@ -50,7 +41,6 @@ export function MobilePreviewPlugin() {
             </div>
           </div>
         )}
-        {debugOpen && <div className="absolute inset-x-0 bottom-0 max-h-[48%] border-t border-border-theme bg-sidebar-bg shadow-[0_-16px_30px_rgba(0,0,0,0.3)]"><div className="flex items-center justify-between border-b border-border-theme px-3 py-2 text-xs font-semibold"><span>调试</span><button type="button" onClick={() => setDebugOpen(false)} className="text-text-secondary hover:text-text-base"><X className="size-3.5" /></button></div><div className="flex gap-1 border-b border-border-theme px-2 py-1.5">{(["screen", "ui", "logs"] as DebugKind[]).map(kind => <button key={kind} type="button" onClick={() => setDebugKind(kind)} className={`rounded px-2 py-1 text-xs ${debugKind === kind ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}>{kind === "screen" ? "截图" : kind === "ui" ? "UI 树" : "Logcat"}</button>)}</div><pre className="max-h-36 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] leading-5 text-text-secondary">{DEBUG_OUTPUTS[debugKind]}</pre></div>}
       </div>
     </div>
   );
