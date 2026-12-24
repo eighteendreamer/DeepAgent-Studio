@@ -120,7 +120,7 @@ impl RuntimeService {
                 }
                 json!({"id":entry.id, "name":entry.name, "catalogVersion":entry.version,
                 "capability":entry.capability, "estimatedDownloadBytes":entry.size_bytes,
-                "workspaceTool":workspace_tools::is_workspace_id(&entry.id), "state":state,
+                "workspaceTool":entry.is_workspace_tool(), "state":state,
                 "source":source,"downloadActive":downloading.contains(&entry.id)})
             })
             .collect())

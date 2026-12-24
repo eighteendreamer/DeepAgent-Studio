@@ -3,18 +3,24 @@ use super::*;
 use serde::Serialize;
 use std::sync::atomic::Ordering;
 
+pub(super) fn node_requirement() -> RuntimeRequirement {
+    RuntimeRequirement::prefer_local(RuntimeKind::Node, ">=20.19")
+}
+
 pub(super) fn requirements() -> [RuntimeRequirement; 3] {
     [
-        RuntimeRequirement::prefer_local(RuntimeKind::Node, ">=20.19"),
+        node_requirement(),
         RuntimeRequirement::prefer_local(RuntimeKind::Python, ">=3.11"),
         RuntimeRequirement::prefer_local(RuntimeKind::Java, ">=17"),
     ]
 }
 
-pub fn is_workspace_id(id: &str) -> bool {
-    [RuntimeKind::Node, RuntimeKind::Python]
-        .iter()
-        .any(|kind| kind.managed_id() == id)
+impl RuntimeEntry {
+    pub(super) fn is_workspace_tool(&self) -> bool {
+        [RuntimeKind::Node, RuntimeKind::Python]
+            .iter()
+            .any(|kind| self.capability == kind.command() || self.id == kind.managed_id())
+    }
 }
 
 #[derive(Serialize, Debug)]
@@ -134,7 +140,7 @@ impl RuntimeService {
         let canonical = path.canonicalize().ok();
         self.registry
             .iter()
-            .filter(|entry| is_workspace_id(&entry.id))
+            .filter(|entry| entry.is_workspace_tool())
             .filter_map(RuntimeEntry::artifact)
             .any(|artifact| {
                 self.lookup_roots.iter().any(|root| {
@@ -187,7 +193,7 @@ impl RuntimeService {
             .into_iter()
             .filter(|r| r.kind != RuntimeKind::Java)
         {
-            let Some(entry) = self.find_entry(req.kind.managed_id()) else {
+            let Some(entry) = self.find_entry(&self.selected_id(req.kind)) else {
                 continue;
             };
             let managed = self.managed_health(&entry, deep);
@@ -276,11 +282,12 @@ impl RuntimeService {
         reinstall: bool,
         progress: Arc<ProgressFn>,
     ) -> Result<()> {
-        if !is_workspace_id(id) || !self.workspace_tools_enabled() {
+        if !self.workspace_tools_enabled() {
             return Err(CoreError::invalid("workspace tool not enabled"));
         }
         let entry = self
             .find_entry(id)
+            .filter(RuntimeEntry::is_workspace_tool)
             .ok_or_else(|| CoreError::invalid("unknown workspace tool"))?;
         if !entry.artifact().is_some_and(|a| a.sha256.is_some()) {
             return Err(CoreError::invalid(
@@ -391,6 +398,21 @@ mod tests {
         std::fs::write(root.join("library"), "ok").unwrap();
         std::fs::remove_file(root.join("python")).unwrap();
         assert!(verify_files(root, "python").is_err());
+    }
+
+    #[test]
+    fn every_managed_node_and_python_version_is_a_workspace_tool() {
+        for entry in default_registry() {
+            assert_eq!(
+                entry.is_workspace_tool(),
+                entry.id.starts_with("node-") || entry.id.starts_with("python-"),
+                "{}",
+                entry.id
+            );
+        }
+        let mut plugin = super::super::tests::raw_entry(None);
+        plugin.id = "node-fake".into();
+        assert!(!plugin.is_workspace_tool());
     }
 
     #[tokio::test]

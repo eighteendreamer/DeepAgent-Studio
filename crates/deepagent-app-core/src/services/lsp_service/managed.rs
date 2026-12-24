@@ -16,18 +16,9 @@ pub(super) fn resolve(
 ) -> Result<Resolved> {
     let service = runtime.service();
     let id = kind.resource_id();
-    if service.status(id).is_none() {
-        return Err(missing(id));
-    }
-    let local = service.system_resource_dir(id);
-    let (directory, system) = if let Some(local) = local {
-        (local, true)
-    } else {
-        (
-            service.installed_path(id).ok_or_else(|| missing(id))?,
-            false,
-        )
-    };
+    let (directory, system) = service
+        .language_server_resource(kind)
+        .ok_or_else(|| missing(id))?;
     let (program, args, options, scratch) = match kind {
         LanguageServer::Rust => (
             directory.join(if cfg!(windows) {
@@ -61,13 +52,10 @@ pub(super) fn resolve(
                 .parent()
                 .unwrap_or(&directory)
                 .join("typescript/lib/tsserver.js");
-            let compiler = if system && local_compiler.is_file() {
+            let compiler = if system {
                 local_compiler
             } else {
-                service
-                    .installed_path(id)
-                    .ok_or_else(|| missing(id))?
-                    .join("compiler/package/lib/tsserver.js")
+                directory.join("compiler/package/lib/tsserver.js")
             };
             if !compiler.is_file() {
                 return Err(CoreError::other(

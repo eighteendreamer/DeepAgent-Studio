@@ -166,16 +166,6 @@ pub(super) fn entries() -> Vec<RuntimeEntry> {
     );
     let mut java=artifact("https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz",None,"language-servers/java","server/bin/jdtls.py",ArchiveKind::TarGzBundle);
     java.files=vec![part("server","https://download.eclipse.org/jdtls/milestones/1.63.0/jdt-language-server-1.63.0-202610191322.tar.gz","b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4",51143565)];
-    let jdk=artifact("https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip",Some("849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b"),"sdk/jdk-25","jdk-25.0.5.1+2/bin/java.exe",ArchiveKind::Zip);
-    let mut jdk = entry(
-        "jdk-25",
-        "Temurin JDK 25",
-        "25.0.5.1",
-        141295462,
-        jdk,
-        false,
-    );
-    jdk.capability = "java".into();
     let mut result = vec![
         entry(
             "lsp-rust",
@@ -225,7 +215,6 @@ pub(super) fn entries() -> Vec<RuntimeEntry> {
             java,
             false,
         ),
-        jdk,
     ];
     for (id, package, probe) in [
         (

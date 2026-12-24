@@ -1010,6 +1010,11 @@ impl RuntimeService {
                 .parent()
                 .map(Path::to_owned);
         }
+        if let Some(kind) = RuntimeKind::from_capability(capability) {
+            if let Some(path) = self.installed_path(&self.selected_id(kind)) {
+                return Some(path);
+            }
+        }
         self.registry
             .iter()
             .filter(|e| e.capability == capability)
@@ -1147,9 +1152,16 @@ impl RuntimeService {
         };
         let usable = |probe: &Path| self.probes.inspect(probe, &None).is_some();
 
+        if self
+            .managed_runtime_candidates(kind)
+            .iter()
+            .any(|p| usable(p))
+        {
+            return true;
+        }
         for entry in self
-            .catalog_entries()
-            .into_iter()
+            .registry
+            .iter()
             .filter(|entry| entry.capability == capability)
         {
             if find_in_system_paths(&entry.probe, &entry.system_probe_paths, &usable).is_some() {
@@ -1159,6 +1171,57 @@ impl RuntimeService {
         executables_on_path(kind.command())
             .into_iter()
             .any(|candidate| usable(&candidate))
+    }
+
+    pub fn is_sdk(&self, id: &str) -> bool {
+        self.registry.iter().any(|entry| {
+            entry.id == id && RuntimeKind::from_capability(&entry.capability).is_some()
+        })
+    }
+
+    pub fn missing_sdks(&self) -> Vec<RuntimeStatusDto> {
+        self.missing_sdks_where(|cap| self.has_local_capability(cap))
+    }
+
+    fn missing_sdks_where(&self, present: impl Fn(&str) -> bool) -> Vec<RuntimeStatusDto> {
+        workspace_tools::requirements()
+            .into_iter()
+            .filter_map(|req| {
+                if present(req.kind.command()) {
+                    return None;
+                }
+                let selected = self.selected_id(req.kind);
+                self.registry
+                    .iter()
+                    .filter(|e| e.capability == req.kind.command() && e.artifact().is_some())
+                    .min_by_key(|e| e.id != selected)
+                    .map(|e| self.describe(e, None, None))
+            })
+            .collect()
+    }
+
+    pub fn plugin_environment(&self) -> Result<BTreeMap<String, String>> {
+        let env = self.build_process_environment(None);
+        if !env
+            .get(RuntimeKind::Node.env_key())
+            .is_some_and(|s| !s.is_empty())
+        {
+            let mut req = workspace_tools::node_requirement();
+            let required = req.version.take().unwrap_or_default();
+            if let Ok(found) = self.resolve_runtime(&req, None, None) {
+                return Err(CoreError::other(format!(
+                    "当前 Node.js {} 不满足插件要求 {}",
+                    found.version, required
+                )));
+            }
+            if !self.workspace_tools_enabled() && self.has_local_capability("node") {
+                return Err(CoreError::other(
+                    "托管 Node.js 已停用，请启用工作区工具或配置系统 Node.js",
+                ));
+            }
+            return Err(CoreError::other("未找到可用的 Node.js"));
+        }
+        Ok(env)
     }
 
     /// Environment inherited by every DeepAgent-owned local process. Validated
@@ -1341,6 +1404,29 @@ impl RuntimeService {
         self.find_entry(id).map(|entry| self.status_of(&entry))
     }
 
+    pub(crate) fn language_server_resource(
+        &self,
+        kind: language_servers::LanguageServer,
+    ) -> Option<(PathBuf, bool)> {
+        let family = kind.resource_id();
+        if let Some(local) = self.system_resource_dir(family) {
+            if kind != language_servers::LanguageServer::TypeScript
+                || local.parent()?.join("typescript/lib/tsserver.js").is_file()
+            {
+                return Some((local, true));
+            }
+        }
+        self.registry
+            .iter()
+            .filter(|e| e.capability == "language-server" && runtime_family(e) == family)
+            .filter_map(|e| self.managed_location(e))
+            .find(|(dir, _)| {
+                kind != language_servers::LanguageServer::TypeScript
+                    || dir.join("compiler/package/lib/tsserver.js").is_file()
+            })
+            .map(|(dir, _)| (dir, false))
+    }
+
     fn status_of(&self, entry: &RuntimeEntry) -> RuntimeStatusDto {
         let system = self.system_resource_info(&entry.id);
         let installed = self
@@ -1444,8 +1530,8 @@ impl RuntimeService {
         let state = match version.as_deref() {
             Some(value) if value == entry.version => "current",
             Some(value)
-                if numeric_version(value).len() > 0
-                    && numeric_version(&entry.version).len() > 0
+                if !numeric_version(value).is_empty()
+                    && !numeric_version(&entry.version).is_empty()
                     && compare_versions(
                         &numeric_version(value),
                         &numeric_version(&entry.version),
@@ -1724,7 +1810,7 @@ impl RuntimeService {
         }
 
         op.begin_installing()?;
-        if workspace_tools::is_workspace_id(id)
+        if entry.is_workspace_tool()
             && matches!(artifact.archive, ArchiveKind::Zip | ArchiveKind::TarGz)
         {
             if artifact.sha256.is_none() {
@@ -3080,11 +3166,15 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13_2.zip",
         "bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2",
     );
-    let jdk_25_artifacts = jdk_windows_artifact(
-        "25.0.5+2",
-        "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5_2.zip",
+    let mut jdk_25_artifacts = jdk_windows_artifact(
+        "25.0.5.1+2",
+        "https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk_x64_windows_hotspot_25.0.5.1_2.zip",
         "849d380ab0a64d9098e7d3a2de28beb73841c3b255c8284f019ccd8748c5eb5b",
     );
+    // Keep the directory and ledger ID used by the original JDT prerequisite.
+    if let Some(jdk) = jdk_25_artifacts.get_mut(&Platform::WindowsX64) {
+        jdk.dest_subdir = "sdk/jdk-25".into();
+    }
     // BtbN publishes versioned LGPL archives with a per-release SHA-256
     // manifest. Pin the exact release snapshot instead of a moving "latest"
     // URL. The upstream retains the last build of each month for two years.
@@ -3226,7 +3316,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         RuntimeEntry {
             id: "jdk-25".to_string(),
             name: "Eclipse Temurin JDK".to_string(),
-            version: "25.0.5+2".to_string(),
+            version: "25.0.5.1+2".to_string(),
             capability: "java".to_string(),
             size_bytes: 141 * 1024 * 1024,
             artifacts: jdk_25_artifacts,
@@ -3642,20 +3732,15 @@ async fn stream_runtime_download(
         .map_err(|e| CoreError::Other(format!("create temp file: {e}")))?;
     let mut downloaded = 0u64;
     let result = async {
-        loop {
-            match interruptible(cancel, resp.chunk())
-                .await?
-                .map_err(|e| CoreError::Other(format!("download stream error: {e}")))?
-            {
-                Some(chunk) => {
-                    file.write_all(&chunk)
-                        .await
-                        .map_err(|e| CoreError::Other(format!("write temp file: {e}")))?;
-                    downloaded += chunk.len() as u64;
-                    progress(downloaded, total);
-                }
-                None => break,
-            }
+        while let Some(chunk) = interruptible(cancel, resp.chunk())
+            .await?
+            .map_err(|e| CoreError::Other(format!("download stream error: {e}")))?
+        {
+            file.write_all(&chunk)
+                .await
+                .map_err(|e| CoreError::Other(format!("write temp file: {e}")))?;
+            downloaded += chunk.len() as u64;
+            progress(downloaded, total);
         }
         Ok(())
     }
@@ -4559,6 +4644,87 @@ fn main() {{
     }
 
     #[test]
+    fn runtime_catalog_has_unique_ids_including_language_prerequisites() {
+        let ids: std::collections::HashSet<_> = default_registry()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+        let all = default_registry();
+        assert_eq!(ids.len(), all.len());
+        let jdk = all.iter().find(|entry| entry.id == "jdk-25").unwrap();
+        let artifact = &jdk.artifacts[&Platform::WindowsX64];
+        assert_eq!(artifact.dest_subdir, "sdk/jdk-25");
+        assert_eq!(
+            artifact.probe,
+            Some(format!("jdk-{}/bin/java.exe", jdk.version))
+        );
+        assert!(artifact.url.contains(&jdk.version.replace('+', "%2B")));
+    }
+
+    #[test]
+    fn language_server_resource_discovers_an_installed_alternate_version() {
+        let root = tempfile::tempdir().unwrap();
+        let entries: Vec<_> = language_servers::entries()
+            .into_iter()
+            .filter(|e| e.id.contains('@'))
+            .collect();
+        let alternate = entries
+            .iter()
+            .find(|entry| entry.id == "lsp-typescript@6.0.3")
+            .unwrap()
+            .clone();
+        let artifact = alternate.artifact().unwrap();
+        let probe = root
+            .path()
+            .join(&artifact.dest_subdir)
+            .join(artifact.probe.as_deref().unwrap());
+        std::fs::create_dir_all(probe.parent().unwrap()).unwrap();
+        std::fs::write(&probe, b"server").unwrap();
+        let compiler = root
+            .path()
+            .join(&artifact.dest_subdir)
+            .join("compiler/package/lib/tsserver.js");
+        std::fs::create_dir_all(compiler.parent().unwrap()).unwrap();
+        std::fs::write(compiler, b"compiler").unwrap();
+
+        let service = RuntimeService::with_registry(
+            &[root.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+            entries,
+        );
+        let (directory, system) = service
+            .language_server_resource(language_servers::LanguageServer::TypeScript)
+            .unwrap();
+
+        assert_eq!(
+            directory,
+            root.path().join("language-servers/typescript-6.0.3")
+        );
+        assert!(!system);
+    }
+
+    #[test]
+    fn onboarding_prefers_the_selected_platform_sdk_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let svc = RuntimeService::new(&[dir.path().to_owned()], Arc::new(UnavailableDownloader));
+        svc.set_default("node-22.22").unwrap();
+        let missing = svc.missing_sdks_where(|cap| cap != "node");
+        assert_eq!(
+            missing
+                .iter()
+                .map(|row| row.id.as_str())
+                .collect::<Vec<_>>(),
+            ["node-22.22"]
+        );
+        assert!(svc.missing_sdks_where(|_| true).is_empty());
+        assert!(svc
+            .workspace_tools(None, false)
+            .tools
+            .iter()
+            .any(|t| t.id == "node-22.22"));
+    }
+
+    #[test]
     fn enabled_plugin_resource_snapshot_controls_runtime_visibility() {
         use crate::plugin::contributions::{DownloadArchive, DownloadArtifact, PluginContribution};
         use crate::plugin_runtime::{PluginContributionEntry, PluginRuntimeProjection};
@@ -4891,6 +5057,7 @@ fn main() {{
         }
 
         let env = svc.build_process_environment(Some(&project));
+        assert!(svc.missing_sdks().is_empty());
         let project_node_display = project_node.display().to_string();
         assert_eq!(
             env.get("DEEPAGENT_NODE").map(String::as_str),

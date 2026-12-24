@@ -102,11 +102,8 @@ impl PluginService {
             .map(Path::new)
             .filter(|p| p.is_absolute() && p.is_file())
             .ok_or_else(|| CoreError::other("请先安装 Node.js"))?;
-        let npm = node
-            .parent()
-            .map(|p| p.join("node_modules/npm/bin/npm-cli.js"))
-            .filter(|p| p.is_file())
-            .ok_or_else(|| CoreError::other("当前 Node.js 缺少 npm"))?;
+        let npm = npm_cli(node, environment)
+            .ok_or_else(|| CoreError::other("当前 Node.js 缺少 npm（未找到 npm-cli.js）"))?;
         std::fs::create_dir_all(&data).map_err(|e| CoreError::Persistence(e.to_string()))?;
         // Extract a clean copy. npm ci may delete node_modules or leave an
         // incomplete tree on failure, so it must never run in the live runtime.
@@ -190,4 +187,38 @@ impl PluginService {
         tracing::info!(plugin_id = id, "plugin dependencies ready");
         Ok(true)
     }
+}
+
+fn npm_cli(node: &Path, env: &BTreeMap<String, String>) -> Option<PathBuf> {
+    let bin = node.parent()?;
+    std::iter::once(bin.to_owned())
+        .chain(env.get("PATH").into_iter().flat_map(std::env::split_paths))
+        .filter(|dir| dir.is_absolute())
+        .flat_map(|dir| {
+            [
+                dir.join("node_modules/npm/bin/npm-cli.js"),
+                dir.join("../lib/node_modules/npm/bin/npm-cli.js"),
+                dir.join("../share/nodejs/npm/bin/npm-cli.js"),
+                dir.join("npm").canonicalize().unwrap_or_default(),
+            ]
+        })
+        .find(|p| p.ends_with("npm-cli.js") && p.is_file())
+}
+
+#[test]
+fn separate_npm_prefix_is_supported_without_running_a_shell() {
+    let tmp = tempfile::tempdir().unwrap();
+    let node = tmp.path().join("node/bin/node");
+    assert!(npm_cli(&node, &BTreeMap::new()).is_none());
+    let prefix = tmp.path().join("tools");
+    let npm = prefix.join("node_modules/npm/bin/npm-cli.js");
+    std::fs::create_dir_all(npm.parent().unwrap()).unwrap();
+    std::fs::write(&npm, "").unwrap();
+    assert_eq!(
+        npm_cli(
+            &node,
+            &BTreeMap::from([("PATH".into(), prefix.display().to_string())])
+        ),
+        Some(npm)
+    );
 }

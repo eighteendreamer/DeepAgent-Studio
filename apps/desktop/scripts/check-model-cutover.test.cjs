@@ -311,7 +311,7 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.match(installSource, /current.kind === "plugin"\)\s*\{\s*await initializePluginDependencies\(current.id\)/);
   const backend = fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8");
   const detection = backend.slice(backend.indexOf("fn onboarding_resources("), backend.indexOf("fn initialize_plugin_dependencies("));
-  assert.match(detection, /for runtime in state\.runtime\.list\(\)[\s\S]*pending_builtin_dependencies\(\)[\s\S]*kind: "plugin"/);
+  assert.match(detection, /service\.missing_sdks\(\)[\s\S]*for runtime in missing[\s\S]*pending_builtin_dependencies\(\)[\s\S]*kind: "plugin"/);
   assert.match(installSource, /runtimeProgressSubscribe/);
   assert.match(installSource, /sandboxieInstall/);
   assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");
@@ -325,7 +325,7 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   assert.doesNotMatch(onboardingStyles, /\.onboarding-resource-timeline\s*\{[^}]*[;\s]height:\s*248px/);
   assert.doesNotMatch(onboardingStyles, /\.onboarding-resource-timeline\s*\{[^}]*[;\s]min-height:\s*248px/);
   assert.match(fs.readFileSync(path.join(__dirname, "../../../crates/deepagent-app-core/src/runtime_service/mod.rs"), "utf8"), /pub fn has_local_capability\(/);
-  assert.match(fs.readFileSync(path.join(__dirname, "../src-tauri/src/lib.rs"), "utf8"), /has_local_capability\(&runtime\.capability\)/);
+  assert.match(fs.readFileSync(path.join(__dirname, "../../../crates/deepagent-app-core/src/runtime_service/mod.rs"), "utf8"), /self\.has_local_capability\(cap\)/);
   assert.match(source, /title: t\("onboarding\.resourceInit"\)[\s\S]*title: t\("onboarding\.permissions"\)/);
   assert.match(source, /resourceInitSkipped/);
   assert.match(source, /const skipResourceInit = \(\) =>/);

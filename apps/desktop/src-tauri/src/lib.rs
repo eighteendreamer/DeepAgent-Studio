@@ -11,7 +11,7 @@
 //! - [`WorkspaceService`] — active-project identity (folder name/path).
 //! - [`TerminalService`] — interactive terminal in the active project dir.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1439,7 +1439,6 @@ struct OnboardingResourcesDto {
 async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
     let sandbox = state.sandboxie.status();
     let mut resources = Vec::new();
-    let mut missing_capabilities = HashSet::new();
 
     if sandbox.supported && !sandbox.ready {
         resources.push(OnboardingResourceDto {
@@ -1451,18 +1450,9 @@ async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingRe
         });
     }
 
-    for runtime in state.runtime.list() {
-        if runtime.installed || !runtime.available_for_platform {
-            continue;
-        }
-        if !matches!(runtime.capability.as_str(), "node" | "python" | "java") {
-            continue;
-        }
-        if state.runtime.has_local_capability(&runtime.capability)
-            || !missing_capabilities.insert(runtime.capability.clone())
-        {
-            continue;
-        }
+    let service = state.runtime.clone();
+    let missing = run_blocking(move || Ok(service.missing_sdks())).await?;
+    for runtime in missing {
         resources.push(OnboardingResourceDto {
             id: runtime.id.clone(),
             kind: "runtime".to_string(),
@@ -1511,7 +1501,7 @@ async fn initialize_plugin_dependencies(
     let runtime = state.runtime.clone();
     let plugin_id = id.clone();
     let result = run_blocking(move || {
-        let environment = runtime.build_process_environment(None);
+        let environment = runtime.plugin_environment().map_err(|e| e.to_string())?;
         plugins.initialize_plugin_dependencies(&plugin_id, &environment, personal_confirmed.unwrap_or(false))
             .map_err(|error| error.to_string())
     }).await;
@@ -8057,7 +8047,9 @@ async fn runtime_status(
 
 #[tauri::command]
 fn runtime_set_default(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.runtime.set_default(&id).map_err(|e| e.to_string())
+    state.runtime.set_default(&id).map_err(|e| e.to_string())?;
+    workspace_tools::changed(&state);
+    Ok(())
 }
 
 /// Download + verify + install a managed runtime, emitting `runtime:progress`
@@ -8078,7 +8070,7 @@ async fn runtime_install(
         .install(&id, progress)
         .await
         .map_err(|e| e.to_string());
-    if result.is_ok() && deepagent_app_core::runtime_service::workspace_tools::is_workspace_id(&id) {
+    if result.is_ok() && runtime.is_sdk(&id) {
         workspace_tools::changed(&state);
     }
     if id == deepagent_app_core::computer_control::resource::ID { let _ = state.computer_control.refresh().await; }
@@ -8096,7 +8088,7 @@ async fn runtime_uninstall(state: State<'_, AppState>, id: String) -> Result<boo
         state.computer_control.revoke().await.map_err(|e|e.to_string())?;
     }
     let runtime = state.runtime.clone(); let computer = state.computer_control.clone(); let is_computer = id == deepagent_app_core::computer_control::resource::ID;
-    let workspace = deepagent_app_core::runtime_service::workspace_tools::is_workspace_id(&id);
+    let workspace = runtime.is_sdk(&id);
     let result = run_blocking(move || runtime.uninstall(&id).map_err(|e| e.to_string())).await;
     if workspace && matches!(result, Ok(true)) {
         workspace_tools::changed(&state);
