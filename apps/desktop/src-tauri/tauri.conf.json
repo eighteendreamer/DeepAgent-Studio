@@ -1,6 +1,6 @@
 {
   "productName": "DeepAgent Studio",
-  "version": "1.0.0",
+  "version": "1.0.0-dev.1",
   "identifier": "com.deepagent.studio",
   "build": {
     "beforeDevCommand": "pnpm dev",
