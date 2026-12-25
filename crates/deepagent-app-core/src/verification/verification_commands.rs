@@ -238,7 +238,19 @@ impl CommandExecutor for VerificationCommands {
 
 #[async_trait]
 impl CommandRunner for VerificationCommands {
+    fn request_cancel(&self) -> bool {
+        self.context.cancellation.cancel();
+        true
+    }
+
     async fn run(&self, command: &Command) -> Result<CommandOutput> {
+        if self.context.cancellation.is_cancelled() {
+            return Ok(CommandOutput {
+                exit_code: None,
+                stdout: String::new(),
+                stderr: "verification cancelled".into(),
+            });
+        }
         let program = quote_argument(&command.program);
         let program = if cfg!(windows) && program.starts_with('\'') {
             format!("& {program}")

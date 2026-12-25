@@ -2473,10 +2473,19 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
         });
         let verifier = Verifier::new(plan.runner.clone());
         let context = self.execution_context();
+        let suite = verifier.run_suite(steps);
+        tokio::pin!(suite);
         let report = tokio::select! {
             biased;
-            _ = context.cancelled() => return Ok(VerifyStep::Cancelled),
-            result = verifier.run_suite(steps) => result?,
+            _ = context.cancelled() => {
+                // The tool pipeline owns the durable action. Let it publish
+                // the cancellation before the kernel writes the run terminal.
+                if plan.runner.request_cancel() {
+                    suite.await?;
+                }
+                return Ok(VerifyStep::Cancelled);
+            }
+            result = &mut suite => result?,
         };
         let reflection = engine.reflect(&report);
 

@@ -106,6 +106,13 @@ impl CommandOutput {
 /// Runs commands.
 #[async_trait]
 pub trait CommandRunner: Send + Sync {
+    /// Signal a run-scoped executor to stop. Return true when the caller must
+    /// keep polling the pending command to finish process and action cleanup.
+    /// Drop-safe runners (including SystemCommandRunner) need no signal.
+    fn request_cancel(&self) -> bool {
+        false
+    }
+
     /// Execute `command`, capturing output.
     async fn run(&self, command: &Command) -> Result<CommandOutput>;
 }
@@ -115,6 +122,10 @@ pub trait CommandRunner: Send + Sync {
 /// every consumer generic).
 #[async_trait]
 impl CommandRunner for std::sync::Arc<dyn CommandRunner> {
+    fn request_cancel(&self) -> bool {
+        (**self).request_cancel()
+    }
+
     async fn run(&self, command: &Command) -> Result<CommandOutput> {
         (**self).run(command).await
     }
