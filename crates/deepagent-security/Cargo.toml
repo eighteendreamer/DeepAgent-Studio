@@ -8,7 +8,4 @@ authors.workspace = true
 description = "Zero-trust security: secret scanning, dependency/vuln gates, and a CI gate aggregator."
 
 [dependencies]
-deepagent-core.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-tracing.workspace = true

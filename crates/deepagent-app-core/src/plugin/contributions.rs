@@ -292,7 +292,7 @@ pub(crate) fn validate_settings_schema(schema: &serde_json::Value) -> Result<()>
         for length_field in ["minLength", "maxLength"] {
             if field
                 .get(length_field)
-                .is_some_and(|value| value.as_u64().map_or(true, |length| length > 65_536))
+                .is_some_and(|value| value.as_u64().is_none_or(|length| length > 65_536))
             {
                 return Err(invalid(format!(
                     "setting '{name}' {length_field} must be between 0 and 65536"

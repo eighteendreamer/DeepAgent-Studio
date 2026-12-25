@@ -250,14 +250,16 @@ mod tests {
 
     #[test]
     fn browser_policy_keeps_legacy_link_behavior_and_roundtrips_preferences() {
-        let mut s = AppSettings::default();
-        s.browser_policy_v1 = Some(
-            serde_json::from_value(serde_json::json!({
-                "revision":3, "manual_enabled":true, "ai_enabled":false,
-                "origins":{}, "default_access":"block"
-            }))
-            .unwrap(),
-        );
+        let mut s = AppSettings {
+            browser_policy_v1: Some(
+                serde_json::from_value(serde_json::json!({
+                    "revision":3, "manual_enabled":true, "ai_enabled":false,
+                    "origins":{}, "default_access":"block"
+                }))
+                .unwrap(),
+            ),
+            ..AppSettings::default()
+        };
         let mut p = BrowserPreferences::from(&s);
         assert_eq!(p.policy.web_links, LinkTarget::Builtin);
         assert_eq!(p.policy.local_links, LinkTarget::Builtin);

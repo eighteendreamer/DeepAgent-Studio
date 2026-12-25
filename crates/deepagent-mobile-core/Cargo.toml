@@ -11,8 +11,6 @@ description = "Platform-agnostic domain types, capabilities and errors for DeepA
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
-uuid.workspace = true
-time.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

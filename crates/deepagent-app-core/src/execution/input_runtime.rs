@@ -2553,8 +2553,8 @@ mod tests {
         let convo = model_history_from_events(&events);
         let receipt: serde_json::Value = serde_json::from_str(&convo[1].content).unwrap();
         assert_eq!(receipt["surface"], "execution_receipt");
-        assert!(receipt["head_preview"].as_str().unwrap().len() > 0);
-        assert!(receipt["tail_preview"].as_str().unwrap().len() > 0);
+        assert!(!receipt["head_preview"].as_str().unwrap().is_empty());
+        assert!(!receipt["tail_preview"].as_str().unwrap().is_empty());
         assert!(convo[1].content.chars().count() < REPLAY_TOOL_RESULT_MAX_CHARS + 300);
     }
 

@@ -216,23 +216,25 @@ async fn office_documents_roundtrip_and_disabled_plugin_boundary() {
     )
     .await
     .unwrap();
-    let events = events.lock().unwrap();
-    let read = events
-        .iter()
-        .find(|event| event.node_id == "read" && event.status.is_terminal())
-        .unwrap();
-    assert_eq!(
-        read.status,
-        NodeExecutionStatus::Completed,
-        "{:?}",
-        read.outputs
-    );
-    assert!(read
-        .outputs
-        .as_ref()
-        .unwrap()
-        .to_string()
-        .contains("Office 验收"));
+    {
+        let events = events.lock().unwrap();
+        let read = events
+            .iter()
+            .find(|event| event.node_id == "read" && event.status.is_terminal())
+            .unwrap();
+        assert_eq!(
+            read.status,
+            NodeExecutionStatus::Completed,
+            "{:?}",
+            read.outputs
+        );
+        assert!(read
+            .outputs
+            .as_ref()
+            .unwrap()
+            .to_string()
+            .contains("Office 验收"));
+    }
     assert_eq!(
         RunStore::new(&db)
             .get("office-enabled-audit")

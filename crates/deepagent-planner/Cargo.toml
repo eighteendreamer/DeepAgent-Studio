@@ -11,4 +11,3 @@ description = "Planning engine: decomposes a goal into a validated DAG of subtas
 deepagent-core.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-tracing.workspace = true

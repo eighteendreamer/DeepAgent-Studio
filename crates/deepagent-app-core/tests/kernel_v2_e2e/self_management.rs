@@ -15,10 +15,13 @@ const QUERIES: [&str; 7] = [
     "self_diagnosis_run",
     "self_storage_inspect",
 ];
+
+type CacheSnapshot = Vec<(PathBuf, Vec<u8>)>;
+
 struct InspectionScript {
     inner: ReplayTransport,
     runtime_dir: PathBuf,
-    at_dispatch: Arc<Mutex<Option<Vec<(PathBuf, Vec<u8>)>>>>,
+    at_dispatch: Arc<Mutex<Option<CacheSnapshot>>>,
     requests: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -39,7 +42,7 @@ impl ModelScript for InspectionScript {
     }
 }
 
-fn cache_snapshot(root: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+fn cache_snapshot(root: &std::path::Path) -> CacheSnapshot {
     let dir = root.join(".probe-cache");
     if !dir.exists() {
         return vec![];

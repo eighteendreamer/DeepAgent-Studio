@@ -636,7 +636,6 @@ fn apply_overlay_manifest(
         apps,
         interface,
         runtime,
-        extensions: _,
         ..
     } = raw;
     if let Some(contributions) = contributions {

@@ -161,7 +161,7 @@ async fn self_config_set_synchronizes_workspace_runtime_state() {
     .await;
 
     assert!(changed.ok);
-    assert_eq!(h.settings.workspace_tools_enabled().unwrap(), false);
+    assert!(!h.settings.workspace_tools_enabled().unwrap());
     assert!(!runtime.workspace_tools_enabled());
 }
 

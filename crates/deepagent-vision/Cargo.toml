@@ -10,7 +10,6 @@ description = "Pure-Rust local image analysis (no Python, no external ML runtime
 [dependencies]
 image.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

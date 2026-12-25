@@ -10,4 +10,3 @@ description = "Multi-tier long-term agent memory with importance/recency/decay r
 [dependencies]
 deepagent-core.workspace = true
 serde.workspace = true
-tracing.workspace = true

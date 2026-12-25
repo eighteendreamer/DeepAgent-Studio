@@ -431,44 +431,6 @@ mod cpal_impl {
         }
     }
 
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-        #[test]
-        fn stop_waits_for_wav_finalization_and_reports_worker_errors() {
-            let dir = tempfile::tempdir().unwrap();
-            let path = dir.path().join("dictation.wav");
-            let target = path.clone();
-            let (tx, rx) = mpsc::channel();
-            let thread = std::thread::spawn(move || {
-                let mut writer = hound::WavWriter::create(
-                    target,
-                    hound::WavSpec {
-                        channels: 1,
-                        sample_rate: 16000,
-                        bits_per_sample: 16,
-                        sample_format: hound::SampleFormat::Int,
-                    },
-                )
-                .unwrap();
-                writer.write_sample(123_i16).unwrap();
-                let _ = rx.recv();
-                writer.finalize().unwrap();
-                Ok(())
-            });
-            Handle { tx, thread }.stop().unwrap();
-            assert_eq!(hound::WavReader::open(path).unwrap().duration(), 1);
-            let (tx, _rx) = mpsc::channel();
-            let thread =
-                std::thread::spawn(|| Err(CoreError::Other("fixture finalization failure".into())));
-            assert!(Handle { tx, thread }
-                .stop()
-                .unwrap_err()
-                .to_string()
-                .contains("fixture finalization failure"));
-        }
-    }
-
     type SharedWriter = Arc<Mutex<Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>;
 
     /// Build a cpal input stream on the default device that downmixes to mono
@@ -576,6 +538,44 @@ mod cpal_impl {
         .map_err(|e| CoreError::Other(format!("build input stream: {e}")))?;
 
         Ok((stream, writer))
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        #[test]
+        fn stop_waits_for_wav_finalization_and_reports_worker_errors() {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("dictation.wav");
+            let target = path.clone();
+            let (tx, rx) = mpsc::channel();
+            let thread = std::thread::spawn(move || {
+                let mut writer = hound::WavWriter::create(
+                    target,
+                    hound::WavSpec {
+                        channels: 1,
+                        sample_rate: 16000,
+                        bits_per_sample: 16,
+                        sample_format: hound::SampleFormat::Int,
+                    },
+                )
+                .unwrap();
+                writer.write_sample(123_i16).unwrap();
+                let _ = rx.recv();
+                writer.finalize().unwrap();
+                Ok(())
+            });
+            Handle { tx, thread }.stop().unwrap();
+            assert_eq!(hound::WavReader::open(path).unwrap().duration(), 1);
+            let (tx, _rx) = mpsc::channel();
+            let thread =
+                std::thread::spawn(|| Err(CoreError::Other("fixture finalization failure".into())));
+            assert!(Handle { tx, thread }
+                .stop()
+                .unwrap_err()
+                .to_string()
+                .contains("fixture finalization failure"));
+        }
     }
 }
 

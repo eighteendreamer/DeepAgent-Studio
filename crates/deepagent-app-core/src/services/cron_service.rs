@@ -27,9 +27,11 @@ mod owned_runs;
 #[path = "cron_service/shutdown_tests.rs"]
 mod shutdown_tests;
 
+type CronFinishedCallback = Arc<dyn Fn(&str, &str, &str) + Send + Sync>;
+
 /// Production backend: file-backed store + fire→run via ChatService.
 pub struct CronService {
-    finished: Arc<dyn Fn(&str, &str, &str) + Send + Sync>,
+    finished: CronFinishedCallback,
     wake: Arc<dyn Fn() + Send + Sync>,
     changed: Arc<dyn Fn() + Send + Sync>,
     scheduler: CronScheduler,

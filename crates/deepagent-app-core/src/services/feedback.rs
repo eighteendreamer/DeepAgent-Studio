@@ -463,13 +463,20 @@ pub fn preview(
         }
         let mut turn = json!({"number":number,"run":selected.len()+1,"started_at":run.created_at,"finished_at":run.finished_at,
             "log_count":log_count,"ledger_count":ledger_count,"messages":messages,"events":events,"truncated":missing,"missing":gaps});
-        turn["status"] = json!(match run.terminal_kind.as_deref() {
-            Some(
-                s @ ("succeeded" | "failed" | "cancelled" | "interrupted" | "budget_exceeded"
-                | "max_turns" | "blocked" | "context_exhausted"),
-            ) => s,
-            _ => "unknown",
+        let status = run.terminal_kind.as_deref().filter(|status| {
+            matches!(
+                *status,
+                "succeeded"
+                    | "failed"
+                    | "cancelled"
+                    | "interrupted"
+                    | "budget_exceeded"
+                    | "max_turns"
+                    | "blocked"
+                    | "context_exhausted"
+            )
         });
+        turn["status"] = json!(status.unwrap_or("unknown"));
         selected.push(turn);
     }
     let report = json!({"schema_version":3,"app_version":version,"os":std::env::consts::OS,"arch":std::env::consts::ARCH,"turns":selected});
