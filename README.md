@@ -1,176 +1,210 @@
-# DeepAgent Studio
+<p align="center">
+  <img src="apps/desktop/src-tauri/icons/icon.png" width="112" height="112" alt="DeepAgent Studio 蓝紫色鲸鱼标志">
+</p>
 
-一个 **DeepSeek 原生的 Agent 运行时平台**，并在其上构建了桌面 IDE —— 不只是一个AI 聊天应用。核心是一个可验证、可回放的运行时内核（上下文工程、思考模式持久化、子代理编排、自愈验证、安全/权限、MCP），并通过 Tauri + React 桌面应用对外呈现。
+<h1 align="center">DeepAgent Studio</h1>
 
-> 路线图与 crate 清单：[`开发计划.md`](./开发计划.md)。设计理念：
-> [`开发提示词.md`](./开发提示词.md)。架构总览：[`ARCHITECTURE.md`](./ARCHITECTURE.md)。
-> 与 Claude Code 的差距分析：[`Claude_Code_差距与开发文档.md`](./Claude_Code_差距与开发文档.md)。
+<p align="center">
+  <strong>在自己的项目里，让 AI 读代码、改文件、跑验证。</strong><br>
+  支持 DeepSeek 原生能力的桌面编程工作台，提供命令行和 TypeScript SDK。
+</p>
 
-## 当前状态
+<p align="center">
+  <a href="https://github.com/eighteendreamer/DeepAgent-Studio/releases"><img alt="GitHub Releases" src="https://img.shields.io/github/v/release/eighteendreamer/DeepAgent-Studio?label=Release&amp;color=5355db"></a>
+  <a href="https://github.com/eighteendreamer/DeepAgent-Studio/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/eighteendreamer/DeepAgent-Studio/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="MITNC-1.0 源码可见许可" src="https://img.shields.io/badge/License-MITNC--1.0-7051ce"></a>
+</p>
 
-**内核已完成，桌面平台已连通。** 整个工作区由 **33 个内核 crate + 一个无头 CLI +
-一个 Tauri 桌面应用**组成，构建干净、Lint 干净（`clippy -D warnings`），并由 **2485 个
-通过的测试**覆盖（`cargo test --workspace`）。
+<p align="center">
+  <a href="#安装"><b>安装</b></a> ·
+  <a href="#第一个任务"><b>第一个任务</b></a> ·
+  <a href="#任务如何执行"><b>运行原理</b></a> ·
+  <a href="#工作台"><b>工作台</b></a> ·
+  <a href="#从源码运行"><b>开发</b></a> ·
+  <a href="#文档"><b>文档</b></a>
+</p>
 
-Phase A（让平台真正可用）和 Phase B（声明式配置面）已全部完成；Phase C
-（平台化与可观测）进行中。
+修复一个问题时，你可能想先查清它来自哪次提交，再决定要不要让 AI 修改代码。DeepAgent Studio 把对话、项目文件、终端和 Git 差异放在同一个工作区。你可以先要求只读分析，确认方案后再批准操作，最后对照改动和测试输出验收。
 
-### 已实现的能力
+桌面端使用 **Tauri 2 + React**。底层的 **Rust 运行时**也服务于命令行和应用集成。会话与执行事件保存在本机，即使关掉窗口，仍可以回来查看之前的任务记录。
 
-**运行时内核**
+## 安装
 
-- Cargo 工作区，33 个内核 crate，以 SQLite 上的**仅追加事件存储**（带版本化迁移）
-  作为全系统的唯一真相来源。
-- **会话管理器**：纯从事件折叠出的 replay + 崩溃恢复，并支持 **fork / rewind /
-  export**（Markdown · JSON transcript 导出）。
-- **Agent 运行时循环**（THINK → EXECUTE → OBSERVE）驱动可插拔的模型代理，带流式
-  `RuntimeEvent` 事件通道。
-- **上下文工程**：五层上下文流水线、Token 预算、结构化压缩、工作区扫描。
-- **多层记忆** + Anthropic 风格的 8 阶段情境化检索（跨会话持久化）。
-- **DeepSeek 原生模型层**：SSE 流式、tool_calls 合并、思考模式 reasoning 持久化。
-- **工具与安全**：能力注册表 + 权限/风险模型，内置工具
-  （read/write/edit/multi_edit/glob/grep/bash/todo/task_list/web_fetch/web_search），
-  WASM（Wasmtime）工具沙箱，以及 `SandboxedTool`。
-- **Hook 与权限**：9 点 Hook 生命周期、声明式权限规则（`allow/ask/deny`）、声明式
-  外部 Hook（`hooks.json`）、带三档策略的人工审批门控。
-- **子代理**：DAG 调度器 + git worktree 隔离。
-- **自愈验证**：验证器套件 + 反思 + 循环检测。
-- **MCP**：`.mcp.json` 配置、JSON-RPC 客户端、stdio + HTTP/SSE 传输、命名空间化的
-  远程工具、可视化配置 + 实时工具注册。
+从 [GitHub Releases](https://github.com/eighteendreamer/DeepAgent-Studio/releases) 选择 **DeepAgent Studio 桌面应用**的发布版本。标有 `pets` 或 `cua-driver` 的独立资源包不包含桌面程序。
 
-**桌面应用（Tauri v2 + React）**
+| 平台 | 如何选择 |
+| --- | --- |
+| Windows x64 | 优先选 `DeepAgent-Studio-Setup-x64.exe`。需要原生向导时选择 `*-setup.exe`。 |
+| macOS | 根据芯片选择 Apple Silicon 或 Intel 构建。 |
+| Linux | 选择与发行版兼容的安装包。 |
 
-- 登录/引导流程：连接时**校验 API Key**（无效则拒绝放行；Key 存入操作系统钥匙串，
-  绝不落盘），并支持退出登录。
-- 多项目侧边栏（项目 = 文件夹 → 其下挂会话）；原生选择文件夹对话框；新建会话自动
-  归属当前活跃项目。
-- 流式聊天 + token 实时渲染 + 审批对话框；会话 fork/rewind/export 可从聊天菜单触发。
-- 设置：模型发现、审批策略、权限规则、`hooks.json` 编辑器、MCP 服务器可视化管理。
-- 可用的 Terminal 与 SideChat 面板；自定义无边框标题栏。
-- 310 个 Tauri 命令将 React UI 桥接到 `deepagent-app-core`。
+具体文件以该版本的发布附件为准。Windows 安装器默认安装到当前用户目录，用普通用户身份运行即可。缺少 WebView2 时，安装引导会转到原生向导，可能需要联网下载运行时。
 
-## 环境要求
+### 首次启动
 
-- Rust（stable，1.80+）；仓库通过 `rust-toolchain.toml` 锁定工具链。
-- Node.js + [pnpm](https://pnpm.io/)（用于桌面 UI）。
-- 内置 SQLite（无需系统安装）。
-- Windows 源码构建需要 MSVC C++ 工具链；Git SSH 使用静态 OpenSSL，因此还需要原生 Windows Perl。
-  `pnpm tauri dev/build` 会优先复用 `OPENSSL_SRC_PERL`、`PERL` 或 PATH 上的原生 Perl；
-  Windows x64 缺失时从 Strawberry Perl 官方发布下载固定版本并校验 SHA-256，缓存到用户的
-  `%LOCALAPPDATA%\DeepAgent-Studio\native-tools\`，不修改系统 PATH。首次下载约 290 MB，
-  后续复用；Git/Cygwin Perl 不适用。这样清理仓库 `target/` 不会删除已安装的构建依赖。
-  直接执行 Cargo 时需自行提供原生 Perl，或将 `OPENSSL_SRC_PERL` 指向上述缓存的 `perl/bin/perl.exe`。
-  已显式配置 `OPENSSL_NO_VENDOR=1` 的开发环境继续使用自己的 OpenSSL。安装包用户无需安装这些构建工具。
-- 一个 DeepSeek API Key 才能进行真实对话（在应用登录界面输入；存入操作系统钥匙串）。
+1. **连接模型**。选择服务商，按提示填写服务地址和 API Key，获取模型列表后选择要使用的模型。
+2. **初始化资源**。向导检测本机与应用托管的环境，只列出缺少的项目。确认后点击「一键安装并初始化」。如果没有待处理项，向导会跳过这一步。
+3. **选择执行环境和权限**。确认当前项目可访问的目录，以及哪些操作需要你批准。
+4. **打开项目**。选择一个本地文件夹，新建对话。第一次体验建议选一个已经纳入 Git 管理、方便查看改动的项目。
 
-## 快速开始
+<details>
+<summary><b>电脑上已有 Node.js、Python 或 Java，还要再装一份吗？</b></summary>
 
-### 内核（无头）
+初始化按环境是否存在判断。例如本机已有 Python 3.14，即使资源目录推荐的是其他版本，向导也不会仅因版本不同要求重装。特定插件或语言服务需要的版本和包管理器，在使用该功能时另行检查。
 
-```bash
-# Windows 推荐使用这个包装器；它会在 target 被清理后自动准备固定版本的
-# Strawberry Perl，并把 OPENSSL_SRC_PERL 只传给本次 Cargo 子进程。
-scripts\cargo-native.bat test --workspace --offline
+内置插件需要 Node.js 依赖时，向导先准备运行环境，再处理依赖。后续可在「设置 → 按需下载资源」查看系统可用版本、下载其他版本或切换托管默认值。这里的默认值只影响应用的环境选择，不会改写系统全局的 Python 或 Node.js。
 
-# 运行完整测试套件（离线）
-cargo test --workspace --offline
+</details>
 
-# 运行端到端内核演示：打开数据库，跑一个脚本化代理执行一次工具调用，
-# 然后纯从事件日志恢复会话。
-cargo run -p deepagent-cli
-```
+## 第一个任务
 
-`scripts\cargo-native.bat` 只在 Windows MSVC 构建需要时下载并缓存 Perl，下载包会
-做 SHA-256 校验，缓存位于用户本地应用缓存目录，不会修改系统 PATH。桌面端的
-`pnpm tauri dev/build` 已经自动走同一套准备逻辑；Linux/macOS 和显式设置
-`OPENSSL_NO_VENDOR=1` 的环境不会执行这一步。
-
-### 桌面应用
-
-**Windows 安装**：在 [Releases](https://github.com/eighteendreamer/DeepAgent-Studio/releases)
-选择 `DeepAgent-Studio-Setup-x64.exe`（品牌引导程序，首次加入本次发布流程；发布成功后可下载）。
-默认安装到当前用户目录，不需要管理员权限。自定义页可选择目录、桌面/开始菜单入口、
-用户 PATH 与登录启动。点击“立即体验”后，安装器退出，由主程序播放现有启动动画。
-
-品牌引导程序内嵌原始 NSIS 包；没有 WebView2 时，在创建 HTML 窗口之前回退到原生安装向导。
-缺少 WebView2 的机器仍需联网安装运行时；离线环境请提前部署 Microsoft 官方运行时。
-原 `*-setup.exe` NSIS 包仍保留，用于原生向导和自动更新；`latest.json` 不指向品牌引导程序。
-macOS 与 Linux 安装包不变。构建说明见 [`apps/installer/README.md`](apps/installer/README.md)。
-
-```bash
-cd apps/desktop
-pnpm install
-pnpm tauri dev      # 编译 Rust 外壳 + 打开桌面窗口
-```
-
-桌面入口会先用 Cargo 构建当前 CLI，并生成 Tauri 要求的
-`apps/desktop/src-tauri/binaries/deepagent-<target-triple>[.exe]`。
-清理 `target` / `binaries` 后不需要手工找回旧二进制；首次启动会重新编译。
-开发时先完成 CLI 构建再启动 Tauri，避免冷编译占用前端服务器的等待窗口；
-`pnpm tauri build` 则由构建前置 hook 按实际目标和 debug/release 模式准备旁车。
-如果直接调用 Cargo 构建桌面端（不经过 Tauri CLI），需先在 `apps/desktop`
-运行 `node scripts/prepare-sidecar.cjs dev`；交叉编译时设置对应
-`TAURI_ENV_TARGET_TRIPLE`。生成物仍不提交 Git。
-
-> 原生选择文件夹对话框、API Key 校验等桌面特性，只在 Tauri 窗口
-> （`pnpm tauri dev`）中生效，纯 `pnpm dev` 的浏览器预览下不可用。
-
-### 配置来源
-
-模型选择使用本系统保存的设置，以及显式指定的 `.deepagent/settings.json`、
-`.deepagent/settings.local.json`、运行参数和 DeepAgent 管理员策略。
-运行时只自动加载本系统的配置；用户目录和项目目录中的其他客户端配置不参与解析，
-不提供第三方模型别名兼容或配置导入开关。指令使用 `AGENTS.md` 和 `.deepagent/rules/`，
-命令使用本系统命令目录。
-
-## 目录结构
+打开本仓库，先试一个可以自己核对结果的问题。
 
 ```text
-crates/
-  deepagent-core         领域原语（ids、events、tasks、messages、clock）
-  deepagent-tracing      tracing + 进程内 metrics
-  deepagent-persistence  sqlite、迁移、仅追加事件存储、文档存储
-  deepagent-session      会话管理器（replay + 恢复 + fork/rewind）
-  deepagent-context      提示词编译 AST + Token 预算 + 上下文流水线
-  deepagent-memory       多层记忆 + 情境化检索
-  deepagent-tools        工具 trait、能力注册表、权限、WASM 沙箱
-  deepagent-builtins     内置工具集（文件/bash/todo/web）+ 安全守卫
-  deepagent-intent       输入调度（slash/附件/UserPromptSubmit）
-  deepagent-skills       SKILL.md 发现、渐进披露、安装
-  deepagent-prompts      frontmatter 命令/代理 + 系统提示组装
-  deepagent-runtime      Agent 运行时循环 + 流式事件 + 审批
-  deepagent-models       DeepSeek 客户端（SSE、思考模式、模型发现）
-  deepagent-hooks        Hook 生命周期 + 权限规则 + 外部 hooks.json
-  deepagent-workspace    工作区扫描器 → 快照
-  deepagent-verification 自愈式 验证/反思 循环
-  deepagent-planner      计划 DAG + 规划策略
-  deepagent-subagents    DAG 调度器 + worktree 隔离
-  deepagent-observation  Agent 时间线 + 会话统计 + transcript 导出
-  deepagent-security     密钥扫描器 + CI 门禁
-  deepagent-knowledge    知识库（vault / entry / capture / base）
-  deepagent-app-core     应用服务门面（DTO + 面向任意 UI 的服务）
-  deepagent-harness-protocol  机器协议 DTO（thread/turn/approval/tool-list）
-  deepagent-mcp          Model Context Protocol 客户端 + 传输 + 适配器
-  deepagent-codegraph    原生代码图谱（tree-sitter + SQLite/FTS5 + 项目地图投影）
-  deepagent-ssh          远程开发（SSH 会话与文件）
-  deepagent-terminal     终端能力
-  deepagent-vision       本地图像分析（metadata/color/ascii/layout/OCR）
-  deepagent-mobile-core/-protocol/-runtime/-android/-ios  移动端设备代理
-apps/
-  cli                    无头端到端演示驱动
-  desktop                Tauri v2 + React 桌面应用
+只读分析「按需下载资源」页面。假设我装了两个 Python 版本，
+又在下拉菜单里选了一个没装的版本，已安装数量和磁盘占用应该怎么算？
+请指出负责筛选的前端代码、提供安装状态的后端代码，以及能验证结论的测试。
 ```
+
+接着让它执行一次范围明确的验证。
+
+```text
+在 apps/desktop 下运行 node --test scripts/check-runtime-resource-lifecycle.test.cjs。
+只报告与多版本统计有关的断言和实际结果。不要下载资源，也不要修改文件。
+```
+
+你可以对照[资源页](apps/desktop/src/components/settings/RuntimeResourceSettings.tsx)、[运行环境服务](crates/deepagent-app-core/src/runtime_service/)和[回归用例](apps/desktop/scripts/check-runtime-resource-lifecycle.test.cjs)检查回答。
+
+**怎么判断结果正确？** 安装两个 Python 版本，已安装数量只增加一个资源家族，磁盘占用要加上两个版本的大小。临时选中第三个未下载版本，不应让 Python 同时出现在「已安装」和「未安装」里。上面的组件测试使用模拟数据，真实下载安装需要另做桌面验证。
+
+## 任务如何执行
+
+```mermaid
+flowchart LR
+    A[用户请求] --> B[结合项目和会话选择工具]
+    B --> C{权限检查}
+    C -->|允许| D[执行工具]
+    C -->|需确认| E[等待用户决定]
+    E -->|批准| D
+    E -->|拒绝| F[返回拒绝原因]
+    C -->|禁止| F
+    D --> G[读取结果与验证输出]
+    G -->|还需处理| B
+    G -->|完成| H[汇总结果]
+```
+
+| 你关心的问题 | 可以检查的地方 |
+| --- | --- |
+| AI 根据什么判断？ | 项目文件、`AGENTS.md`、`.deepagent/rules/`、当前会话和检索到的记忆会影响上下文。 |
+| 它准备执行什么？ | 遇到需要确认的工具调用，先查看工具、参数、作用范围和审批原因。 |
+| 它实际改了什么？ | 对照 Git 差异、终端输出和工具结果。启用自动验证后，运行时可根据变更选择构建、测试或检查步骤。 |
+| 中断之后还能看什么？ | 会话记录和运行事件可从 SQLite 重新读取。SDK 可以从保存的检查点继续读取事件，恢复读取不会重新执行命令。 |
+
+[系统架构图](system-architecture.svg) · [业务流程图](system-business-flow.svg) · [运行时源码](crates/deepagent-runtime/src/) · [事件存储](crates/deepagent-persistence/src/)
+
+## 工作台
+
+| 场景 | 使用方式 |
+| --- | --- |
+| 熟悉陌生仓库 | 从文件树或项目地图进入源码，引用文件提问，结合终端和 Git 历史定位改动。 |
+| 处理多步任务 | 在同一项目中按任务组织会话。需要比较不同方案时，可分叉会话，或把独立工作交给子代理。 |
+| 复用团队经验 | 用项目规则约束执行方式，用技能保存重复流程，用记忆和知识库找回背景资料。 |
+| 接入外部工具 | 在 MCP 服务器设置里配置连接，或通过插件添加工具和技能。 |
+| 管理本机资源 | 按需下载运行环境和语言服务，切换默认版本，检查更新，创建或校验配置备份。 |
+
+### 在聊天里管理应用
+
+先问「当前会话能做哪些系统管理操作？」再说明要改什么、作用于哪里、是否需要先预览。
+
+- 「比较 Playwright 和 Chrome DevTools 两个 MCP 的用途，先别安装。」
+- 「为所有项目安装 Playwright MCP，完成后测试连接。」
+- 「列出本机的配置备份，校验最近一份能否恢复，先不要恢复。」
+
+管理写操作依赖本地可写的 Direct 主会话和相应授权。只读会话、远程会话、沙箱和子代理可用的工具不同。应用不会为了完成请求自动放宽执行权限。恢复点用于本机配置恢复，不能替代项目文件备份。
+
+[在聊天里管理 MCP](docs/mcp-chat-management.md) · [更新、备份与恢复](docs/chat-maintenance.md)
+
+## 模型与权限
+
+- **模型接入**。支持 DeepSeek 的流式输出、思考内容和工具调用。其他服务可按实际接口选择 Chat Completions、Responses 或 Messages。模型是否支持图片、推理或工具调用，取决于所选服务和模型。
+- **配置范围**。应用使用自身保存的设置、`.deepagent/settings.json`、`.deepagent/settings.local.json`、运行参数和管理员策略。其他客户端的配置不会自动生效。
+- **数据去向**。本地保存会话不代表推理在本地完成。使用远程模型时，请求会包含完成任务所需的上下文。连接外部 MCP、运行插件或执行命令前，请检查数据范围与授权。
+- **权限控制**。审批决定某次操作能否执行，沙箱限制执行环境可访问的资源。面对不熟悉的仓库，先以只读方式检查项目规则、外部命令和 Hook。
+
+## 命令行与 SDK
+
+本机已有 `deepagent` 命令时，在项目目录运行。使用源码开发时，可以从仓库根目录把 `deepagent` 替换为 `cargo run -p deepagent-cli --`。
+
+```bash
+deepagent chat
+deepagent run --json "只读分析项目入口，列出关键文件"
+deepagent tools list
+deepagent sandbox status
+```
+
+接入编辑器或自动化程序时，用 `deepagent server --transport stdio` 启动本地服务。[@deepagent/sdk](packages/sdk/README.md) 支持按会话读取历史事件并跟随新事件，协议定义见 [Harness Protocol](crates/deepagent-harness-protocol/src/)。
+
+## 从源码运行
+
+安装桌面发布包的用户可以跳过本节。开发环境需要 Git、Rust stable、Node.js、pnpm 和系统对应的 Tauri 构建依赖。Rust 工具链见 [rust-toolchain.toml](rust-toolchain.toml)，桌面发布工作流使用 Node.js 22 与 pnpm 10 构建前端。
+
+```bash
+git clone https://github.com/eighteendreamer/DeepAgent-Studio.git
+cd DeepAgent-Studio/apps/desktop
+pnpm install --frozen-lockfile
+pnpm tauri dev
+```
+
+`pnpm tauri dev` 会先构建 CLI 旁车，再启动 Vite 和桌面窗口，首次编译可能需要较长时间。只运行 `pnpm dev` 可预览前端，但无法验证原生文件选择、进程管理或真实资源安装。
+
+<details>
+<summary><b>Windows 构建准备</b></summary>
+
+安装 Visual Studio 的「使用 C++ 的桌面开发」工作负载和 Windows SDK。Git SSH 的静态 OpenSSL 构建还需要原生 Windows Perl。桌面脚本优先复用 `OPENSSL_SRC_PERL`、`PERL` 或 PATH 中的原生 Perl。Windows x64 缺少合适版本时，脚本会下载并校验 Strawberry Perl，缓存在 `%LOCALAPPDATA%\DeepAgent-Studio\native-tools`，不修改系统 PATH。
+
+在仓库根目录直接运行 Rust 测试时，可用 `.\scripts\cargo-native.bat test -p deepagent-app-core --lib` 复用同一套准备逻辑。
+
+</details>
+
+<details>
+<summary><b>构建与测试命令</b></summary>
+
+在仓库根目录检查 Rust 工作区和独立的 Tauri 工程。
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --workspace
+cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml
+```
+
+在 `apps/desktop` 中运行前端测试、构建前端或生成桌面安装包。
+
+```bash
+node --test scripts/check-runtime-resource-lifecycle.test.cjs
+pnpm build
+pnpm tauri build
+```
+
+完整桌面构建会准备旁车和内置资源。签名、发布与系统依赖见[桌面发布工作流](.github/workflows/release-desktop.yml)。
+
+</details>
+
+## 文档
+
+| 主题 | 入口 |
+| --- | --- |
+| 安装和维护 | [Windows 安装引导](apps/installer/README.md) · [资源下载与校验](docs/按需资源下载Hash记录与验证.md) |
+| 构建扩展 | [插件开发](docs/plugin-development.md) · [示例插件](examples/plugins/contract-demo/README.md) · [工具发现](docs/plugin-tool-discovery.md) |
+| 程序集成 | [TypeScript SDK](packages/sdk/README.md) · [MCP 客户端](crates/deepagent-mcp/README.md) · [CLI 源码](apps/cli/src/) |
+| 参与开发 | [协作约定](AGENTS.md) · [界面规范](docs/design/DESIGN.md) · [持续集成](.github/workflows/ci.yml) |
+
+欢迎通过 [Issues](https://github.com/eighteendreamer/DeepAgent-Studio/issues) 反馈问题。请附上应用版本、操作系统、复现步骤、预期与实际结果。提交日志或截图前请移除密钥、私人对话和敏感路径。
 
 ## 许可证
 
-DeepAgent Studio 的自有代码和文档采用 [MIT + NO CLAUDE License（MITNC-1.0）](./LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是一份源码可见许可。由于第 2 条排除了特定授权对象，它不符合 OSI 的开源定义。
+DeepAgent Studio 自有代码与文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是一份带有授权对象限制的源码可见许可。使用、修改、商用及再分发的条件以许可原文为准，尤其请阅读第 2 条。此前按 Apache-2.0 发布的版本保留原授权。许可模板来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
 
-除第 2 条列出的 Anthropic、关联方及代表其行事的人员和系统外，使用者可按协议使用、修改、分发和商用。独立用户为自身目的可以自行选择工具。再分发时须保留版权声明、许可声明及第 2 条限制，具体范围以英文原文为准。
+第三方组件沿用各自许可，详见[第三方声明](THIRD_PARTY_NOTICES.md)。桌宠角色与动画另有 CC BY-NC-SA 4.0 授权要求，见[蓝毛小女仆署名](apps/desktop/src-tauri/resources/pets/dsh-pet/ATTRIBUTION.md)和[其他角色素材许可](apps/desktop/src-tauri/resources/pets/dsh-pet/ai-pet-7in1/LICENSE-ASSETS.md)。
 
-此前按 Apache-2.0 发布的版本保留原授权。REA 与电脑控制插件中由本项目编写的包装代码采用 MITNC-1.0。第三方代码、资源及另有许可声明的组件沿用各自许可，详见[第三方声明](./THIRD_PARTY_NOTICES.md)。许可模板来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
-
-### 作者
-程序员Eighteen
-
-### 联系
-Gmail：eighteenthstuai@gmail.com
+**作者**　程序员Eighteen · [eighteenthstuai@gmail.com](mailto:eighteenthstuai@gmail.com)
