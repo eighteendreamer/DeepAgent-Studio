@@ -9,8 +9,10 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwright");
 const exe = path.resolve(process.argv[2]);
 const system = process.argv.includes("--system");
-const category = system ? "system" : "config";
-const output = path.resolve(__dirname, system ? "../target/system-management/native" : "../target/workspace-tools");
+const versions = process.argv.includes("--runtime-versions");
+assert(!(system && versions), "choose one test mode");
+const category = versions ? "resources" : system ? "system" : "config";
+const output = path.resolve(__dirname, versions ? "../target/runtime-versions" : system ? "../target/system-management/native" : "../target/workspace-tools");
 fs.mkdirSync(output, {recursive: true});
 const data = fs.mkdtempSync(path.join(output, "isolated-"));
 const project = path.join(data, "test-project");
@@ -33,6 +35,116 @@ const server = require("node:http").createServer((req, res) => {
   res.writeHead(200, {"Content-Type":"application/json"});
   res.end(JSON.stringify({object:"list",data:[{id:"test-model",object:"model"}]}));
 });
+
+// Opt in with --runtime-versions. This mode downloads two Python distributions and Pyright.
+async function checkVersions({ page, area, first, invoke, shot }) {
+  const search = area.getByRole("searchbox");
+  await search.fill("Python");
+  const list = await invoke("runtime_list");
+  const python = list.filter(item => item.capability === "python");
+  assert.equal(python.filter(item => item.is_default).length, 1);
+  const pair = python.filter(item => item.available_for_platform)
+    .sort((a, b) => a.version.localeCompare(b.version, "en", {numeric:true})).slice(-2);
+  const pyright = list.find(item => item.id.startsWith("lsp-python@") && item.available_for_platform);
+  assert.ok(pyright);
+  assert.equal(pair.length, 2);
+  const select = async version => {
+    const picker = area.getByText(/^下载版本 3\./).first();
+    if ((await picker.innerText()).includes(version)) return;
+    await picker.click();
+    await page.getByRole("menuitem").filter({hasText:version}).click();
+    await area.getByText("下载版本 " + version, {exact:true}).waitFor();
+  };
+  const verify = async (step, id) => {
+    const status = await invoke("runtime_status", {id});
+    const tools = await invoke("workspace_tools_status");
+    const config = JSON.parse(fs.readFileSync(path.join(data, "runtime-selections.json"), "utf8"));
+    const workspace = tools.tools.find(tool => tool.name === "Python").id;
+    record(step, {id, workspace, disk:config.python, isDefault:status.is_default});
+    assert.equal(config.python, id);
+    assert.equal(workspace, id);
+    assert.equal(status.is_default, true);
+    assert.equal((await invoke("runtime_list")).filter(item => item.capability === "python" && item.is_default).length, 1);
+  };
+  if (first) {
+    const servers = area.locator('section[aria-label="语言服务"]');
+    await servers.getByText(/^下载版本 /).first().click();
+    await page.getByRole("menuitem").filter({hasText:pyright.version}).click();
+    await servers.getByRole("button", {name:"下载", exact:true}).first().click();
+    await servers.getByText("托管 " + pyright.version, {exact:true}).waitFor({timeout:120000});
+    record("downloaded", {id:pyright.id, version:pyright.version});
+    for (const {id, version} of pair) {
+      await select(version);
+      await area.getByRole("button", {name:"下载", exact:true}).first().click();
+      await area.getByText("托管 " + version, {exact:true}).waitFor({timeout:120000});
+      const status = await invoke("runtime_status", {id});
+      assert.equal(status.install_source, "active");
+      assert.equal(status.installed_version, version);
+      assert.ok(fs.existsSync(status.install_path));
+      record("downloaded", {id, version});
+      await shot("installed-" + id);
+    }
+  } else {
+    await verify("restart", pair[1].id);
+    await shot("restored");
+  }
+
+  const next = pair[Number(first)];
+  await select(next.version);
+  await area.getByRole("button", {name:"Python 的更多操作"}).click();
+  await page.getByRole("menuitem").filter({hasText:"设为默认版本"}).click();
+  await area.locator('section[aria-label="运行环境"]').getByText("默认版本", {exact:true}).waitFor();
+  await verify("changed", next.id);
+  await assert.rejects(invoke("runtime_set_default", {id:"missing-sdk"}), /unknown runtime resource/);
+  await verify("invalid_selection_preserved", next.id);
+  await shot("default-" + next.id);
+
+  const missing = python.find(item => !pair.some(other => other.id === item.id));
+  await select(missing.version);
+  const filters = area.getByRole("group", {name:"按安装状态筛选"});
+  const counts = (await filters.innerText()).match(/\d+/g).map(Number);
+  const all = await invoke("runtime_list", {force:true});
+  const managed = all.filter(item => item.managed_installed);
+  const expected = [...pair, pyright];
+  assert.deepEqual(managed.map(item => item.id).sort(), expected.map(item => item.id).sort());
+  const ledger = JSON.parse(fs.readFileSync(path.join(data, "install-ledger.json"), "utf8"));
+  for (const item of managed) {
+    const row = ledger.entries.find(entry => entry.id === item.id && entry.kind === "runtime");
+    assert.equal(row.version, item.version);
+    assert.equal(path.resolve(data, row.path), path.resolve(item.install_path));
+    record("ledger", {id:row.id, version:row.version, bytes:item.actual_size_bytes});
+  }
+  const bytes = managed.reduce((sum, item) => sum + item.actual_size_bytes, 0);
+  const diskBytes = managed.reduce((sum, item) => {
+    const files = fs.readdirSync(item.install_path, {recursive:true, withFileTypes:true});
+    return sum + files.filter(file => file.isFile())
+      .reduce((total, file) => total + fs.statSync(path.join(file.parentPath, file.name)).size, 0);
+  }, 0);
+  assert.equal(bytes, diskBytes);
+  const size = (bytes / (1024 * 1024)).toFixed(1) + " MB";
+  record("statistics", {counts, bytes, diskBytes, size, versions:managed.map(item => item.id)});
+  assert.equal(counts[0], counts[1] + counts[2]);
+  assert.equal(counts[1], new Set(managed.map(item => item.family)).size);
+  await area.getByText(size, {exact:true}).waitFor();
+  await shot("totals-" + next.id);
+  await filters.getByRole("button", {name:/^已安装/}).click();
+  await area.getByText(/^托管 3\./).waitFor();
+  await area.getByText("托管 " + pyright.version, {exact:true}).waitFor();
+  await shot("managed-" + next.id);
+  await filters.getByRole("button", {name:/^未安装/}).click();
+  await area.getByText("Python", {exact:true}).waitFor({state:"hidden"});
+  await area.getByText("未找到匹配的资源", {exact:true}).waitFor();
+  await shot("missing-" + next.id);
+  const trace = await invoke("runtime_logs_recent", {limit:500});
+  const saved = trace.filter(row => row.event === "runtime_default_saved");
+  record("backend", {
+    saved: saved.map(row => ({logId:row.id, ts:row.ts_ms, runtime:row.data?.runtime_id})),
+    events: trace.map(({id, ts_ms, category, event, level}) => ({id, ts_ms, category, event, level})),
+  });
+  assert.equal(saved.length, first ? 1 : 2);
+  assert.ok(saved.some(row => row.data?.runtime_id === next.id));
+  record("passed", {first, category});
+}
 
 async function launch(first) {
   const port = Number(process.env.DEEPAGENT_TEST_CDP_PORT || 16790) + Number(first);
@@ -84,7 +196,7 @@ async function launch(first) {
       await page.reload();
     }
     const initial = await invoke("workspace_tools_status");
-    assert.equal(initial.enabled,first);
+    assert.equal(initial.enabled,versions || first);
     record("workspace_tools_status", {first, enabled:initial.enabled});
     if (system && !first) verifyPreference(false);
     assert.deepEqual(initial.tools.map(t=>t.name),["Node.js","Python"]);
@@ -101,6 +213,7 @@ async function launch(first) {
       await page.screenshot({path:path.join(output,name+".png"),animations:"disabled"});
       record("screenshot", {name});
     };
+    if (versions) return await checkVersions({ page, area, first, invoke, shot });
     await section.locator("[role=switch]:enabled").waitFor();
     if (system) {
       await area.getByRole("heading",{name:"系统管理",exact:true}).waitFor();

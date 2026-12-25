@@ -8046,8 +8046,19 @@ async fn runtime_status(
 }
 
 #[tauri::command]
-fn runtime_set_default(state: State<'_, AppState>, id: String) -> Result<(), String> {
-    state.runtime.set_default(&id).map_err(|e| e.to_string())?;
+async fn runtime_set_default(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    let runtime = state.runtime.clone();
+    let logs = state.runtime_logs.clone();
+    run_blocking(move || {
+        runtime.set_default(&id).map_err(|e| e.to_string())?;
+        let _ = logs.append(
+            NewRuntimeLogEntry::info("runtime", "runtime_default_saved")
+                .with_source("desktop-tauri")
+                .with_data(serde_json::json!({ "runtime_id": id })),
+        );
+        Ok(())
+    })
+    .await?;
     workspace_tools::changed(&state);
     Ok(())
 }
