@@ -250,11 +250,22 @@ mod tests {
         for id in store.missing_packs() {
             let plan = store.download_plan(&id).unwrap().unwrap();
             assert!(plan.url().ends_with(&format!("/pets-v1/{id}.zip")));
-            assert_eq!(plan.files.len(), 115);
-            assert!(plan
+            let prefix = format!("ai-pet-7in1/{id}/");
+            let mut expected: Vec<_> = store
+                .catalog
                 .files
                 .iter()
-                .all(|f| f.path.starts_with(&format!("ai-pet-7in1/{id}/"))));
+                .map(|file| &file.path)
+                .filter(|path| path.starts_with(&prefix))
+                .collect();
+            assert_eq!(expected.len(), 115);
+            let cover = format!("{prefix}cover.png");
+            expected.retain(|path| **path != cover);
+            assert_eq!(expected.len(), 114);
+            let mut planned: Vec<_> = plan.files.iter().map(|file| &file.path).collect();
+            expected.sort_unstable();
+            planned.sort_unstable();
+            assert_eq!(planned, expected);
         }
     }
 

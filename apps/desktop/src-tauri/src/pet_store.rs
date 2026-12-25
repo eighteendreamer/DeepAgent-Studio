@@ -711,8 +711,13 @@ mod tests {
         assert!(installed.join("catalog.json").is_file());
         assert!(installed.join("character.png").is_file());
         assert!(!installed.join("ai-pet-7in1/gpt/webm").exists());
-        assert!(!installed.join("ai-pet-7in1/gpt").exists());
-        assert_eq!(store.missing_packs().len(), 6);
+        let missing = store.missing_packs();
+        assert_eq!(missing.len(), 6);
+        for id in missing {
+            let dir = installed.join("ai-pet-7in1").join(id);
+            assert!(dir.join("cover.png").is_file());
+            assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
+        }
         for asset in &assets.files {
             assert_eq!(
                 std::fs::metadata(installed.join(&asset.path))
