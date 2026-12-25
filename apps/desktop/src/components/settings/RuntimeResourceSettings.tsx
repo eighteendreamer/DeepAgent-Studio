@@ -339,24 +339,27 @@ export function RuntimeResourceSettings() {
       grouped.set(family, [...(grouped.get(family) ?? []), runtime]);
     }
     return [...grouped.entries()].map(([key, variants]) => {
-      const selected = variants.find(item => item.id === selectedIds[key])
+      const choice = variants.find(item => item.id === selectedIds[key])
         ?? variants.find(item => item.is_default)
         ?? variants.find(item => item.managed_installed)
         ?? variants.find(item => item.system_available)
         ?? variants[0];
       const installed = variants.find(item => managedInstalled(item)) ?? null;
+      const selected = filter === "已安装" && installed && !managedInstalled(choice) ? installed : choice;
       const managed = managedInstalled(selected) ? selected : null;
       const system = variants.find(item => systemAvailable(item)) ?? null;
       return { key, variants, selected, managed, installed, system, downloading: variants.some(item => installingIds.has(item.id)) };
     });
-  }, [runtimes, selectedIds, installingIds]);
+  }, [runtimes, selectedIds, installingIds, filter]);
   const byFilter: Record<ResourceFilter, RuntimeFamily[]> = {
     全部: families,
     已安装: unverified ? [] : families.filter((family) => family.installed !== null),
-    未安装: unverified ? [] : families.filter((family) => !managedInstalled(family.selected) && !family.downloading),
+    未安装: unverified ? [] : families.filter((family) => family.installed === null && !family.downloading),
     下载中: families.filter((family) => family.downloading),
   };
-  const installedSize = byFilter.已安装.reduce((bytes, family) => bytes + (family.installed?.actual_size_bytes || family.installed?.size_bytes || 0), 0);
+  const installedSize = runtimes
+    .filter(managedInstalled)
+    .reduce((bytes, runtime) => bytes + (runtime.actual_size_bytes ?? runtime.size_bytes ?? 0), 0);
   const needle = query.trim().toLowerCase();
   const visibleRuntimes = byFilter[filter].filter((family) =>
     family.variants.some(runtime => [runtime.name, runtime.id, runtime.version, resourceVisual(runtime)[0]].some((value) => value.toLowerCase().includes(needle))),
@@ -477,7 +480,10 @@ export function RuntimeResourceSettings() {
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="start" className="min-w-56">
                               {family.variants.map((variant, index) => (
-                                    <DropdownMenuItem key={variant.id} onSelect={() => setSelectedIds(current => ({ ...current, [family.key]: variant.id }))}>
+                                    <DropdownMenuItem key={variant.id} onSelect={() => {
+                                      if (filter === "已安装" && !managedInstalled(variant)) setFilter("全部");
+                                      setSelectedIds(current => ({ ...current, [family.key]: variant.id }));
+                                    }}>
                                       <span className="w-4">{variant.id === runtime.id && <Check className="size-3.5" />}</span>
                                       <span className="flex-1 tabular-nums">{variant.version}</span>
                                       {variant.is_default && <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-400">默认</span>}

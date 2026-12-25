@@ -89,6 +89,7 @@ async function mount(overrides = {}) {
   }
   render(); effects.forEach(effect => effect()); await settle(); render();
   return { api, notices, listeners, render, button,
+    text: () => text(tree),
     setResources(value) { resources = value; },
     cardText(id) { return text(card(id)); },
     install(id = "java") { return nodes(card(id)).find(node => node.type === "Button" && ["下载", "重试"].includes(text(node))).props.onClick(); },
@@ -99,6 +100,30 @@ async function mount(overrides = {}) {
     async refresh() { button("刷新").onClick(); await settle(); render(); },
   };
 }
+
+test("filters count each family once, but disk usage includes every managed version", async () => {
+  const managed = { ...resource(), installed: true, managed_installed: true, install_source: "active" };
+  const ui = await mount({
+    runtimeSnapshot: async () => [
+      { ...resource(), id: "jdk-25", version: "25", is_default: true },
+      { ...managed, id: "jdk-21", version: "21", actual_size_bytes: 2048 },
+      { ...managed, id: "jdk-17", version: "17", actual_size_bytes: null },
+      { ...managed, id: "jdk-11", version: "11", actual_size_bytes: 0 },
+      { ...resource("node"), installed: true, install_source: "system", actual_size_bytes: 8192 },
+    ],
+  });
+  assert.match(ui.text(), /全部2已安装1未安装1下载中0/);
+  assert.match(ui.text(), /3\.0 KB/);
+  assert.match(ui.cardText("java"), /下载版本 25/);
+  ui.button("已安装1").onClick(); ui.render();
+  assert.match(ui.cardText("java"), /托管 21/);
+  assert.equal(ui.cardText("node"), "");
+  ui.button("未安装1").onClick(); ui.render();
+  assert.equal(ui.cardText("java"), "");
+  assert.match(ui.cardText("node"), /系统可用/);
+  ui.button("全部2").onClick(); ui.render();
+  assert.match(ui.cardText("java"), /下载版本 25/);
+});
 
 test("a persisted list restores actions without requesting the catalog or a scan", async () => {
   let scans = 0, catalogs = 0;
