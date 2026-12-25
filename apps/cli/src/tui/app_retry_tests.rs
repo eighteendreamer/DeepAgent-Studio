@@ -40,7 +40,7 @@ async fn h258_production_events_rewind_the_live_tail_without_polluting_terminal_
     let mut flushed = Vec::new();
     for event in observation.runtime {
         let reset = matches!(event, RuntimeEvent::ModelAttemptReset { .. });
-        app.on_ui_event(UiEvent::Runtime(event));
+        app.on_ui_event(UiEvent::Runtime(Box::new(event)));
         app.collect_flushable();
         let cells = app.take_flushable();
         assert!(!format!("{cells:?}").contains("已废弃"));
@@ -81,7 +81,7 @@ async fn h258_real_tty_replays_production_retry_through_the_actual_flush_and_pai
     let mut transcript = Vec::new();
     for event in observation.runtime {
         let reset = matches!(event, RuntimeEvent::ModelAttemptReset { .. });
-        app.on_ui_event(UiEvent::Runtime(event));
+        app.on_ui_event(UiEvent::Runtime(Box::new(event)));
         app.collect_flushable();
         let cells = app.take_flushable();
         assert!(!format!("{cells:?}").contains("已废弃"));

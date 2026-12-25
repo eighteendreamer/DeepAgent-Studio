@@ -177,8 +177,8 @@ async fn exercise(mode: WireMode, ends: Vec<End>, success: bool, resets: usize) 
             .iter()
             .filter(|event| matches!(event, RuntimeEvent::ModelAttemptReset { .. }))
             .count(),
-        resets + usize::from(!success && !cancel.load(Ordering::Acquire)),
-        "{mode:?} {:?}",
+        resets,
+        "only a replacement attempt resets the view: {mode:?} {:?}",
         transport.ends
     );
     assert_eq!(

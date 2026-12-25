@@ -506,12 +506,12 @@ impl App {
         match event {
             UiEvent::Runtime(runtime_event) => {
                 let terminal = matches!(
-                    runtime_event,
+                    *runtime_event,
                     deepagent_runtime::RuntimeEvent::RunCompleted { .. }
                         | deepagent_runtime::RuntimeEvent::RunFailed { .. }
                         | deepagent_runtime::RuntimeEvent::RunCancelled { .. }
                 );
-                let continue_after = self.state.on_runtime(runtime_event);
+                let continue_after = self.state.on_runtime(*runtime_event);
                 if terminal {
                     self.approval = None;
                     self.question = None;

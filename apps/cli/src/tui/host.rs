@@ -15,7 +15,7 @@ use crate::tui::questions::{collect_answers, format_request, StdinInput};
 /// Anything the UI loop has to react to that did not come from the keyboard.
 #[derive(Debug)]
 pub enum UiEvent {
-    Runtime(RuntimeEvent),
+    Runtime(Box<RuntimeEvent>),
     Approval(ApprovalRequestDto),
     Question(QuestionRequestDto),
     /// The run's future resolved: `Ok(session_id)` or a rendered failure reason.
@@ -67,7 +67,7 @@ pub fn start_turn(
                 None,
                 overrides,
                 move |event| {
-                    let _ = events.send(UiEvent::Runtime(event));
+                    let _ = events.send(UiEvent::Runtime(Box::new(event)));
                 },
                 move |approval| {
                     let _ = approvals.send(UiEvent::Approval(approval));
