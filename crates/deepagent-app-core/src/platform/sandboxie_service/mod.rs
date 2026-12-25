@@ -26,6 +26,10 @@ mod invocation;
 
 const DEFAULT_BOX_NAME: &str = "DeepAgentStudio";
 const BOXED_CWD_ENV: &str = "_DEEPAGENT_SANDBOX_CWD";
+/// Sandboxie-Plus uses Inno Setup's task switches. The application initializes
+/// the runtime in the background, so its installer must not add its own shell
+/// entry points to the user's desktop or Start menu.
+const INSTALLER_TASK_EXCLUSIONS: &str = "!desktopicon,!startmenuicon,!quicklaunchicon";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SandboxieStatusDto {
@@ -233,10 +237,7 @@ impl SandboxieService {
             .ok_or_else(|| CoreError::not_found("bundled Sandboxie-Plus installer was not found"))?
             .clone();
 
-        let script = format!(
-            "$p = Start-Process -FilePath '{}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
-            escape_powershell_single_quoted(&display_path(&installer))
-        );
+        let script = sandboxie_install_script(&installer);
         let mut cmd = Command::new("powershell.exe");
         cmd.args([
             "-NoProfile",
@@ -267,6 +268,14 @@ impl SandboxieService {
             }
         )))
     }
+}
+
+fn sandboxie_install_script(installer: &Path) -> String {
+    format!(
+        "$p = Start-Process -FilePath '{}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/TASKS=\"{}\"' -Verb RunAs -WindowStyle Hidden -Wait -PassThru; exit $p.ExitCode",
+        escape_powershell_single_quoted(&display_path(installer)),
+        INSTALLER_TASK_EXCLUSIONS,
+    )
 }
 
 #[derive(Clone)]
@@ -631,6 +640,15 @@ fn configure_hidden_process(_cmd: &mut Command) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn silent_sandboxie_install_disables_installer_shortcuts() {
+        let installer = Path::new(r"C:\DeepAgent\Sandboxie-Plus.exe");
+        let script = sandboxie_install_script(installer);
+        assert!(script.contains(r#"'/TASKS="!desktopicon,!startmenuicon,!quicklaunchicon"'"#));
+        assert!(script.contains("/VERYSILENT"));
+        assert!(script.contains("/NORESTART"));
+    }
 
     #[test]
     fn unsupported_wsl_is_rejected_before_host_execution() {
