@@ -750,6 +750,8 @@
       "more": "多",
       "chooseDay": "悬停查看用量，点击选择日期",
       "future": "未来日期",
+      "level_one": "强度 {{level}} · {{count}} 天",
+      "level_other": "强度 {{level}} · {{count}} 天",
       "level": "强度 {{level}} · {{count}} 天",
       "trend": "消耗节奏",
       "monthly": "每月总 Token 用量",
@@ -2147,6 +2149,7 @@
       "label": "时间", "local": "本地时间", "picker": "执行时间", "hours": "小时", "minutes": "分钟"
     },
     "receipt": {
+      "periods": ["每天", "工作日", "每周一", "每周二", "每周三", "每周四", "每周五", "每周六", "每周日", "每月第一天"],
       "schedule": "执行时间：{{schedule}}",
       "preview": "已创建预览，计划时间为{{schedule}}。预览不会自动执行。",
       "active": "已设置为{{schedule}}执行该任务。",
@@ -2553,6 +2556,8 @@
     "searching": "正在搜索正文…",
     "failed": "正文搜索失败；标题结果仍可用，请重试。",
     "incomplete": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
+    "incomplete_one": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
+    "incomplete_other": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
     "retry": "重试"
   },
   "skillsView": {

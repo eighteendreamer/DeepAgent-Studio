@@ -750,6 +750,7 @@
       "more": "More",
       "chooseDay": "Hover for usage, click to select a day",
       "future": "Future date",
+      "level": "Level {{level}} · {{count}} days",
       "level_one": "Level {{level}} · {{count}} day",
       "level_other": "Level {{level}} · {{count}} days",
       "trend": "Usage rhythm",
@@ -2554,6 +2555,7 @@
     "recentChats": "Recent chats",
     "searching": "Searching conversation text…",
     "failed": "Conversation search failed; title results remain available. Please retry.",
+    "incomplete": "Conversation results are incomplete: {{count}} histories are temporarily unavailable. Please try again later.",
     "incomplete_one": "Conversation results are incomplete: {{count}} history is temporarily unavailable. Please try again later.",
     "incomplete_other": "Conversation results are incomplete: {{count}} histories are temporarily unavailable. Please try again later.",
     "retry": "Retry"
