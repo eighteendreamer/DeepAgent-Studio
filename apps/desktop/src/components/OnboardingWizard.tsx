@@ -373,6 +373,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                   label={SUPPORTED_LANGUAGES.find(item => item.id === language)?.label ?? t("onboarding.language")}
                   items={SUPPORTED_LANGUAGES.map(item => ({ label: item.label, icon: <Check size={14} style={{ visibility: language === item.id ? "visible" : "hidden" }} aria-hidden="true" />, onSelect: () => {
                       requestedLanguage.current = item.id;
+                      localStorage.setItem("appLanguageMode", "manual");
                       void i18n.changeLanguage(item.id).catch(error => { console.error("onboarding language change failed:", error); message.error(t("onboarding.languageFailed")); });
                   } }))} />
               )}

@@ -12,12 +12,13 @@ async function main() {
   try {
     await server.listen();
     browser = await chromium.launch({ headless: true, channel: process.platform === "win32" ? "msedge" : undefined });
-    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, locale: "en-US", reducedMotion: "reduce" });
     page.setDefaultTimeout(9000);
     page.on("pageerror", e => console.error(e.message));
     const fixture = server.resolvedUrls.local[0] + "scripts/onboarding-verification.html";
     await page.goto(fixture + "?selected=layso", {timeout:60000});
     await page.locator(".onboarding-provider-link", { hasText: "Layso" }).waitFor();
+    assert.match(await page.locator(".onboarding-panel").innerText(), /Connect to the[\s\S]*API/);
     await page.locator("select").selectOption("success");
     await page.locator("#onboarding-api-key").fill("fixture");
     await page.locator("[data-connect-state]").click();
@@ -25,7 +26,7 @@ async function main() {
     for (const selected of ["missing", "unavailable"]) {
       await page.goto(fixture + "?selected=" + selected, {timeout:60000});
       await page.locator("#onboarding-api-key").fill("fixture");
-      await page.locator(".onboarding-provider-link", { hasText: "选择供应商" }).waitFor();
+      await page.locator(".onboarding-provider-link", { hasText: "Select a provider" }).waitFor();
       assert.ok(await page.locator("[data-connect-state]").isDisabled());
     }
     await page.goto(fixture, {timeout:60000});
@@ -34,24 +35,24 @@ async function main() {
     await page.locator("select").selectOption("success");
     const key = page.locator("#onboarding-api-key");
     await key.pressSequentially("fixture");
-    const toggle = async (field, name) => {
-      const reveal = page.getByRole("button", { name, exact:true });
+    const toggle = async (field, showName, hideName) => {
+      const reveal = page.getByRole("button", { name: showName, exact:true });
       assert.equal(await reveal.count(), 1);
       await reveal.click();
       assert.equal(await field.getAttribute("type"), "text");
-      await page.getByRole("button", { name: name.replace("显示","隐藏"), exact:true }).click();
+      await page.getByRole("button", { name: hideName, exact:true }).click();
       assert.equal(await field.getAttribute("type"), "password");
     };
-    await toggle(key,"显示密钥");
+    await toggle(key,"Show API key","Hide API key");
     await page.locator(".onboarding-provider-link").click();
     const sheet = page.locator("#onboarding-provider-key");
     await sheet.fill("");
     await sheet.pressSequentially("fixture");
     await shot("provider");
-    await toggle(sheet,"显示配置密钥");
-    await page.getByRole("button",{name:"取消",exact:true}).click();
+    await toggle(sheet,"Show provider key","Hide provider key");
+    await page.getByRole("button",{name:"Cancel",exact:true}).click();
     await page.locator("[data-connect-state]").click();
-    await page.getByRole("button",{name:"下一步",exact:true}).click();
+    await page.getByRole("button",{name:"Next",exact:true}).click();
     await page.locator(".onboarding-field-trigger").click();
     await page.getByText("English",{exact:true}).last().click();
     await page.locator(".onboarding-field-trigger").getByText("English",{exact:true}).last().waitFor();
@@ -68,7 +69,7 @@ async function main() {
       await Promise.all([i18n.changeLanguage("zh"),i18n.changeLanguage("ja"),i18n.changeLanguage("en")]);
     });
     await page.getByRole("button",{name:"Next",exact:true}).click();
-    await page.getByText("Install the sandbox",{exact:true}).waitFor();
+    await page.getByText("Initialize system resources",{exact:true}).waitFor();
     await page.getByRole("button",{name:/Skip and set up/}).click();
     await page.getByText("Sandbox permissions",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Next",exact:true}).click();

@@ -1352,6 +1352,35 @@ async fn get_settings(state: State<'_, AppState>) -> Result<Option<SettingsView>
     run_blocking(move || settings.view().map_err(|e| e.to_string())).await
 }
 
+#[derive(Deserialize)]
+struct IpLocaleResponse {
+    country_code: Option<String>,
+}
+
+/// Best-effort IP country lookup used only before first-run UI rendering.
+/// Failures intentionally return `None` so offline installation remains usable.
+#[tauri::command]
+async fn detect_ip_locale() -> Result<Option<String>, String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_millis(1200))
+        .build()
+        .map_err(|error| error.to_string())?;
+    let response = match client
+        .get("https://ipapi.co/json/")
+        .header(reqwest::header::ACCEPT, "application/json")
+        .send()
+        .await
+    {
+        Ok(response) if response.status().is_success() => response,
+        _ => return Ok(None),
+    };
+    let payload = match response.json::<IpLocaleResponse>().await {
+        Ok(payload) => payload,
+        Err(_) => return Ok(None),
+    };
+    Ok(payload.country_code)
+}
+
 #[tauri::command]
 async fn remote_assistant_chat(
     state: State<'_, AppState>,
@@ -9502,6 +9531,7 @@ pub fn run() {
             save_text_file,
             save_binary_file,
             get_settings,
+            detect_ip_locale,
             composer_settings::composer_initialize,
             composer_settings::get_composer_settings,
             composer_settings::update_composer_settings,

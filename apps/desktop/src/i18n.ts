@@ -1,10 +1,18 @@
 import i18n from "i18next";
 import type { Resource } from "i18next";
 import { initReactI18next } from "react-i18next";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import zh from "./locales/zh.json";
-
-const FALLBACK_LANGUAGE = "zh";
+import {
+  APP_LANGUAGE_KEY,
+  APP_LANGUAGE_MODE_KEY,
+  FALLBACK_LANGUAGE,
+  languageFromCountryCode,
+  languageFromLocale,
+  normalizeLanguage,
+  type SupportedLanguage,
+} from "./locale";
 
 const localeLoaders = {
   en: () => import("./locales/en.json"),
@@ -21,14 +29,6 @@ const localeLoaders = {
   "zh-HK": () => import("./locales/zh-HK.json"),
 } as const;
 
-type DynamicLanguage = keyof typeof localeLoaders;
-type SupportedLanguage = typeof FALLBACK_LANGUAGE | DynamicLanguage;
-
-function normalizeLanguage(value: string | null): SupportedLanguage {
-  if (value === FALLBACK_LANGUAGE) return FALLBACK_LANGUAGE;
-  return value && value in localeLoaders ? (value as DynamicLanguage) : FALLBACK_LANGUAGE;
-}
-
 async function loadLanguage(language: SupportedLanguage) {
   if (language === FALLBACK_LANGUAGE) return;
   if (i18n.hasResourceBundle(language, "translation")) return;
@@ -40,7 +40,6 @@ async function loadLanguage(language: SupportedLanguage) {
   i18n.addResourceBundle(language, "translation", module.default, true, true);
 }
 
-const savedLanguage = normalizeLanguage(localStorage.getItem("appLanguage"));
 const resources: Resource = {
   [FALLBACK_LANGUAGE]: { translation: zh },
 };
@@ -58,7 +57,7 @@ const originalChangeLanguage = i18n.changeLanguage.bind(i18n);
 let languageRequest = 0;
 i18n.changeLanguage = async (lng?: string, callback?: Parameters<typeof i18n.changeLanguage>[1]) => {
   const request = ++languageRequest;
-  const normalized = normalizeLanguage(lng ?? savedLanguage);
+  const normalized = normalizeLanguage(lng);
   await loadLanguage(normalized);
   if (request !== languageRequest) {
     callback?.(null, i18n.t);
@@ -67,8 +66,35 @@ i18n.changeLanguage = async (lng?: string, callback?: Parameters<typeof i18n.cha
   return originalChangeLanguage(normalized, callback);
 };
 
-if (savedLanguage !== FALLBACK_LANGUAGE) {
-  void i18n.changeLanguage(savedLanguage);
+function readStoredLanguage(): { language: SupportedLanguage | null; manual: boolean } {
+  const raw = localStorage.getItem(APP_LANGUAGE_KEY);
+  if (!raw) return { language: null, manual: false };
+  const language = normalizeLanguage(raw);
+  return { language, manual: localStorage.getItem(APP_LANGUAGE_MODE_KEY) !== "auto" };
+}
+
+async function detectIpLanguage(): Promise<SupportedLanguage | null> {
+  if (!isTauri()) return null;
+  try {
+    const countryCode = await invoke<string | null>("detect_ip_locale");
+    return languageFromCountryCode(countryCode);
+  } catch {
+    return null;
+  }
+}
+
+/** Resolve language before React renders the first screen, without a database. */
+export async function initializeAppLanguage(): Promise<SupportedLanguage> {
+  const stored = readStoredLanguage();
+  const browserLanguage = languageFromLocale(navigator.languages?.[0] ?? navigator.language);
+  const detected = stored.manual ? stored.language : browserLanguage ?? await detectIpLanguage();
+  const language = detected ?? FALLBACK_LANGUAGE;
+  await i18n.changeLanguage(language);
+  if (!stored.manual) {
+    localStorage.setItem(APP_LANGUAGE_KEY, language);
+    localStorage.setItem(APP_LANGUAGE_MODE_KEY, "auto");
+  }
+  return language;
 }
 
 export default i18n;

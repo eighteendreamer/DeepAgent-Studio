@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
-import "../src/i18n";
+import { initializeAppLanguage } from "../src/i18n";
 import "../src/icons";
 import "../src/styles.css";
 import { ThemeProvider } from "../src/theme/ThemeProvider";
@@ -98,4 +98,5 @@ function Verification() {
   );
 }
 
+await initializeAppLanguage();
 createRoot(document.querySelector("#root")!).render(<React.StrictMode><Verification /></React.StrictMode>);

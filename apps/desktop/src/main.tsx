@@ -1,6 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
-import "./i18n";
+import { initializeAppLanguage } from "./i18n";
 import "./icons";
 import "./styles.css";
 import { bootstrapTheme } from "./theme/themeBootstrap";
@@ -47,20 +47,24 @@ const root: ReactDOM.Root = import.meta.hot?.data.root
   ?? ReactDOM.createRoot(document.getElementById("root") as HTMLElement);
 if (import.meta.hot) import.meta.hot.data.root = root;
 
-root.render(
-  <React.StrictMode>
-    <ThemeProvider>
-      <ViewLoadBoundary>
-        <Suspense
-          fallback={
-            isOnboardingPending()
-              ? <div className="onboarding-overlay onboarding-suspense-cover h-screen w-full" aria-busy="true" />
-              : <div className="h-screen w-full bg-sidebar-bg" />
-          }
-        >
-          {resolveRootView()}
-        </Suspense>
-      </ViewLoadBoundary>
-    </ThemeProvider>
-  </React.StrictMode>
-);
+void initializeAppLanguage().catch(error => {
+  console.error("startup language detection failed", error);
+}).finally(() => {
+  root.render(
+    <React.StrictMode>
+      <ThemeProvider>
+        <ViewLoadBoundary>
+          <Suspense
+            fallback={
+              isOnboardingPending()
+                ? <div className="onboarding-overlay onboarding-suspense-cover h-screen w-full" aria-busy="true" />
+                : <div className="h-screen w-full bg-sidebar-bg" />
+            }
+          >
+            {resolveRootView()}
+          </Suspense>
+        </ViewLoadBoundary>
+      </ThemeProvider>
+    </React.StrictMode>
+  );
+});

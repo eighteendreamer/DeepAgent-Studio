@@ -504,6 +504,7 @@ export function GeneralSettings() {
     const lng = mapTitleToLang(title);
     i18n.changeLanguage(lng);
     localStorage.setItem("appLanguage", lng);
+    localStorage.setItem("appLanguageMode", "manual");
   };
 
   return (
