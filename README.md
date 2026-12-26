@@ -203,7 +203,7 @@ pnpm tauri build
 
 ## 许可证
 
-DeepAgent Studio 自有代码与文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是一份带有授权对象限制的源码可见许可。使用、修改、商用及再分发的条件以许可原文为准，尤其请阅读第 2 条。此前按 Apache-2.0 发布的版本保留原授权。许可模板来自 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
+DeepAgent Studio 自有代码与文档采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，标识为 `LicenseRef-MITNC-1.0`。这是一份带有授权对象限制的源码可见许可。使用、修改、商用及再分发的条件以许可原文为准，尤其请阅读第 2 条。此前按 Apache-2.0 发布的版本保留原授权。
 
 第三方组件沿用各自许可，详见[第三方声明](THIRD_PARTY_NOTICES.md)。桌宠角色与动画另有 CC BY-NC-SA 4.0 授权要求，见[蓝毛小女仆署名](apps/desktop/src-tauri/resources/pets/dsh-pet/ATTRIBUTION.md)和[其他角色素材许可](apps/desktop/src-tauri/resources/pets/dsh-pet/ai-pet-7in1/LICENSE-ASSETS.md)。
 
