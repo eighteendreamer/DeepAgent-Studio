@@ -19,10 +19,14 @@ export function settlePlanPreview(
   runId: string,
   active: boolean,
   proposal: PlanProposal | null,
+  dismissedProposalId?: string | null,
 ): PlanPreview | undefined {
   if (!active) return undefined;
   if (!proposal) return plan?.runId === runId ? { runId, phase: "planning" } : plan;
   if (plan?.phase === "parked" && plan.proposalId === proposal.id) return plan;
+  if (dismissedProposalId === proposal.id) {
+    return { runId, phase: "parked", markdown: proposal.markdown, proposalId: proposal.id };
+  }
   return { runId, phase: "review", markdown: proposal.markdown, proposalId: proposal.id };
 }
 

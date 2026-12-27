@@ -166,7 +166,36 @@ const RemoteView = deferredPage<React.ComponentProps<typeof import("./components
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | PluginPageId;
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
+const DISMISSED_PLAN_REVIEWS_STORAGE_KEY = "deepagent:plan-review-dismissed:v1";
 const STREAM_RENDER_INTERVAL_MS = 40;
+
+function loadDismissedPlanReviews(): Map<string, string> {
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_PLAN_REVIEWS_STORAGE_KEY);
+    if (!raw) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+    return new Map(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] =>
+          typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].length > 0,
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+function saveDismissedPlanReviews(reviews: ReadonlyMap<string, string>): void {
+  try {
+    window.localStorage.setItem(
+      DISMISSED_PLAN_REVIEWS_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(reviews)),
+    );
+  } catch {
+    // The in-memory state still suppresses the prompt during this mount.
+  }
+}
 
 function HistoryFrame({ immediate, title, children }: { immediate: boolean; title: string; children: ReactNode }) {
   // Defer only the initial mount. Later events and edits always use current props.
@@ -717,6 +746,11 @@ export function App() {
   const [stoppingRunIds, setStoppingRunIds] = useState<Set<string>>(() => new Set());
   const [planMode, setPlanMode] = useState<boolean | null>(false);
   const [modePreviews, setModePreviews] = useState<ReadonlyMap<string, ConversationModePreview>>(() => new Map());
+  const dismissedPlanReviewsRef = useRef<Map<string, string>>(loadDismissedPlanReviews());
+  const rememberDismissedPlanReview = useCallback((sessionId: string, proposalId: string) => {
+    dismissedPlanReviewsRef.current.set(sessionId, proposalId);
+    saveDismissedPlanReviews(dismissedPlanReviewsRef.current);
+  }, []);
   const updateModePreview = useCallback((key: string, update: (current: ConversationModePreview) => ConversationModePreview) => {
     setModePreviews((previous) => updateConversationModePreview(previous, key, update));
   }, []);
@@ -932,9 +966,15 @@ export function App() {
         if (activeRunIdsRef.current.has(sessionId)) return;
         updateModePreview(sessionId, (current) => ({
           ...current,
-          plan: next && proposal ? {
-            runId: proposal.id, phase: "review", markdown: proposal.markdown, proposalId: proposal.id,
-          } : next ? current.plan : undefined,
+          plan: next && proposal
+            ? settlePlanPreview(
+              current.plan,
+              proposal.id,
+              true,
+              proposal,
+              dismissedPlanReviewsRef.current.get(sessionId) ?? null,
+            )
+            : next ? current.plan : undefined,
         }));
       })
       .catch(() => {
@@ -2838,6 +2878,7 @@ export function App() {
   const dismissPlanReview = () => {
     if (!modePreviewKey || modePreview?.plan?.phase !== "review") return;
     const plan = modePreview.plan;
+    rememberDismissedPlanReview(modePreviewKey, plan.proposalId);
     updateModePreview(modePreviewKey, (current) => current.plan?.runId === plan.runId && current.plan.phase === "review"
       ? { ...current, plan: { ...plan, phase: "parked" } }
       : current);

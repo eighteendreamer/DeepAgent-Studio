@@ -85,3 +85,22 @@ test('preserves a dismissed proposal for later execution', () => {
     markdown: '# 方案',
   }), parked);
 });
+
+test('rehydrates a dismissed proposal as parked instead of showing the review prompt again', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(settlePlanPreview(undefined, 'proposal-1', true, {
+    id: 'proposal-1',
+    markdown: '# 方案',
+  }, 'proposal-1'))), {
+    runId: 'proposal-1',
+    phase: 'parked',
+    markdown: '# 方案',
+    proposalId: 'proposal-1',
+  });
+});
+
+test('shows the review prompt for a newer proposal after an older one was dismissed', () => {
+  assert.equal(settlePlanPreview(undefined, 'proposal-2', true, {
+    id: 'proposal-2',
+    markdown: '# 新方案',
+  }, 'proposal-1')?.phase, 'review');
+});
