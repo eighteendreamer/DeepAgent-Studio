@@ -17,13 +17,15 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.doesNotMatch(dialog, /workspacePath|默认位置 · 将新建项目文件夹/);
   assert.match(dialog, /defaultProjectParent\(\)/);
   assert.match(dialog, /setFolder\(current => current \|\| value\)/);
-  assert.match(dialog, /disabled=\{locked \|\| !name\.trim\(\)\}/);
+  assert.match(dialog, /disabled=\{locked \|\| \(!selectedFolder && !name\.trim\(\)\)\}/);
   assert.match(dialog, /flex flex-col justify-center/);
   assert.match(dialog, /min-h-\[104px\] items-center gap-2 px-4 py-4/);
   assert.match(dialog, /min-h-0 items-stretch gap-0 px-4 py-2/);
   assert.match(dialog, /selectedFolder/);
   assert.match(dialog, /添加文件夹/);
   assert.match(dialog, /setSelectedFolder\(value\)/);
+  assert.match(dialog, /if \(selectedFolder\) await onOpenFolder\(selectedFolder\)/);
+  assert.match(dialog, /selectedFolder \? "确认" : "创建项目"/);
   assert.doesNotMatch(dialog, /rounded-lg border border-border-theme bg-bg-base px-3 py-2/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);

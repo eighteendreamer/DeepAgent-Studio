@@ -3319,6 +3319,7 @@ export function App() {
         open={createProjectOpen}
         onClose={() => setCreateProjectOpen(false)}
         onCreate={onCreateProject}
+        onOpenFolder={openProjectFolder}
         onManageRemote={connectionId => {
           if (connectionId) {
             setRemoteConnectRequestId(connectionId);

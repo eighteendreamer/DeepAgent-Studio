@@ -10,10 +10,11 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 
-export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }: {
+export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onManageRemote }: {
   open: boolean;
   onClose: () => void;
   onCreate: (parent: string | null, name: string) => Promise<void>;
+  onOpenFolder: (path: string) => Promise<void>;
   onManageRemote: (connectionId?: string) => void;
 }) {
   const [name, setName] = useState("");
@@ -82,10 +83,11 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
       </DialogHeader>
       <form className="mt-4" onSubmit={async event => {
         event.preventDefault();
-        if (pending.current || !name.trim()) return;
+        if (pending.current || (!selectedFolder && !name.trim())) return;
         pending.current = true; setBusy(true); setError("");
         try {
-          await onCreate(folder || null, name.trim());
+          if (selectedFolder) await onOpenFolder(selectedFolder);
+          else await onCreate(folder || null, name.trim());
           onClose();
         } catch (failure) { setError(String(failure)); }
         finally { pending.current = false; setBusy(false); }
@@ -174,7 +176,7 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
         {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
         <DialogFooter className="mt-5 p-0">
           <Button type="button" variant="ghost" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={locked || !name.trim()}>{busy ? "创建中…" : "创建项目"}</Button>
+          <Button type="submit" disabled={locked || (!selectedFolder && !name.trim())}>{busy ? "处理中…" : selectedFolder ? "确认" : "创建项目"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>
