@@ -428,7 +428,9 @@ pub(crate) fn resolve_metadata(
         model.context_window,
         overrides.contains("context_window"),
         discovered.and_then(|i| i.context_window),
-        catalog.as_ref().and_then(|c| c.context_window),
+        catalog
+            .as_ref()
+            .and_then(|c| c.context_window.filter(|value| *value > 0)),
         DEFAULT_CONTEXT_WINDOW,
     )?;
     model.output_limit = resolve_limit(
@@ -437,7 +439,9 @@ pub(crate) fn resolve_metadata(
         model.output_limit,
         overrides.contains("output_limit"),
         discovered.and_then(|i| i.max_output_tokens),
-        catalog.as_ref().and_then(|c| c.output_limit),
+        catalog
+            .as_ref()
+            .and_then(|c| c.output_limit.filter(|value| *value > 0)),
         output_fallback(wire),
     )?;
     if fields.get("catalog_source").and_then(Value::as_str) == Some("auto") {

@@ -141,69 +141,95 @@ impl SdkRuntime {
                 let client = runtime.anthropic(config, context.clone())?;
                 let mut output = Vec::new();
                 let mut after = None;
-                loop {
-                    let page = client
-                        .models()
-                        .list(Some(&anthropic_sdk::resources::models::ModelListParams {
-                            after_id: after.clone(),
-                            ..Default::default()
-                        }))
-                        .await
-                        .map_err(|e| errors::anthropic(e, &context))?;
-                    output.extend(page.data.into_iter().map(|model| {
-                        ModelInfo {
-                            deepagent_metering: crate::tokenizer::TokenMetering {
-                                remote_input_count: model
-                                    .deepagent_metering
-                                    .is_some_and(|m| m.remote_input_count),
+                let native_result = async {
+                    loop {
+                        let page = client
+                            .models()
+                            .list(Some(&anthropic_sdk::resources::models::ModelListParams {
+                                after_id: after.clone(),
                                 ..Default::default()
-                            },
-                            supports_tools: model.supports_tools,
-                            tool_protocol: model.tool_protocol.map(|policy| {
-                                use anthropic_sdk::resources::models::ModelToolUpdate;
-                                crate::ToolProtocol {
-                                    messages_tool_reference: policy.messages_tool_reference,
-                                    tool_update: policy.tool_update.map(|update| match update {
-                                        ModelToolUpdate::LeadingOnly => {
-                                            crate::ToolUpdate::LeadingOnly
-                                        }
-                                        ModelToolUpdate::AdditionOnly => {
-                                            crate::ToolUpdate::AdditionOnly
-                                        }
-                                        ModelToolUpdate::InHistory => crate::ToolUpdate::InHistory,
-                                    }),
-                                    max_schema_bytes: policy.max_schema_bytes,
-                                    max_total_bytes: policy.max_total_bytes,
-                                    max_description_chars: policy.max_description_chars,
+                            }))
+                            .await
+                            .map_err(|e| errors::anthropic(e, &context))?;
+                        output.extend(page.data.into_iter().map(|model| {
+                            ModelInfo {
+                                deepagent_metering: crate::tokenizer::TokenMetering {
+                                    remote_input_count: model
+                                        .deepagent_metering
+                                        .is_some_and(|m| m.remote_input_count),
                                     ..Default::default()
-                                }
-                            }),
-                            id: model.id,
-                            object: model.type_name,
-                            owned_by: String::new(),
-                            context_window: model.context_window,
-                            max_output_tokens: model.max_output_tokens,
-                            input_modalities: model.input_modalities,
-                            effort: model.effort.map(|effort| {
-                                crate::discovery::ModelEffortMetadata {
-                                    supported_levels: effort.supported_levels,
-                                    default_level: effort.default_level,
-                                }
-                            }),
+                                },
+                                supports_tools: model.supports_tools,
+                                tool_protocol: model.tool_protocol.map(|policy| {
+                                    use anthropic_sdk::resources::models::ModelToolUpdate;
+                                    crate::ToolProtocol {
+                                        messages_tool_reference: policy.messages_tool_reference,
+                                        tool_update: policy.tool_update.map(
+                                            |update| match update {
+                                                ModelToolUpdate::LeadingOnly => {
+                                                    crate::ToolUpdate::LeadingOnly
+                                                }
+                                                ModelToolUpdate::AdditionOnly => {
+                                                    crate::ToolUpdate::AdditionOnly
+                                                }
+                                                ModelToolUpdate::InHistory => {
+                                                    crate::ToolUpdate::InHistory
+                                                }
+                                            },
+                                        ),
+                                        max_schema_bytes: policy.max_schema_bytes,
+                                        max_total_bytes: policy.max_total_bytes,
+                                        max_description_chars: policy.max_description_chars,
+                                        ..Default::default()
+                                    }
+                                }),
+                                id: model.id,
+                                object: model.type_name,
+                                owned_by: String::new(),
+                                context_window: model.context_window,
+                                max_output_tokens: model.max_output_tokens,
+                                input_modalities: model.input_modalities,
+                                effort: model.effort.map(|effort| {
+                                    crate::discovery::ModelEffortMetadata {
+                                        supported_levels: effort.supported_levels,
+                                        default_level: effort.default_level,
+                                    }
+                                }),
+                            }
+                        }));
+                        if !page.has_more {
+                            break;
                         }
-                    }));
-                    if !page.has_more {
-                        break;
+                        let next = page
+                            .last_id
+                            .filter(|id| !id.is_empty() && Some(id) != after.as_ref())
+                            .ok_or_else(|| {
+                                CoreError::invalid("SDK model catalog pagination did not advance")
+                            })?;
+                        after = Some(next);
                     }
-                    let next = page
-                        .last_id
-                        .filter(|id| !id.is_empty() && Some(id) != after.as_ref())
-                        .ok_or_else(|| {
-                            CoreError::invalid("SDK model catalog pagination did not advance")
-                        })?;
-                    after = Some(next);
+                    Ok::<_, CoreError>(output)
                 }
-                Ok(output)
+                .await;
+                match native_result {
+                    Ok(output) => Ok(output),
+                    Err(error) if is_sdk_decode_error(&error) => {
+                        // Some local gateways expose an OpenAI-compatible registry while
+                        // inference remains configured for the Messages wire. Retry model
+                        // discovery through the generic `/v1/models` decoder only after the
+                        // native Anthropic shape has proved incompatible.
+                        let mut fallback_config = config.clone();
+                        fallback_config.base_url = crate::messages::api_root(&config.base_url);
+                        runtime
+                            .openai(&fallback_config, context.clone())
+                            .models()
+                            .list_byot()
+                            .await
+                            .map(|response: ModelsResponse| response.data)
+                            .map_err(|e| errors::openai(e, &context))
+                    }
+                    Err(error) => Err(error),
+                }
             })
             .await
     }
@@ -296,4 +322,14 @@ impl SdkRuntime {
         })
         .await
     }
+}
+
+fn is_sdk_decode_error(error: &CoreError) -> bool {
+    matches!(
+        error,
+        CoreError::Provider {
+            code: Some(code),
+            ..
+        } if code == "sdk_decode_error"
+    )
 }

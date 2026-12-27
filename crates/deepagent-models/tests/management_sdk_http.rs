@@ -267,6 +267,43 @@ async fn messages_sdk_owns_native_model_listing_and_file_upload_metadata() {
 }
 
 #[tokio::test]
+async fn messages_listing_falls_back_to_openai_compatible_registry_shape() {
+    let fixture = wire::Fixture::start_routed(|request| {
+        assert!(request.line.starts_with("GET /v1/models "));
+        wire::Reply::json(
+            200,
+            json!({
+                "data":[{
+                    "id":"gpt-6.3-astra",
+                    "object":"model",
+                    "created":0,
+                    "description":"configured upstream",
+                    "capabilities":["completion","tools","vision","thinking"],
+                    "context_length":272000
+                }]
+            }),
+        )
+    })
+    .await;
+
+    let models = sdk_runtime()
+        .list_models(&config(&fixture.url, WireMode::Messages))
+        .await
+        .unwrap();
+
+    assert_eq!(models.len(), 1);
+    assert_eq!(models[0].id, "gpt-6.3-astra");
+    let requests = fixture.requests();
+    assert_eq!(
+        requests.len(),
+        2,
+        "native decode must be retried generically"
+    );
+    assert!(requests[0].headers.contains_key("x-api-key"));
+    assert!(requests[1].headers.contains_key("authorization"));
+}
+
+#[tokio::test]
 async fn management_refuses_redirects_and_unsafe_references_without_credential_leak() {
     for mode in [WireMode::Responses, WireMode::Messages] {
         let target = wire::Fixture::start(wire::Reply::json(200, json!({"data":[]}))).await;
