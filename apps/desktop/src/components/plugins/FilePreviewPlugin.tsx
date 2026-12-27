@@ -259,8 +259,8 @@ export function FilePreviewPlugin({
         )}
 
         {!loading && !error && initialContent !== undefined && (
-          <div className="h-full overflow-y-auto bg-bg-base px-6 py-5">
-            <MarkdownText text={initialContent} />
+          <div data-plan-preview-content className="h-full overflow-y-auto bg-bg-base px-6 py-5">
+            <MarkdownText text={initialContent} forceMarkdown />
           </div>
         )}
 
