@@ -90,6 +90,7 @@ const DialogOverlay = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTML
 DialogOverlay.displayName = "DialogOverlay";
 
 interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
+  motionTrigger?: React.RefObject<HTMLElement | null>;
   /** Override the global modal shell layer for surfaces that must cover canvas overlays. */
   zIndexClass?: string;
   /** Optional overlay styling for focused viewers such as image preview. */
@@ -100,13 +101,14 @@ interface DialogContentProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 const DialogContent = React.forwardRef<HTMLDivElement, DialogContentProps>(
-  ({ className, children, zIndexClass, backdropClassName, closeOnBackdrop, closeOnEscape, ...props }, ref) => {
+  ({ className, children, zIndexClass, backdropClassName, closeOnBackdrop, closeOnEscape, motionTrigger, ...props }, ref) => {
     const { open, setOpen, origin } = useDialogContext();
 
     return (
       <GlobalModal
         open={open}
         origin={origin}
+        motionTrigger={motionTrigger}
         onClose={() => setOpen(false)}
         zIndexClass={zIndexClass}
         backdropClassName={backdropClassName}
@@ -170,7 +172,6 @@ const DialogClose = React.forwardRef<HTMLButtonElement, DialogCloseProps>(
 );
 DialogClose.displayName = "DialogClose";
 
-/** 弹窗右上角关闭 —— 6px 圆角 tint 底（非正圆 pill） */
 const DialogCloseIcon = React.forwardRef<HTMLButtonElement, DialogCloseProps>(
   ({ className, children, onClick, ...props }, ref) => {
     const { setOpen } = useDialogContext();
@@ -179,7 +180,7 @@ const DialogCloseIcon = React.forwardRef<HTMLButtonElement, DialogCloseProps>(
         ref={ref}
         type="button"
         className={cn(
-          "flex h-8 w-8 flex-shrink-0 appearance-none items-center justify-center rounded-md border-0 bg-transparent text-text-secondary",
+          "ui-icon-button ui-dialog-close flex size-8 shrink-0 appearance-none items-center justify-center border-0 bg-transparent text-text-secondary",
           MOTION.fast,
           "hover:bg-ui-tint-strong hover:text-text-base active:bg-ui-tint-strong",
           className,

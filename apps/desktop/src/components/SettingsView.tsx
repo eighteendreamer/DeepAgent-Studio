@@ -1,10 +1,11 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { settingsCategories, settingsCategory, type SettingsCategoryProps } from "./settings/settingsCategories";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { pluginSettingsPages } from "./settings/pluginSettingsPages";
 import { PluginSettingsSchemaView } from "./settings/PluginSettingsSchemaView";
+import "./settings/SettingsSurface.css";
 
 interface Props extends SettingsCategoryProps {
   activeCategoryId: string;
@@ -27,17 +28,15 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     setVisited(current => current.includes(active) ? current : [...current, active]);
   }, [active]);
 
-  const viewport = activeCategory === "env" ? "overflow-hidden"
-    : activeCategory === "models" ? "overflow-hidden px-[clamp(1.5rem,5%,2.5rem)] py-6"
-    : `stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pt-10 ${activeCategory === "system" ? "pb-6" : "pb-16"}`;
-  const widths: Record<string, string> = {
-    env: "h-full", models: "h-full min-h-0 max-w-[1040px]", usage: "max-w-[1120px]",
-    appearance: "max-w-[780px]",
-    resources: "max-w-[900px]", subagents: "max-w-[900px]",
-  };
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+  }, [active]);
+  const split = activeCategory === "models" || activeCategory === "env";
   return (
-    <div data-settings-viewport data-settings-flat data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base ${viewport}`}>
-      <div className={`mx-auto w-full ${widths[activeCategory] ?? "max-w-[700px]"}`}>
+    <div ref={viewport} data-settings-viewport data-app-surface="workspace"
+      className={`settings-viewport h-full min-h-0 w-full bg-bg-base text-text-base ${split ? "overflow-hidden" : "overflow-y-auto"}`}>
+      <div className={`mx-auto w-full max-w-[840px] ${split ? "h-full min-h-0" : ""}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);
           const category = page?.category ?? id;

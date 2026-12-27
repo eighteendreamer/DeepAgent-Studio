@@ -338,7 +338,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
   }
   return <div data-app-surface="card" className="relative flex h-full w-full flex-col overflow-hidden bg-bg-base">
     {state === "starting" && <div role="status" className="absolute inset-0 z-10 flex items-center justify-center bg-bg-base/80 text-[12px] text-text-secondary">{t("terminalSession.starting")}</div>}
-    <div ref={containerRef} className="terminal-surface min-h-0 w-full flex-1 px-3 py-2" style={{ visibility: lockDisplay.locked && lockDisplay.hideOutput ? "hidden" : undefined }} />
+    <div ref={containerRef} className="terminal-surface min-h-0 w-full flex-1 p-4" style={{ visibility: lockDisplay.locked && lockDisplay.hideOutput ? "hidden" : undefined }} />
     {lockDisplay.locked && <div className={`absolute inset-0 z-20 flex items-center justify-center ${lockDisplay.hideOutput ? "bg-bg-base" : "bg-bg-base/40"}`}><Button variant="outline" onClick={() => callbacks.current.onUnlockRequest?.()}>{t("terminalWorkbench.unlock")}</Button></div>}
     {error && state === "running" && <div role="alert" className="absolute bottom-1 left-2 right-2 z-10 flex items-center justify-between rounded bg-elevated-bg px-2 text-xs text-red-500"><span>{error}</span><Button size="sm" variant="ghost" onClick={() => setError(undefined)}>×</Button></div>}
     {(state === "error" || state === "exited") && <div role="status" className={`absolute left-3 bottom-2 ${isRemote ? "right-16" : "right-3"} flex items-center justify-between gap-2 rounded-lg bg-elevated-bg/95 px-3 py-2 text-[12px] text-text-secondary shadow-sm`}>

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../components/shadcn/button";
 import { ContextMenu, ContextMenuTrigger } from "../components/shadcn/base-context-menu";
+import { CircleAlert, CircleCheck, Clock } from "lucide-react";
 import { PetMenu } from "./PetMenu";
 import { PetPlayer } from "./PetPlayer";
 import { useIdleAction } from "./useIdleAction";
@@ -147,7 +148,10 @@ export function PetWindow() {
         else if (entering) setEntering(false);
         else if (cue === "success" || cue === "error") setCompletion(null);
       }} onFailure={report} />
-    {showBubble && <div ref={bubble} role="status" className="pet-bubble">{t(`desktopPet.${cue}`)}</div>}
+    {showBubble && <div ref={bubble} role="status" className="pet-bubble" data-cue={cue}>
+      {cue === "success" ? <CircleCheck /> : cue === "error" ? <CircleAlert /> : <Clock />}
+      {t(`desktopPet.${cue}`)}
+    </div>}
     <ContextMenu onOpenChange={open => {
       if (open) idle.stop();
       setMenuOpen(open);

@@ -23,7 +23,10 @@ function fixture(width = 896) {
     getComputedStyle: node => ({ opacity: String(node.style.opacity ?? 0), backgroundColor: "rgb(243,244,246)" }),
     ResizeObserver: class { constructor(callback) { this.callback = callback; observers.push(this); } observe() {} disconnect() {} },
   };
-  const motion = load("springMotion.ts", environment);
+  const motion = load("springMotion.ts", environment, (name) => {
+    if (name === "../settings/interactionPreferences") return load(name + ".ts", environment);
+    throw Error(`unexpected import: ${name}`);
+  });
   const element = () => ({ style: {}, dataset: {}, inert: false });
   const textarea = { ...element(), value: "你是谁", focusCount: 0,
     get scrollHeight() { editorMeasurements++; return draftHeight; },

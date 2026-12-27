@@ -34,7 +34,7 @@ export function VideoGenContent({ id, data }: Props) {
             className="h-full transition-all duration-300"
             style={{
               width: `${data.videoProgress}%`,
-              background: "linear-gradient(90deg, #3b82f6, #8b5cf6)",
+              background: "linear-gradient(90deg, var(--wf-accent), var(--wf-accent-text))",
             }}
           />
         </div>

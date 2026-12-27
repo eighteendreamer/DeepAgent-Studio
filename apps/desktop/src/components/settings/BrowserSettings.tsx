@@ -1,8 +1,9 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { listen } from "@tauri-apps/api/event";
 import { invoke } from "@tauri-apps/api/core";
-import { Plus, SquareMousePointer, Trash2, X } from "lucide-react";
+import { ChevronDown, Plus, Trash2, X } from "lucide-react";
 import { BROWSER_SETTINGS_CHANGED_EVENT, getBrowserSettings, setBrowserSettings, type BrowserAccessRule, type WorkspaceBrowserSettings } from "../../api";
 import { Dialog, DialogCloseIcon, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../shadcn/dialog";
 import { Button } from "../shadcn/button";
@@ -29,7 +30,7 @@ function DomainList({ title, description, domains, busy, save }: {
 }) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState("");
-  return <section className="border-t border-border-theme py-4">
+  return <section className="mt-5 rounded-xl border border-border-theme p-5">
     <h2 className="text-sm font-medium text-text-base">{title}</h2>
     <p className="mt-1 text-sm text-text-secondary">{description}</p>
     <form className="mt-3 flex items-center gap-2" onSubmit={async event => {
@@ -93,14 +94,14 @@ function PermissionField({ label, value, disabled, onChange }: {
     <label htmlFor={id} className="text-[13px] font-medium leading-5">{label}</label>
     <Select value={value ?? "inherit"} onValueChange={v => onChange(v === "inherit" ? undefined : v as BrowserAccessRule)}>
       <SelectTrigger id={id} aria-label={label} disabled={disabled}
-        className="h-9 rounded-lg border border-border-theme px-2.5 text-[13px]">
+        className="h-10 border border-border-theme bg-elevated-bg px-3 text-sm">
         <span className={value ? "text-text-base" : "text-text-secondary"}>{text(value ?? "inherit")}</span>
       </SelectTrigger>
       <SelectContent align="end" collisionPadding={12}
-        className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[180px] overflow-y-auto rounded-2xl p-1.5">
+        className="min-w-[180px]">
         {(["inherit", "ask", "allow", "block"] as const).map(key =>
           <SelectItem key={key} value={key}
-            className={`gap-2 py-1.5 pl-2 pr-8 before:size-2 before:shrink-0 before:rounded-full before:content-[''] ${ruleDots[key]} [&>span]:left-auto [&>span]:right-2`}>
+            className={`before:size-2 before:shrink-0 before:rounded-full before:content-[''] ${ruleDots[key]}`}>
             {text(key)}
           </SelectItem>)}
       </SelectContent>
@@ -171,9 +172,9 @@ function WebsiteRules({ settings, busy, save, error }: {
     if (await save(patch)) setOpen(false);
   }
   const columns = "grid grid-cols-[minmax(0,1fr)_minmax(7rem,9rem)_2rem] items-center gap-2 px-3 py-3";
-  return <section className="my-12">
+  return <section className="my-5">
     <div className="mb-3 flex items-start justify-between gap-3">
-      <div><h2 className="text-sm font-semibold">{t("settings.browser.sites")}</h2>
+      <div><h2 className="preference-heading mb-3">{t("settings.browser.sites")}</h2>
         <p className="mt-1 text-sm text-text-secondary">{t("settings.browser.sitesDesc")}</p></div>
       <Button variant="secondary" size="sm" disabled={busy} onClick={() => {
         setDraft(""); setRules({}); setMore(false); setInvalid(""); setOpen(true);
@@ -203,15 +204,16 @@ function WebsiteRules({ settings, busy, save, error }: {
             delete updated[site];
             void save({ origins: updated });
           } : undefined} />
-        <Button variant="ghost" size="sm" disabled={busy || (!permitted && !!settings.policy.webmcp_sites?.[site])}
-          title={t("settings.browser.remove")}
-          aria-label={t("settings.browser.remove") + " " + site}
-          onClick={() => {
-            const patch = Object.fromEntries(sitePermissions.map(key => {
-              const updated = { ...settings.policy[key] }; delete updated[site]; return [key, updated];
-            }));
-            void save(patch);
-          }}><Trash2 size={15} /></Button>
+        <HoverInfo content={t("settings.browser.remove")}>
+          <Button variant="ghost" size="icon" className="size-8" disabled={busy || (!permitted && !!settings.policy.webmcp_sites?.[site])}
+            aria-label={t("settings.browser.remove") + " " + site}
+            onClick={() => {
+              const patch = Object.fromEntries(sitePermissions.map(key => {
+                const updated = { ...settings.policy[key] }; delete updated[site]; return [key, updated];
+              }));
+              void save(patch);
+            }}><Trash2 size={16} /></Button>
+        </HoverInfo>
         <details className="col-span-3">
           <summary className="cursor-pointer text-xs text-text-secondary">{t("settings.browser.morePermissions")}</summary>
           {extraPermissions.map(key => {
@@ -239,22 +241,22 @@ function WebsiteRules({ settings, busy, save, error }: {
     </div>
     <Dialog open={open} onOpenChange={next => { if (!busy) setOpen(next); }}>
       <DialogContent aria-labelledby={dialogId} aria-describedby={dialogId + "-desc"}
-        backdropClassName="bg-black/15" className="max-w-[420px] rounded-[20px] text-text-base">
-        <DialogHeader className="shrink-0 px-5 pb-3 pt-5">
+        className="max-w-[540px] rounded-[24px] text-text-base">
+        <DialogHeader className="shrink-0 items-center px-6 pb-4 pt-6">
           <div>
             <DialogTitle id={dialogId} className="text-lg leading-6">{t("settings.browser.newSite")}</DialogTitle>
-            <DialogDescription id={dialogId + "-desc"} className="mt-1.5">{t("settings.browser.newSiteDesc")}</DialogDescription>
+            <DialogDescription id={dialogId + "-desc"} className="sr-only">{t("settings.browser.newSiteDesc")}</DialogDescription>
           </div>
-          <DialogCloseIcon disabled={busy} aria-label={t("settings.browser.closeDialog")} className="-mr-2 -mt-2">
-            <X size={14} />
+          <DialogCloseIcon disabled={busy} aria-label={t("settings.browser.closeDialog")}>
+            <X size={16} strokeWidth={1.8} aria-hidden />
           </DialogCloseIcon>
         </DialogHeader>
         <form className="flex min-h-0 flex-col" onSubmit={e => { e.preventDefault(); void add(); }}>
-          <div className="grid min-h-0 gap-3 overflow-y-auto px-5">
+          <div className="grid min-h-0 gap-5 overflow-y-auto px-6">
             <div className="grid gap-1.5">
               <label htmlFor={dialogId + "-site"} className="text-[13px] font-medium leading-5">{t("settings.browser.site")}</label>
               <Input id={dialogId + "-site"} autoFocus placeholder="https://example.com" disabled={busy}
-                className="h-9 px-2.5 shadow-none focus:border-text-tertiary" autoComplete="off" spellCheck={false}
+                className="h-10 px-3 shadow-none" autoComplete="off" spellCheck={false}
                 aria-invalid={!!invalid} value={draft} onChange={e => { setDraft(e.target.value); setInvalid(""); }} />
             </div>
             {sitePermissions.map(key => {
@@ -272,10 +274,13 @@ function WebsiteRules({ settings, busy, save, error }: {
             {(invalid || error) ? <p role="alert" className="break-words text-xs text-destructive">{invalid || error}</p>
               : draft.trim() && !hasCustomRule && <p className="text-xs text-text-secondary">{t("settings.browser.choosePermission")}</p>}
           </div>
-          <DialogFooter className="shrink-0 flex-wrap items-center px-5 pb-4 pt-3">
-            <Button variant="ghost" className="mr-auto text-text-secondary" aria-expanded={more}
-              onClick={() => setMore(!more)}>{t(more ? "settings.browser.lessOptions" : "settings.browser.moreOptions")}</Button>
-            <Button variant="secondary" disabled={busy} onClick={() => setOpen(false)}>{t("settings.browser.cancel")}</Button>
+          <Button type="button" variant="ghost" className="ml-4 mt-3 self-start px-2 text-text-secondary" aria-expanded={more}
+            onClick={() => setMore(!more)}>
+            <ChevronDown className={more ? "rotate-180" : ""} size={16} aria-hidden />
+            {t(more ? "settings.browser.lessOptions" : "settings.browser.moreOptions")}
+          </Button>
+          <DialogFooter className="shrink-0 flex-wrap items-center px-6 pb-6 pt-3">
+            <Button variant="ghost" disabled={busy} onClick={() => setOpen(false)}>{t("settings.browser.cancel")}</Button>
             <Button type="submit" disabled={busy || !draft.trim() || !hasCustomRule}>{t("settings.browser.add")}</Button>
           </DialogFooter>
         </form>
@@ -328,22 +333,21 @@ export function BrowserSettings() {
   const policy = settings?.policy;
   const savePolicy = (patch: Partial<WorkspaceBrowserSettings["policy"]>) =>
     policy ? save({ policy: { ...policy, ...patch } }) : Promise.resolve(false);
-  return <div className="mx-auto max-w-[728px] pb-20 text-text-base [&_[role=switch][aria-checked=true]]:bg-[#1683fa]">
-    <h1 className="text-[27px] font-semibold text-text-base">{t("settings.browser.title")}</h1>
+  return <div className="browser-preferences text-text-base">
+    <header className="preference-heading-row mb-5">
+      <div className="flex-1"><h1>{t("settings.browser.title")}</h1>
+        {settings && policy && <p className="mt-1.5 text-sm text-text-secondary">{t(!settings.enabled ? "settings.browser.disabled" :
+            policy.ai_enabled ? "settings.browser.ai" : "settings.browser.aiOff")}</p>}
+      </div>
+      {settings && policy && <ToggleSwitch aria-label={t("settings.browser.ai")} checked={settings.enabled && settings.policy.ai_enabled}
+          disabled={busy || !settings.enabled} onChange={() => void save({ policy: { ...policy, ai_enabled: !policy.ai_enabled } })} />}
+    </header>
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {settings && !settings.policy && <p role="alert">{t("settings.browser.restart")}</p>}
     {settings && policy && <>
-      <div className="mt-8 flex items-center gap-4">
-        <SquareMousePointer size={34} strokeWidth={1.7} />
-        <div className="flex-1 text-sm"><h2 className="font-semibold">{t("settings.browser.title")}</h2>
-          <p className="mt-1 text-text-secondary">{t(!settings.enabled ? "settings.browser.disabled" :
-            settings.policy.ai_enabled ? "settings.browser.ai" : "settings.browser.aiOff")}</p></div>
-        <ToggleSwitch aria-label={t("settings.browser.ai")} checked={settings.enabled && settings.policy.ai_enabled}
-          disabled={busy || !settings.enabled} onChange={() => void save({ policy: { ...settings.policy, ai_enabled: !settings.policy.ai_enabled } })} />
-      </div>
-      <section className="mt-12">
-        <h2 className="mb-2 text-sm font-semibold">{t("settings.browser.general")}</h2>
-        <div className="divide-y divide-border-theme border-t border-border-theme">
+      <section>
+        <h2 className="preference-heading mb-3">{t("settings.browser.general")}</h2>
+        <div className="preference-card">
           {(["web_links", "local_links"] as const).map(key => {
             const label = t(`settings.browser.${key}`);
             return <SettingsRow label={label} key={key}>
@@ -370,13 +374,13 @@ export function BrowserSettings() {
       <BrowserTransfer policy={policy} busy={busy} save={savePolicy} />
       <BrowserProfile />
       <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
-      <div className="mb-10 flex items-center gap-4 border-t border-border-theme pt-4 text-sm">
+      <div className="mb-5 flex items-center gap-4 rounded-xl border border-border-theme p-5 text-sm">
         <div className="flex-1"><h2 className="font-medium">{t("settings.browser.developer")}</h2>
           <p className="mt-1 text-xs text-text-secondary">{t("settings.browser.devHint")}</p></div>
         <ToggleSwitch aria-label={t("settings.browser.developer")} checked={false} disabled onChange={() => {}} />
       </div>
-      <h2 className="mb-3 text-sm font-semibold">{t("settings.browser.limits")}</h2>
-      <div className="divide-y divide-border-theme border-t border-border-theme">
+      <h2 className="preference-heading mb-3">{t("settings.browser.limits")}</h2>
+      <div className="preference-card">
         <SettingsRow label={t("settings.browser.enabled")}>
           <ToggleSwitch aria-label={t("settings.browser.enabled")} checked={settings.enabled} disabled={busy}
             onChange={() => void save({ enabled: !settings.enabled })} />

@@ -222,7 +222,7 @@ function renderContent(nodeData: WorkflowNodeData, nodeId?: string) {
       if (creativeData.creativeAction) {
         return (
           <div className="flex flex-col gap-1.5">
-            <div className="rounded-lg px-2.5 py-2 text-xs" style={{ background: "rgba(155,138,251,0.09)", color: "rgba(248,248,248,0.72)" }}>
+            <div className="rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--wf-accent-soft)", color: "rgba(248,248,248,0.72)" }}>
               {creativeData.creativeAction}
             </div>
             <div className="text-[10px]" style={{ color: "rgba(248,248,248,0.35)" }}>
@@ -236,17 +236,24 @@ function renderContent(nodeData: WorkflowNodeData, nodeId?: string) {
 }
 
 const EDIT_PANEL_STYLE: React.CSSProperties = {
-  width: 320,
-  background: "rgba(24,24,27,0.92)",
+  width: 376,
+  background: "var(--wf-panel)",
   border: "1px solid rgba(255,255,255,0.08)",
-  ...continuousCornerStyle(12),
+  ...continuousCornerStyle(16),
   boxShadow: "0 24px 64px rgba(0,0,0,0.4)",
   backdropFilter: "blur(40px)",
   WebkitBackdropFilter: "blur(40px)",
-  padding: 12,
+  padding: 14,
 };
 
-const PROFESSIONAL_PANEL_STYLE: React.CSSProperties = { ...EDIT_PANEL_STYLE, width: 400, padding: 16 };
+const NODE_WIDTH: Partial<Record<CreativeNodeKind, number>> = {
+  "category-picker": 336,
+  "text-gen": 300,
+  "image-input": 242,
+  "image-gen": 236,
+};
+
+const PROFESSIONAL_PANEL_STYLE: React.CSSProperties = { ...EDIT_PANEL_STYLE, width: 424, padding: 16 };
 
 // 创作类生成节点自带面板底色与固定宽度，不参与专业模式的面板宽度策略。
 const CREATIVE_GEN_KINDS: CreativeNodeKind[] = ["text-gen", "image-gen", "video-gen"];
@@ -473,7 +480,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   return (
     <>
       {/* Floating toolbar (single-selected only) — Penguin-Magic 全量工具栏，生成类按钮待后端接入 */}
-      <NodeToolbar position={Position.Top} offset={34}>
+      <NodeToolbar position={Position.Top} offset={40}>
         <NodeFloatingToolbar
           kind={nodeData.kind}
           onDelete={handleDelete}
@@ -493,7 +500,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
       {/* Floating edit panel below node (single-selected only) */}
       {nodeData.kind !== "category-picker" && nodeData.kind !== "image-input" && (
         <NodeToolbar position={Position.Bottom} offset={12}>
-          <div style={editPanelStyle(nodeData.kind, mode)}>
+          <div className="wf-edit-panel" data-kind={nodeData.kind} style={editPanelStyle(nodeData.kind, mode)}>
             <NodeConfigForm nodeId={id} nodeData={nodeData} nodeType={type} />
           </div>
         </NodeToolbar>
@@ -502,58 +509,22 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
       <div
       className="relative select-none"
       style={{
-        width: nodeData.kind === "category-picker" ? 336 : nodeData.kind === "text-gen" ? 300 : 240,
+        width: mode === "creative" ? NODE_WIDTH[nodeData.kind as CreativeNodeKind] ?? 244 : 244,
         minHeight: Math.max(64, sourceHandles.length * 28 + 16),
         ...continuousCornerStyle(16),
-        background: "#101010",
+        background: "var(--wf-panel)",
         border: STATUS_BORDER[nodeStatus],
         boxShadow: selected
-          ? "0 0 0 3px rgba(139,124,247,0.35), 0 14px 44px rgba(0,0,0,0.4)"
+          ? "0 0 0 2px var(--wf-accent), 0 8px 24px rgb(0 0 0 / 18%)"
           : STATUS_SHADOW[nodeStatus],
         backdropFilter: "blur(12px)",
         transition: "border-color 0.3s, box-shadow 0.3s, transform 0.15s ease",
       }}
     >
-      {/* Selection glow halo — outer ring */}
-      {selected && (
-        <>
-          <div
-            className="absolute pointer-events-none"
-            style={{
-              inset: -3,
-              ...continuousCornerStyle(19),
-              background:
-                "conic-gradient(from var(--glow-angle, 0deg), rgba(0,0,0,0) 0%, #8b7cf7 4%, #a78bfa 10%, rgba(0,0,0,0) 22%, rgba(0,0,0,0) 45%, #ff7ec7 55%, #ff9ecf 62%, rgba(0,0,0,0) 75%)",
-              WebkitMask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-              padding: 3,
-              opacity: 0.65,
-              animation: "wfGlowRotate 4s linear infinite",
-            }}
-          />
-          <div
-            className="absolute pointer-events-none"
-            style={{
-              inset: -2,
-              ...continuousCornerStyle(18),
-              background:
-                "conic-gradient(from var(--glow-angle, 0deg), rgba(0,0,0,0) 0%, #c8bfff 3%, #e0d9ff 8%, rgba(0,0,0,0) 14%, rgba(0,0,0,0) 48%, #ffc0e0 54%, #ffd0e8 60%, rgba(0,0,0,0) 68%)",
-              WebkitMask: "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-              padding: 2,
-              opacity: 0.75,
-              animation: "wfGlowRotate 4s linear infinite",
-            }}
-          />
-        </>
-      )}
-
       {/* Title above node */}
       <div
         className="absolute left-0 flex items-center gap-1.5 select-none"
-        style={{ top: -22, color: "rgba(255,255,255,0.8)" }}
+        style={{ top: -24, color: "var(--wf-ink)" }}
       >
         {renaming ? (
           <input
@@ -575,7 +546,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
               }
             }}
             onBlur={() => commitRename(true)}
-            className="outline-none bg-transparent text-xs font-semibold truncate"
+            className="outline-none bg-transparent text-[13px] font-semibold truncate"
             style={{
               color: "rgba(255,255,255,0.85)",
               borderBottom: "1px solid #3b82f6",
@@ -584,14 +555,14 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
             }}
           />
         ) : (
-          <span className="text-xs font-semibold" style={{ letterSpacing: "0.3px" }}>
+          <span className="text-[13px] font-semibold">
             {nodeLabel}
           </span>
         )}
       </div>
 
       {/* Card content */}
-      <div className={mediaFirst ? "" : "px-3 py-2.5"}>
+      <div className={mediaFirst ? "" : nodeData.kind === "image-input" ? "p-2.5" : "p-3"}>
         {/* Node content by kind */}
         {renderContent(nodeData, id)}
         {branchError && <div className="mt-1 text-[10px] text-red-400" role="alert">{branchError}</div>}
@@ -621,7 +592,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
         type="target"
         position={Position.Left}
         style={{
-          left: -20,
+          left: -11,
           top: "50%",
           transform: "translateY(-50%)",
           width: 20,
@@ -631,18 +602,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
           cursor: "crosshair",
         }}
       >
-        <div
-          className="flex items-center justify-center rounded-full"
-          style={{
-            width: 20,
-            height: 20,
-            background: "rgba(30,30,35,0.9)",
-            border: "1.5px solid rgba(156,163,175,0.5)",
-            pointerEvents: "none",
-          }}
-        >
-          <div style={{ width: 6, height: 6, ...continuousCornerStyle("50%"), background: "rgba(156,163,175,0.7)", pointerEvents: "none" }} />
-        </div>
+        <div className="wf-port" data-selected={selected} />
       </Handle>
       {(() => {
         const handles = sourceHandles;
@@ -664,7 +624,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
                 position={Position.Right}
                 id={h.id}
                 style={{
-                  right: -20,
+                  right: -11,
                   top: `${pct}%`,
                   transform: "translateY(-50%)",
                   width: 20,
@@ -674,17 +634,8 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
                   cursor: "crosshair",
                 }}
               >
-                <div
-                  className="flex items-center justify-center rounded-full transition-all duration-150"
-                  style={{
-                    width: 20,
-                    height: 20,
-                    background: "rgba(30,30,35,0.9)",
-                    border: "1.5px solid rgba(156,163,175,0.5)",
-                    pointerEvents: "none",
-                  }}
-                >
-                  <Plus style={{ width: 10, height: 10, color: "rgba(156,163,175,0.7)", pointerEvents: "none" }} strokeWidth={2.5} />
+                <div className="wf-port" data-selected={selected}>
+                  <Plus size={12} aria-hidden="true" />
                 </div>
               </Handle>
             </span>
@@ -699,7 +650,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
             className="h-full transition-all duration-300"
             style={{
               width: `${nodeData.videoProgress}%`,
-              background: "linear-gradient(90deg, #3b82f6, #8b5cf6)",
+              background: "linear-gradient(90deg, var(--wf-accent), var(--wf-accent-text))",
             }}
           />
         </div>

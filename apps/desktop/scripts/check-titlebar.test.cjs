@@ -30,6 +30,8 @@ function host(native = true, label = 'main') {
         } },
       };
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+      if (name === '../keyboardShortcuts') return { useKeyboardBindings: () => ({ hint: value => value }) };
+      if (name === './ui/SlidingPill') return { useSlidingIndicator: () => ({}), SlidingPill: 'div' };
       if (name === 'react-i18next') return { useTranslation: () => ({ t: value => value }) };
       if (name === '@tauri-apps/api/window') return { getCurrentWindow: () => current };
       if (name === '@tauri-apps/api/core') return { invoke: async command => calls.push(command) };

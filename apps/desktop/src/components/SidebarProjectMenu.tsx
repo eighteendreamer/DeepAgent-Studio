@@ -1,23 +1,22 @@
 import { HoverInfo } from "./ui/HoverInfo";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, FolderOpen, Layers, Network, X } from "lucide-react";
+import { Archive, Ellipsis, FolderOpen, Layers, Network, SquarePen, X } from "lucide-react";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { useTranslation } from "react-i18next";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
 import { MENU_LIST, MOTION } from "./ui/motion";
 import { SpringSurface } from "./ui/SpringSurface";
-import { MorphPanelLayoutContext } from "./ui/MorphPanelLayoutContext";
+import { MenuTriggerOpenContext, MorphPanelLayoutContext } from "./ui/MorphPanelLayoutContext";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
 
-const PANEL_WIDTH = 224;
+const PANEL_WIDTH = 232;
 
 const PROJECT_MENU = {
-  pad: "px-2 py-1.5",
-  row: "relative z-[1] flex w-full cursor-pointer items-center rounded-lg px-2.5 py-2 text-left text-[13px] text-text-base whitespace-nowrap",
-  icon: "mr-2.5 h-4 w-4 shrink-0 text-[13px] text-text-secondary",
+  pad: "p-1.5 space-y-0.5",
+  row: "relative z-[1] flex h-[38px] w-full cursor-pointer items-center rounded-xl px-2.5 text-left text-sm text-text-base whitespace-nowrap",
+  icon: "mr-2.5 size-4 shrink-0 stroke-[1.8] text-text-secondary",
   pill: "left-0 right-0 rounded-lg",
 } as const;
 
@@ -28,6 +27,7 @@ type Props = {
   open: boolean;
   contextMenuPosition?: Anchor;
   onOpenChange: (open: boolean) => void;
+  onTriggerReady: (button: HTMLButtonElement) => void;
   onPin: () => void;
   onEdit: () => void;
   onAddSection: () => void;
@@ -52,6 +52,7 @@ export function SidebarProjectMenu({
   open,
   contextMenuPosition,
   onOpenChange,
+  onTriggerReady,
   onPin,
   onEdit,
   onAddSection,
@@ -62,12 +63,54 @@ export function SidebarProjectMenu({
 }: Props) {
   const { t } = useTranslation();
   const [present, setPresent] = useState(open);
-  const triggerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const initialItem = useRef<"first" | "last" | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<Anchor>({ top: 0, left: 0 });
   const [layoutAnimating, setLayoutAnimating] = useState(false);
 
-  const close = () => onOpenChange(false);
+  const close = () => {
+    triggerRef.current?.focus({ preventScroll: true });
+    onOpenChange(false);
+  };
+
+  const choices = () => Array.from(panelRef.current?.querySelectorAll<HTMLButtonElement>(
+    `[${MENU_ITEM_ATTR}]:not(:disabled)`,
+  ) ?? []);
+
+  const onMenuKey = (event: ReactKeyboardEvent) => {
+    const { key } = event;
+    if (open && key === "Tab") {
+      // The portal is at the end of <body>. Resume native tab order at the opener.
+      close();
+      return;
+    }
+    if (key !== "ArrowDown" && key !== "ArrowUp" && !(open && (key === "Home" || key === "End"))) return;
+    event.preventDefault();
+    if (!open) {
+      initialItem.current = key === "ArrowUp" ? "last" : "first";
+      onOpenChange(true);
+      return;
+    }
+    const items = choices();
+    const current = items.findIndex(item => item === document.activeElement);
+    const last = items.length - 1;
+    const next = key === "Home" ? 0 : key === "End" ? last
+      : key === "ArrowUp" ? (current <= 0 ? last : current - 1)
+      : current === last ? 0 : current + 1;
+    items[next]?.focus();
+  };
+
+  useLayoutEffect(() => {
+    if (!open || !initialItem.current) return;
+    // A retained surface clears inert after the DOM state change.
+    const frame = requestAnimationFrame(() => {
+      const items = choices();
+      items[initialItem.current === "last" ? items.length - 1 : 0]?.focus({ preventScroll: true });
+      initialItem.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
 
   const syncAnchor = useCallback(() => {
     const triggerRect = triggerRef.current?.getBoundingClientRect();
@@ -116,7 +159,11 @@ export function SidebarProjectMenu({
       onOpenChange(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onOpenChange(false);
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        e.preventDefault();
+        triggerRef.current?.focus({ preventScroll: true });
+        onOpenChange(false);
+      }
     };
     document.addEventListener("mousedown", onOutside);
     document.addEventListener("keydown", onKey);
@@ -134,80 +181,87 @@ export function SidebarProjectMenu({
   const menuContent = (
     <div className={PROJECT_MENU.pad} onClick={(e) => e.stopPropagation()}>
       <SlidingMenuList activeId="__none__" pillClassName={PROJECT_MENU.pill}>
-        <div
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "pin" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onPin)}
         >
-          <PinThumbtackIcon pinned={isPinned} className="mr-2.5 h-[13px] w-[13px] shrink-0" />
+          <PinThumbtackIcon pinned={isPinned} className="mr-2.5 size-4 shrink-0" />
           {isPinned ? t("sidebar.unpin") : t("sidebar.pin")}
-        </div>
-        <div
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "edit" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onEdit)}
         >
-          <FontAwesomeIcon icon={["far", "pen-to-square"]} className={PROJECT_MENU.icon} />
+          <SquarePen className={PROJECT_MENU.icon} />
           {t("sidebar.edit")}
-        </div>
-        <div
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "section" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onAddSection)}
         >
           <Layers className={PROJECT_MENU.icon} />
           {t("sidebar.addSection")}
-        </div>
-        <div
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "explorer" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onOpenExplorer)}
         >
           <FolderOpen className={PROJECT_MENU.icon} />
           {t("sidebar.openInExplorer")}
-        </div>
-        <div
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "map" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onOpenMap)}
         >
           <Network className={PROJECT_MENU.icon} />
           项目地图
-        </div>
+        </button>
         <div className={MENU_LIST.divider} />
-        <div
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "archive" }}
           className={cn(PROJECT_MENU.row, MOTION.fast)}
           onClick={() => run(onArchive)}
         >
           <Archive className={PROJECT_MENU.icon} />
           {t("sidebar.archiveChats")}
-        </div>
-        <div
+        </button>
+        <button type="button" role="menuitem" tabIndex={-1}
           {...{ [MENU_ITEM_ATTR]: "remove" }}
-          className={cn(PROJECT_MENU.row, MOTION.fast)}
+          className={cn(PROJECT_MENU.row, MOTION.fast, "text-red-700 dark:text-red-400")}
           onClick={() => run(onRemove)}
         >
-          <X className={PROJECT_MENU.icon} />
+          <X className={cn(PROJECT_MENU.icon, "text-current")} />
           {t("sidebar.removeProject")}
-        </div>
+        </button>
       </SlidingMenuList>
     </div>
   );
 
   return (
-    <div ref={triggerRef} className="relative">
-      <HoverInfo content="项目选项"><Button variant="ghost" size="icon" aria-label="项目选项"
-        type="button"
-        className="sidebar-action-button hover:bg-sidebar-highlight"
-
-        onClick={(e) => {
-          e.stopPropagation();
-          onOpenChange(!open);
-        }}
-      >
-        <FontAwesomeIcon icon={["fas", "ellipsis"]} className="text-base" />
-      </Button></HoverInfo>
+    <div className="relative" onKeyDown={onMenuKey}>
+      <MenuTriggerOpenContext.Provider value={open}>
+        <HoverInfo content="项目选项">
+          <Button variant="ghost" size="icon" aria-label="项目选项" aria-haspopup="menu" aria-expanded={open}
+            ref={(node) => {
+              triggerRef.current = node;
+              if (node) onTriggerReady(node);
+            }}
+            type="button"
+            className="sidebar-action-button hover:bg-sidebar-highlight"
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenChange(!open);
+            }}
+          >
+            <Ellipsis className="size-4" />
+          </Button>
+        </HoverInfo>
+      </MenuTriggerOpenContext.Provider>
 
       {(open || present) &&
         createPortal(
@@ -227,6 +281,8 @@ export function SidebarProjectMenu({
           >
             <SpringSurface
               ref={panelRef}
+              reveal="menu"
+              tabIndex={-1}
               role="menu"
               data-side={contextMenuPosition ? "bottom" : "right"}
               data-align="start"

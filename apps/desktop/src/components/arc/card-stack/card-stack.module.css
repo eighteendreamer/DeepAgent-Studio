@@ -10,6 +10,11 @@
 
 /* The stage reserves the top card plus the edges peeking out below it, so nothing reflows as cards come and go. */
 .stage { position: relative; isolation: isolate; width: min(100%, 20rem); height: calc(var(--card-height) + var(--stack-peek)); outline: none; }
+.track, .slide { position: absolute; inset: 0; }
+.track { overflow: hidden; touch-action: pan-y; cursor: grab; user-select: none; }
+.track:active { cursor: grabbing; }
+.slide { pointer-events: none; }
+.slide[hidden] { display: none; }
 /* Each slot scales from its bottom edge, so the cards behind show a thin, even edge below the one in front. */
 .slot { position: absolute; top: 0; right: 0; left: 0; height: var(--card-height); pointer-events: none; transform-origin: 50% 100%; }
 .card { position: absolute; inset: 0; border-radius: var(--radius-surface); pointer-events: auto; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }

@@ -68,16 +68,16 @@ function ArrayEditor(props: EditorProps) {
             <SchemaEditor {...props} schema={schema.items ?? {}} value={entry} path={`${path}.${index}`}
               onChange={(next) => update(entries.map((current, i) => i === index ? next : current), keys)} />
           </div>
-          <Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !h-7 !w-7`}
+          <Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`}
             aria-label={`移除${schema.title ?? "项目"} ${index + 1}`}
             onClick={() => update(entries.filter((_, i) => i !== index), keys.filter((_, i) => i !== index))}>
-            <X className="h-3 w-3" />
+            <X className="h-4 w-4" />
           </Button>
         </div>
       ))}
       <Button variant="ghost" size="sm" className={`${CANVAS_BUTTON_CLASS} self-start`}
         onClick={() => update([...entries, createSchemaValue(schema.items ?? {})], [...keys, crypto.randomUUID()])}>
-        <Plus className="h-3 w-3" />添加{schema.title ?? "项目"}
+        <Plus className="h-4 w-4" />添加{schema.title ?? "项目"}
       </Button>
     </div>
   );
@@ -153,7 +153,7 @@ export function SchemaObjectEditor(props: EditorProps) {
               : undefined;
             return <CanvasField key={key} htmlFor={childPath} label={`${child.title ?? key}${schema.required?.includes(key) ? " *" : ""}`} action={insertVariable}>
               <SchemaEditor {...props} path={childPath} schema={child} value={record[key]} onChange={(next) => onChange({ ...record, [key]: next })} />
-              {child.description && <p className="pt-0.5 text-[10px] leading-relaxed text-white/30">{child.description}</p>}
+              {child.description && <p className="pt-1.5 text-xs leading-4 text-[var(--wf-muted)]">{child.description}</p>}
             </CanvasField>;
           })}
         </div>

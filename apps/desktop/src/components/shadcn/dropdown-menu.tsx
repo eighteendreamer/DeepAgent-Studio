@@ -92,14 +92,14 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
->(({ className, sideOffset = SUB_SIDE_OFFSET, children, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent> & { reveal?: "menu" }
+>(({ className, sideOffset = SUB_SIDE_OFFSET, children, reveal, ...props }, ref) => {
   const motion = React.useContext(MenuMotionContext);
   const [present, setPresent] = React.useState(motion?.open ?? false);
   React.useLayoutEffect(() => { if (motion?.open) setPresent(true); }, [motion?.open]);
   if (!motion?.open && !present) return null;
   return (
-  <DropdownMenuPrimitive.Portal>
+  <DropdownMenuPrimitive.Portal forceMount={reveal ? true : undefined}>
     <DropdownMenuPrimitive.SubContent
       forceMount
       asChild
@@ -107,7 +107,7 @@ const DropdownMenuSubContent = React.forwardRef<
       sideOffset={sideOffset}
       className={cn(menuPanelClass, "z-[20001]", className)}
       {...props}
-    ><SpringSurface anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.SubContent>
+    ><SpringSurface reveal={reveal} anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.SubContent>
   </DropdownMenuPrimitive.Portal>
   );
 });
@@ -115,20 +115,27 @@ DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayNam
 
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { motionTone?: "menu" | "compact" }
->(({ className, sideOffset = 8, children, onCloseAutoFocus, motionTone, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { motionTone?: "menu" | "compact"; reveal?: "menu" | "session" | "notification" }
+>(({ className, sideOffset = 8, children, onCloseAutoFocus, onPointerDownOutside, motionTone, reveal, ...props }, ref) => {
   const motion = React.useContext(MenuMotionContext);
   const [present, setPresent] = React.useState(motion?.open ?? false);
   React.useLayoutEffect(() => { if (motion?.open) setPresent(true); }, [motion?.open]);
   if (!motion?.open && !present) return null;
   return (
-  <DropdownMenuPrimitive.Portal>
+  <DropdownMenuPrimitive.Portal forceMount={reveal ? true : undefined}>
     <DropdownMenuPrimitive.Content
       forceMount
       asChild
       ref={ref}
       sideOffset={sideOffset}
       className={cn(menuPanelClass, className)}
+      onPointerDownOutside={(event) => {
+        onPointerDownOutside?.(event);
+        // During exit the layer still sees the same press that just reopened its trigger.
+        const pointer = event.detail.originalEvent;
+        if (reveal && pointer.button === 0 && !pointer.ctrlKey && event.target instanceof Node
+          && motion?.trigger.current?.contains(event.target)) event.preventDefault();
+      }}
       onCloseAutoFocus={(event) => {
         onCloseAutoFocus?.(event);
         const active = document.activeElement;
@@ -137,7 +144,7 @@ const DropdownMenuContent = React.forwardRef<
           && !active.closest('.spring-surface[data-state="closed"]')) event.preventDefault();
       }}
       {...props}
-    ><SpringSurface motionTone={motionTone} anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.Content>
+    ><SpringSurface motionTone={motionTone} reveal={reveal} anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
   );
 });

@@ -40,10 +40,6 @@ function fixture(overrides = {}) {
     setIsConnecting: value => calls.push(["busy", value]),
     setConnectError: value => calls.push(["error", value]),
     setConnectState: value => calls.push(["state", value]),
-    connectAnimation: {
-      start: async target => { calls.push(["animate", target]); },
-      set: target => { calls.push(["animateSet", target]); },
-    },
     inputRef: { current: { focus() { calls.push(["focus"]); } } },
     goToStep: value => calls.push(["step", value]),
     connectHarnessProvider: async (...args) => { calls.push(["connect", ...args]); },
@@ -57,10 +53,9 @@ for (const providerId of ["layso", "deepseek"]) {
   test(`a valid ${providerId} key advances directly to theme setup`, async () => {
     const { connect, calls } = fixture({ providerId });
     await connect();
-    assert.deepEqual(calls.filter(call => ["connect", "animate", "state", "step"].includes(call[0])), [
+    assert.deepEqual(calls.filter(call => ["connect", "state", "step"].includes(call[0])), [
       ["connect", providerId, "synthetic-key"],
       ["state", "connecting"],
-      ["animate", "collapsed"],
       ["state", "success"],
       ["step", 1],
     ]);
@@ -78,7 +73,8 @@ test("onboarding prevents duplicate validation and stays on the API page if it f
   await first;
   assert.equal(calls.some(call => call[0] === "step"), false);
   assert.equal(calls.some(call => call[0] === "state" && call[1] === "success"), false);
-  assert.deepEqual(calls.filter(call => call[0] === "animate"), [["animate", "collapsed"], ["animate", "expanded"]]);
+  assert.deepEqual(calls.filter(call => call[0] === "state").slice(-2), [["state", "connecting"], ["state", "error"]]);
+  assert.ok(calls.some(call => call[0] === "focus"), "failed validation should return focus to the API key");
   assert.ok(calls.some(call => call[0] === "error" && call[1]));
   assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("连接失败")));
 });
@@ -100,17 +96,17 @@ test("confirming provider sheet verifies the API key before showing success and 
   });
   const route = { id: "responses-custom", channel: "responses协议", modelUrl: "https://api.deepseek.com", protocol: "responses", enabled: true, logo: "", websiteUrl: "", balanceKind: "official" };
   applyProvider(route, "sk-valid-key");
-  // Backend validation starts right away, while visual contraction waits for the sheet close beat.
-  assert.deepEqual(calls.filter(call => ["connect", "wait", "animate"].includes(call[0])), [
+  // Backend validation starts immediately. Keep the previous state until the sheet fades out.
+  assert.deepEqual(calls.filter(call => ["connect", "wait", "state"].includes(call[0])), [
+    ["state", "idle"],
     ["connect", "responses-custom", "sk-valid-key"],
-    ["wait", 220],
+    ["wait", 100],
   ]);
   timers.shift().fn();
   await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(calls.filter(call => ["state", "animate", "step"].includes(call[0])), [
+  assert.deepEqual(calls.filter(call => ["state", "step"].includes(call[0])), [
     ["state", "idle"],
     ["state", "connecting"],
-    ["animate", "collapsed"],
   ]);
   // Still verifying: must not show success checkmark or advance before backend resolves.
   releaseValidation();
@@ -136,7 +132,8 @@ test("confirming provider sheet with a rejected API key never shows success or a
   assert.deepEqual(calls.filter(call => call[0] === "connect"), [["connect", "responses-custom", "sk-bad-key"]]);
   assert.equal(calls.some(call => call[0] === "state" && call[1] === "success"), false);
   assert.equal(calls.some(call => call[0] === "step"), false);
-  assert.deepEqual(calls.filter(call => call[0] === "animate"), [["animate", "collapsed"], ["animate", "expanded"]]);
+  assert.deepEqual(calls.filter(call => call[0] === "state").slice(-2), [["state", "connecting"], ["state", "error"]]);
+  assert.ok(calls.some(call => call[0] === "focus"), "failed validation should return focus to the API key");
   assert.ok(calls.some(call => call[0] === "notice" && call[1].includes("连接失败")));
 });
 
@@ -258,17 +255,20 @@ test("reloading while onboarding is active covers the workspace and title bar be
   assert.match(stylesSource, /body:has\(\.onboarding-overlay\)\s*\.app-titlebar\s*\{[^}]*background-color:\s*var\(--theme-bg\)\s*!important/);
 });
 
-test("onboarding left pane renders the Arc CardStack banner with valid local placeholder images", () => {
+test("onboarding uses four local photo backgrounds and the shared Arc CardStack", () => {
   const bannerSource = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingBanner.tsx"), "utf8");
+  const styles = fs.readFileSync(path.join(__dirname, "../src/components/OnboardingBanner.css"), "utf8");
   assert.match(source, /<OnboardingBanner\s*\/>/);
   assert.match(bannerSource, /from "\.\/arc\/card-stack\/card-stack"/);
   assert.match(bannerSource, /\bloop\b/);
   assert.match(bannerSource, /\bfullBleed\b/);
-  const images = [...bannerSource.matchAll(/image:\s*"([^"]+)"/g)].map(match => match[1]);
-  assert.ok(images.length >= 3, "banner must include multiple placeholder slides to cycle");
-  for (const image of images) {
-    const assetPath = path.join(__dirname, "../public", image.replace(/^\//, ""));
-    assert.ok(fs.existsSync(assetPath), `missing banner placeholder asset: ${image}`);
+  assert.doesNotMatch(bannerSource, /banner-\d+\.svg/);
+  const scenes = [...bannerSource.matchAll(/\{ id: "([^"]+)" \}/g)].map(match => match[1]);
+  assert.equal(new Set(scenes).size, 4);
+  for (const id of scenes) {
+    const asset = `/onboarding/${id}.webp`;
+    assert.ok(styles.includes(`[data-scene="${id}"]`) && styles.includes(asset), `missing background: ${id}`);
+    assert.ok(fs.statSync(path.join(__dirname, "../public", asset)).size > 0);
   }
 });
 

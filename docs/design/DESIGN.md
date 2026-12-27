@@ -666,7 +666,17 @@ components:
 
 ### 图标与品牌资产
 
-按 01.3 使用 Lucide 线性图标。09.10 的权限菜单图标、勾选及应用标志占 16 × 16 px，确认标题警示图标占 20 × 20 px。图标和文字共用语义色，完全访问权限整行用专用橙色。16 px 线性图标的图形笔画按原矢量缩放，权限手掌实测 1.2 px。品牌图形保持比例，不按线性图标重新描边。
+按 [01.3 操作图标](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=97-521) 使用 Lucide 线性图标。浅色、深色和各交互状态共用同一尺寸。
+
+| 用途 | 图标框 | 规则 |
+| --- | --- | --- |
+| [标题栏、窗口控制、导航与侧栏](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21246) | 16 × 16 px | 图标居中。标题栏保留 32 px 按钮，导航栏保留 40 px 按钮。 |
+| [输入栏、项目、运行环境与余额](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=64-134347) | 16 × 16 px | 菜单项、勾选和确认框警示图标沿用同一尺寸。 |
+| 展开、收起与子菜单箭头 | 14 × 14 px | 只提示展开方向。返回、前进和发送仍用 16 px。 |
+
+所有线性操作图标的显示线宽均为 **1.2 px**，包括 14 px 的展开箭头。Figma 中调整图标框后检查矢量描边。桌面端保留 Lucide 的原始坐标系，在图形元素上使用 `vector-effect: non-scaling-stroke` 和 `stroke-width: 1.2px`。自绘线性图标在 SVG 上标记 `data-line-icon`，复用同一规则。
+
+按钮热区、悬停底色和焦点框保持原尺寸。复选框、色板和状态标签内的标记沿用组件尺寸，空状态插图按页面设计保留比例。图标和文字共用语义色，完全访问权限整行用专用橙色。品牌标志、实心图形、进度环、图表及画布连线保留各自的绘制规则。
 
 应用名和图标一起出现时，名称表达含义。独立图标按钮沿用对应操作名。打开方式只在默认应用末端显示勾，应用标志见 [图标画板](./DESIGN.html#assets)。
 
@@ -936,7 +946,7 @@ Radius 的完整刻度见头部。输入、搜索及选择触发器用 field（1
 - [09.05 附件、引用与命令](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=65-135023)。加号打开工具，二级菜单支持搜索，Esc 返回上一级。
 - [09.09 模型菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=76-136713) 与 [09.11 分组对照](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=78-137516)。采用明确选中的 02 按供应商分组。宽 356，左右各 16，行高 36，行距 4。单模型隐藏搜索。多个模型按名称或供应商搜索，来源只在组首出现。同一面板内调节思考强度，不混入备选方案。
 - [09.10 权限菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=78-137134)。宽 336，三行各高 56，合计高 192。说明折行则三行一起增高。图标、说明起点与右侧勾分别对齐。悬停、键盘焦点与已选状态相互独立。
-- [完全访问确认](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=88-138018)。收起菜单后，确认框在窗口居中，参考尺寸 440 × 188。标题图标 20，操作按钮高 36。默认焦点在取消，Tab 在两项间移动。Esc 关闭并回到入口。只有确认成功才切换。失败保留旧值，在弹窗内重试或取消。
+- [完全访问确认](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=88-138018)。收起菜单后，确认框在窗口居中，参考尺寸 440 × 188。标题图标 16，操作按钮高 36。默认焦点在取消，Tab 在两项间移动。Esc 关闭并回到入口。只有确认成功才切换。失败保留旧值，在弹窗内重试或取消。
 - 打开方式二级菜单宽 192，应用行高 36。9 个应用标志与名称左对齐，默认项的勾右对齐。
 
 ### 设置页的主题差异

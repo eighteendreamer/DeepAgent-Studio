@@ -24,7 +24,7 @@ const Slider = React.forwardRef<
       {...thumbProps}
       className={appearance === "effort" ? "reasoning-effort-input-thumb" : cn(
         "block h-3.5 w-3.5 rounded-full border border-white/40 bg-white shadow-[0_2px_8px_rgba(0,0,0,0.35)] transition-transform",
-        "hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
+        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40",
         "disabled:pointer-events-none disabled:opacity-50",
       )}
     />

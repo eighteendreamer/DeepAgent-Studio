@@ -59,7 +59,7 @@ export function ImagePreviewTrigger({
           />
           <DialogCloseIcon
             aria-label={t("composer.attachments.closePreview")}
-            className="absolute right-3 top-3 z-10 h-9 w-9 rounded-full bg-black/55 text-white hover:bg-black/75 hover:text-white"
+            className="absolute right-3 top-3 z-10 size-8 bg-black/55 text-white hover:bg-black/75 hover:text-white"
           >
             <X aria-hidden="true" className="h-5 w-5" />
           </DialogCloseIcon>

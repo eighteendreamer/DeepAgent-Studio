@@ -25,7 +25,7 @@ import {
   faFolderOpen, faCommentDots, faComments, faPenToSquare, faFolder, faMessage, faSquare,
   faCircleCheck as faCircleCheckRegular, faSun, faFaceSmile, faKeyboard, faCompass, faTrashCan, faWindowMaximize,
   faImage, faFilePdf, faFileWord as faFileWordRegular, faFileExcel as faFileExcelRegular, faFilePowerpoint as faFilePowerpointRegular,
-  faFile as faFileRegular
+  faFile as faFileRegular, faStar as faStarRegular
 } from "@fortawesome/free-regular-svg-icons";
 
 import { faChrome, faFigma, faGitAlt, faGithub, faReact } from "@fortawesome/free-brands-svg-icons";
@@ -53,7 +53,7 @@ const regularIcons = [
   faFolderOpen, faCommentDots, faComments, faPenToSquare, faFolder, faMessage, faSquare,
   faCircleCheckRegular, faSun, faFaceSmile, faKeyboard, faCompass, faTrashCan, faWindowMaximize,
   faImage, faFilePdf, faFileWordRegular, faFileExcelRegular, faFilePowerpointRegular,
-  faFileRegular
+  faFileRegular, faStarRegular
 ];
 
 const brandIcons = [

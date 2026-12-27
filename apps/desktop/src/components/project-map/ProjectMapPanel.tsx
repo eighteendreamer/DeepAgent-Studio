@@ -2,7 +2,6 @@ import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Box, ChevronRight, Code2, FileText, Maximize, Network, RotateCw, Search, ZoomIn, ZoomOut } from "lucide-react";
 import { Button } from "../shadcn/button";
-import { NotFound } from "../arc/empty-states/not-found";
 import { mixHex } from "../../theme/colorUtils";
 import {
   projectMapGraph,
@@ -307,11 +306,11 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
 
   return (
     <div data-app-surface="workspace" className="h-full min-h-0 flex flex-col bg-bg-base text-text-base">
-      <div data-app-surface="caption" className="px-4 py-2 border-b border-border-theme flex-shrink-0">
+      <div data-app-surface="caption" className="px-4 py-3 flex-shrink-0 [&_svg]:size-4 [&_svg]:stroke-[1.8]">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex shrink-0 items-center whitespace-nowrap">
             <Network className="mr-2 h-4 w-4 text-text-secondary" aria-hidden="true" />
-            <div className="text-[14px] font-medium text-text-base">项目地图</div>
+            <div className="text-[15px] font-medium text-text-base">项目地图</div>
 
             {status !== "missing" && status !== "failed" && !showDebugPanel && (
               <div className="ml-3 inline-flex h-7 shrink-0 rounded-lg border border-border-theme bg-sidebar-bg p-0.5 text-[12px]">
@@ -338,18 +337,18 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
             )}
             <HoverInfo content="使用 Understand-Anything 刷新地图"><button
               type="button"
-              className="flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-border-theme bg-elevated-bg px-2.5 text-text-base shadow-sm transition-colors hover:bg-hover-bg disabled:opacity-50"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-ui-tint-strong px-3 text-text-base transition-colors duration-100 ease-out hover:bg-hover-bg disabled:opacity-50"
               onClick={handleRefresh}
               disabled={loading || refreshing}
 
             >
               <RotateCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : "text-text-secondary"}`} aria-hidden="true" />
-              <span className="text-[11px] font-medium">刷新</span>
+              <span className="text-[13px] font-medium">刷新</span>
             </button></HoverInfo>
           </div>
         </div>
 
-        <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-text-secondary">
+        <div className="mt-3 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-secondary">
           <span className="flex shrink-0 items-center whitespace-nowrap">
             <span className={`mr-1.5 h-2 w-2 rounded-full ${statusClass(refreshing ? "updating" : status)}`} />
             {refreshing ? "生成中" : loading ? "加载中" : statusLabel(status)}
@@ -371,13 +370,14 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
       ) : status === "missing" ? (
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!loading && (
-            <div className="flex min-h-full items-center px-5 pb-12 pt-4">
-              <NotFound
-                title={refreshing ? "正在生成项目地图" : "未找到项目地图"}
-                action={refreshing ? "生成中…" : "生成项目地图"}
-                busy={refreshing}
-                onAction={handleRefresh}
-              />
+            <div className="flex min-h-full flex-col items-center justify-center gap-[18px] p-4">
+              <Network className="size-8 shrink-0 text-text-secondary" strokeWidth={1.8} aria-hidden="true" />
+              <h2 aria-live="polite" className="text-base font-medium leading-6 text-text-base">
+                {refreshing ? "正在生成项目地图" : "未找到项目地图"}
+              </h2>
+              <Button disabled={refreshing} aria-busy={refreshing} onClick={handleRefresh}>
+                {refreshing ? "生成中…" : "生成项目地图"}
+              </Button>
             </div>
           )}
         </div>

@@ -1,5 +1,4 @@
 {
-  "tray": { "new": "新建对话", "exit": "退出", "untitled": "未命名对话", "show": "显示主窗口" },
   "feedback": {
     "title": "发送反馈",
     "turn": "反馈此轮对话",
@@ -79,8 +78,18 @@
   },
   "onboarding": {
     "wizard": "初始化向导",
-    "api": "连接你的 API",
-    "connectTitle": "通过 <provider/> API 进行使用",
+    "stepLabel": "设置 {{step}} / {{total}}",
+    "pauseSlides": "暂停轮播",
+    "resumeSlides": "继续轮播",
+    "openSponsor": "打开 Layso 官网",
+    "sponsor": {
+      "title": "在不同模型间自由切换",
+      "detail": "只需配置一次 LAYSO API 密钥。",
+      "label": "官方赞助商"
+    },
+    "api": "连接模型",
+    "getKey": "获取密钥",
+    "keyPageFailed": "无法打开供应商页面。",
     "theme": "选择系统主题",
     "themeHint": "自定义界面的外观",
     "language": "选择语言",
@@ -114,13 +123,13 @@
     "full": "完全访问",
     "fullHint": "允许读写项目外文件，适合跨目录操作时使用。",
     "code": "适用于编程",
-    "codeHint": "更具技术性的回复和控制",
+    "codeHint": "显示技术细节和工程控制项",
     "daily": "适用于日常工作",
-    "dailyHint": "同样强大，技术细节更少",
+    "dailyHint": "精简回复中的技术细节",
     "recommended": "推荐",
     "back": "上一步",
     "next": "下一步",
-    "connect": "确定连接",
+    "connect": "验证并继续",
     "connecting": "正在连接",
     "connected": "连接成功",
     "retry": "重试连接",
@@ -152,7 +161,7 @@
     "incomplete": "安装未完成，可能取消了管理员授权或被安全软件拦截，可重试或先跳过。",
     "installFailed": "沙箱安装失败，请确认管理员权限后重试，或先跳过稍后配置。",
     "detecting": "正在检测本机沙箱环境…",
-    "needsInstall": "待安装内置 Sandboxie-Plus",
+    "needsInstall": "待安装",
     "installing": "正在静默安装 Sandboxie-Plus…",
     "ready": "沙箱引擎已安装，后续由系统自动调用",
     "unsupported": "当前平台无需安装 Sandboxie-Plus",
@@ -163,15 +172,15 @@
     "checking": "正在检查本机 Sandboxie-Plus 与内置安装包…",
     "found": "已检测到可用的 Sandboxie-Plus 隔离引擎",
     "missing": "本机未安装，且当前构建未包含内置安装包",
-    "available": "未检测到已安装引擎，已定位应用内置安装包",
-    "installEngine": "安装 Sandboxie-Plus 隔离引擎",
-    "automatic": "安装已就绪，后续执行命令时由系统自动调用，无需手动操作",
-    "deploying": "正在静默部署隔离组件，若弹出系统授权（UAC）请点击允许…",
+    "available": "未检测到已安装的引擎，已找到内置安装包。",
+    "installEngine": "安装隔离引擎",
+    "automatic": "沙箱已就绪，可以继续设置权限。",
+    "deploying": "如果 Windows 请求授权，请核对安装信息。",
     "later": "可先继续下一步，后续随时在系统设置中补装",
-    "once": "仅首次需要安装，点击下方按钮开始静默部署",
+    "once": "安装时，Windows 可能会请求管理员权限。",
     "detectBusy": "检测中…",
     "installBusy": "安装中…",
-    "installNow": "一键安装沙箱",
+    "installNow": "安装沙箱",
     "retryInstall": "重试安装",
     "retryCheck": "重新检测",
     "continue": "继续下一步",
@@ -180,33 +189,55 @@
     "box": "隔离盒：",
     "builtin": "使用内置审批边界",
     "installOnce": "仅首次安装 · 后续自动调用",
-    "skip": "暂不安装，稍后在设置中配置",
+    "skip": "暂不安装",
+    "features": "产品功能",
+    "composer": {
+      "title": "用对话改代码",
+      "detail": "选好项目和模型，直接说出想改的地方。",
+      "prompt": "给设置页加一个深色模式开关"
+    },
+    "map": {
+      "title": "看懂项目结构",
+      "detail": "在项目地图中查看文件之间的依赖。"
+    },
+    "history": {
+      "title": "回看执行过程",
+      "detail": "查看 AI 在每一步操作了哪些文件。",
+      "read": "读取",
+      "create": "新建",
+      "edit": "修改"
+    },
+    "approval": {
+      "title": "审批命令",
+      "detail": "先看清命令，再决定是否执行。",
+      "request": "允许运行测试吗？"
+    },
+    "slideLabel": "切换到第 {{index}} 张：{{title}}",
     "resourceInit": "系统资源初始化",
-    "resourceInitHint": "检测并准备运行所需资源。",
-    "detectingResources": "正在检测系统资源…",
+    "resourceInitHint": "仅安装本机缺少的资源，也可以稍后在设置中安装。",
+    "detectingResources": "正在检测资源",
     "resourceNeedsInit": "检测完成，等待初始化缺少资源",
     "resourceInstalling": "正在初始化系统资源…",
-    "resourceInitReady": "系统资源初始化完成",
+    "resourceInitReady": "初始化完成",
     "resourceTimeline": "系统资源初始化进度",
-    "resourceSandboxDescription": "隔离引擎安装完成后，系统会自动调用。",
+    "resourceSandboxDescription": "在隔离环境中执行命令",
     "resourceRuntimeDescription": "下载并校验运行环境，供系统功能使用。",
-    "resourcePluginDescription": "安装并校验插件依赖",
     "resourceReady": "已就绪",
-    "resourcePending": "待初始化",
-    "resourceError": "初始化失败",
-    "installResources": "一键安装并初始化",
-    "sponsor": "DeepAgent Studio 推荐模型服务商",
-    "ideas": "让想法，开始发生。",
-    "ideasHint": "多协议模型接入与统一工作台",
-    "graph": "全局代码图谱",
-    "graphHint": "结构化理解项目依赖与上下文",
-    "history": "可回放运行内核",
-    "historyHint": "每一步工具调用与思考轨迹清晰可溯",
-    "sandbox": "可控沙箱与审批",
-    "sandboxHint": "按项目边界安全执行命令与文件改动",
-    "features": "DeepAgent Studio 特性展示",
-    "slide": "展示图进度：第 {{index}} 张，共 {{count}} 张",
-    "slideLabel": "切换到第 {{index}} 张：{{title}}"
+    "resourcePending": "待安装",
+    "resourceError": "安装失败",
+    "installResources": "安装并初始化",
+    "resourceDetectHint": "正在检查沙箱和本机运行环境。",
+    "resourceReadyHint": "所需资源已就绪，可以继续设置权限。",
+    "resourceRetryHint": "已完成的项目会保留，重试时从失败项继续。",
+    "resourceCount": "{{count}} 项资源待安装",
+    "resourceRunning": "正在安装 {{name}}",
+    "resourceInstallStatus": "安装中",
+    "resourceNodeDescription": "运行 JavaScript 工具",
+    "resourcePythonDescription": "运行 Python 脚本",
+    "resourceJavaDescription": "运行 Java 工具",
+    "resourceSandboxLabel": "隔离引擎",
+    "resourceInterrupted": "初始化未完成",
+    "resourcePluginDescription": "安装并校验插件依赖"
   },
   "advancedConfig": {
     "deepseek": "请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。",
@@ -290,8 +321,14 @@
     "reviewModelHint": "默认跟随当前对话模型，也可指定固定的复审模型。",
     "modelFailed": "复审模型保存失败"
   },
-  "viewLoading": { "failed": "界面加载失败", "reload": "重新加载" },
-  "userMessage": { "expand": "展开全文", "collapse": "收起" },
+  "viewLoading": {
+    "failed": "界面加载失败",
+    "reload": "重新加载"
+  },
+  "userMessage": {
+    "expand": "展开全文",
+    "collapse": "收起"
+  },
   "conversationRail": {
     "label": "对话轮次导航",
     "turn": "第 {{count}} 轮：{{prompt}}",
@@ -301,7 +338,11 @@
     "noResponse": "暂无回答"
   },
   "terminalSession": {
-    "starting": "正在启动终端…", "exited": "终端已退出", "error": "终端操作失败", "retry": "重新打开", "historyGap": "输出历史已截断，显示状态已重置"
+    "starting": "正在启动终端…",
+    "exited": "终端已退出",
+    "error": "终端操作失败",
+    "retry": "重新打开",
+    "historyGap": "输出历史已截断，显示状态已重置"
   },
   "sidebar": {
     "home": "首页",
@@ -472,44 +513,44 @@
       "recursive": "递归修改文件和目录，跳过链接",
       "chmodPreview": "范围：{{entries}} 项，{{files}} 个文件，{{directories}} 个目录，跳过 {{links}} 个链接。"
     },
-      "forwarding": {
-        "title": "SSH 转发与协商信息",
-        "activeForwards": "转发任务",
-        "loading": "正在读取连接状态",
-        "empty": "暂无活动转发",
-        "connectionLost": "SSH 连接已断开",
-        "readFailed": "无法读取 SSH 转发与协商信息：{{reason}}",
-        "startFailed": "无法启动 SSH 转发：{{reason}}",
-        "stopFailed": "无法停止 SSH 转发：{{reason}}",
-        "kind": "转发类型",
-        "local": "本地转发",
-        "remote": "远程转发",
-        "dynamic": "动态 SOCKS5",
-        "bindHost": "监听地址",
-        "bindPort": "监听端口",
-        "targetHost": "目标地址",
-        "targetPort": "目标端口",
-        "expose": "允许非回环监听，向其它设备开放端口",
-        "start": "启动",
-        "stop": "停止",
-        "starting": "启动中",
-        "running": "运行中",
-        "stopped": "已停止",
-        "error": "错误",
-        "channels": "活动连接",
-        "sentBytes": "发送字节",
-        "receivedBytes": "接收字节",
-        "events": "活动记录",
-        "kex": "密钥交换",
-        "host_key": "主机密钥",
-        "cipher": "加密",
-        "client_mac": "上行 MAC",
-        "server_mac": "下行 MAC",
-        "agent": "SSH Agent 转发",
-        "x11": "X11 转发",
-        "enabled": "已启用",
-        "disabled": "未启用"
-      },
+    "forwarding": {
+      "title": "SSH 转发与协商信息",
+      "activeForwards": "转发任务",
+      "loading": "正在读取连接状态",
+      "empty": "暂无活动转发",
+      "connectionLost": "SSH 连接已断开",
+      "readFailed": "无法读取 SSH 转发与协商信息：{{reason}}",
+      "startFailed": "无法启动 SSH 转发：{{reason}}",
+      "stopFailed": "无法停止 SSH 转发：{{reason}}",
+      "kind": "转发类型",
+      "local": "本地转发",
+      "remote": "远程转发",
+      "dynamic": "动态 SOCKS5",
+      "bindHost": "监听地址",
+      "bindPort": "监听端口",
+      "targetHost": "目标地址",
+      "targetPort": "目标端口",
+      "expose": "允许非回环监听，向其它设备开放端口",
+      "start": "启动",
+      "stop": "停止",
+      "starting": "启动中",
+      "running": "运行中",
+      "stopped": "已停止",
+      "error": "错误",
+      "channels": "活动连接",
+      "sentBytes": "发送字节",
+      "receivedBytes": "接收字节",
+      "events": "活动记录",
+      "kex": "密钥交换",
+      "host_key": "主机密钥",
+      "cipher": "加密",
+      "client_mac": "上行 MAC",
+      "server_mac": "下行 MAC",
+      "agent": "SSH Agent 转发",
+      "x11": "X11 转发",
+      "enabled": "已启用",
+      "disabled": "未启用"
+    },
     "transfers": {
       "title": "文件传输",
       "upload": "上传文件",
@@ -602,7 +643,13 @@
       "resolve": "解析真实路径",
       "refresh": "刷新",
       "close": "关闭",
-      "kind": { "file": "普通文件", "directory": "目录", "symlink": "符号链接", "other": "其他", "unknown": "未知" }
+      "kind": {
+        "file": "普通文件",
+        "directory": "目录",
+        "symlink": "符号链接",
+        "other": "其他",
+        "unknown": "未知"
+      }
     },
     "back": "返回主窗口",
     "newConnection": "新建连接",
@@ -670,7 +717,6 @@
     },
     "actions": "互动动作",
     "actionCount": "{{count}} 个动作",
-    "download": "下载",
     "turnActions": "转身张望",
     "workActions": "工作状态",
     "pouchActions": "钱袋动作",
@@ -708,7 +754,8 @@
     "openMain": "打开 DeepAgent Studio",
     "waiting": "等待确认",
     "success": "任务已完成",
-    "error": "任务失败"
+    "error": "任务失败",
+    "download": "下载"
   },
   "settings": {
     "usage": {
@@ -779,11 +826,11 @@
       "permissions": {
         "title": "权限",
         "default": "默认权限",
-        "defaultDesc": "默认情况下，Codex 可以读取并编辑其工作区中的文件。必要时，它可以请求额外的访问权限。",
+        "defaultDesc": "可读写工作区文件，其他访问需申请。",
         "auto": "自动审核",
-        "autoDesc": "Codex 可以读取和编辑其工作区中的文件。Codex 会自动审核额外访问权限请求。自动审核可能会出错。了解更多有关风险的信息。",
+        "autoDesc": "自动判断额外访问请求，可能误判。",
         "full": "完全访问权限",
-        "fullDesc": "当 Codex 以完全访问权限运行时，无需你批准，即可编辑你的电脑上的任何文件并运行联网命令。这会显著增加数据丢失、泄露或意外行为的风险。了解更多有关高风险的信息。"
+        "fullDesc": "可编辑任意文件并运行联网命令，无需审批。存在数据丢失或泄露风险。"
       },
       "generalSection": {
         "title": "常规",
@@ -859,7 +906,6 @@
       "personalize": "个性化",
       "shortcuts": "键盘快捷键",
       "resources": "按需下载资源",
-      "system": "系统管理",
       "mcp": "MCP 服务器",
       "hooks": "钩子",
       "connections": "连接",
@@ -871,7 +917,8 @@
       "subagents": "子代理",
       "project_map_debug": "项目地图调试",
       "archive": "已归档对话",
-      "about": "关于"
+      "about": "关于",
+      "system": "系统管理"
     },
     "about": {
       "title": "关于 DeepAgent Studio",
@@ -879,7 +926,7 @@
       "project": {
         "title": "项目信息",
         "version": "v{{version}}",
-        "description": "DeepAgent Studio 不只是聊天应用，而是一个可验证、可回放的 Agent 运行时平台，提供上下文工程、工具执行、权限控制、MCP 扩展与桌面工作流。本系统已软著登记。"
+        "description": "支持上下文管理、工具执行、权限控制与 MCP 扩展，可查看和回放运行记录。"
       },
       "stack": {
         "title": "技术栈"
@@ -891,8 +938,8 @@
       },
       "contact": {
         "title": "快速联系",
-        "github": "在 GitHub 查看项目、提交 Issue 或参与贡献",
-        "repository": "个人代码仓库首页"
+        "github": "在 GitHub 查看",
+        "repository": "个人仓库"
       },
       "actions": {
         "contact": "快速联系",
@@ -912,7 +959,7 @@
         "eighteen": {
           "name": "程序员Eighteen",
           "role": "全栈开发",
-          "bio": "负责 DeepAgent Studio 的全栈开发，构建桌面应用、Agent 运行时和工具生态。",
+          "bio": "桌面应用、Agent 运行时与工具生态。",
           "repository": "https://github.com/eighteendreamer",
           "contact": {
             "email": "eighteendreamer@gmail.com",
@@ -924,7 +971,7 @@
         "designer": {
           "name": "设计师雷师傅",
           "role": "系统设计",
-          "bio": "负责系统架构与产品设计，关注 Agent 能力、交互流程和长期可维护性。",
+          "bio": "产品设计、交互流程与系统架构。",
           "repository": "https://github.com/leishifu666",
           "contact": {
             "email": "2934546967@qq.com",
@@ -1013,8 +1060,18 @@
       "retry": "重试",
       "lastCheck": "最近检查：{{time}}",
       "previousCheck": "上次检查：{{time}} · 本次启动正在确认",
-      "previous": {"connected": "上次已连接", "failed": "上次连接失败", "disabled": "上次已禁用"},
-      "phases": {"queued": "排队中", "installing": "准备依赖", "handshaking": "正在握手", "discovering": "发现工具", "recovering": "恢复连接"},
+      "previous": {
+        "connected": "上次已连接",
+        "failed": "上次连接失败",
+        "disabled": "上次已禁用"
+      },
+      "phases": {
+        "queued": "排队中",
+        "installing": "准备依赖",
+        "handshaking": "正在握手",
+        "discovering": "发现工具",
+        "recovering": "恢复连接"
+      },
       "toolsFound": "{{count}} 个工具"
     },
     "personalize": {
@@ -1052,7 +1109,8 @@
     },
     "shortcuts": {
       "title": "键盘快捷键",
-      "searchPlaceholder": "搜索快捷键",
+      "searchPlaceholder": "搜索命令或快捷键",
+      "alternative": "或",
       "command": "命令",
       "keybinding": "按键绑定",
       "unassigned": "未指定",
@@ -1071,6 +1129,7 @@
       "openProjectMapDesc": "在工作区查看项目地图",
       "openUtilities": "打开小工具",
       "openUtilitiesDesc": "查看工作区小工具",
+      "openCanvas": "打开工作画布",
       "openCanvasDesc": "在新窗口打开工作画布",
       "toolUnavailable": "请先在插件页启用{{tool}}",
       "openNewWindow": "在新窗口中打开",
@@ -1230,10 +1289,8 @@
       "selected": "已选",
       "select": "选择",
       "title": "外观",
-      "visualStyle": "视觉风格",
-      "advanced": "高级",
-      "reset": "重置为默认设置",
       "theme": "主题",
+      "themeDesc": "使用浅色、深色，或匹配系统设置",
       "reasoning": {
         "title": "思考过程显示",
         "compact": "紧凑",
@@ -1250,11 +1307,35 @@
       "background": "背景",
       "foreground": "前景",
       "uiFont": "界面字体",
+      "codeFont": "代码字体",
+      "translucentSidebar": "半透明侧边栏",
+      "contrast": "对比度",
+      "darkTheme": "深色主题",
+      "usePointerCursor": "使用指针光标",
+      "usePointerCursorDesc": "悬停交互元素时切换为指针光标",
+      "reduceMotion": "减少动态效果",
+      "reduceMotionDesc": "减少动画效果或匹配系统设置",
+      "on": "开启",
+      "off": "关闭",
+      "uiFontSize": "界面字号",
+      "uiFontSizeDesc": "调整 Codex UI 使用的基础字号",
+      "codeFontSize": "代码字体大小",
+      "codeFontSizeDesc": "调整聊天和差异视图中代码使用的基础字号",
+      "diffMarkers": "差异标记",
+      "diffMarkersDesc": "使用彩色条和背景，或在每个更改行上显示 \"+\" 和 \"-\" 符号",
+      "color": "颜色",
+      "pet": "宠物",
+      "selectedPet": "已选择 {{pet}}",
+      "createPet": "创建自己的宠物",
+      "refresh": "刷新",
+      "wakePet": "唤醒宠物",
+      "visualStyle": "视觉风格",
+      "advanced": "高级",
+      "reset": "重置为默认设置",
       "uiFontStyle": "界面字体样式",
       "contentFont": "内容字体",
       "contentFontSameAsUi": "与界面字体相同",
       "contentFontStyle": "内容字体样式",
-      "codeFont": "代码字体",
       "codeFontStyle": "代码字体样式",
       "regular": "常规",
       "medium": "中等",
@@ -1263,27 +1344,11 @@
       "separateThemeModes": "分别设置浅色和深色模式",
       "italic": "斜体",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "拼写检查",
-      "translucentSidebar": "半透明侧边栏",
-      "contrast": "对比度",
-      "darkTheme": "深色主题",
-      "usePointerCursor": "使用指针光标",
-      "reduceMotion": "减少动态效果",
-      "on": "开启",
-      "off": "关闭",
-      "uiFontSize": "界面字号",
-      "codeFontSize": "代码字体大小",
-      "diffMarkers": "差异标记",
-      "color": "颜色",
-      "pet": "宠物",
-      "selectedPet": "已选择 {{pet}}",
-      "createPet": "创建自己的宠物",
-      "refresh": "刷新",
-      "wakePet": "唤醒宠物"
+      "spellCheck": "拼写检查"
     },
     "config": {
       "title": "配置",
-      "customSettings": "自定义设置",
+      "customSettings": "审批与沙盒",
       "userConfig": "用户配置",
       "openConfig": "查看当前配置",
       "approvalStrategy": "审批策略",
@@ -1302,11 +1367,21 @@
         "reinstall": "重新安装",
         "report": "工作空间工具诊断",
         "reportHint": "当前项目的实际版本与托管包分开检查。复制的报告会隐藏路径和关联项名称。",
-        "source": { "project": "项目", "system": "系统", "managed": "托管", "missing": "未找到兼容版本" },
-        "health": { "installed": "托管包可用", "missing": "托管包未安装", "unverified": "旧包缺少校验清单", "damaged": "托管包异常", "unsupported": "当前平台无托管包" },
+        "source": {
+          "project": "项目",
+          "system": "系统",
+          "managed": "托管",
+          "missing": "未找到兼容版本"
+        },
+        "health": {
+          "installed": "托管包可用",
+          "missing": "托管包未安装",
+          "unverified": "旧包缺少校验清单",
+          "damaged": "托管包异常",
+          "unsupported": "当前平台无托管包"
+        },
         "more": "管理更多运行环境",
         "disabled": "已关闭托管工具。现有进程保持不变，依赖托管工具的任务可能无法启动。",
-        "noAvailable": "当前平台没有可用的托管包。",
         "checking": "正在检查运行环境…",
         "readFailed": "无法读取工具状态，点击重试",
         "saveFailed": "设置保存失败，请重试",
@@ -1337,7 +1412,8 @@
         "pip": "嵌入式 Python 可能不含 pip。需要安装第三方包时，请使用带 pip 的本地 Python。",
         "storage": "工具目录可用空间",
         "writable": "可写",
-        "readonly": "无法写入"
+        "readonly": "无法写入",
+        "noAvailable": "当前平台没有可用的托管包。"
       },
       "untrusted": "不可信",
       "untrustedDesc": "所有操作都询问",
@@ -1529,29 +1605,29 @@
       "remove": "移除"
     },
     "connections": {
-        "advanced": {
-          "title": "SSH 高级选项",
-          "legacy": "允许旧算法（DSA / RSA-SHA1 / SHA1 密钥交换与 MAC）",
-            "legacyHint": "旧算法降低连接安全性，仅对需要兼容的主机开启；连接失败不会自动降级。",
-            "forwardAgentHint": "开启后，远端可在终端会话期间使用本机 Agent 身份进行认证。关闭最后一个终端或断开连接后结束转发。",
-          "forwardAgent": "允许远端通过本机 Agent 签名",
-          "provider": "本机 Agent",
-          "x11": "启用 X11 转发",
-          "display": "本机 X Display",
-          "authority": "Xauthority 文件（可选）",
-          "probe": "检查 X11",
-          "available": "本机 X11 可用",
-          "unavailable": "本机 X11 不可用",
-          "addTitle": "向本机 Agent 加入私钥身份",
-          "key": "私钥文件",
-          "passphrase": "私钥口令",
-          "lifetime": "驻留时间（秒）",
-          "preview": "预览身份指纹",
-          "authorize": "已核对指纹，同意按指定驻留时间加入 Agent",
-          "alreadyPresent": "身份已存在，保留其原有约束",
-          "added": "身份已加入 Agent，到期由 Agent 移除",
-          "add": "确认加入 Agent"
-        },
+      "advanced": {
+        "title": "SSH 高级选项",
+        "legacy": "允许旧算法（DSA / RSA-SHA1 / SHA1 密钥交换与 MAC）",
+        "legacyHint": "旧算法降低连接安全性，仅对需要兼容的主机开启；连接失败不会自动降级。",
+        "forwardAgentHint": "开启后，远端可在终端会话期间使用本机 Agent 身份进行认证。关闭最后一个终端或断开连接后结束转发。",
+        "forwardAgent": "允许远端通过本机 Agent 签名",
+        "provider": "本机 Agent",
+        "x11": "启用 X11 转发",
+        "display": "本机 X Display",
+        "authority": "Xauthority 文件（可选）",
+        "probe": "检查 X11",
+        "available": "本机 X11 可用",
+        "unavailable": "本机 X11 不可用",
+        "addTitle": "向本机 Agent 加入私钥身份",
+        "key": "私钥文件",
+        "passphrase": "私钥口令",
+        "lifetime": "驻留时间（秒）",
+        "preview": "预览身份指纹",
+        "authorize": "已核对指纹，同意按指定驻留时间加入 Agent",
+        "alreadyPresent": "身份已存在，保留其原有约束",
+        "added": "身份已加入 Agent，到期由 Agent 移除",
+        "add": "确认加入 Agent"
+      },
       "configImport": {
         "title": "导入 OpenSSH 配置",
         "path": "配置文件",
@@ -1667,48 +1743,120 @@
       "hostKeyError": "主机身份校验失败：请核验管理员提供的指纹及 known_hosts 中的主机、端口、公钥；不要盲目删除旧密钥。",
       "inspectTrust": "检查已信任密钥",
       "hostChallenge": {
-        "title": "首次连接：核验主机身份", "targetDirect": "目标服务器 · 直连", "warning": "服务器呈现了一个尚未信任的公钥。当前还没有发送密码或私钥认证。请通过管理员等独立可信渠道核验以下指纹，不要仅凭本窗口接受。",
-        "acknowledge": "我已通过独立可信渠道核验此目标的主机指纹。", "scope": "“仅本次”只用于此尝试及其存活连接，断开后需重新确认；“保存并连接”会把公钥写入应用信任库。提交确认后会开始认证，此时不能通过关闭窗口撤回已提交的信任。",
-        "once": "仅本次连接", "save": "保存并连接", "cancel": "拒绝并取消", "expires": "本次挑战有效期至", "expired": "挑战已过期，请取消并重新发起连接。", "connecting": "正在验证已确认的密钥并连接…"
+        "title": "首次连接：核验主机身份",
+        "targetDirect": "目标服务器 · 直连",
+        "warning": "服务器呈现了一个尚未信任的公钥。当前还没有发送密码或私钥认证。请通过管理员等独立可信渠道核验以下指纹，不要仅凭本窗口接受。",
+        "acknowledge": "我已通过独立可信渠道核验此目标的主机指纹。",
+        "scope": "“仅本次”只用于此尝试及其存活连接，断开后需重新确认；“保存并连接”会把公钥写入应用信任库。提交确认后会开始认证，此时不能通过关闭窗口撤回已提交的信任。",
+        "once": "仅本次连接",
+        "save": "保存并连接",
+        "cancel": "拒绝并取消",
+        "expires": "本次挑战有效期至",
+        "expired": "挑战已过期，请取消并重新发起连接。",
+        "connecting": "正在验证已确认的密钥并连接…"
       },
       "authenticationChallenge": {
         "privateKeyPassphrase": "私钥口令",
-        "title": "SSH 身份验证", "submit": "提交回答", "cancel": "取消连接", "expired": "认证挑战已过期，请重新发起连接。", "submitting": "正在提交回答…"
+        "title": "SSH 身份验证",
+        "submit": "提交回答",
+        "cancel": "取消连接",
+        "expired": "认证挑战已过期，请重新发起连接。",
+        "submitting": "正在提交回答…"
       },
       "hostRotation": {
         "unexpected": "轮换响应与当前目标不匹配，已拒绝；请重新发起核验。",
-        "title": "主机密钥轮换管理", "direct": "直连目标", "probe": "无认证探测替换密钥", "back": "返回信任列表", "confirm": "撤销旧密钥并保存新信任",
+        "title": "主机密钥轮换管理",
+        "direct": "直连目标",
+        "probe": "无认证探测替换密钥",
+        "back": "返回信任列表",
+        "confirm": "撤销旧密钥并保存新信任",
         "warning": "仅在管理员确认服务器已更换密钥后使用，也可协调文件与应用记录的冲突。探测与确认只做 SSH 握手，不发送密码、私钥认证或执行命令。确认将在本应用内撤销下方全部旧有效密钥（含文件条目），保存信任结果与审计，并关闭同一 host/port 的本应用连接。不会撤销所选替换密钥；其已有来源和登记时间保留。不会修改 known_hosts、影响其他 SSH 客户端或自动登录。旧密钥墓碑不恢复，提交后不可通过关闭窗口撤回。",
-        "previous": "将撤销的旧有效密钥", "replacement": "待独立核验的替换密钥（可能已在某个信任源中）", "alreadyRevoked": "旧密钥已全部撤销，已有撤销记录将保留。",
+        "previous": "将撤销的旧有效密钥",
+        "replacement": "待独立核验的替换密钥（可能已在某个信任源中）",
+        "alreadyRevoked": "旧密钥已全部撤销，已有撤销记录将保留。",
         "acknowledge": "我已通过管理员等独立可信渠道核验新指纹，并确认撤销此目标上方列出的全部旧有效密钥。",
-        "expires": "核验有效期至", "expired": "核验已过期，请重新探测并核验。", "busy": "正在处理；探测最长 20 秒，不进行用户认证…",
-        "committed": "轮换已提交，旧密钥撤销记录与新信任已原子保存。请手动重新连接；此处未执行登录。", "revision": "信任修订",
+        "expires": "核验有效期至",
+        "expired": "核验已过期，请重新探测并核验。",
+        "busy": "正在处理；探测最长 20 秒，不进行用户认证…",
+        "committed": "轮换已提交，旧密钥撤销记录与新信任已原子保存。请手动重新连接；此处未执行登录。",
+        "revision": "信任修订",
         "cleanupFailed": "轮换已提交，但这些连接清理失败，请手动断开："
       },
       "trustAudit": {
-        "lastUsed": "最近成功认证：", "usageUnknown": "暂无可用记录（不代表从未连接）", "usageError": "最近使用记录读取失败，主机信任校验不受影响：",
+        "lastUsed": "最近成功认证：",
+        "usageUnknown": "暂无可用记录（不代表从未连接）",
+        "usageError": "最近使用记录读取失败，主机信任校验不受影响：",
         "usageHelp": "这里只记录本应用验证主机密钥后完成用户认证的时间，包含测试连接及“仅本次”会话。指纹/时间保存在本地，不代表对该主机持久授信；不记录命令正文。探测、取消、失败认证、PTY 读取及已有连接复用不更新时间；这不是最近键盘输入时间，也不是服务端登录审计。",
-        "title": "主机信任审计", "direct": "直连目标", "back": "返回信任列表", "refresh": "刷新审计", "previous": "上一页", "next": "下一页",
+        "title": "主机信任审计",
+        "direct": "直连目标",
+        "back": "返回信任列表",
+        "refresh": "刷新审计",
+        "previous": "上一页",
+        "next": "下一页",
         "help": "只读本应用的本地信任变更，不连接服务器、不执行命令；这不是远端登录日志。每个目标最多 256 条事件，每页 10 条，按修订号从新到旧显示。升级前没有记录的操作不补造；旧版轮换记录会保留。历史已满时新变更会明确失败，不静默删除历史。",
-        "revision": "本次快照信任修订", "count": "事件数", "busy": "正在读取本地信任审计…", "empty": "没有可用的信任变更历史；这不代表从未连接或从未变更。",
+        "revision": "本次快照信任修订",
+        "count": "事件数",
+        "busy": "正在读取本地信任审计…",
+        "empty": "没有可用的信任变更历史；这不代表从未连接或从未变更。",
         "unexpected": "审计响应与当前目标或支持的容量不匹配，已拒绝显示；请刷新连接配置后重试。",
-        "trusted": "新增有效信任", "revoked": "新增撤销记录", "replacement": "明确选择的轮换替换密钥",
-        "action": { "trust_verified": "独立核验后登记", "accept_new": "显式 AcceptNew 首次登记", "known_hosts_import": "全文件 known_hosts 导入", "revoke": "撤销主机密钥", "explicit_host_key_rotation": "明确核验后轮换 / 协调信任" }
+        "trusted": "新增有效信任",
+        "revoked": "新增撤销记录",
+        "replacement": "明确选择的轮换替换密钥",
+        "action": {
+          "trust_verified": "独立核验后登记",
+          "accept_new": "显式 AcceptNew 首次登记",
+          "known_hosts_import": "全文件 known_hosts 导入",
+          "revoke": "撤销主机密钥",
+          "explicit_host_key_rotation": "明确核验后轮换 / 协调信任"
+        }
       },
       "trustManager": {
-        "lastUsed": "最近成功认证：", "usageUnknown": "暂无可用记录（不代表从未连接）",
+        "lastUsed": "最近成功认证：",
+        "usageUnknown": "暂无可用记录（不代表从未连接）",
         "audit": "查看主机信任审计",
         "rotation": "管理主机密钥轮换",
-        "previewFile": "批量预览整个 known_hosts 文件", "fileReport": "全文件导入报告",
-        "importable": "可导入", "imported": "已导入", "skipped": "跳过", "trustLine": "行", "previousPage": "上一页", "nextPage": "下一页",
+        "previewFile": "批量预览整个 known_hosts 文件",
+        "fileReport": "全文件导入报告",
+        "importable": "可导入",
+        "imported": "已导入",
+        "skipped": "跳过",
+        "trustLine": "行",
+        "previousPage": "上一页",
+        "nextPage": "下一页",
         "fileWarning": "此操作覆盖本连接所配置文件内的所有明文目标，不限于当前服务器，可能影响其他连接。请独立核验每个可导入目标及指纹。仅支持直连身份；已有信任和撤销记录不覆盖。最多 1 MiB / 4096 个展开条目，每页显示 100 条。跳过导入不代表连接时会忽略撤销或不支持标记；不修改来源文件。",
         "acknowledgeFile": "我已核验报告中全部可导入目标的指纹，确认将这些公钥加入应用信任库。",
-        "confirmFileImport": "确认批量导入", "fileCommitted": "信任已提交；关闭窗口不会撤回已导入公钥。", "cleanupFailed": "信任已提交，但这些连接清理失败，请手动断开：",
-        "fileStatus": { "ready": "待核验后导入", "duplicate": "重复公钥条目", "existing_trust": "目标已有信任记录，不覆盖", "malformed": "条目格式或编码无效", "hashed_host": "哈希主机名不参与批量导入", "unsupported_pattern": "通配、否定或不支持的模式", "cert_authority": "CA 条目不参与导入", "revoked_marker": "撤销声明不参与普通信任导入", "revoked_source_key": "此公钥在来源文件中被声明撤销", "source_conflict": "来源中同目标、同算法存在冲突密钥", "invalid_endpoint": "主机或端口无效" },
-        "title": "主机信任", "direct": "直连", "help": "应用 SQLite 信任库仅保存公钥。请先通过管理员等可信渠道独立核验指纹；本页不会自动接受远端密钥。",
-        "empty": "此目标尚无应用信任记录；连接仍需通过严格校验。", "busy": "处理中…", "trusted": "已信任", "revoked": "已撤销",
-        "preview": "预览 known_hosts 导入", "review": "核验后再导入", "acknowledge": "我已通过可信渠道核验以上全部指纹，确认将这些公钥加入应用信任库。",
-        "confirmImport": "确认导入", "cancel": "取消", "revoke": "撤销", "confirmRevoke": "确认撤销", "refresh": "刷新", "close": "关闭",
+        "confirmFileImport": "确认批量导入",
+        "fileCommitted": "信任已提交；关闭窗口不会撤回已导入公钥。",
+        "cleanupFailed": "信任已提交，但这些连接清理失败，请手动断开：",
+        "fileStatus": {
+          "ready": "待核验后导入",
+          "duplicate": "重复公钥条目",
+          "existing_trust": "目标已有信任记录，不覆盖",
+          "malformed": "条目格式或编码无效",
+          "hashed_host": "哈希主机名不参与批量导入",
+          "unsupported_pattern": "通配、否定或不支持的模式",
+          "cert_authority": "CA 条目不参与导入",
+          "revoked_marker": "撤销声明不参与普通信任导入",
+          "revoked_source_key": "此公钥在来源文件中被声明撤销",
+          "source_conflict": "来源中同目标、同算法存在冲突密钥",
+          "invalid_endpoint": "主机或端口无效"
+        },
+        "title": "主机信任",
+        "direct": "直连",
+        "help": "应用 SQLite 信任库仅保存公钥。请先通过管理员等可信渠道独立核验指纹；本页不会自动接受远端密钥。",
+        "empty": "此目标尚无应用信任记录；连接仍需通过严格校验。",
+        "busy": "处理中…",
+        "trusted": "已信任",
+        "revoked": "已撤销",
+        "preview": "预览 known_hosts 导入",
+        "review": "核验后再导入",
+        "acknowledge": "我已通过可信渠道核验以上全部指纹，确认将这些公钥加入应用信任库。",
+        "confirmImport": "确认导入",
+        "cancel": "取消",
+        "revoke": "撤销",
+        "confirmRevoke": "确认撤销",
+        "refresh": "刷新",
+        "close": "关闭",
         "revokeWarning": "撤销会关闭此配置的当前连接；旧公钥不能通过普通导入恢复。请确认已核对以下指纹。",
         "sessionWarning": "导入或撤销成功后会关闭此配置的当前 SSH/Terminal 会话，请手动重新连接。已提交的写入不会因关闭窗口而自动取消。"
       },
@@ -2028,10 +2176,10 @@
     "send": "发送",
     "pluginsGroup": "插件",
     "plan": {
-      "confirm": "实施此计划？",
-      "accept": "是，实施此计划",
+      "confirm": "执行这份计划吗？",
+      "accept": "执行计划",
       "closeReview": "关闭计划确认",
-      "revise": "提出修改意见",
+      "revise": "提出修改",
       "skip": "跳过",
       "drafting": "编写计划",
       "proposal": "实施计划",
@@ -2119,6 +2267,13 @@
     "errorDetail": "错误"
   },
   "approvalDialog": {
+    "confirmCommand": "允许运行此命令？",
+    "levels": {
+      "high": "高风险",
+      "medium": "中等风险",
+      "low": "低风险",
+      "ask": "需确认"
+    },
     "risk": "{{risk}} 风险",
     "pending": "还有 {{count}} 个待审批",
     "requestTool": "请求执行工具：",
@@ -2144,7 +2299,11 @@
   },
   "automationView": {
     "time": {
-      "label": "时间", "local": "本地时间", "picker": "执行时间", "hours": "小时", "minutes": "分钟"
+      "label": "时间",
+      "local": "本地时间",
+      "picker": "执行时间",
+      "hours": "小时",
+      "minutes": "分钟"
     },
     "receipt": {
       "schedule": "执行时间：{{schedule}}",
@@ -2556,6 +2715,7 @@
     "retry": "重试"
   },
   "skillsView": {
+    "uploadZip": "上传技能压缩包",
     "origin": {
       "installed": "已安装",
       "workspace": "工作区",
@@ -2784,7 +2944,6 @@
   },
   "plugins": {
     "files": {
-      "noProject": "选择项目后可查看文件",
       "specTitle": "CPI Trinity 鉴权规范",
       "specDesc": "本文档面向子系统开发者，描述如何对接 Trinity 统一鉴权。",
       "corePrinciples": "核心原则",
@@ -2795,7 +2954,8 @@
       "field": "字段",
       "value": "值",
       "format": "格式",
-      "filterPlaceholder": "筛选文件..."
+      "filterPlaceholder": "筛选文件...",
+      "noProject": "选择项目后可查看文件"
     },
     "terminal": {
       "copyright": "版权所有 (C) Microsoft Corporation。保留所有权利。",
@@ -2826,8 +2986,12 @@
       "stop": "停止",
       "transcribe": "转写为文字",
       "generateMinutes": "生成会议纪要",
-      "modelNeededTitle": "需要语音模型",
-      "modelNeededDesc": "转写需要 Whisper 模型。模型会下载到应用自身目录，并在使用前校验。",
+      "engineTitle": "转写引擎",
+      "engineDesc": "whisper.cpp 将下载到应用目录，并在使用前校验。",
+      "downloadEngine": "下载转写引擎",
+      "pendingDownload": "待下载",
+      "modelNeededTitle": "语音模型",
+      "modelNeededDesc": "Whisper 将下载到应用目录，并在使用前校验。",
       "downloadModel": "下载模型",
       "downloading": "下载中…",
       "transcript": "转写文本",
@@ -2977,5 +3141,11 @@
     "loadFailed": "无法加载执行记录。",
     "close": "关闭子代理标签",
     "retry": "重试"
+  },
+  "tray": {
+    "new": "新建对话",
+    "exit": "退出",
+    "untitled": "未命名对话",
+    "show": "显示主窗口"
   }
 }

@@ -37,6 +37,8 @@ export function ChatTimeline({
   transcriptFrame,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenChanges,
   onUndoChanges,
@@ -51,6 +53,8 @@ export function ChatTimeline({
   messages: ChatMessage[];
   transcriptFrame?: TranscriptFrame;
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
@@ -76,6 +80,8 @@ export function ChatTimeline({
     <MeasuredChatTimeline
       turns={timelineTurns}
       busy={busy}
+      onFork={onFork}
+      reviewMarkdown={reviewMarkdown}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
       onOpenChanges={onOpenChanges}
@@ -95,6 +101,8 @@ function MeasuredChatTimeline({
   turns,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenChanges,
   onUndoChanges,
@@ -108,6 +116,8 @@ function MeasuredChatTimeline({
 }: {
   turns: TimelineTurn[];
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
@@ -298,7 +308,7 @@ function MeasuredChatTimeline({
   return (
     <>
     {finding && <FindTurn turns={turns} onClose={() => setFinding(false)} onJump={jumpTo} />}
-    <div ref={rootRef} className="mx-auto w-full max-w-4xl" data-timeline-root>
+    <div ref={rootRef} className="mx-auto w-full max-w-[882px]" data-timeline-root>
       <div className={virtualized ? "relative w-full" : "flex w-full flex-col gap-8"} style={virtualized ? { height: layout.totalHeight } : undefined}>
         {visibleItems.map((item) => (
           <MeasuredTurn
@@ -309,6 +319,8 @@ function MeasuredChatTimeline({
             turn={item.turn}
             processing={item.turn.activity ? item.turn.activity.phase !== "settled" : busy && item.index === turns.length - 1}
             busy={busy}
+            onFork={item.index === turns.length - 1 ? onFork : undefined}
+            reviewMarkdown={item.index === turns.length - 1 ? reviewMarkdown : undefined}
             onResend={onResend}
             onOpenUrl={onOpenUrl}
             onOpenChanges={onOpenChanges}
@@ -373,6 +385,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
   processing,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenChanges,
   onUndoChanges,
@@ -386,6 +400,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
   turn: Turn;
   processing: boolean;
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
@@ -415,6 +431,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
         turn={turn}
         processing={processing}
         busy={busy}
+        onFork={onFork}
+        reviewMarkdown={reviewMarkdown}
         onResend={onResend}
         onOpenUrl={onOpenUrl}
         onOpenChanges={onOpenChanges}

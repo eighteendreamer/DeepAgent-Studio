@@ -3,6 +3,7 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useAppKeyboardShortcuts } from "../keyboardShortcuts";
 import type { TranscriptFrame } from "./chat-timeline/transcriptFrame";
 import type { ReactNode } from "react";
+import { SlidersHorizontal } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type {
@@ -147,6 +148,7 @@ interface Props {
   onEditGoal: (text: string) => void;
   onRemoveGoal: () => void;
   showPlanReview?: boolean;
+  planMarkdown?: string;
   onConfirmPlan: () => void;
   onDismissPlanReview: () => void;
   /** Explicitly selected project path. Empty means the chat is not project-bound. */
@@ -779,6 +781,7 @@ export function ChatView({
   onEditGoal,
   onRemoveGoal,
   showPlanReview,
+  planMarkdown,
   onConfirmPlan,
   onDismissPlanReview,
   activeProjectPath = null,
@@ -895,14 +898,15 @@ export function ChatView({
   }, []);
   const timelineContentRef = useRef<HTMLDivElement>(null);
   const composerFrameRef = useRef<HTMLDivElement>(null);
-  const planReviewFrameRef = useRef<HTMLDivElement>(null);
+  const decisionFrameRef = useRef<HTMLDivElement>(null);
   const planReviewVisible = showPlanReview && !busy && !question && !approval;
+  const decisionVisible = !!(question || approval || planReviewVisible);
   const [composerBottomPadding, setComposerBottomPadding] = useState(176);
   const [timelineRailHost, setTimelineRailHost] = useState<HTMLDivElement | null>(null);
   const navigateTimeline = useTimelineScroll(scrollRef, timelineContentRef, messages, composerBottomPadding, sessionId);
 
   useEffect(() => {
-    const frame = planReviewVisible ? planReviewFrameRef.current : composerFrameRef.current;
+    const frame = decisionVisible ? decisionFrameRef.current : composerFrameRef.current;
     if (!frame) return;
 
     const updatePadding = () => {
@@ -914,7 +918,7 @@ export function ChatView({
     const observer = new ResizeObserver(updatePadding);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [planReviewVisible]);
+  }, [decisionVisible]);
 
   const handleOpenBottomPlugin = (c: PluginToolCard) => {
     const tabOptions =
@@ -1198,7 +1202,6 @@ export function ChatView({
         }}
       />
       <WorkbenchWindowActions
-        className={isRightSidebarOpen ? undefined : "h-14"}
         isRightSidebarOpen={isRightSidebarOpen}
         onToggleRightSidebar={() => setIsRightSidebarOpen((open) => !open)}
         isBottomPanelOpen={isBottomPanelOpen}
@@ -1235,7 +1238,7 @@ export function ChatView({
         }}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="app-chat-header relative flex h-14 w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
+        <header className="app-chat-header relative flex h-[50px] w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
           {header ? <div className={isRightSidebarOpen ? "w-full" : "w-full pr-20"}>{header}</div> : <>
           <div className="relative min-w-0 flex-1 pr-28">
             <ChatSessionMenu
@@ -1255,8 +1258,8 @@ export function ChatView({
           </div>
           <div className="flex items-center text-text-secondary">
             <div
-              className="absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-3 text-text-secondary transition-[right] duration-300"
-              style={{ right: isRightSidebarOpen ? 16 : 104 }}
+              className="absolute top-1/2 z-10 flex -translate-y-1/2 items-center gap-1 text-text-secondary transition-[right] duration-300"
+              style={{ right: isRightSidebarOpen ? 16 : 88 }}
             >
               {activeProjectPath && (
                 <ProjectMapStatusBadge status={mapStatus} onClick={openProjectMapSidebar} />
@@ -1278,10 +1281,10 @@ export function ChatView({
                 >
                 <button
                   type="button"
-                  className="flex h-7 w-7 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base data-[state=open]:text-text-base"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base data-[state=open]:text-text-base"
                   aria-label={t("chatView.environmentInfo")}
                 >
-                  <FontAwesomeIcon icon={["fas", "sliders"]} className="text-[15px]" />
+                  <SlidersHorizontal size={16} strokeWidth={1.8} />
                 </button>
                 </EnvironmentInfoMenu>
               )}
@@ -1296,7 +1299,7 @@ export function ChatView({
         <div
           ref={attachTimelineScroller}
           data-chat-scroll
-          className="stable-scrollbar-gutter flex-1 min-h-0 overflow-y-auto px-6 py-4"
+          className="stable-scrollbar-gutter flex-1 min-h-0 overflow-y-auto px-6 pt-1 pb-4"
           style={{ paddingBottom: composerBottomPadding, overflowAnchor: "none" }}
         >
           <div ref={timelineContentRef}>
@@ -1316,6 +1319,8 @@ export function ChatView({
               onUndoChanges={envMode === "local" && !busy ? undoChanges : undefined}
               undoingRunId={undoingRunId}
               changeTurns={changeTurns}
+              onFork={busy ? undefined : onFork}
+              reviewMarkdown={planReviewVisible ? planMarkdown : undefined}
               onResend={handleResend}
               scrollContainer={timelineScroller}
               railHost={timelineRailHost}
@@ -1332,9 +1337,9 @@ export function ChatView({
 
         {(question || approval || planReviewVisible) && (
           <div
-            ref={planReviewVisible ? planReviewFrameRef : undefined}
-            className="absolute bottom-6 left-0 z-40 flex w-full flex-col items-center px-6"
-            style={{ maxHeight: question ? undefined : "min(440px, calc(100% - 48px))" }}
+            ref={decisionFrameRef}
+            className="absolute bottom-[30px] left-0 z-40 flex w-full flex-col items-center px-6"
+            style={{ maxHeight: "min(440px, calc(100% - 48px))" }}
           >
             {question ? (
               <AskUserQuestionCard
@@ -1354,6 +1359,8 @@ export function ChatView({
               />
             ) : (
               <PlanReviewActions
+                markdown={planMarkdown}
+                onOpenUrl={openMessageTarget}
                 onAccept={onConfirmPlan}
                 onDismiss={onDismissPlanReview}
                 onRevise={() => {
@@ -1367,8 +1374,8 @@ export function ChatView({
 
         <SessionUsageBar sessionId={sessionId ?? null} />
 
-        <div className="absolute bottom-6 left-0 w-full px-6 flex justify-center">
-          <div ref={composerFrameRef} className={`w-full max-w-4xl relative${planReviewVisible ? " invisible" : ""}`}>
+        <div className="absolute bottom-[30px] left-0 w-full px-6 flex justify-center">
+          <div ref={composerFrameRef} className={`w-full max-w-[882px] relative${decisionVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
               runActive={busy}

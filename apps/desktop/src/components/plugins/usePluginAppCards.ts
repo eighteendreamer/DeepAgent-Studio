@@ -4,6 +4,8 @@ import { BROWSER_ACCESS_CHANGED_EVENT, listPluginApps, PLUGINS_CHANGED_EVENT } f
 import { pluginAppToToolCard } from "./pluginRegistry";
 import type { PluginToolCard } from "./pluginTypes";
 
+const TOOL_ORDER = ["files", "chat", "browser", "terminal", "project_map", "recording", "utilities", "file_preview"];
+
 /** Launcher entries come only from enabled plugins with renderable host apps. */
 export function usePluginAppCards(active: boolean) {
   const [cards, setCards] = useState<PluginToolCard[]>([]);
@@ -15,6 +17,7 @@ export function usePluginAppCards(active: boolean) {
     try {
       const apps = await listPluginApps();
       const next = apps.map(pluginAppToToolCard).filter((card): card is PluginToolCard => card !== null);
+      next.sort((a, b) => TOOL_ORDER.indexOf(a.type) - TOOL_ORDER.indexOf(b.type));
       if (request !== generation.current) return [];
       setCards(next);
       setLoaded(true);

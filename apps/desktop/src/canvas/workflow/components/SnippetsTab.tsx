@@ -74,14 +74,14 @@ export function SnippetsTab({ worldX, worldY, onInserted }: { worldX: number; wo
           <CanvasInput id={nameId} value={name} onChange={(event) => setName(event.target.value)} placeholder="输入片段名称" maxLength={SNIPPET_LIMITS.name} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Enter" && selectedCount && name.trim() && loaded && !error) save(); }} />
         </CanvasField>
         <Button size="sm" variant="ghost" className={`${CANVAS_BUTTON_CLASS} w-full`} disabled={!selectedCount || !name.trim() || !loaded || Boolean(error)} onClick={save}>
-          <Save className="h-3.5 w-3.5" />保存选中的 {selectedCount} 个节点
+          <Save className="h-4 w-4" />保存选中的 {selectedCount} 个节点
         </Button>
-        <p className="text-[10px] leading-relaxed text-white/45">{SNIPPET_SAFETY_NOTICE}</p>
+        <p className="text-xs leading-[17px] text-[var(--wf-muted)]">{SNIPPET_SAFETY_NOTICE}</p>
       </div>
       {error ? (
         <div role="alert" className="space-y-2 text-xs text-red-300">
           <p className="break-words">{error}</p>
-          <p className="text-[10px] text-white/50">原始库未覆盖。修复数据库中的片段文档后重试，不会自动重置片段。</p>
+          <p className="text-xs text-[var(--wf-muted)]">原始库未覆盖。修复数据库中的片段文档后重试，不会自动重置片段。</p>
           <Button size="sm" variant="ghost" className={CANVAS_BUTTON_CLASS} onClick={reload}>重新读取</Button>
         </div>
       ) : (
@@ -94,11 +94,11 @@ export function SnippetsTab({ worldX, worldY, onInserted }: { worldX: number; wo
                 <div key={snippet.id} className="flex items-center gap-2 rounded-lg border border-white/[0.06] p-2">
                   <Layers className="h-4 w-4 shrink-0 text-white/40" />
                   <div className="min-w-0 flex-1"><HoverInfo content={snippet.name}><p className="truncate text-xs" >{snippet.name}</p></HoverInfo><p className="mt-1 text-[10px] text-white/40">{snippet.nodes.length} 个节点 · {snippet.edges.length} 条连线</p></div>
-                  <Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !h-7 !w-7`} aria-label={`插入片段 ${snippet.name}`} onClick={() => setConfirmation({ action: "insert", snippet })}><Plus className="h-3.5 w-3.5" /></Button>
+                  <Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`} aria-label={`插入片段 ${snippet.name}`} onClick={() => setConfirmation({ action: "insert", snippet })}><Plus className="h-4 w-4" /></Button>
                   <DropdownMenu>
-                    <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !h-7 !w-7`} aria-label={`管理片段 ${snippet.name}`}><MoreHorizontal className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger>
+                    <DropdownMenuTrigger asChild><Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`} aria-label={`管理片段 ${snippet.name}`}><MoreHorizontal className="h-4 w-4" /></Button></DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className={`wf-floating-layer ${CANVAS_MENU_CLASS}`}>
-                      <DropdownMenuItem className="!text-red-300 data-[highlighted]:!bg-white/10" onSelect={() => setConfirmation({ action: "delete", snippet })}><Trash2 className="mr-2 h-3.5 w-3.5" />删除片段</DropdownMenuItem>
+                      <DropdownMenuItem className="!text-red-300 data-[highlighted]:!bg-white/10" onSelect={() => setConfirmation({ action: "delete", snippet })}><Trash2 className="mr-2 h-4 w-4" />删除片段</DropdownMenuItem>
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>

@@ -106,9 +106,9 @@ export function ComposerAttachmentList({ attachments, onRemove }: ComposerAttach
                   size="icon"
                   aria-label={t("composer.attachments.removeImage", { name: item.name })}
                   onClick={() => onRemove(item.id)}
-                  className="absolute -right-1 -top-1 z-10 h-5 w-5 rounded-full border-2 border-elevated-bg bg-neutral-600 p-0 text-white opacity-0 transition-opacity hover:bg-neutral-800 hover:text-white group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+                  className="absolute -right-1 -top-1 z-10 size-6 border-2 border-elevated-bg bg-neutral-600 p-0 text-white opacity-0 transition-opacity hover:bg-neutral-800 hover:text-white group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
                 >
-                  <X aria-hidden="true" className="h-2.5 w-2.5" />
+                  <X aria-hidden="true" className="size-4 stroke-[1.8]" />
                 </Button>
               </div>
             </HoverInfo></AttachmentMotionItem>

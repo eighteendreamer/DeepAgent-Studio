@@ -3,7 +3,7 @@ import { PetPreviewCard, readPetPreview } from "../../pet/PetPreviewCard";
 import type { ComposerMention, ComposerSkillSelection, WorkspaceChangeTurn } from "../../types";
 import { deriveTurnSections } from "./deriveTurnSections";
 import { turnEpoch } from "./processDisclosure";
-import { AssistantMessageBubble, UserMessageBubble, UserMessageReadOnlyBubble } from "./MessageBubble";
+import { proposedPlan, AssistantMessageBubble, UserMessageBubble, UserMessageReadOnlyBubble } from "./MessageBubble";
 import { ProcessSectionRow } from "./ProcessSectionRow";
 import { SessionMarkerRow } from "./SessionMarkerRow";
 import type { Turn } from "./timelineTypes";
@@ -27,6 +27,8 @@ interface MessageTurnProps {
   turn: Turn;
   processing: boolean;
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenChanges?: (runId: string) => void;
@@ -39,6 +41,8 @@ function MessageTurnComponent({
   turn,
   processing,
   busy,
+  onFork,
+  reviewMarkdown,
   onResend,
   onOpenUrl,
   onOpenChanges,
@@ -55,6 +59,9 @@ function MessageTurnComponent({
     undefined,
   ), [turn.blocks]);
   const phase = turn.activity?.phase ?? (processing ? "working" : "settled");
+  // While a proposal is actionable its full text lives in the review card.
+  const proposal = reviewMarkdown && assistantContentBlocks[assistantContentBlocks.length - 1];
+  const reviewing = proposal && proposal.tone !== "error" && proposedPlan(proposal.text) === reviewMarkdown?.trim() ? proposal : undefined;
   const turnKey = turn.activity?.id ?? turn.user?.id ?? turn.blocks[0]?.id ?? "empty-turn";
   const epoch = onResend ? turnEpoch(phase) : "read-only";
   const { snapshot, setOpen, setDetail } = useTurnDisclosure(turnKey, epoch, !onResend || phase !== "settled");
@@ -69,7 +76,7 @@ function MessageTurnComponent({
   );
 
   return (
-    <div className="flex min-w-0 flex-col gap-4" data-process-turn={turnKey}>
+    <div className="flex min-w-0 flex-col gap-3" data-process-turn={turnKey}>
       {turn.user && (onResend ? <UserMessageBubble block={turn.user} busy={busy} onResend={onResend} onOpenUrl={onOpenUrl} /> : <UserMessageReadOnlyBubble block={turn.user} />)}
       {(hasProcess || (processing && turn.activity?.progress)) && (
         <div className="flex min-w-0 flex-col gap-1 pb-1">
@@ -86,10 +93,10 @@ function MessageTurnComponent({
       <ProcessDetailsContext.Provider value={detailsContext}>
         <div className="flex min-w-0 flex-col">
           {/* Classification controls disclosure, never chronology or React parents. */}
-          {orderedBlocks.map((block, index) => (
+          {orderedBlocks.map((block, index) => block === reviewing ? null : (
             <CollapseBlurPanel key={block.id}
               open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
-              className={block.kind === "assistant" ? "pb-3" : "pb-1"}>
+              className={index === orderedBlocks.length - 1 ? undefined : block.kind === "assistant" ? "pb-3" : "pb-1"}>
               {block.kind === "assistant" ? (
                 <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing && index === orderedBlocks.length - 1} />
               ) : block.kind === "tool_draft" ? (
@@ -107,11 +114,12 @@ function MessageTurnComponent({
       {petPreview && <PetPreviewCard key={petPreview.id} preview={petPreview} />}
       {/* Metrics belong to the whole turn, independently of its text segments. */}
       <TurnFooter
+        onFork={reviewing || processing ? undefined : onFork}
         usage={turn.usage}
         totalMs={turn.runMs}
         feedbackRunId={!processing && onResend ? turn.activity?.id : undefined}
         readOnly={!onResend}
-        answer={assistantContentBlocks.map((block) => block.text).join("\n").trim()}
+        answer={assistantContentBlocks.map((block) => block === reviewing ? "" : proposedPlan(block.text) ?? block.text).join("\n").trim()}
         editedFiles={editedFiles}
         onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
         onUndoChanges={!processing && onUndoChanges && change?.available && !change.running
@@ -147,6 +155,8 @@ export const MessageTurn = memo(
   (previous, next) =>
     previous.processing === next.processing &&
     previous.busy === next.busy &&
+    previous.onFork === next.onFork &&
+    previous.reviewMarkdown === next.reviewMarkdown &&
     previous.onResend === next.onResend &&
     previous.onOpenUrl === next.onOpenUrl &&
     previous.onOpenChanges === next.onOpenChanges &&

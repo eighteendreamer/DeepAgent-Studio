@@ -48,7 +48,9 @@ test("web search priority handle uses an accessible shadcn button without a titl
     .split("{/* Section: 技能")[0];
   assert.doesNotMatch(section, /<(?:input|button|select)\b/,
     "new search controls must reuse shadcn components");
-  assert.match(section, /<SearchEngineSwitch\b/);
+  assert.match(settings, /import\s*\{\s*ToggleSwitch\s*\}\s*from\s*["']\.\.\/ui\/ToggleSwitch["']/);
+  assert.match(section, /<ToggleSwitch\b[^>]*\bchecked=\{engine\.enabled\}[^>]*\baria-label=\{t\("advancedConfig\.toggle"/,
+    "each engine must use the shared switch with its live state and translated label");
 });
 
 test("the shared engine switch renders switch semantics in its actual child component", () => {

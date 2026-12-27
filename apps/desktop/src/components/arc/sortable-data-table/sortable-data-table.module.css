@@ -34,7 +34,7 @@
 .selectMark { position: absolute; inset: -1px; width: 18px; height: 18px; overflow: visible; }
 /* The native checkbox is hidden, so its keyboard focus outline is drawn on the visible box. */
 .selectInput:focus-visible + .selectBox { outline: var(--focus-outline-width, 2px) solid var(--focus-outline, color-mix(in oklab, var(--accent-strong) 72%, transparent)); outline-offset: 2px; }
-.selectInput:active + .selectBox { transform: scale(.95); transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-instant) var(--ease-standard); }
+.selectInput:active + .selectBox { opacity: .78; transition: border-color var(--duration-fast) var(--ease-standard), transform var(--duration-instant) var(--ease-standard); }
 
 @media (hover: hover) and (pointer: fine) {
   .table tbody tr:hover td { --cell-fill: color-mix(in oklab, var(--foreground) 3%, var(--cell-base)); }

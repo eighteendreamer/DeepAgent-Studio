@@ -1,4 +1,4 @@
-import { Check, Download, Ellipsis, FolderTree, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
+import { Check, Download, Ellipsis, GitBranch, ListChecks, RefreshCw, Upload, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useGitConfirmation } from "./useGitConfirmation";
 import { HoverInfo } from "../ui/HoverInfo";
@@ -308,13 +308,12 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
   };
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-white">
+    <div className="flex h-full min-h-0 flex-col gap-[18px] bg-bg-base">
       {confirmation.dialog}
-      <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border-theme px-4">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center">
-          <FolderTree aria-hidden size={14} className="mr-2 text-text-secondary" />
-          <span className="text-[14px] font-medium text-text-base">{t("git.projectsPanel.title")}</span>
-          <span className="ml-2 text-[12px] text-text-secondary">
+          <span className="text-base font-semibold leading-6 text-text-base">{t("git.projectsPanel.title")}</span>
+          <span className="ml-3 text-[12px] text-text-secondary">
             {t("git.projectsPanel.gitProjectsCount", { count: statuses.filter((status) => status.is_repo).length })}
           </span>
           {refreshing && (
@@ -336,8 +335,8 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-scroll bg-gray-50/60 p-4">
-        <div className="mx-auto flex max-w-5xl flex-col gap-3">
+      <div className="min-h-0 flex-1 overflow-y-scroll bg-gray-50/60">
+        <div className="flex min-h-full flex-col gap-4 bg-bg-base">
           {error && <Message tone="error">{error}</Message>}
           {operationError && <Message tone="error">{operationError}</Message>}
           {operationResult && <Message tone="success">{operationResult}</Message>}
@@ -365,14 +364,14 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
           {loading ? (
             <div className="text-[13px] text-text-secondary">{t("git.projectsPanel.loadingBranches")}</div>
           ) : groups.length === 0 ? (
-            <div className="rounded-lg bg-black/5p-4 text-[13px] text-text-secondary">
+            <div className="rounded-2xl bg-black/5 p-4 text-[13px] text-text-secondary">
               {t("git.projectsPanel.noOpenGitProjects")}
             </div>
           ) : (
             groups.map((repo) => (
-              <div key={repo.key} className="overflow-hidden rounded-lg border border-border-theme bg-white">
-                <div className="border-b border-border-theme px-3 py-2">
-                  <div className="grid gap-2 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
+              <div key={repo.key} className="min-w-0 space-y-4">
+                <div className="rounded-[14px] bg-ui-tint px-4 py-[14px]">
+                  <div className="grid gap-2 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-center">
                     <div className="min-w-0">
                       <div className="truncate text-[13px] font-medium text-text-base">{repo.label}</div>
                       <div className="mt-0.5 text-[11px] text-text-secondary">
@@ -391,10 +390,10 @@ export function GitProjectsPanel({ activeProjectPath, onRefresh }: Props) {
                 {compareResult?.repoKey === repo.key && (
                   <CompareResultView title={compareResult.title} result={compareResult.result} />
                 )}
-                <div className="divide-y divide-border-theme">
+                <div className="space-y-3">
                   {repo.branches.map((branch) => (
-                    <div key={branch.key}>
-                      <div className="flex flex-wrap items-center justify-between gap-2 bg-black/5 px-3 py-2">
+                    <div key={branch.key} className="rounded-2xl border border-border-theme px-4">
+                      <div className="flex flex-wrap items-center justify-between min-h-[52px] gap-2 border-b border-border-theme py-2">
                         <div className="flex min-w-0 items-center">
                           <GitBranch aria-hidden size={14} className="mr-2 text-text-secondary" />
                           <span className="truncate text-[13px] font-medium text-text-base">
@@ -469,7 +468,7 @@ function ProjectStatusRow({
   const { t } = useTranslation();
   const { status, project } = row;
   return (
-    <div className="grid gap-2 px-3 py-2 text-[12px] sm:grid-cols-[minmax(0,1fr)_auto]">
+    <div className="grid min-h-[66px] items-center gap-2 py-2 text-[13px] md:grid-cols-[minmax(0,1fr)_auto]">
       <div className="flex min-w-0 items-start gap-2">
         <Checkbox
           checked={selected}
@@ -536,25 +535,20 @@ function RepoCompareForm({
         name="baseRef"
         value={baseRef}
         onChange={event => setBaseRef(event.target.value)}
-        className="h-8 w-32 min-w-0 rounded-md border border-border-theme bg-white px-2 text-[12px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
+        className="h-9 w-40 min-w-0 max-w-full rounded-xl border border-border-theme bg-bg-base px-3 text-[13px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
         aria-label={t("git.projectsPanel.baseRef")}
       />
-      <span className="text-[11px] text-text-secondary">...</span>
+      <span aria-hidden="true" className="text-sm text-text-secondary">→</span>
       <input
         name="targetRef"
         value={targetRef}
         onChange={event => setTargetRef(event.target.value)}
-        className="h-8 w-32 min-w-0 rounded-md border border-border-theme bg-white px-2 text-[12px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
+        className="h-9 w-40 min-w-0 max-w-full rounded-xl border border-border-theme bg-bg-base px-3 text-[13px] text-text-base outline-none focus-visible:ring-2 focus-visible:ring-text-secondary"
         aria-label={t("git.projectsPanel.targetRef")}
       />
-      <button
-        type="submit"
-        disabled={busy}
-        className="inline-flex h-8 items-center rounded-md bg-black/5px-2.5 text-[12px] font-medium text-text-base hover:bg-black/5 disabled:opacity-50"
-      >
-        <GitBranch aria-hidden size={14} className="mr-1.5" />
+      <Button type="submit" disabled={busy}>
         {active ? t("git.projectsPanel.comparing") : t("git.projectsPanel.compare")}
-      </button>
+      </Button>
     </form>
   );
 }

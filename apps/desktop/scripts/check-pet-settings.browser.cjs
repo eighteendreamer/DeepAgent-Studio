@@ -14,7 +14,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
   const core = path.join(out, 'native-core.js');
   const windowApi = path.join(out, 'native-window.js');
   fs.writeFileSync(core, `
-    import catalog from '/src-tauri/resources/pets/dsh-pet/catalog.json';
+    const catalog = ${JSON.stringify(catalog)};
     const host = window.parent !== window ? window.parent : window;
     export const harness = host.__petHarness ||= {
       catalog, listeners: new Map(), calls: [], created: 0, model: 'DeepSeek', pendingPreferences: [], deferPreferences: false,
@@ -119,6 +119,25 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const preview = page.locator('[data-pet-preview]');
     const presented = id => page.waitForFunction(id=>document.querySelector('[data-pet-preview]')?.dataset.presentedPet===id,id);
     await presented('blue-maid');
+    await page.getByRole('button',{name:'自定义',exact:true}).click();
+    const customize = page.locator('[data-slot="popover-content"]:visible');
+    await customize.waitFor();
+    assert.equal(await customize.evaluate(node => node.offsetWidth), 316);
+    assert.deepEqual(await customize.getByRole('switch').evaluateAll(list => list.map(node =>
+      [node.offsetWidth, node.offsetHeight, node.firstElementChild.offsetWidth, node.firstElementChild.offsetHeight])),
+      [[40, 20, 22, 16], [40, 20, 22, 16], [40, 20, 22, 16]]);
+    const size = customize.getByRole('textbox');
+    const apply = customize.getByRole('button', {name:'应用', exact:true});
+    await size.fill('100');
+    assert.equal(await apply.isDisabled(), true);
+    await customize.getByText('280–800 px', { exact: true }).waitFor();
+    await size.fill('462');
+    await customize.getByRole('switch', {name:'气泡提示'}).click();
+    await page.waitForFunction(() => !window.__petHarness.preferences.bubbles);
+    await customize.getByRole('switch', {name:'气泡提示'}).click();
+    await page.waitForFunction(() => window.__petHarness.preferences.bubbles);
+    await apply.click();
+    await customize.waitFor({state:'hidden'});
     const pendingCard = card('gpt');
     const downloads = () => page.evaluate(()=>window.__petHarness.downloads);
     assert.deepEqual(await downloads(),[]);
@@ -266,10 +285,10 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await pet.getByRole('status').filter({hasText:'任务已完成'}).waitFor();
     await page.getByRole('button',{name:'模拟工作',exact:true}).click();
     await page.getByRole('button',{name:'自定义',exact:true}).click();
-    await page.getByRole('checkbox',{name:'跟随工作状态',exact:true}).click();
+    await page.getByRole('switch',{name:'跟随工作状态',exact:true}).click();
     await petFrame.waitForFunction(()=>[...document.querySelectorAll('.pet-video')].some(v=>v.style.opacity==='1' && decodeURIComponent(v.src).endsWith('/待机呼吸休闲.webm')));
     assert.equal(await page.evaluate(()=>window.__petHarness.preferences.followWork),false);
-    await page.getByRole('checkbox',{name:'跟随工作状态',exact:true}).click();
+    await page.getByRole('switch',{name:'跟随工作状态',exact:true}).click();
     await petFrame.waitForFunction(()=>[...document.querySelectorAll('.pet-video')].some(v=>v.style.opacity==='1' && decodeURIComponent(v.src).endsWith('/工作状态-忙碌点按.webm')));
     await page.getByRole('textbox').fill('560');
     await page.getByRole('button',{name:'应用',exact:true}).click();

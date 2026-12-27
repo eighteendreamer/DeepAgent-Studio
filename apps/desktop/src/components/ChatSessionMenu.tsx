@@ -48,15 +48,20 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
   const item = "gap-2 text-[13px]";
   const icon = "size-4 stroke-[1.8] text-text-secondary";
   const menuShadow = { boxShadow: "var(--studio-menu-shadow)" };
+  const subMenuStyle = (width: string) => ({
+    ...menuShadow,
+    minWidth: `min(${width}, var(--radix-dropdown-menu-content-available-width))`,
+    maxWidth: "var(--radix-dropdown-menu-content-available-width)",
+  });
   return <DropdownMenu open={open} onOpenChange={onOpenChange} modal={false}>
     <DropdownMenuTrigger asChild>
       {contextMenuPosition ? <span aria-hidden className="pointer-events-none fixed h-px w-px"
         style={{ left: contextMenuPosition.left, top: contextMenuPosition.top }}/>
         : <Button variant="ghost" className="h-8 max-w-full min-w-0 gap-3 pl-0 pr-2 text-sm font-medium">
-          <span className="truncate">{title?.trim() || "对话"}</span><Ellipsis strokeWidth={1.8} className="h-4 w-4 shrink-0 text-text-secondary"/>
+          <span className="truncate">{title?.trim() || "对话"}</span><Ellipsis strokeWidth={1.8} className="session-menu-icon h-4 w-4 shrink-0 text-text-secondary"/>
         </Button>}
     </DropdownMenuTrigger>
-    <DropdownMenuContent align="start" sideOffset={contextMenuPosition ? 0 : 6}
+    <DropdownMenuContent reveal="session" align="start" sideOffset={contextMenuPosition ? 0 : 6}
       className="w-48" style={menuShadow} data-custom-contextmenu="1" onContextMenu={(event) => event.preventDefault()}>
       <DropdownMenuItem className={item} onSelect={onRename}><Pencil className={icon}/>重命名</DropdownMenuItem>
       <DropdownMenuItem className={item} onSelect={onPin}><Pin className={icon}/>{pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
@@ -64,7 +69,7 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
         {unread ? <Eye className={icon}/> : <EyeOff className={icon}/>}{unread ? "标记为已读" : "标记为未读"}
       </DropdownMenuItem>
       <DropdownMenuSub><DropdownMenuSubTrigger className={item}><Folder className={icon}/>项目</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="max-h-80 min-w-56 overflow-y-auto" style={menuShadow} data-custom-contextmenu="1">
+        <DropdownMenuSubContent reveal="menu" collisionPadding={8} className="max-h-80 overflow-y-auto" style={subMenuStyle("14rem")} data-custom-contextmenu="1">
           {projects.length === 0 && <DropdownMenuItem disabled>暂无项目</DropdownMenuItem>}
           {projects.map((project) => <DropdownMenuItem key={project.path} className={item} onSelect={() => onOpenProject?.(project.path)}>
             <Folder className={icon}/><span className="max-w-64 truncate">{project.name}</span>
@@ -76,7 +81,7 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
       <DropdownMenuSeparator/>
       <DropdownMenuItem className={item} disabled><Share className={icon}/>分享</DropdownMenuItem>
       <DropdownMenuSub><DropdownMenuSubTrigger className={item}><Copy className={icon}/>复制</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="min-w-48" style={menuShadow} data-custom-contextmenu="1">
+        <DropdownMenuSubContent reveal="menu" collisionPadding={8} style={subMenuStyle("12rem")} data-custom-contextmenu="1">
           {sessionCopyItems({ onCopyDeepLink, onCopy, onCopyDirectory }).map(action =>
             <DropdownMenuItem key={action.label} disabled={action.disabled} onSelect={action.onSelect}>{action.label}</DropdownMenuItem>)}
         </DropdownMenuSubContent>
@@ -84,7 +89,7 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
       <DropdownMenuSeparator/>
       <DropdownMenuItem className={item} onSelect={onOpenInNewWindow}><ArrowUpRightFromSquare className={icon}/>在新窗口中打开</DropdownMenuItem>
       <DropdownMenuSub><DropdownMenuSubTrigger className={item}><SquareArrowOutUpRight className={icon}/>打开方式</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent className="min-w-48" style={menuShadow} data-custom-contextmenu="1">
+        <DropdownMenuSubContent reveal="menu" collisionPadding={8} style={subMenuStyle("12rem")} data-custom-contextmenu="1">
           {OPEN_TARGET_OPTIONS.map(({ title, logoUrl }) => {
             const current = title === defaultOpenTarget;
             return <DropdownMenuItem key={title} className={item} aria-current={current || undefined}

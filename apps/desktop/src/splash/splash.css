@@ -1,31 +1,103 @@
-/* No Tailwind here: the shared content glob would pull every utility used by the
-   whole app into this window. These are the only classes StrokeText uses. */
-.block { display: block; }
-.w-full { width: 100%; }
-.h-auto { height: auto; }
-.mx-auto { margin-left: auto; margin-right: auto; }
-.overflow-visible { overflow: visible; }
-.select-none { user-select: none; }
-.cursor-pointer { cursor: pointer; }
-.leading-\[0\] { line-height: 0; }
+@import "../theme/fonts/fonts.css";
 
-.splash-root {
-  box-sizing: border-box;
-  display: flex;
-  height: 100%;
-  width: 100%;
-  align-items: center;
-  justify-content: center;
-  padding: 0 24px;
-  font-family: Inter, "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC",
-    "Microsoft YaHei", system-ui, sans-serif;
-  /* StrokeText fills with currentColor. The window is transparent, so follow
-     the OS scheme to stay readable on light and dark desktops. */
-  color: #1f1b2e;
+:root {
+  --snow: oklch(0.9911 0 0);
+  --accent: oklch(0.6204 0.195 253.83);
+  --ease-in-out-cubic: cubic-bezier(.645, .045, .355, 1);
+  --cycle: 1.72s;
+  color: oklch(0.2103 0.0059 285.89);
+  /* The native window floats directly over the user's desktop. */
+  text-shadow: 0 0 2px rgb(255 255 255 / .85), 0 0 8px rgb(255 255 255 / .45);
 }
 
-@media (prefers-color-scheme: dark) {
-  .splash-root {
-    color: #f5f3ff;
+:root[data-theme="dark"] {
+  color: var(--snow);
+  text-shadow: 0 0 2px rgb(0 0 0 / .85), 0 1px 8px rgb(0 0 0 / .45);
+}
+
+#root {
+  display: grid;
+  place-items: center;
+}
+
+.splash-brand {
+  pointer-events: none;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: .389em;
+  font: 620 clamp(20px, 8.2vw, 36px)/1.12 "DeepAgent Inter", "Segoe UI", sans-serif;
+  letter-spacing: -.042em;
+  white-space: pre;
+}
+
+.splash-mark {
+  position: relative;
+  width: 1.55556em;
+  height: 1.55556em;
+}
+
+.splash-mark img,
+.splash-mark svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.splash-word span {
+  display: inline-block;
+  opacity: 0;
+}
+
+.splash-mark svg {
+  opacity: 0;
+  mask: url("/logo.png") center / contain no-repeat;
+}
+
+.splash-status {
+  display: none;
+  position: absolute;
+  top: calc(100% + 20px);
+  width: 100%;
+  text-align: center;
+  font: 500 14px/20px system-ui, sans-serif;
+  letter-spacing: normal;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .waiting svg {
+    opacity: 1;
+    transition: opacity 160ms cubic-bezier(0, 0, .2, 1);
   }
+  .waiting .arc {
+    animation: lightwave var(--cycle) var(--ease-in-out-cubic) infinite;
+  }
+  .waiting .spark {
+    transform-origin: 302px 79px;
+    animation: ripple var(--cycle) ease infinite;
+  }
+  .waiting .shine {
+    animation: shine var(--cycle) var(--ease-in-out-cubic) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .waiting .splash-status { display: block; }
+}
+
+@keyframes lightwave {
+  0% { stroke-dashoffset: .4; }
+  68%, 100% { stroke-dashoffset: -1.02; }
+}
+
+@keyframes ripple {
+  0%, 42%, 95%, 100% { opacity: 0; transform: scale(.65); }
+  54% { opacity: 1; transform: scale(1.3); }
+  67% { opacity: .8; transform: scale(.97); }
+}
+
+@keyframes shine {
+  0% { transform: translateX(-210px); }
+  69%, 100% { transform: translateX(630px); }
 }

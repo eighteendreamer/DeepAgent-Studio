@@ -72,9 +72,9 @@ export function ImageInputContent({ id, data }: Props) {
               stopNodeGesture(event);
               inputRef.current?.click();
             }}
-            className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-md border border-white/10 bg-black/60 text-white/75 backdrop-blur transition hover:bg-black/80 hover:text-white"
+            className="absolute right-2 top-2 flex h-7 w-7 items-center justify-center rounded-[10px] border border-white/10 bg-black/60 text-white/75 backdrop-blur transition hover:bg-black/80 hover:text-white"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw className="h-4 w-4" />
           </button></HoverInfo>
         </div>
       ) : (
@@ -94,8 +94,8 @@ export function ImageInputContent({ id, data }: Props) {
       )}
 
       {sourceFileName && (
-        <div className="flex min-w-0 items-center gap-1.5 text-[10px] text-white/40">
-          <Upload className="h-3 w-3 shrink-0" />
+        <div className="flex min-w-0 items-center gap-1.5 text-xs text-[var(--wf-muted)]">
+          <Upload className="h-4 w-4 shrink-0" />
           <span className="truncate">{sourceFileName}</span>
         </div>
       )}

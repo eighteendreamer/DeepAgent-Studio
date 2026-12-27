@@ -42,7 +42,7 @@ function SettingMenu({ label, value, options, onChange }: {
         >
           <span className="text-[11px] text-white/40">{label}</span>
           <span className="max-w-[92px] truncate text-[12px] font-medium text-white/82">{value}</span>
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/35" />
+          <ChevronDown className="h-4 w-4 shrink-0 text-white/35" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="!z-[11000] min-w-[150px] !bg-[rgba(28,28,34,0.96)] !text-white">
@@ -88,7 +88,7 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
 
   return createPortal(
     <div
-      className="wf-floating-layer fixed inset-0 z-[10000] overflow-hidden bg-black/78 backdrop-blur-md"
+      className="wf-floating-layer fixed inset-0 z-[10000] overflow-hidden bg-[var(--wf-base)]"
       onMouseDown={(event) => event.stopPropagation()}
       onDoubleClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.stopPropagation()}
@@ -96,7 +96,7 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
       <div className="absolute inset-0" onClick={onCancel} />
 
       <header className="absolute left-6 right-6 top-5 z-10 flex items-center justify-between">
-        <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/10 bg-black/35 px-3 py-2 backdrop-blur-xl">
+        <div className="flex min-w-0 items-center gap-3 rounded-2xl border border-white/10 bg-[var(--wf-panel)] px-3 py-2 backdrop-blur-xl">
           <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/[0.08] text-white/75">
             <Maximize2 className="h-4 w-4" />
           </div>
@@ -112,34 +112,34 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
         <HoverInfo content="关闭"><button
           type="button"
           onClick={onCancel}
-          className="rounded-xl border border-white/10 bg-black/35 p-2.5 text-white/60 backdrop-blur-xl transition-colors hover:bg-white/10 hover:text-white"
+          aria-label="关闭智能扩图" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white/60 hover:bg-white/10 hover:text-white"
 
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button></HoverInfo>
       </header>
 
       <main className="absolute inset-0 flex items-center justify-center px-8 pb-[238px] pt-24">
-        <div className="relative inline-flex max-h-full max-w-full overflow-hidden rounded-[22px] border border-white/10 bg-black/25 shadow-[0_20px_80px_rgba(0,0,0,0.32)]">
+        <div className="relative inline-flex max-h-full max-w-full overflow-hidden rounded-lg bg-black/25 shadow-[0_20px_80px_rgba(0,0,0,0.32)]">
           {previewSrc && (
             <img
               src={previewSrc}
               alt={itemName}
-              className="block max-h-[calc(100vh-300px)] max-w-[calc(100vw-64px)] rounded-[21px] object-contain"
+              className="block max-h-[calc(100vh-300px)] max-w-[calc(100vw-64px)] rounded-lg object-contain"
               draggable={false}
             />
           )}
           <div className="absolute bottom-3 left-4 flex items-center gap-1.5 text-[10px] text-white/35">
-            <ImageIcon className="h-3.5 w-3.5" />
+            <ImageIcon className="h-4 w-4" />
             原图预览
           </div>
         </div>
       </main>
 
-      <section className="absolute bottom-5 left-1/2 z-10 w-[min(560px,calc(100vw-48px))] -translate-x-1/2 rounded-2xl border border-white/10 bg-[rgba(18,18,22,0.94)] p-3 shadow-[0_16px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
+      <section className="absolute bottom-5 left-1/2 z-10 w-[min(610px,calc(100vw-48px))] -translate-x-1/2 rounded-2xl border border-white/10 bg-[var(--wf-panel)] p-3 shadow-[0_16px_50px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
         {messages.length > 0 && (
           <div className="mb-2 flex max-h-9 items-center gap-2 overflow-x-auto px-1 text-[11px] text-white/50">
-            <MessageCircle className="h-3.5 w-3.5 shrink-0 text-blue-400" />
+            <MessageCircle className="h-4 w-4 shrink-0 text-blue-400" />
             {messages[messages.length - 1].content}
           </div>
         )}
@@ -181,7 +181,7 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
 
             className="ml-auto h-9 w-9 rounded-full bg-white text-black hover:bg-white/90"
           >
-            <Send className="h-3.5 w-3.5" />
+            <Send className="h-4 w-4" />
           </Button></HoverInfo>
         </div>
         <div className="mt-1 flex items-center justify-center text-[10px] text-white/25">Ctrl / ⌘ + Enter 发送消息</div>

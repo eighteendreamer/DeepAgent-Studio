@@ -6,7 +6,7 @@ import { fileViewerRenderers } from "@file-viewer/vite-plugin";
 
 // fileViewerRenderers injects its renderer-registration script into every HTML
 // entry. The startup splash never previews files, so strip that script there to
-// keep the splash bundle to React + GSAP.
+// keep its first paint independent of the main app.
 function stripFileViewerFromUtilityWindows(): Plugin {
   return {
     name: "deepagent:strip-file-viewer-from-utility-windows",
@@ -60,7 +60,7 @@ export default defineConfig(({ command }) => ({
     emptyOutDir: true,
     rollupOptions: {
       // splash.html is the startup splash window (tauri.conf.json "splashscreen").
-      // A separate entry keeps its bundle to React + GSAP instead of the whole app.
+      // The splash can start before React or the workspace modules load.
       input: {
         main: fileURLToPath(new URL("./index.html", import.meta.url)),
         splash: fileURLToPath(new URL("./splash.html", import.meta.url)),
@@ -70,8 +70,8 @@ export default defineConfig(({ command }) => ({
       output: {
         // Pin the libraries both windows share into their own chunks. Without
         // this, Rollup folds React into whichever file-viewer renderer chunk
-        // first claims it, and any entry that imports React (the splash, and
-        // the main window too) then statically loads every renderer chunk.
+        // first claims it, and any entry that imports React then statically
+        // loads every renderer chunk.
         manualChunks(id: string) {
           const normalized = id.replace(/\\/g, "/");
           if (/\/node_modules\/(\.pnpm\/[^/]+\/node_modules\/)?(react|react-dom|scheduler)\//.test(normalized)) {

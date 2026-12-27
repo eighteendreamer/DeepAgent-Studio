@@ -11,14 +11,15 @@ test("new-project flow uses a compact source-folder form with local and remote c
   const dialog = fs.readFileSync(path.join(root, "components/CreateProjectDialog.tsx"), "utf8");
   assert.doesNotMatch(sidebar, /isNewProjectMenuOpen|newBlankProjectDescription|useExistingFolderDescription/);
   assert.match(sidebar, /onCreateProject\(\);/);
-  assert.match(dialog, /<DialogContent[^>]*className="max-w-\[520px\]/);
+  assert.match(dialog, /<DialogContent[^>]*className="max-w-\[544px\]/);
   assert.match(dialog, /在此电脑上创建工作区/);
   assert.match(dialog, /工作区位置/);
   assert.doesNotMatch(dialog, /workspacePath|默认位置 · 将新建项目文件夹/);
   assert.match(dialog, /defaultProjectParent\(\)/);
   assert.match(dialog, /setFolder\(current => current \|\| value\)/);
   assert.match(dialog, /disabled=\{locked \|\| !name\.trim\(\)\}/);
-  assert.match(dialog, /min-h-\[104px\].*flex-col items-center justify-center/);
+  assert.match(dialog, /flex flex-wrap items-center gap-2\.5/);
+  assert.match(dialog, /flex h-\[42px\] min-w-\[176px\] flex-1 items-center/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);
   assert.match(dialog, /添加远程主机/);
@@ -43,12 +44,15 @@ test("new-project flow uses a compact source-folder form with local and remote c
   for (const locale of [zh.sidebar, en.sidebar]) assert.ok(locale.newProject);
 });
 
-test("LaySoAI sponsor artwork is the first onboarding banner slide", () => {
+test("the LaySoAI sponsor keeps its local branding and official link on the last onboarding slide", () => {
   const banner = fs.readFileSync(path.join(root, "components/OnboardingBanner.tsx"), "utf8");
-  const publicAsset = path.resolve(__dirname, "../public/onboarding/laysoai-sponsor.png");
-  const firstSlide = banner.slice(banner.indexOf("ONBOARDING_BANNER_SLIDES"), banner.indexOf('id: "workspace"'));
-  assert.ok(firstSlide.indexOf('id: "laysoai"') < firstSlide.indexOf('image: "/onboarding/laysoai-sponsor.png"'));
-  assert.ok(firstSlide.indexOf('id: "laysoai"') >= 0);
-  assert.ok(fs.statSync(publicAsset).size > 100_000);
-  assert.match(banner, /slide\.id !== "laysoai"/);
+  const slides = banner.slice(banner.indexOf("ONBOARDING_BANNER_SLIDES"), banner.indexOf("] as const"));
+  assert.equal(slides.match(/\bimage:/g)?.length, 1);
+  const last = slides.slice(slides.lastIndexOf("{"));
+  assert.match(last, /id: "laysoai"/);
+  assert.match(last, /image: "\/onboarding\/layso\.png"/);
+  assert.match(last, /href: "https:\/\/layso\.ai\/"/);
+  for (const file of ["layso.png", "layso-background.png", "gpt.png"]) {
+    assert.ok(fs.statSync(path.resolve(__dirname, "../public/onboarding", file)).size > 0);
+  }
 });

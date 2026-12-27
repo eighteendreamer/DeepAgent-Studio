@@ -401,16 +401,18 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     {active && sidebar && createPortal(<aside className="app-conversation-sidebar au-directory">
       <div className="app-conversation-sidebar-header gap-1">
         <h1 className="flex-1 text-lg font-semibold leading-[26px]">{t("automationView.title")}</h1>
-        <Menu label="" ariaLabel="筛选任务" icon={<ListFilter/>} items={filters.map((label,i)=>({
+        <Menu label="" ariaLabel="筛选任务" icon={<ListFilter className="sidebar-main-icon"/>} items={filters.map((label,i)=>({
           label, icon:filter===i?<Check/>:null,onSelect:()=>filterBy(i),
         }))}/>
-        <Button variant="ghost" title="搜索任务" aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search/></Button>
+        <HoverInfo content="搜索任务">
+          <Button variant="ghost" className="ui-icon-button" aria-label="搜索任务" aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search className="sidebar-main-icon"/></Button>
+        </HoverInfo>
       </div>
       {searching && <input autoFocus className="mx-2 mb-2" type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
         onKeyDown={e=>{ if (e.key==="Escape") { setSearching(false);search(""); }}}/>}
       <div className="au-row au-new px-2 pb-4">
-        <Button variant="ghost" onClick={()=>create()}><Plus/>新建任务</Button>
-        <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis/>} items={tools}/>
+        <Button variant="ghost" onClick={()=>create()}><Plus className="sidebar-main-icon"/>新建任务</Button>
+        <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis className="sidebar-main-icon"/>} items={tools}/>
       </div>
       <div className="au-scroll flex-1 space-y-5 px-2 pb-3">
         {error && <Button variant="ghost" onClick={()=>void refresh()}>加载失败，点击重试</Button>}
@@ -420,7 +422,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
           return groupRows.length ? <section key={i}>
             <h2 className="sidebar-section-heading mb-1 flex items-center px-2">{filters[i]}</h2>
             {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
-              <HoverInfo content={<span>{task.title}</span>}><button type="button" onClick={()=>open(task)}>
+              <HoverInfo content={task.title} side="right"><button type="button" onClick={()=>open(task)}>
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
                 <small>{subtitle(task)}{task.preview ? " · 预览" : task.lastRun && " · "+runLabel(task)}</small>
               </button></HoverInfo>
@@ -440,7 +442,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       </div> :
     selected ? thread :
       <div className="au-empty">
-        <CalendarCheck size={42}/>
+        <CalendarCheck size={38} strokeWidth={1.8}/>
         <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>
         <p>让 DeepAgent 按计划处理重复工作。</p>
         <Button onClick={()=>create()}>新建任务</Button>

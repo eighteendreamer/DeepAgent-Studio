@@ -3,7 +3,7 @@ import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderPlus, ListOrdered, PanelLeft, SquarePen } from "lucide-react";
+import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderPlus, ListOrdered, FolderOpen, PanelLeftClose, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -43,6 +43,7 @@ interface Props {
   projects: Project[];
   activeProjectPath: string | null;
   activeId: string | null;
+  newChatSelected?: boolean;
   onSelect: (id: string) => void;
   onPrepareSession?: (session: SessionSummary) => void;
   onSelectProject: (path: string | null) => void;
@@ -219,7 +220,7 @@ function writeRecentCollapsed(collapsed: boolean) {
   window.localStorage.setItem(SIDEBAR_RECENT_COLLAPSED_KEY, collapsed ? "1" : "0");
 }
 
-export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, activeProjectPath, activeId, onSelect, onPrepareSession, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
+export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, activeProjectPath, activeId, newChatSelected, onSelect, onPrepareSession, onSelectProject, onNewChat, onNewSectionChat, onArchiveSection, onCreateProject, onPinSession, onArchiveSession, sessionActions, sessionMenuOptions, onArchiveAllSessions, onRemoveProject, onPinProject, onOpenProject, onOpenProjectMap, onEditProject, onAddProjectSection, onArchiveProject, onCollapse, runningSessionIds }: Props) {
   const { t } = useTranslation();
 
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -228,6 +229,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
     id: string; position: { left: number; top: number }; open: boolean;
   } | null>(null);
   const menuSession = sessions.find((session) => session.id === sessionMenu?.id);
+  const pinFocus = useRef<{ path: string; pinned: boolean } | null>(null);
   const [activeProjectMenu, setActiveProjectMenu] = useState<{
     project: string;
     position?: { top: number; left: number };
@@ -427,7 +429,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
           onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
           className={cn("sidebar-session-trigger h-8 min-w-0 w-full justify-start py-1.5 text-sm font-normal text-text-base hover:!bg-transparent",
-            isTopLevel ? "px-2.5" : "pl-[34px] pr-2.5")}>
+            isTopLevel ? "px-2.5" : "pl-[26px] pr-2.5")}>
         <span className="sidebar-session-content flex min-w-0 flex-1 items-center gap-1.5">
           {isRunning && (
             <FontAwesomeIcon
@@ -490,7 +492,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       listPositions.current.set(group, position);
     }
     return <VirtualList items={items} itemKey={sessionKey} renderItem={session => renderSessionItem(session, topLevel)}
-      estimatedHeight={34} itemHeight={34} position={position} scrollContainer={sessionScroll}
+      estimatedHeight={40} itemHeight={40} position={position} scrollContainer={sessionScroll}
       label={t("sidebar.projectsAndChats")} empty={null} />;
   };
 
@@ -505,7 +507,8 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       <div key={proj} className="flex flex-col">
         <div
           data-custom-contextmenu="1"
-          className={`sidebar-project-row relative flex items-center px-2.5 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj || nameToPath[proj] === activeProjectPath ? 'bg-sidebar-highlight text-text-base' : 'text-text-base'}`}
+          className={`sidebar-project-row relative flex items-center px-2 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj ? 'bg-sidebar-highlight text-text-base' : 'text-text-secondary hover:text-text-base'}`}
+          data-current-project={nameToPath[proj] === activeProjectPath || undefined}
           data-actions-visible={activeProjectMenu?.project === proj || isProjectPinned}
           onContextMenu={(event) => {
             event.preventDefault();
@@ -521,7 +524,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             toggleProject(proj);
           }}
         >
-          <FontAwesomeIcon icon={["far", "folder"]} className="w-4 shrink-0 text-left mr-2 text-text-secondary" />
+          {isExpanded && projSessions.length > 0 ? <FolderOpen className="mr-2 shrink-0" /> : <Folder className="mr-2 shrink-0" />}
           <span className="sidebar-project-title truncate flex-1">{proj}</span>
 
           <div className={`absolute right-2 flex items-center space-x-0.5 transition-opacity ${activeProjectMenu?.project === proj || isProjectPinned ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/proj:pointer-events-auto group-hover/proj:opacity-100 group-focus-within/proj:pointer-events-auto group-focus-within/proj:opacity-100'}`}>
@@ -545,9 +548,17 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
               open={activeProjectMenu?.project === proj}
               contextMenuPosition={activeProjectMenu?.project === proj ? activeProjectMenu.position : undefined}
               onOpenChange={(next) => setActiveProjectMenu(next ? { project: proj } : null)}
+              onTriggerReady={(button) => {
+                // Pinning moves a project between groups and remounts its opener after refresh.
+                if (pinFocus.current?.path !== projectKey || pinFocus.current.pinned !== isProjectPinned) return;
+                pinFocus.current = null;
+                if (document.activeElement === document.body) button.focus({ preventScroll: true });
+              }}
               onPin={() => {
                 const path = nameToPath[proj];
-                if (path) onPinProject(path, !isProjectPinned);
+                if (!path) return;
+                pinFocus.current = { path, pinned: !isProjectPinned };
+                onPinProject(path, !isProjectPinned);
               }}
               onOpenExplorer={() => {
                 const path = nameToPath[proj];
@@ -580,20 +591,20 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
                 if (path) onNewChat(path);
               }}
             >
-              <FontAwesomeIcon icon={["far", "pen-to-square"]} className="text-base" />
+              <SquarePen className="size-4" />
             </Button></HoverInfo>
           </div>
         </div>
         {isExpanded && (
-          <div className="flex flex-col mt-0.5 space-y-0.5">
+          <div className="flex flex-col mt-1.5 space-y-1.5">
             {projSessions.length === 0 ? (
-              <div className="pl-[34px] py-1 text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
+              <div className="flex h-8 items-center pl-[26px] text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
             ) : (
               renderSessionList(visibleSessions, `project:${proj}`)
             )}
             {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
               <Button variant="ghost" size="sm"
-                className="h-7 w-full justify-start rounded-md pl-[34px] pr-2.5 text-[13px] font-normal"
+                className="h-7 w-full justify-start rounded-md pl-[26px] pr-2.5 text-[13px] font-normal"
                 aria-expanded={showAll}
                 onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
                 {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
@@ -609,34 +620,37 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
     <aside className="app-conversation-sidebar no-select" aria-label={t("sidebar.projectsAndChats")}>
       <div className="app-conversation-sidebar-header">
         <strong>DeepAgent</strong>
-        <Button variant="ghost" size="icon" className="h-7 w-7 rounded-md" onClick={onCollapse}
-          aria-label={t("sidebar.collapseSidebar")} title={t("sidebar.collapseSidebar")}>
-          <PanelLeft className="h-4 w-4" />
-        </Button>
+        <HoverInfo content={t("sidebar.collapseSidebar")}><Button variant="ghost" size="icon" className="size-7" onClick={onCollapse}
+          aria-label={t("sidebar.collapseSidebar")}>
+          <PanelLeftClose className="sidebar-main-icon" />
+        </Button></HoverInfo>
       </div>
-      <div className="px-2 pb-4">
-        <Button variant="ghost" className="h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-sm font-medium text-text-base" onClick={() => onNewChat()}>
-          <SquarePen className="h-4 w-4" />{t("sidebar.newChat")}
+      <div className="px-3 pb-1.5">
+        <Button variant="ghost" aria-current={newChatSelected ? "page" : undefined}
+          className={cn("h-[38px] w-full justify-start gap-2 rounded-xl px-2 text-sm font-medium hover:text-text-base",
+            newChatSelected ? "bg-sidebar-highlight text-text-base" : "text-text-secondary")}
+          onClick={() => onNewChat()}>
+          <SquarePen className="sidebar-main-icon" />{t("sidebar.newChat")}
         </Button>
       </div>
 
       {/* Project / session list */}
-      <div ref={setSessionScroll} className="stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto px-2 space-y-5 pb-3 custom-scrollbar">
+      <div ref={setSessionScroll} className="sidebar-directory min-h-0 flex-1 overflow-y-auto px-3 space-y-1.5 pb-3 custom-scrollbar">
         {(pinnedProjectEntries.length > 0 || pinnedRecentSessions.length > 0) && <section aria-label={t("sidebar.pinned")}>
           <div className="sidebar-section-heading mb-1 flex items-center px-2">{t("sidebar.pinned")}</div>
-          <div className="space-y-0.5">
+          <div className="space-y-1.5">
             {pinnedProjectEntries.map(([proj, items]) => renderProjectGroup(proj, items))}
             {renderSessionList(pinnedRecentSessions, "pinned", true)}
           </div>
         </section>}
         <Collapsible className="flex flex-col" open={!projectsCollapsed} onOpenChange={toggleProjectsSection}>
           <div
-            className="sidebar-section-heading flex items-center justify-between px-2 mb-1 group cursor-pointer select-none"
+            className="sidebar-section-heading flex items-center justify-between px-2.5 mb-1.5 group cursor-pointer select-none"
           >
             <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
               {t("sidebar.projects")}
               <ChevronDown
-                className={cn("sidebar-section-chevron h-3 w-3", projectsCollapsed && "-rotate-90")}
+                className={cn("sidebar-section-chevron", projectsCollapsed && "-rotate-90")}
               />
             </CollapsibleTrigger>
             <div
@@ -662,7 +676,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             </div>
           </div>
           <CollapsibleContent className="sidebar-section-content">
-            <div className="space-y-0.5">
+            <div className="space-y-1.5">
               {projects.length === 0 && projectEntries.length === 0 && (
                 <div className="px-2.5 py-1 text-[13px] text-text-secondary">{t("sidebar.noProjects")}</div>
               )}
@@ -678,12 +692,12 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
 
         <Collapsible className="flex flex-col" open={!recentCollapsed} onOpenChange={toggleRecentSection}>
           <div
-            className="sidebar-section-heading flex items-center justify-between px-2 mb-1 group cursor-pointer select-none"
+            className="sidebar-section-heading flex items-center justify-between px-2.5 mb-1.5 group cursor-pointer select-none"
           >
             <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
               {t("sidebar.recent")}
               <ChevronDown
-                className={cn("sidebar-section-chevron h-3 w-3", recentCollapsed && "-rotate-90")}
+                className={cn("sidebar-section-chevron", recentCollapsed && "-rotate-90")}
               />
             </CollapsibleTrigger>
             <div
@@ -705,7 +719,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             </div>
           </div>
           <CollapsibleContent className="sidebar-section-content">
-            <div className="space-y-0.5">
+            <div className="space-y-1.5">
               {recentTasks.map(task => <button key={task.id} type="button" data-recent-task={task.id}
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] hover:bg-black/5 dark:hover:bg-white/10"
                 onClick={() => onOpenTask?.(task.id)}>

@@ -129,8 +129,8 @@ export function WorkspaceFilePreview({
         ) : null}
         {ext === "md" || ext === "markdown" ? (
           enhancedViewEnabled ? (
-            <div className="px-6 py-5">
-              <MarkdownText text={preview.text} className="max-w-none text-[14px] leading-7" />
+            <div className={styles.markdown}>
+              <MarkdownText text={preview.text} className="max-w-none text-[14px] leading-5" />
             </div>
           ) : (
             <CodeFilePreview text={preview.text} language="markdown" showLineNumbers={false} />

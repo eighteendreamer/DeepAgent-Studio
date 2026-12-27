@@ -22,6 +22,7 @@ export function PinThumbtackIcon({ pinned, className }: Props) {
 
   return (
     <svg
+      data-line-icon=""
       viewBox={`0 0 ${FA_W} ${FA_H}`}
       className={cn("h-[1em] w-[0.75em] shrink-0 text-[10px] text-text-secondary", className)}
       aria-hidden
@@ -29,7 +30,6 @@ export function PinThumbtackIcon({ pinned, className }: Props) {
       <path
         fill="none"
         stroke="currentColor"
-        strokeWidth="26"
         strokeLinejoin="round"
         strokeLinecap="round"
         d={FA_PATH}

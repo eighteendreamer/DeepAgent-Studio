@@ -1,10 +1,8 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { faBrain } from "@fortawesome/free-solid-svg-icons";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
+import { Brain, Notebook, Terminal, TriangleAlert, Wrench, type LucideIcon, Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
 import type { KnowledgeEntry, KnowledgeDraft, KnowledgeSummary } from "../types";
 import {
   kbSummaries,
@@ -34,19 +32,20 @@ import { ToggleSwitchRow } from "./ui/ToggleSwitch";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { Drawer, DrawerContent, useDrawerItem } from "./arc/drawer/drawer";
 
+const EDITOR_FIELD = "rounded-xl border-transparent bg-ui-tint shadow-none";
 const KINDS = ["pitfall", "solution", "command", "config", "note", "memory"] as const;
 
 // Map an entry kind to an icon + accent color.
-function visualFor(kind: string): { icon: IconProp; bg: string } {
-  const map: Record<string, { icon: IconProp; bg: string }> = {
-    pitfall: { icon: ["fas", "triangle-exclamation"], bg: "bg-red-100 text-red-600" },
-    solution: { icon: ["fas", "wrench"], bg: "bg-green-100 text-green-600" },
-    command: { icon: ["fas", "terminal"], bg: "bg-gray-100 text-gray-700" },
-    config: { icon: ["fas", "sliders"], bg: "bg-blue-100 text-blue-600" },
-    note: { icon: ["fas", "note-sticky"], bg: "bg-yellow-100 text-yellow-700" },
-    memory: { icon: faBrain, bg: "bg-violet-100 text-violet-600" },
+function visualFor(kind: string): { icon: LucideIcon; bg: string } {
+  const map: Record<string, { icon: LucideIcon; bg: string }> = {
+    pitfall: { icon: TriangleAlert, bg: "bg-red-100 text-red-600" },
+    solution: { icon: Wrench, bg: "bg-green-100 text-green-600" },
+    command: { icon: Terminal, bg: "bg-gray-100 text-gray-700" },
+    config: { icon: SlidersHorizontal, bg: "bg-blue-100 text-blue-600" },
+    note: { icon: Notebook, bg: "bg-yellow-100 text-yellow-700" },
+    memory: { icon: Brain, bg: "bg-violet-100 text-violet-600" },
   };
-  return map[kind] ?? { icon: ["fas", "note-sticky"], bg: "bg-gray-100 text-gray-600" };
+  return map[kind] ?? { icon: Notebook, bg: "bg-gray-100 text-gray-600" };
 }
 
 // Legend dot colors mirror KnowledgeGraph's KIND_COLOR.
@@ -174,6 +173,7 @@ export function KnowledgeView() {
   const detail = useDrawerItem(panelItem);
   const detailEntry = detail?.selected;
   const detailEditing = detail?.editing;
+  const [reader, setReader] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (showDrafts) draftsCloseRef.current?.focus();
   }, [showDrafts]);
@@ -342,21 +342,21 @@ export function KnowledgeView() {
     <Drawer open={visible && panelOpen} modal={false} onOpenChange={open => { if (!open) dismissPanel(); }}>
     <div data-app-surface="workspace" className="knowledge-view flex h-full w-full min-w-0 flex-col overflow-hidden bg-white">
       <header data-app-surface="caption" className="knowledge-toolbar border-b border-border-theme">
-        <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <h1 className="whitespace-nowrap text-lg font-semibold leading-tight text-text-base">{t("knowledgeView.title")}</h1>
-          <span className="whitespace-nowrap text-xs text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: total })}</span>
+        <div className="knowledge-heading flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+          <h1 className="whitespace-nowrap text-lg font-bold leading-7 text-text-base">{t("knowledgeView.title")}</h1>
+          <span className="whitespace-nowrap text-[13px] leading-[18px] text-text-secondary" aria-live="polite">{t("knowledgeView.count", { count: total })}</span>
         </div>
-        <div className="knowledge-search flex h-8 items-center rounded-lg border border-border-theme bg-ui-tint px-2 focus-within:border-text-secondary">
-          <Search className="ml-0.5 size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+        <div className="knowledge-search flex h-9 items-center rounded-xl bg-hover-bg px-3 focus-within:ring-1 focus-within:ring-text-secondary">
+          <Search className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
           <Input type="search" value={search} onChange={event => setSearch(event.target.value)}
             aria-label={t("knowledgeView.searchPlaceholder")} placeholder={t("knowledgeView.searchPlaceholder")}
-            className="h-full min-w-0 border-0 bg-transparent px-2 shadow-none focus:ring-0 [&::-webkit-search-cancel-button]:hidden" />
+            className="h-full min-w-0 border-0 bg-transparent px-2 text-[13px] shadow-none focus:ring-0 [&::-webkit-search-cancel-button]:hidden" />
           {search && <Button variant="ghost" size="icon" className="size-6" onClick={() => setSearch("")} aria-label={t("knowledgeView.clearSearch")}>
             <X size={14} aria-hidden="true" />
           </Button>}
         </div>
         <div className="knowledge-controls flex flex-wrap items-center justify-between gap-2">
-          <div className="knowledge-modes flex h-8 shrink-0 items-center rounded-lg bg-ui-tint p-0.5">
+          <div className="knowledge-modes flex h-[38px] shrink-0 items-center gap-[3px] rounded-[14px] bg-ui-tint-strong p-1">
             {(["list", "graph"] as const).map(view => {
               const Icon = view === "graph" ? Network : List;
               const label = t(`knowledgeView.${view}View`);
@@ -370,12 +370,12 @@ export function KnowledgeView() {
                   setMode(view);
                   setSelected(null);
                 }}
-                className={`h-7 gap-1.5 whitespace-nowrap px-2 ${mode === view ? "bg-elevated-bg text-text-base shadow-sm" : ""}`}>
-                <Icon size={14} aria-hidden="true" /><span className="knowledge-mode-label">{label}</span>
+                className={`h-[30px] gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 text-[13px] ${mode === view ? "bg-elevated-bg text-text-base shadow-sm" : ""}`}>
+                <Icon size={16} aria-hidden="true" /><span className="knowledge-mode-label">{label}</span>
               </Button>;
             })}
           </div>
-          <div className="knowledge-actions flex shrink-0 items-center gap-1.5">
+          <div className="knowledge-actions flex shrink-0 items-center gap-2.5">
             <HoverInfo content={t("knowledgeView.draftsTitle", { count: draftCount })} side="bottom">
               <Button ref={draftsButtonRef} variant="ghost" size="icon" className="relative size-8"
                 aria-label={t("knowledgeView.draftsTitle", { count: draftCount })} aria-haspopup="dialog" onClick={() => setShowDrafts(true)}>
@@ -392,23 +392,23 @@ export function KnowledgeView() {
             <Popover morph={false} open={showSettings} onOpenChange={setShowSettings}>
               <TooltipProvider>
                 <Tooltip>
-                  <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-8 aria-expanded:bg-ui-tint" />} />}
+                  <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-8 aria-expanded:bg-[color-mix(in_srgb,var(--theme-accent)_15%,transparent)]" />} />}
                     aria-label={t("knowledgeView.settings")}>
                     <SlidersHorizontal size={16} aria-hidden="true" />
                   </TooltipTrigger>
                   {!showSettings && <TooltipContent side="bottom">{t("knowledgeView.settings")}</TooltipContent>}
                 </Tooltip>
               </TooltipProvider>
-              <PopoverContent align="end" className="max-h-[var(--available-height)] w-56 max-w-[calc(100vw-2rem)] overflow-y-auto p-3">
-                <PopoverTitle className="mb-3 text-sm font-medium">{t("knowledgeView.settings")}</PopoverTitle>
-                <div className="space-y-3">
-                  <ToggleSwitchRow checked={passive} onChange={onTogglePassive} label={t("knowledgeView.passive")} hint={t("knowledgeView.passiveHint")} size="sm" />
-                  <ToggleSwitchRow checked={autoCapture} onChange={onToggleAutoCapture} label={t("knowledgeView.autoCapture")} hint={t("knowledgeView.autoCaptureHint")} size="sm" />
+              <PopoverContent align="end" className="max-h-[var(--available-height)] w-[236px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[18px] p-4">
+                <PopoverTitle className="mb-2 text-[15px] font-bold leading-[22px]">{t("knowledgeView.settings")}</PopoverTitle>
+                <div className="space-y-2 [&>div]:min-h-[30px]">
+                  <ToggleSwitchRow tone="primary" checked={passive} onChange={onTogglePassive} label={t("knowledgeView.passive")} hint={t("knowledgeView.passiveHint")} size="sm" />
+                  <ToggleSwitchRow tone="primary" checked={autoCapture} onChange={onToggleAutoCapture} label={t("knowledgeView.autoCapture")} hint={t("knowledgeView.autoCaptureHint")} size="sm" />
                 </div>
               </PopoverContent>
             </Popover>
             <HoverInfo content={t("knowledgeView.new")} side="bottom">
-              <Button ref={newButtonRef} size="sm" className="knowledge-new h-8 gap-1.5 whitespace-nowrap px-2.5" onClick={openNew}
+              <Button ref={newButtonRef} size="sm" className="knowledge-new h-9 gap-[7px] whitespace-nowrap rounded-full bg-[var(--theme-accent)] px-3.5 text-white hover:bg-[var(--theme-accent-hover)]" onClick={openNew}
                 disabled={editing || saving} aria-label={t("knowledgeView.new")}>
                 <Plus size={16} aria-hidden="true" /><span className="knowledge-new-label">{t("knowledgeView.new")}</span>
               </Button>
@@ -416,63 +416,73 @@ export function KnowledgeView() {
           </div>
         </div>
       </header>
-      <div ref={setDrawerContainer} data-detail-open={panelOpen} className="knowledge-body relative min-h-0 min-w-0 flex-1 overflow-hidden">
-        <div className="knowledge-results h-full min-h-0 min-w-0 overflow-hidden">
-          {loading && entries.length === 0 ? (
-            <p className="py-10 text-center text-sm text-text-secondary" role="status">{t("knowledgeView.loading")}</p>
-          ) : entries.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
-              {search.trim() ? <Search size={25} className="text-text-tertiary" aria-hidden="true" /> : <Network size={25} className="text-text-tertiary" aria-hidden="true" />}
-              <p data-app-surface="caption" className="max-w-md text-sm text-text-secondary">{t(search.trim() ? "knowledgeView.noResults" : "knowledgeView.empty")}</p>
-              <Button variant="outline" size="sm" disabled={editing && !search.trim()}
-                onClick={search.trim() ? () => setSearch("") : openNew}>
-                {t(search.trim() ? "knowledgeView.clearSearch" : "knowledgeView.new")}
-              </Button>
+      <div ref={setDrawerContainer} className="knowledge-body relative min-h-0 min-w-0 flex-1 overflow-hidden">
+        <ResizablePanels label={t("knowledgeView.title")} overlayBelow={720}>
+          <ResizablePanel id="knowledge-index" label={t("knowledgeView.listView")} defaultSize={26.32} minSize={260}>
+            <div className="h-full min-h-0 min-w-0 overflow-hidden">
+              {loading && entries.length === 0 ? (
+                <p className="py-10 text-center text-sm text-text-secondary" role="status">{t("knowledgeView.loading")}</p>
+              ) : entries.length === 0 ? (
+                <div className="flex h-full flex-col items-center justify-center gap-3 overflow-y-auto px-6 py-4 text-center">
+                  {search.trim() ? <Search size={25} className="text-text-tertiary" aria-hidden="true" /> : <Network size={25} className="text-text-tertiary" aria-hidden="true" />}
+                  <p data-app-surface="caption" className="max-w-md text-sm text-text-secondary">{t(search.trim() ? "knowledgeView.noResults" : "knowledgeView.empty")}</p>
+                  <Button variant="outline" size="sm" disabled={editing && !search.trim()}
+                    onClick={search.trim() ? () => setSearch("") : openNew}>
+                    {t(search.trim() ? "knowledgeView.clearSearch" : "knowledgeView.new")}
+                  </Button>
+                </div>
+              ) : <>
+                <div className={mode === "graph" ? "flex h-full min-h-0 flex-col" : "hidden"}>
+                  <div className="min-h-0 flex-1">
+                    <KnowledgeGraph entries={entries} total={total} query={search.trim()} active={mode === "graph"}
+                      onLegend={setLegend} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
+                  </div>
+                  <ul data-app-surface="caption" aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
+                    {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
+                    </li>)}
+                    {(legend?.hasTags ?? entries.some(entry => entry.tags.length > 0)) && <li className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span className="size-2 rounded-full border border-slate-400" aria-hidden="true" />{t("knowledgeView.tagNode")}
+                    </li>}
+                  </ul>
+                </div>
+              {mode === "list" && (
+                <div className="h-full overflow-y-auto px-4 py-5">
+                  <div data-app-surface="copy" className="knowledge-list mx-auto max-w-[1200px]">
+                    {entries.map(entry => {
+                      const visual = visualFor(entry.kind);
+                      const active = selectedId === entry.id;
+                      return <Button key={entry.id} variant="ghost" disabled={editing} aria-current={active || undefined}
+                        onClick={() => selectEntry(entry)}
+                        className={`h-[68px] w-full min-w-0 justify-start gap-3 ${selected && !editing ? "rounded-xl" : "rounded-[14px]"} border-none px-3 text-left ${active ? "bg-ui-tint-strong" : ""}`}>
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${visual.bg}`} aria-hidden="true">
+                          <visual.icon size={16} strokeWidth={1.8} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium text-text-base">{entry.title}</span>
+                          <span className="mt-1 block truncate text-[13px] leading-[18px] font-normal text-text-secondary">{t(`knowledgeView.kind.${entry.kind}`, entry.kind)} · {new Date(entry.updated_at).toLocaleDateString()}</span>
+                        </span>
+                      </Button>;
+                    })}
+                    {entries.length < total && <LoadMore disabled={loading} onClick={() => void loadPage(entries.length)} />}
+                  </div>
+                </div>
+              )}</>}
             </div>
-          ) : <>
-            <div className={mode === "graph" ? "flex h-full min-h-0 flex-col" : "hidden"}>
-              <div className="min-h-0 flex-1">
-                <KnowledgeGraph entries={entries} total={total} query={search.trim()} active={mode === "graph"}
-                  onLegend={setLegend} selectedId={selectedId ?? null} onSelect={editing ? undefined : selectEntry} onShowList={() => setMode("list")} />
-              </div>
-              <ul data-app-surface="caption" aria-label={t("knowledgeView.graphLegend")} className="flex shrink-0 flex-wrap gap-x-3 gap-y-1.5 px-4 py-2 text-xs text-text-secondary">
-                {presentKinds.map(kind => <li key={kind} className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className={`size-2 rounded-full ${KIND_DOT[kind]}`} aria-hidden="true" />{t(`knowledgeView.kind.${kind}`)}
-                </li>)}
-                {(legend?.hasTags ?? entries.some(entry => entry.tags.length > 0)) && <li className="flex items-center gap-1.5 whitespace-nowrap">
-                  <span className="size-2 rounded-full border border-slate-400" aria-hidden="true" />{t("knowledgeView.tagNode")}
-                </li>}
-              </ul>
-            </div>
-          {mode === "list" && (
-            <div className="h-full overflow-y-auto p-3">
-              <div data-app-surface="copy" className="knowledge-list mx-auto max-w-5xl">
-                {entries.map(entry => {
-                  const visual = visualFor(entry.kind);
-                  const active = selectedId === entry.id;
-                  return <Button key={entry.id} variant="ghost" disabled={editing} aria-current={active || undefined}
-                    onClick={() => selectEntry(entry)}
-                    className={`h-auto w-full min-w-0 justify-start gap-3 border px-3 py-3 text-left ${active ? "border-border-theme bg-ui-tint" : "border-transparent"}`}>
-                    <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${visual.bg}`} aria-hidden="true">
-                      <FontAwesomeIcon icon={visual.icon} />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-text-base">{entry.title}</span>
-                      <span className="mt-0.5 block truncate text-xs font-normal text-text-secondary">{t(`knowledgeView.kind.${entry.kind}`, entry.kind)} · {new Date(entry.updated_at).toLocaleDateString()}</span>
-                    </span>
-                  </Button>;
-                })}
-                {entries.length < total && <LoadMore disabled={loading} onClick={() => void loadPage(entries.length)} />}
-              </div>
-            </div>
-          )}</>}
-        </div>
-        {detail && <DrawerContent container={drawerContainer} className="knowledge-detail"
-          title={detailEditing ? t(detailEntry ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : detailEntry?.title ?? ""}
-          description={!detailEditing && detailEntry ? `${t(`knowledgeView.kind.${detailEntry.kind}`, detailEntry.kind)} · ${t(`knowledgeView.scope.${detailEntry.scope}`, detailEntry.scope)}` : undefined}
+          </ResizablePanel>
+          <ResizablePanel id="knowledge-reader" label={detailEntry?.title || t("knowledgeView.fieldBody")}
+            defaultSize={73.68} minSize={420} overlaySize={1019} collapsible collapsed={!selected || editing}
+            onCollapsedChange={collapsed => { if (collapsed && selected && !editing) dismissPanel(); }}>
+            <div ref={setReader} className="knowledge-reader relative h-full w-full" />
+          </ResizablePanel>
+        </ResizablePanels>
+        {detail && <DrawerContent container={detailEditing ? drawerContainer : reader} className="knowledge-detail"
+          title={detailEditing ? t(detailEntry ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : detailEntry ? `${t(`knowledgeView.kind.${detailEntry.kind}`, detailEntry.kind)} · ${t(`knowledgeView.scope.${detailEntry.scope}`, detailEntry.scope)}` : ""}
           closeLabel={t("knowledgeView.close")} closeDisabled={saving}
           onCloseAutoFocus={event => { event.preventDefault(); if (visible) restorePanelFocus(); }}
-          onInteractOutside={event => { if (deleteTarget || showDrafts || showSettings) event.preventDefault(); }}
+          onInteractOutside={event => {
+            if (deleteTarget || showDrafts || showSettings || (!detailEditing && event.target instanceof Element && event.target.closest(".knowledge-body"))) event.preventDefault();
+          }}
           onEscapeKeyDown={event => {
             if (deleteTarget || showDrafts || showSettings || saving) {
               event.preventDefault();
@@ -482,25 +492,28 @@ export function KnowledgeView() {
             }
           }}
           headerActions={!detailEditing && detailEntry && <>
-            <HoverInfo content={t("knowledgeView.edit")}><Button variant="ghost" size="icon" className="h-8 w-8" aria-label={t("knowledgeView.edit")} onClick={() => openEdit(detailEntry)}><Pencil size={15} aria-hidden="true" /></Button></HoverInfo>
-            <HoverInfo content={t("knowledgeView.delete")}><Button ref={deletingEntryButtonRef} variant="ghost" size="icon" className="h-8 w-8 hover:text-red-600" aria-label={t("knowledgeView.delete")} onClick={() => setDeleteTarget(detailEntry)}><Trash2 size={15} aria-hidden="true" /></Button></HoverInfo>
+            <Button variant="secondary" size="sm" onClick={() => openEdit(detailEntry)}>
+              <Pencil size={16} aria-hidden="true" />
+              {t("knowledgeView.edit")}
+            </Button>
+            <HoverInfo content={t("knowledgeView.delete")}><Button ref={deletingEntryButtonRef} variant="ghost" size="icon" className="h-8 w-8 hover:text-red-600" aria-label={t("knowledgeView.delete")} onClick={() => setDeleteTarget(detailEntry)}><Trash2 size={16} aria-hidden="true" /></Button></HoverInfo>
           </>}>
           {detailEditing ? (
             <form className="flex min-h-0 flex-1 flex-col" onSubmit={event => { event.preventDefault(); void onSave(); }}>
-              <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
-                <label className="block space-y-1.5 text-xs text-text-secondary">
+              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                <label className="block space-y-2 text-[13px] leading-[18px] text-text-secondary">
                   <span>{t("knowledgeView.fieldTitle")}</span>
-                  <Input value={draft.title} disabled={saving} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder={t("knowledgeView.fieldTitlePlaceholder")} />
+                  <Input className={EDITOR_FIELD} value={draft.title} disabled={saving} onChange={e => setDraft({ ...draft, title: e.target.value })} placeholder={t("knowledgeView.fieldTitlePlaceholder")} />
                 </label>
                 <div className="grid grid-cols-2 gap-3">
-                  <div className="min-w-0 space-y-1.5 text-xs text-text-secondary">
+                  <div className="min-w-0 space-y-2 text-[13px] leading-[18px] text-text-secondary">
                     <span id="knowledge-field-kind">{t("knowledgeView.fieldKind")}</span>
                     <Select value={draft.kind ?? "note"} onValueChange={kind => setDraft({ ...draft, kind })}>
                       <SelectTrigger aria-labelledby="knowledge-field-kind" disabled={saving}><SelectValue placeholder={t(`knowledgeView.kind.${draft.kind ?? "note"}`)} /></SelectTrigger>
                       <SelectContent>{KINDS.map(kind => <SelectItem key={kind} value={kind}>{t(`knowledgeView.kind.${kind}`)}</SelectItem>)}</SelectContent>
                     </Select>
                   </div>
-                  <div className="min-w-0 space-y-1.5 text-xs text-text-secondary">
+                  <div className="min-w-0 space-y-2 text-[13px] leading-[18px] text-text-secondary">
                     <span id="knowledge-field-scope">{t("knowledgeView.fieldScope")}</span>
                     <Select value={draft.scope ?? "global"} onValueChange={scope => setDraft({ ...draft, scope })}>
                       <SelectTrigger aria-labelledby="knowledge-field-scope" disabled={!!selected || saving}><SelectValue placeholder={t(`knowledgeView.scope.${draft.scope ?? "global"}`)} /></SelectTrigger>
@@ -508,38 +521,41 @@ export function KnowledgeView() {
                     </Select>
                   </div>
                 </div>
-                <label className="block space-y-1.5 text-xs text-text-secondary">
+                <label className="block space-y-2 text-[13px] leading-[18px] text-text-secondary">
                   <span>{t("knowledgeView.fieldTags")}</span>
-                  <Input value={tagsInput} disabled={saving} onChange={e => setTagsInput(e.target.value)} placeholder={t("knowledgeView.fieldTagsPlaceholder")} />
+                  <Input className={EDITOR_FIELD} value={tagsInput} disabled={saving} onChange={e => setTagsInput(e.target.value)} placeholder={t("knowledgeView.fieldTagsPlaceholder")} />
                 </label>
-                <label className="block space-y-1.5 text-xs text-text-secondary">
+                <label className="block space-y-2 text-[13px] leading-[18px] text-text-secondary">
                   <span>{t("knowledgeView.fieldBody")}</span>
-                  <Textarea className="min-h-48 resize-y font-mono" value={draft.body} disabled={saving} onChange={e => setDraft({ ...draft, body: e.target.value })} placeholder={t("knowledgeView.fieldBodyPlaceholder")} />
+                  <Textarea className={`${EDITOR_FIELD} min-h-[164px]`} value={draft.body} disabled={saving} onChange={e => setDraft({ ...draft, body: e.target.value })} placeholder={t("knowledgeView.fieldBodyPlaceholder")} />
                 </label>
               </div>
-              <div className="flex shrink-0 justify-end gap-2 border-t border-border-theme p-3">
+              <div className="flex shrink-0 justify-end gap-2 px-6 pb-6 [&>button]:h-9 [&>button]:rounded-full">
                 <Button variant="ghost" disabled={saving} onClick={closePanel}>{t("knowledgeView.cancel")}</Button>
-                <Button type="submit" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{t("knowledgeView.save")}</Button>
+                <Button type="submit" className="bg-[var(--theme-accent)] px-4 text-white hover:bg-[var(--theme-accent-hover)]" disabled={saving || !draft.title.trim() || !draft.body.trim()}>{t("knowledgeView.save")}</Button>
               </div>
             </form>
           ) : detailEntry && (
-            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4">
-              {detailEntry.tags.length > 0 && <div className="mb-4 flex flex-wrap gap-1.5" aria-label={t("knowledgeView.fieldTags")}>
-                {detailEntry.tags.map(tag => <span key={tag} className="max-w-full rounded-full border border-border-theme px-2 py-0.5 text-xs text-text-secondary [overflow-wrap:anywhere]">#{tag}</span>)}
-              </div>}
-              <p className="mb-2 text-xs font-medium text-text-secondary">{t("knowledgeView.fieldBody")}</p>
-              <pre data-app-surface="copy" className="max-w-full whitespace-pre-wrap rounded-lg border border-border-theme bg-bg-base p-3 font-mono text-xs leading-relaxed text-text-base [overflow-wrap:anywhere]">{detailEntry.body}</pre>
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-6 pb-6 pt-[46px]">
+              <article className="mx-auto max-w-[720px]">
+                <h2 className="mb-4 text-[30px] font-bold leading-9 [overflow-wrap:anywhere]">{detailEntry.title}</h2>
+                <div className="mb-9 flex min-h-[26px] flex-wrap items-center gap-4 text-[13px] text-text-secondary">
+                  <time>{new Date(detailEntry.updated_at).toLocaleDateString()}</time>
+                  {detailEntry.tags.map(tag => <span key={tag} className="max-w-full rounded-full bg-hover-bg px-2 py-1 [overflow-wrap:anywhere]">#{tag}</span>)}
+                </div>
+                <div data-app-surface="copy" className="whitespace-pre-wrap text-[15px] leading-7 text-text-base [overflow-wrap:anywhere]">{detailEntry.body}</div>
+              </article>
             </div>
           )}
         </DrawerContent>}
       </div>
       <Dialog open={showDrafts} onOpenChange={open => { if (!open) closeDrafts(); }}>
-        <DialogContent aria-labelledby="knowledge-drafts-title">
-          <DialogHeader className="shrink-0 items-center border-b border-border-theme">
+        <DialogContent aria-labelledby="knowledge-drafts-title" className="max-w-[560px] rounded-3xl">
+          <DialogHeader className="shrink-0 items-center border-0 px-[22px] pt-[22px] pb-0">
             <DialogTitle id="knowledge-drafts-title">{t("knowledgeView.draftsTitle", { count: draftCount })}</DialogTitle>
             <Button ref={draftsCloseRef} variant="ghost" size="icon" aria-label={t("knowledgeView.close")} onClick={closeDrafts}><X size={16} aria-hidden="true" /></Button>
           </DialogHeader>
-          <div className="min-h-0 space-y-2 overflow-y-auto p-4">
+          <div className="min-h-0 space-y-2 overflow-y-auto px-[22px] pt-6 pb-[22px]">
             {draftLoading ? <p role="status">{t("knowledgeView.loading")}</p> : draftCount === 0 ? <p className="py-6 text-center text-sm text-text-secondary">{t("knowledgeView.noDrafts")}</p> : drafts.map(entry => (
               <article key={entry.id} className="rounded-lg border border-border-theme p-3">
                 <h3 className="break-words text-sm font-medium text-text-base [overflow-wrap:anywhere]">{entry.title}</h3>

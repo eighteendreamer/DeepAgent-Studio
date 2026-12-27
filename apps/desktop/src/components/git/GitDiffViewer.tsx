@@ -94,8 +94,8 @@ export function GitDiffViewer({ projectPath, file, onRefresh }: Props) {
   };
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-white">
-      <div className="flex flex-shrink-0 items-start justify-between gap-3 border-b border-border-theme px-3 py-2">
+    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden rounded-2xl border border-border-theme bg-bg-base">
+      <div className="flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-3 bg-ui-tint px-4 py-2">
         <div className="flex min-w-0 items-center text-[13px] text-text-base">
           <FileText aria-hidden size={14} className="mr-2 text-text-secondary" />
           <span className="break-all font-medium leading-5">{file.path}</span>
@@ -114,7 +114,7 @@ export function GitDiffViewer({ projectPath, file, onRefresh }: Props) {
         </div>
       </div>
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-[#fbfbfb] pb-4">
+      <div className="min-h-0 min-w-0 flex-1 overflow-auto bg-bg-base pb-4">
         {loading ? (
           <div className="flex h-full items-center justify-center text-[13px] text-text-secondary">
             {t("git.loadingDiff")}
@@ -147,21 +147,23 @@ function DiffModeToggle({ mode, onChange }: { mode: DiffMode; onChange: (mode: D
   const { t } = useTranslation();
 
   return (
-    <div className="inline-flex h-7 overflow-hidden rounded-md border border-border-theme bg-white text-[11px]">
+    <div className="inline-flex h-8 items-center gap-0.5 rounded-[10px] bg-hover-bg p-0.5 text-xs">
       <button
         type="button"
-        className={`px-2.5 font-medium ${
-          mode === "unified" ? "bg-black/5 text-text-base" : "text-text-secondary hover:bg-black/5"
+        className={`h-7 rounded-lg px-2.5 font-medium transition-colors ${
+          mode === "unified" ? "bg-bg-base text-text-base shadow-sm" : "text-text-secondary hover:text-text-base"
         }`}
+        aria-pressed={mode === "unified"}
         onClick={() => onChange("unified")}
       >
         {t("git.diffMode.unified")}
       </button>
       <button
         type="button"
-        className={`border-l border-border-theme px-2.5 font-medium ${
-          mode === "split" ? "bg-black/5 text-text-base" : "text-text-secondary hover:bg-black/5"
+        className={`h-7 rounded-lg px-2.5 font-medium transition-colors ${
+          mode === "split" ? "bg-bg-base text-text-base shadow-sm" : "text-text-secondary hover:text-text-base"
         }`}
+        aria-pressed={mode === "split"}
         onClick={() => onChange("split")}
       >
         {t("git.diffMode.split")}
@@ -212,7 +214,7 @@ function InteractiveDiffText({
               <code className="px-3 pr-6 font-mono">{hunk.header}</code>
               <button
                 type="button"
-                className="mr-2 self-center rounded border border-blue-200 bg-white px-2 py-0.5 text-[11px] font-medium text-blue-700 hover:bg-blue-100 disabled:cursor-not-allowed disabled:opacity-50"
+                className="mr-2 self-center rounded-md bg-bg-base px-2 py-0.5 text-xs font-medium text-text-base hover:bg-hover-bg disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={busyHunk !== null}
                 onClick={() => onApplyHunk(index, patch)}
               >

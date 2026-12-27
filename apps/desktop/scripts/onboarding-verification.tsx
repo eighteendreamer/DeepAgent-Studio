@@ -20,6 +20,12 @@ let notify = () => {};
 let releasePending: (() => void) | undefined;
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 mockIPC(async (command, args) => {
+  if (command === "plugin:opener|open_url") {
+    const entry = document.createElement("span");
+    entry.textContent = (args as { url: string }).url;
+    document.querySelector("#opened-urls")!.append(entry);
+    return;
+  }
   if (command === "get_welcome_name") return "程序员Eighteen";
   if (command === "set_window_translucent") return;
   if (command === "harness_providers_list") return registry;
@@ -47,6 +53,19 @@ mockIPC(async (command, args) => {
     if (scenario === "failure" || (scenario === "retry" && attempt === 1)) throw new Error("fixture: connection rejected");
     document.querySelector("#connected-provider")!.textContent = String((args as { providerId: string }).providerId);
     return;
+  }
+  if (command === "onboarding_resources") {
+    const options = new URLSearchParams(location.search);
+    const installed = options.has("ready");
+    return {
+      sandbox: { supported: true, ready: installed, box_name: "DeepAgentStudio", bundled_installer: "bundled/Sandboxie-Plus.exe", message: "" },
+      resources: installed ? [] : [
+        { id: "sandboxie-plus", kind: "sandbox", name: "Sandboxie-Plus", version: "", runtime_id: null },
+        { id: "node", kind: "runtime", name: "Node.js", version: "24", runtime_id: "node" },
+        { id: "python", kind: "runtime", name: "Python", version: "3.13", runtime_id: "python" },
+        { id: "java", kind: "runtime", name: "Java", version: "JDK", runtime_id: "java" },
+      ].filter(resource => !options.has("sandbox-only") || resource.kind === "sandbox"),
+    };
   }
   if (command === "sandboxie_status") {
     return { supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: "bundled/Sandboxie-Plus.exe", message: "Sandboxie-Plus is bundled but not installed yet." };
@@ -92,6 +111,7 @@ function Verification() {
           <span role="status">连接请求：{connectCalls} · 配置请求：{providerSaves} · 保存请求：{saveCalls} · 完成：{String(complete)}</span>
           <span id="saved-mode" />
           <span id="connected-provider" />
+          <span id="opened-urls" hidden />
         </div>
       </div>
     </ThemeProvider>

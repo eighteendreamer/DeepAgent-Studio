@@ -51,7 +51,7 @@ export function useMessageEditMotion(open: boolean, draft: string) {
     actions.inert = open;
     if (first) {
       gsap.set(shell, { width: size.closed.width, height: size.closed.height,
-        borderRadius: continuousRadius(16), borderTopRightRadius: continuousRadius(2), backgroundColor: "transparent" });
+        borderRadius: continuousRadius(18), backgroundColor: "transparent" });
       gsap.set(slot, { height: size.closed.height + 28 });
       gsap.set(compact, { opacity: 1 });
       gsap.set(editor, { opacity: 0, filter: "blur(5px)" });
@@ -80,7 +80,7 @@ export function useMessageEditMotion(open: boolean, draft: string) {
         duration: d(m.height.duration), ease: springEase(m.height.stiffness, m.height.damping, m.height.duration) }, d(m.height.delay));
       timeline.to(slot, { height: open ? size.flow : size.closed.height + 28,
         duration: d(m.height.duration), ease: springEase(m.height.stiffness, m.height.damping, m.height.duration) }, d(m.height.delay));
-      timeline.to(shell, { borderRadius: continuousRadius(open ? 20 : 16), borderTopRightRadius: continuousRadius(open ? 20 : 2),
+      timeline.to(shell, { borderRadius: continuousRadius(open ? 20 : 18),
         boxShadow: open ? "0 6px 24px rgba(0,0,0,0.08)" : "0 0 0 rgba(0,0,0,0)", duration: d(0.22), ease: "power2.out" }, 0);
       timeline.to(compact, { opacity: open ? 0 : 1, duration: d(0.14), ease: "power2.out" }, d(open ? 0 : 0.2));
       timeline.to(actions, { opacity: open ? 0 : 1, duration: d(0.14), ease: "power2.out" }, d(open ? 0 : 0.2));

@@ -90,6 +90,7 @@ test("tool panels use component icons without Font Awesome renderers", () => {
   for (const path of [
     ["plugins", "BrowserPlugin.tsx"],
     ["plugins", "FilesPlugin.tsx"],
+    ["plugins", "FilePreviewPlugin.tsx"],
     ["plugins", "RecordingPlugin.tsx"],
     ["project-map", "ProjectMapPanel.tsx"],
   ]) {

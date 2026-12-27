@@ -13,10 +13,11 @@ const MAP_PADDING = 12;
 const MAP_SCALE_MAX = 0.5;
 const NODE_W = 240;
 const NODE_H = 120;
-const TICK_COUNT = 24;
-const TICK_RING_GAP = 14;
-const CONTROL_BAR_WIDTH = 136;
-const CONTROL_BAR_HEIGHT = 34;
+const TICK_COUNT = 4;
+const TICK_RING_GAP = 12;
+const CONTROL_BAR_WIDTH = 142;
+const CONTROL_BAR_HEIGHT = 40;
+const CONTROL_BUTTON_CLASS = "flex size-8 shrink-0 items-center justify-center rounded-[10px] p-0 text-white/80 hover:bg-white/10 hover:text-white";
 const NODE_POINTER_SIZE = 18;
 const NODE_POINTER_RADIUS = LENS_SIZE / 2 + TICK_RING_GAP * 0.65;
 
@@ -33,7 +34,7 @@ const CIRCLE_CENTER_IN_WRAP_Y = LENS_SIZE - CIRCLE_CENTER_OFFSET;
 const SHELL_STYLE: React.CSSProperties = {
   width: LENS_SIZE,
   height: LENS_SIZE,
-  background: "rgba(30,30,35,0.45)",
+  background: "var(--wf-panel)",
   border: "1px solid rgba(255,255,255,0.08)",
   ...continuousCornerStyle("50%"),
   boxShadow: "0 18px 44px rgba(0,0,0,0.24)",
@@ -204,7 +205,6 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
         }}
       >
         {Array.from({ length: TICK_COUNT }, (_, index) => {
-          const major = index % 6 === 0;
           return (
             <span
               key={index}
@@ -212,10 +212,10 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
                 position: "absolute",
                 left: "50%",
                 top: 0,
-                width: major ? 2 : 1,
-                height: major ? 13 : 7,
+                width: 2,
+                height: 12,
                 ...continuousCornerStyle(999),
-                background: major ? "rgba(255,255,255,0.62)" : "rgba(255,255,255,0.28)",
+                background: "var(--wf-muted)",
                 transform: `translateX(-50%) rotate(${index * (360 / TICK_COUNT)}deg)`,
                 transformOrigin: `50% ${TICK_RING_SIZE / 2}px`,
               }}
@@ -283,8 +283,8 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
                 width={pw}
                 height={ph}
                 rx={2}
-                fill={node.id === selectedNodeId ? "rgba(139,124,247,0.6)" : statusColor[node.data.status ?? "idle"] ?? statusColor.idle}
-                stroke={node.id === selectedNodeId ? "rgba(139,124,247,0.9)" : "transparent"}
+                fill={node.id === selectedNodeId ? "rgba(4,133,247,0.75)" : statusColor[node.data.status ?? "idle"] ?? statusColor.idle}
+                stroke={node.id === selectedNodeId ? "var(--wf-accent)" : "transparent"}
                 strokeWidth={node.id === selectedNodeId ? 1.5 : 0}
               />
             );
@@ -300,58 +300,43 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
         style={{
           position: "absolute",
           // 圆可以继续贴出左下边界，但控制栏保持完整可见，避免左移后按钮被裁掉。
-          left: Math.max(8, CIRCLE_CENTER_OFFSET - CONTROL_BAR_WIDTH / 2),
-          bottom: Math.max(14, CIRCLE_BOTTOM + 20),
+          left: 20,
+          bottom: 16,
           width: CONTROL_BAR_WIDTH,
           height: CONTROL_BAR_HEIGHT,
           display: "flex",
           alignItems: "center",
           justifyContent: "space-evenly",
           gap: 2,
-          padding: "3px 5px",
+          padding: 4,
           boxSizing: "border-box",
-          border: "1px solid rgba(255,255,255,0.1)",
+          border: 0,
           ...continuousCornerStyle(999),
-          background: "rgba(36,39,45,0.82)",
+          background: "var(--wf-control)",
           boxShadow: "0 10px 28px rgba(0,0,0,0.24)",
           backdropFilter: "blur(14px) saturate(1.2)",
           pointerEvents: "auto",
         }}
       >
-        <HoverInfo content="缩小"><button type="button" onClick={() => changeZoom(-0.1)}  aria-label="缩小" style={CONTROL_BUTTON_STYLE}>
-          <ZoomOut size={15} strokeWidth={1.8} />
+        <HoverInfo content="缩小"><button type="button" onClick={() => changeZoom(-0.1)}  aria-label="缩小" className={CONTROL_BUTTON_CLASS}>
+          <ZoomOut size={16} strokeWidth={1.8} />
         </button></HoverInfo>
-        <HoverInfo content="适应屏幕"><button type="button" onClick={handleFitView}  aria-label="适应屏幕" style={CONTROL_BUTTON_STYLE}>
-          <Maximize2 size={15} strokeWidth={1.8} />
+        <HoverInfo content="适应屏幕"><button type="button" onClick={handleFitView}  aria-label="适应屏幕" className={CONTROL_BUTTON_CLASS}>
+          <Maximize2 size={16} strokeWidth={1.8} />
         </button></HoverInfo>
-        <HoverInfo content="放大"><button type="button" onClick={() => changeZoom(0.1)}  aria-label="放大" style={CONTROL_BUTTON_STYLE}>
-          <ZoomIn size={15} strokeWidth={1.8} />
+        <HoverInfo content="放大"><button type="button" onClick={() => changeZoom(0.1)}  aria-label="放大" className={CONTROL_BUTTON_CLASS}>
+          <ZoomIn size={16} strokeWidth={1.8} />
         </button></HoverInfo>
         <HoverInfo content={minimapVisible ? "隐藏小地图" : "显示小地图"}><button
           type="button"
           onClick={() => setMinimapVisible((visible) => !visible)}
 
           aria-label={minimapVisible ? "隐藏小地图" : "显示小地图"}
-          style={CONTROL_BUTTON_STYLE}
+          className={CONTROL_BUTTON_CLASS}
         >
-          {minimapVisible ? <Eye size={15} strokeWidth={1.8} /> : <EyeOff size={15} strokeWidth={1.8} />}
+          {minimapVisible ? <Eye size={16} strokeWidth={1.8} /> : <EyeOff size={16} strokeWidth={1.8} />}
         </button></HoverInfo>
       </div>
     </div>
   );
 }
-
-const CONTROL_BUTTON_STYLE: React.CSSProperties = {
-  width: 27,
-  height: 27,
-  display: "flex",
-  alignItems: "center",
-  justifyContent: "center",
-  padding: 0,
-  border: 0,
-  ...continuousCornerStyle(8),
-  color: "rgba(248,248,248,0.78)",
-  background: "transparent",
-  cursor: "pointer",
-  transition: "background 150ms ease, color 150ms ease, transform 150ms ease",
-};

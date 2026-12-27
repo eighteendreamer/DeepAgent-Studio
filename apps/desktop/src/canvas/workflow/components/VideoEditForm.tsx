@@ -4,7 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 import { FileVideo, Play, Scissors, Upload, X } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { Button } from "../../../components/shadcn/button";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../../../components/shadcn/dialog";
+import { Dialog, DialogContent } from "../../../components/shadcn/dialog";
+import { CanvasDialogHeader } from "./CanvasFields";
 import { Slider } from "../../../components/shadcn/slider";
 import { message } from "../../../components/message";
 import type { CreativeNodeData } from "../types";
@@ -215,12 +216,12 @@ export function VideoEditForm({ data, onUpdate }: {
 
   const validRange = duration > 0 && trimEnd > trimStart;
   return (
-    <div className="space-y-3 text-xs text-white/75">
+    <div className="space-y-2.5 text-[13px] text-[var(--wf-ink)]">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2"><FileVideo className="h-4 w-4" />视频素材</span>
+        <span className="flex items-center gap-2 text-sm font-medium"><FileVideo className="h-4 w-4" />视频素材</span>
         <div className="flex gap-1.5">
-          {src && <Button size="sm" variant="secondary" onClick={() => setEditorOpen(true)}><Scissors className="h-3.5 w-3.5" />打开编辑器</Button>}
-          <Button size="sm" disabled={busy} onClick={() => void importVideo()}><Upload className="h-3.5 w-3.5" />{busy ? "处理中…" : "导入"}</Button>
+          {src && <Button size="sm" variant="secondary" onClick={() => setEditorOpen(true)}><Scissors className="h-4 w-4" />打开编辑器</Button>}
+          <Button size="sm" className="h-8 rounded-[10px] bg-[var(--wf-control)] text-white hover:bg-white/10" disabled={busy} onClick={() => void importVideo()}><Upload className="h-4 w-4" />{busy ? "处理中…" : "导入"}</Button>
         </div>
       </div>
       {src ? (
@@ -230,14 +231,11 @@ export function VideoEditForm({ data, onUpdate }: {
             {data.videoEditOutputRef && data.videoEditStatus === "exported" ? "已有导出版本" : "素材已载入 · 编辑草稿自动保存"}
           </div>
         </div>
-      ) : <p role="status" className="text-white/50">导入视频后可设置裁剪范围并导出为新素材。</p>}
+      ) : <p role="status" className="leading-[18px] text-[var(--wf-muted)]">导入视频后可设置裁剪范围并导出为新素材。</p>}
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
-        <DialogContent className="w-[min(1080px,calc(100vw-48px))] max-w-none overflow-hidden border border-white/10 bg-[#151518] p-0 text-white shadow-2xl">
-          <DialogHeader className="flex-row items-center justify-between border-b border-white/10 px-5 py-3">
-            <DialogTitle className="text-sm font-medium">视频编辑</DialogTitle>
-            <button type="button" aria-label="关闭" onClick={() => setEditorOpen(false)} className="rounded-md p-1.5 text-white/55 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
-          </DialogHeader>
+        <DialogContent backdropClassName="bg-black/60" className="w-[min(1080px,calc(100vw-48px))] max-w-none overflow-auto rounded-[24px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl">
+          <CanvasDialogHeader title="视频编辑" />
           <div className="grid min-h-[560px] grid-cols-[minmax(0,1fr)_280px]">
             <div className="flex min-w-0 flex-col bg-black/25 p-5">
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black">
@@ -277,10 +275,10 @@ export function VideoEditForm({ data, onUpdate }: {
               </div>
               {busy && <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(trimProgress * 100)}><div className="h-full bg-sky-300 transition-[width] duration-150" style={{ width: `${Math.round(trimProgress * 100)}%` }} /></div>}
               <div className="mt-5 flex gap-2">
-                <Button className="flex-1" disabled={busy || !validRange} onClick={() => void exportSelection()}>
-                  {busy ? <><Play className="h-3.5 w-3.5 animate-pulse" />处理中…</> : <><Scissors className="h-3.5 w-3.5" />导出选中片段</>}
+                <Button className="flex-1 rounded-full bg-[var(--wf-accent)] text-white" disabled={busy || !validRange} onClick={() => void exportSelection()}>
+                  {busy ? <><Play className="h-4 w-4 animate-pulse" />处理中…</> : <><Scissors className="h-4 w-4" />导出选中片段</>}
                 </Button>
-                {busy && <Button variant="secondary" aria-label="取消导出" title="取消导出" onClick={() => void cancelExport()}><X className="h-3.5 w-3.5" />取消</Button>}
+                {busy && <Button variant="secondary" aria-label="取消导出" title="取消导出" onClick={() => void cancelExport()}><X className="h-4 w-4" />取消</Button>}
               </div>
               <p className="mt-2 text-center text-[10px] text-white/35">需要先在设置的按需下载资源中安装 FFmpeg 与 FFprobe。</p>
             </aside>

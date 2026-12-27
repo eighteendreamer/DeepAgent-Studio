@@ -1,12 +1,13 @@
 import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, ChevronDown, Eye, EyeOff } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Eye, EyeOff, X } from "lucide-react";
+import { Dialog } from "radix-ui";
 import { isTauri } from "../api";
 import { HARNESS_PROTOCOLS, saveHarnessProvider, type HarnessProviderInput, type HarnessProviderView } from "../harnessModelsApi";
-import { BottomSheet } from "./arc/bottom-sheet/bottom-sheet";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { Input } from "./arc/input/input";
 import { Button } from "./arc/button/button";
+import { ProviderLogo } from "./settings/ProviderLogo";
 import { message } from "./message";
 
 const PROTOCOL_OPTIONS = [
@@ -115,26 +116,20 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
     }
   }
 
-  return <BottomSheet
-    open={open} onOpenChange={changeOpen} title={t("onboarding.apiSettings")} description={t("onboarding.providerHint")} closeLabel={t("onboarding.close")}
-    detents={[0.78, 0.94]} initialDetent={1} className="onboarding-arc onboarding-provider-sheet"
-    trigger={<Button variant="ghost" animateLabel={false} className="onboarding-provider-link" disabled={disabled} title={selected?.channel ?? t("onboarding.selectProvider")}>
-      <span>{selected?.channel ?? t("onboarding.selectProvider")}</span><ChevronDown size={13} aria-hidden="true" />
-    </Button>}
-  >
+  const form = (
     <form className="onboarding-provider-form" onSubmit={event => { event.preventDefault(); void apply(); }} aria-busy={saving}>
       <fieldset disabled={saving}>
         <div className="onboarding-provider-row">
           <div className="onboarding-menu-field"><span>{t("onboarding.provider")}</span><DropdownMenu ariaLabel={t("onboarding.provider")} className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu" disabled={saving}
             label={choice === "custom" ? t("onboarding.custom") : providers.find(item => item.id === choice)?.channel ?? t("onboarding.selectProvider")}
             items={[...providers.map(item => ({ value: item.id, label: item.channel })), { value: "custom", label: t("onboarding.custom") }].map(item => ({
-              label: item.label, icon: <Check size={14} style={{ visibility: choice === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
+              label: item.label, icon: <Check size={16} style={{ visibility: choice === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
               onSelect: () => { if (item.value === choice) return; setChoice(item.value); setDraft(providerDraft(providers.find(provider => provider.id === item.value))); setDraftKey(item.value === selectedId ? apiKey : ""); setKeyVisible(false); setError(""); },
             }))} /></div>
           <div className="onboarding-menu-field"><span>{t("onboarding.protocol")}</span><DropdownMenu ariaLabel={t("onboarding.protocol")} className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu" disabled={saving}
             label={PROTOCOL_OPTIONS.find(item => item.value === draft.protocol)?.label ?? t("onboarding.selectProtocol")}
             items={PROTOCOL_OPTIONS.map(item => ({
-              label: item.label, icon: <Check size={14} style={{ visibility: draft.protocol === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
+              label: item.label, icon: <Check size={16} style={{ visibility: draft.protocol === item.value ? "visible" : "hidden" }} aria-hidden="true" />,
               onSelect: () => { const supported = HARNESS_PROTOCOLS.find(value => value === item.value); if (!supported || supported === draft.protocol) return; setDraft(value => ({ ...value, protocol: supported })); setDraftKey(""); setKeyVisible(false); setError(""); },
             }))} /></div>
         </div>
@@ -142,15 +137,40 @@ export function OnboardingProviderSheet({ providers, selectedId, apiKey, disable
         <Input label={t("onboarding.address")} value={draft.modelUrl} autoComplete="off" spellCheck={false} placeholder="https://api.example.com/v1" onChange={event => { setDraft(value => ({ ...value, modelUrl: event.target.value })); setDraftKey(""); setKeyVisible(false); setError(""); }} />
         <div className="onboarding-provider-key">
           <Input id="onboarding-provider-key" label="API Key" type={keyVisible ? "text" : "password"} value={draftKey} autoComplete="new-password" spellCheck={false} autoCapitalize="none" placeholder="sk-..." aria-invalid={!!error && !draftKey.trim()} onChange={event => { setDraftKey(event.target.value); setError(""); }} />
-          <Button type="button" variant="ghost" aria-label={keyVisible ? t("onboarding.hideProviderKey") : t("onboarding.showProviderKey")} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
+          <Button type="button" variant="ghost" animateLabel={false} className="ui-icon-button" aria-label={keyVisible ? t("onboarding.hideProviderKey") : t("onboarding.showProviderKey")} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
             {keyVisible ? <EyeOff size={16} aria-hidden="true" /> : <Eye size={16} aria-hidden="true" />}
           </Button>
         </div>
       </fieldset>
       <div className="onboarding-provider-footer">
         <Button type="button" variant="ghost" disabled={saving} onClick={() => changeOpen(false)}>{t("onboarding.cancel")}</Button>
-        <Button type="submit" loading={saving}>{t("onboarding.confirm")}<ArrowUpRight size={15} aria-hidden="true" /></Button>
+        <Button type="submit" loading={saving}>{t("onboarding.confirm")}<ArrowUpRight size={16} aria-hidden="true" /></Button>
       </div>
     </form>
-  </BottomSheet>;
+  );
+
+  return (
+    <Dialog.Root open={open} onOpenChange={changeOpen}>
+      <Dialog.Trigger asChild>
+        <Button variant="secondary" animateLabel={false} className="onboarding-provider-link" disabled={disabled}
+          title={t("onboarding.apiSettings")} aria-label={`${t("onboarding.apiSettings")} · ${selected?.channel ?? t("onboarding.selectProvider")}`}>
+          {selected && <ProviderLogo logo={selected.logo} name={selected.channel} className="onboarding-provider-logo" />}
+          <span className="truncate">{selected?.channel ?? t("onboarding.selectProvider")}</span><ChevronDown size={16} aria-hidden="true" />
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="onboarding-provider-overlay" />
+        <Dialog.Content className="onboarding-arc onboarding-provider-sheet">
+          <Dialog.Title>{t("onboarding.apiSettings")}</Dialog.Title>
+          <Dialog.Description>{t("onboarding.providerHint")}</Dialog.Description>
+          <Dialog.Close asChild>
+            <Button variant="ghost" animateLabel={false} className="ui-icon-button onboarding-provider-close" disabled={saving} aria-label={t("onboarding.close")}>
+              <X size={16} aria-hidden="true" />
+            </Button>
+          </Dialog.Close>
+          {form}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }

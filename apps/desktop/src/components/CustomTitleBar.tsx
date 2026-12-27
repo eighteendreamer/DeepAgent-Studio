@@ -1,4 +1,5 @@
-import { HoverInfo } from "./ui/HoverInfo";
+import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
+import { SlidingPill, useSlidingIndicator } from "./ui/SlidingPill";
 import { ArrowLeft, ArrowRight, Copy, Minus, PanelLeft, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -20,7 +21,9 @@ interface Props {
 }
 
 const BUTTON_CLASS =
-  "app-titlebar-button text-text-secondary transition-colors hover:bg-sidebar-highlight hover:text-text-base disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
+  "app-titlebar-button text-text-secondary disabled:cursor-default disabled:opacity-70";
+
+const toolbarTargets = { hoverSelector: "button:enabled", followFocus: true, fitWidth: true };
 
 export function CustomTitleBar({
   onToggleSidebar,
@@ -31,6 +34,8 @@ export function CustomTitleBar({
   className,
 }: Props) {
   const { t } = useTranslation();
+  const left = useSlidingIndicator(toolbarTargets);
+  const right = useSlidingIndicator(toolbarTargets);
   const [visible, setVisible] = useState(true);
   const [nativeWindow, setNativeWindow] = useState<import("@tauri-apps/api/window").Window | null>(null);
   const [maximized, setMaximized] = useState(false);
@@ -85,7 +90,9 @@ export function CustomTitleBar({
 
   return (
     <header className="app-titlebar app-titlebar-spacer shrink-0">
-      <div id={NAV_ROW_ID} className={cn("app-titlebar-navigation", className)}>
+      <HoverInfoGroup side="bottom" closeDelay={0}>
+      <div id={NAV_ROW_ID} ref={left.containerRef} {...left.containerProps} className={cn("app-titlebar-navigation", className)}>
+        <SlidingPill style={left.indicatorStyle} className="bg-sidebar-highlight" />
         {navigation.map(item => item.onClick && <HoverInfo key={item.key} content={hint(t(`settings.shortcuts.${item.key}`), item.key)}>
           <Button variant="ghost" size="icon" className={BUTTON_CLASS} onClick={item.onClick}
             data-sidebar-toggle={item.key === "toggleSidebar" ? "titlebar" : undefined}
@@ -95,8 +102,10 @@ export function CustomTitleBar({
         </HoverInfo>)}
         <GitHubStarBadge />
       </div>
+      </HoverInfoGroup>
       <div className="h-full flex-1" data-tauri-drag-region />
-      {nativeWindow && <div className="app-window-controls">
+      {nativeWindow && <div ref={right.containerRef} {...right.containerProps} className="app-window-controls">
+        <SlidingPill style={right.indicatorStyle} className="bg-sidebar-highlight" />
         <Button variant="ghost" size="icon" aria-label={t("titleBar.minimize")} onClick={() => nativeAction("minimize")}><Minus /></Button>
         <Button variant="ghost" size="icon" aria-label={t(maximized ? "titleBar.restore" : "titleBar.maximize")} onMouseEnter={scheduleSnap} onMouseLeave={cancelSnap} onClick={() => nativeAction("toggleMaximize")}>{maximized ? <Copy /> : <Square />}</Button>
         <Button variant="ghost" size="icon" className="app-window-close" aria-label={t("titleBar.close")} onClick={() => nativeAction("close")}><X /></Button>

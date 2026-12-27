@@ -175,18 +175,20 @@ async function test() {
   await dialog.getByRole('switch').click();
   await expectCleanClose('restored route', () => action('取消').first().click());
   const nav = dialog.getByRole('navigation');
-  const indicator = nav.locator('.ui-hover-highlight');
-  const checkIndicator = async name => {
-    await page.waitForFunction(target => {
+  const indicator = nav.locator('.ui-active-highlight');
+  const checkIndicator = async (name, selector = '.ui-active-highlight') => {
+    await page.waitForFunction(({target, selector}) => {
       const item = document.querySelector(`[data-ssh-section="${target}"]`);
-      const pill = item.closest('nav').querySelector('.ui-hover-highlight');
+      const pill = item.closest('nav').querySelector(selector);
+      if (!pill) return false;
       const bounds = pill.getBoundingClientRect();
       return bounds.height > 0 && Math.abs(bounds.top - item.getBoundingClientRect().top) < 1;
-    }, name);
+    }, {target: name, selector});
   };
   await indicator.waitFor();
   await action('网络').hover();
-  await checkIndicator('network');
+  await checkIndicator('network', '.ui-hover-highlight');
+  await checkIndicator('general');
   assert.equal(await action('常规').getAttribute('aria-current'), 'page');
   await field('主机地址').hover();
   await checkIndicator('general');

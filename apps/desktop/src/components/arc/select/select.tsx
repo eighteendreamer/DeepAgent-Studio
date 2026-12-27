@@ -1,13 +1,10 @@
-// Adapted from https://uiarc.dev/r/select.json (MIT). Uses existing Radix and Framer Motion runtimes.
+// Adapted from https://uiarc.dev/r/select.json (MIT). Uses the existing Radix runtime.
 "use client";
 
 import { forwardRef, useId, useState } from "react";
 import type { ComponentPropsWithoutRef } from "react";
 import { Select as SelectPrimitive } from "radix-ui";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import type { Variants } from "framer-motion";
 import { Check, ChevronDown, ChevronUp } from "lucide-react";
-import { motionTokens } from "../motion-tokens";
 import styles from "./select.module.css";
 
 export interface SelectProps extends Omit<ComponentPropsWithoutRef<typeof SelectPrimitive.Root>, "children"> {
@@ -21,15 +18,6 @@ export interface SelectProps extends Omit<ComponentPropsWithoutRef<typeof Select
   options: { value: string; label: string; disabled?: boolean }[];
 }
 
-/** The shown value rolls in the direction of the list: a later option rises from below, an earlier one drops from above. */
-const valueRoll: Variants = {
-  enter: (direction: number) => ({ opacity: 0, y: `${direction * 0.35}em`, filter: `blur(${motionTokens.blur.soft}px)` }),
-  center: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] } },
-  exit: (direction: number) => ({ opacity: 0, y: `${direction * -0.3}em`, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.standard] } }),
-};
-/** Reduced motion keeps a short crossfade; the resting state matches valueRoll so server and client markup agree. */
-const valueFade: Variants = { enter: { opacity: 0 }, center: { opacity: 1, y: 0, filter: "blur(0px)", transition: { duration: motionTokens.duration.instant } }, exit: { opacity: 0, transition: { duration: motionTokens.duration.instant } } };
-
 export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select(
   { label, description, placeholder = "Select an option", options, id, className, popupClassName, disabled, onValueChange, ...rootProps },
   ref,
@@ -37,14 +25,10 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
   const generatedId = useId();
   const controlId = id ?? generatedId;
   const hintId = description ? `${controlId}-description` : undefined;
-  const reduceMotion = useReducedMotion();
   const [uncontrolledValue, setUncontrolledValue] = useState(rootProps.defaultValue ?? "");
   const currentValue = rootProps.value ?? uncontrolledValue;
   const index = options.findIndex((option) => option.value === currentValue);
   const shown = currentValue ? options[index]?.label ?? "" : placeholder;
-  const [previousIndex, setPreviousIndex] = useState(index);
-  const [direction, setDirection] = useState(1);
-  if (previousIndex !== index) { setPreviousIndex(index); setDirection(index > previousIndex ? 1 : -1); }
 
   return (
     <div className={styles.field}>
@@ -56,12 +40,9 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
           aria-describedby={hintId}
           className={[styles.trigger, className].filter(Boolean).join(" ")}
         >
-          {/* Radix keeps the real value for assistive tech; the visible copy below animates between values. */}
           <span className={styles.srOnly}><SelectPrimitive.Value placeholder={placeholder} /></span>
           <span className={styles.valueText} aria-hidden="true">
-            <AnimatePresence initial={false} custom={direction}>
-              <motion.span key={currentValue ? `value-${currentValue}` : "placeholder"} data-placeholder={currentValue ? undefined : ""} custom={direction} variants={reduceMotion ? valueFade : valueRoll} initial="enter" animate="center" exit="exit">{shown}</motion.span>
-            </AnimatePresence>
+            <span data-placeholder={currentValue ? undefined : ""}>{shown}</span>
           </span>
           <SelectPrimitive.Icon className={styles.chevron}>
             <ChevronDown size={16} strokeWidth={1.75} aria-hidden="true" />

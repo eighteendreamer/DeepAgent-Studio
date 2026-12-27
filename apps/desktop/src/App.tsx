@@ -275,13 +275,14 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
     if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(directoryOpen));
   }, [directoryOpen, isCompactLayout]);
 
-  return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}>
-    <ResizablePanel id="app-directory-panel" label="目录" defaultSize={22} minSize={200} maxSize={360}
+  return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}
+    initialPaneWidth={sidebar === null ? undefined : overlaySize}>
+    <ResizablePanel id="app-directory-panel" label="目录" defaultSize={overlaySize} minSize={200} maxSize={360}
       overlaySize={overlaySize} collapsible collapsed={!isSidebarOpen}
       onCollapsedChange={collapsed => { if (sidebar === null) return; if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
       {sidebar}
     </ResizablePanel>
-    <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={78} minSize={360} className="app-main-panel">
+    <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={Math.max(360, window.innerWidth - 56 - overlaySize)} minSize={360} className="app-main-panel">
       {main}
     </ResizablePanel>
   </ResizablePanels>;
@@ -598,12 +599,9 @@ function buildPromptWithAttachments(text: string, attachments: ComposerAttachmen
   return [text || "\u8bf7\u67e5\u770b\u9644\u4ef6\u5185\u5bb9\u3002", "", "<attachments>", blocks.join("\n\n"), "</attachments>"].join("\n");
 }
 
-export function App() {
-  const messageSendMotion = useMessageSendMotionController();
-  const sidebarPreferences = useSidebarPreferences((state) => state.preferences);
-  const [sectionDialogFor, setSectionDialogFor] = useState<{ session: string | null } | null>(null);
-  const pendingNewChatSectionRef = useRef<string | null>(null);
-  useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(`读取侧栏设置失败：${String(error)}`)); }, []);
+// Mount inside the wizard's Suspense boundary: on first launch the blank
+// loading cover must not count as the main window's first usable frame.
+function SplashReady() {
   // The main window starts hidden behind the startup splash. Report readiness
   // once the first render has committed. Two rAFs mean the frame was painted,
   // but a hidden WebView may throttle rAF entirely, so a short timer races it;
@@ -629,6 +627,15 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, []);
+  return null;
+}
+
+export function App() {
+  const messageSendMotion = useMessageSendMotionController();
+  const sidebarPreferences = useSidebarPreferences((state) => state.preferences);
+  const [sectionDialogFor, setSectionDialogFor] = useState<{ session: string | null } | null>(null);
+  const pendingNewChatSectionRef = useRef<string | null>(null);
+  useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(`读取侧栏设置失败：${String(error)}`)); }, []);
   const [processDisclosureStore] = useState(() => new ProcessDisclosureStore());
   const { t } = useTranslation();
   const requestedSessionIdRef = useRef<string | null>(null);
@@ -781,7 +788,7 @@ export function App() {
   const navigationIntentRef = useRef(0);
 
   const [navState, setNavState] = useState({
-    history: [] as { activeId: string | null; view: View }[],
+    history: [] as { activeId: string | null; view: View; startAction?: "new-chat" }[],
     index: -1,
   });
   // 聊天页外层 key 只在真实导航时切换，避免 pending 会话注册为真实 id 时整页重挂载。
@@ -1062,10 +1069,10 @@ export function App() {
     return null;
   }, [activePendingRunKey, activeSession, detail, activeId]);
 
-  const navigateTo = useCallback((newActiveId: string | null, newView: View) => {
+  const navigateTo = useCallback((newActiveId: string | null, newView: View, startAction?: "new-chat") => {
     navigationIntentRef.current++;
     pendingNewChatSectionRef.current = null;
-    if (newActiveId === activeId && newView === view) {
+    if (newActiveId === activeId && newView === view && navState.history[navState.index]?.startAction === startAction) {
       return;
     }
 
@@ -1087,11 +1094,11 @@ export function App() {
       setActivePendingRunKey(null);
       setNavState((prev) => {
         const newHistory = prev.index < 0 ? [{ activeId, view }] : prev.history.slice(0, prev.index + 1);
-        newHistory.push({ activeId: newActiveId, view: newView });
+        newHistory.push({ activeId: newActiveId, view: newView, startAction });
         return { history: newHistory, index: newHistory.length - 1 };
       });
     });
-  }, [activeId, view, sessionPrefetch, sessions]);
+  }, [activeId, view, sessionPrefetch, sessions, navState]);
 
   useEffect(() => {
     const reopen = (event: Event) => {
@@ -1123,7 +1130,7 @@ export function App() {
           setMessages([]);
           return { ...prev, index: prev.index - 1 };
         }
-        
+
         // Fallback: if there's no history to go back to, just return to the start view
         activeIdRef.current = null;
         setActiveId(null);
@@ -1207,7 +1214,7 @@ export function App() {
       const selection = onSelectProject(path);
       const selectionIntent = navigationIntentRef.current;
       if (!(await selection) || navigationIntentRef.current !== selectionIntent) return false;
-      navigateTo(null, "start");
+      navigateTo(null, "start", "new-chat");
       return true;
     } catch (error) {
       if (navigationIntentRef.current === request) message.error(`新建对话失败：${String(error)}`);
@@ -3216,6 +3223,7 @@ export function App() {
     },
   }, !showOnboarding);
 
+  const newChatSelected = view === "start" && navState.history[navState.index]?.startAction === "new-chat";
   const canGoBack = navState.index > 0;
   const canGoForward = navState.index < navState.history.length - 1;
   const activeChatBusy = Boolean(
@@ -3301,6 +3309,7 @@ export function App() {
         onEditGoal={(text) => changeActiveGoal("edit", text)}
         onRemoveGoal={() => changeActiveGoal("clear")}
         showPlanReview={modePreview?.plan?.phase === "review"}
+        planMarkdown={modePreview?.plan?.phase === "review" ? modePreview.plan.markdown : undefined}
         onConfirmPlan={confirmPlan}
         onDismissPlanReview={dismissPlanReview}
         activeProjectPath={activeProjectPath}
@@ -3352,7 +3361,7 @@ export function App() {
         {feedback !== undefined && !showOnboarding && <Suspense fallback={null}>
           <FeedbackDialog request={feedback} sessions={sessions} close={() => setFeedback(null)} />
         </Suspense>}
-        <AppNavigationRail activeSurface={view} onFeedback={() => openFeedback()}
+        <AppNavigationRail activeSurface={newChatSelected ? "new-chat" : view} onFeedback={() => openFeedback()}
           onHome={() => navigateFromRail("start")}
           onNewChat={() => { onNewChat(); closeCompactSidebar(); }}
           onOpenSearch={() => { setIsSearchOpen(true); closeCompactSidebar(); }}
@@ -3366,7 +3375,7 @@ export function App() {
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}
-          overlaySize={view === "settings" || view === "remote" ? 240 : 256}
+          overlaySize={view === "settings" ? 232 : view === "remote" ? 256 : view === "automation" ? 304 : 240}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
           sidebar={view === "knowledge" ? null : <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
           {customizeView && <CustomizeSidebar active={customizeView}
@@ -3385,6 +3394,7 @@ export function App() {
                 projects={projects}
                 activeProjectPath={activeProjectPath}
                 activeId={activeId}
+                newChatSelected={newChatSelected}
                 onPrepareSession={session => {
                   if (!activeRunIdsRef.current.has(session.id)) sessionPrefetch.warm(session.id, session.updated_at ?? 0);
                 }}
@@ -3452,16 +3462,16 @@ export function App() {
             {view !== "chat" && view !== "automation" && (
               <Activity mode={view === "start" ? "visible" : "hidden"}>
               <div key="start" data-surface="start" hidden={view !== "start"} className="view-frame">
-                <StartView 
+                <StartView
                   petDraft={petDraft}
                   onCancelPetDraft={() => setPetDraft(false)}
-                  projectName={activeProjectName} 
+                  projectName={activeProjectName}
                   activeProjectPath={activeProjectPath}
                   projectMapOpenSignal={projectMapOpenSignal}
                   projects={projects}
                   onSelectProject={onSelectProject}
                   onAddProject={onAddProject}
-                  onSubmit={onSubmit} 
+                  onSubmit={onSubmit}
                 />
               </div>
               </Activity>
@@ -3557,23 +3567,24 @@ export function App() {
         </Suspense>
       )}
 
-      {showOnboarding && (
-        <Suspense
-          fallback={
-            <div
-              className="onboarding-overlay onboarding-suspense-cover absolute top-8 inset-x-0 bottom-0 z-50"
-              aria-busy="true"
-            />
-          }
-        >
+      <Suspense
+        fallback={showOnboarding && (
+          <div
+            className="onboarding-overlay onboarding-suspense-cover absolute top-8 inset-x-0 bottom-0 z-50"
+            aria-busy="true"
+          />
+        )}
+      >
+        {showOnboarding && (
           <OnboardingWizard
             onComplete={() => {
               setShowOnboarding(false);
               refreshSessions();
             }}
           />
-        </Suspense>
-      )}
+        )}
+        <SplashReady />
+      </Suspense>
 </div>
   );
 }

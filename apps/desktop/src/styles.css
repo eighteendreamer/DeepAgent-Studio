@@ -1,4 +1,5 @@
 @import "./theme/fonts/fonts.css";
+@import "./theme/iconStroke.css";
 
 @tailwind base;
 @tailwind components;
@@ -12,11 +13,15 @@
 :root {
   --ui-icon-radius: 10px;
   --ui-interactive-radius: 12px;
+  --ui-field-radius: 12px;
+  --ui-menu-radius: 16px;
+  --ui-dialog-radius: 24px;
   --app-rail-width: 56px;
-  --app-titlebar-height: 32px;
-  --app-nav-button-size: 36px;
-  --app-nav-icon-size: 20px;
-  --app-nav-gap: 10px;
+  --app-titlebar-height: 48px;
+  --studio-titlebar-height: var(--app-titlebar-height);
+  --app-nav-button-size: 40px;
+  --app-nav-icon-size: 16px;
+  --app-nav-gap: 6px;
 }
 
 /* Goal and pending input share one compact strip behind the composer. */
@@ -51,15 +56,25 @@
 /* One policy for Tailwind, authored CSS, portal surfaces and canvas controls. */
 @continuous-corners;
 
-/* Match the interactive face and the sliding hover background. Keep explicit
-   circles, capsules, square edges and larger surface radii as authored. */
-:where(
-  button, [role="button"], [role="tab"], [role="option"],
-  [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"],
-  [data-menu-item], .ui-hover-highlight, .cursor-pointer
-):is(.rounded, .rounded-sm, .rounded-md, .rounded-lg, .rounded-xl):not(.rounded-full, .rounded-none) {
-  border-radius: var(--ui-interactive-radius, 12px);
+/* Studio also runs in WebViews with the original continuous-corner stylesheet cached. */
+html:root { --continuous-corner-scale: 1; --continuous-corner-curvature: 1; }
+
+html[data-pointer-cursor] :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], [data-menu-item]):not(:disabled, [aria-disabled="true"], [data-disabled], [draggable="true"], [aria-busy="true"]) {
+  cursor: var(--button-cursor) !important;
 }
+html[data-pointer-cursor="true"] { --button-cursor: pointer; }
+html[data-pointer-cursor="false"] { --button-cursor: default; }
+html[data-reduce-motion="true"] :is(button, [role="button"], [role="tab"], [role^="menuitem"], [role="switch"], [data-menu-item], .au-clock, .au-clock-option, .floating-menu-panel, .onboarding-language-menu, .ui-hover-highlight, .sidebar-section-content, .sidebar-section-chevron),
+html[data-reduce-motion="true"] :is(button, [role="button"], [role="switch"]) > svg {
+  transition-duration: 0s !important;
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+}
+
+:where(button, [role="button"], [role="option"], [data-menu-item], .cursor-pointer):is(.rounded-md, .rounded-lg, .rounded-xl):not(.rounded-full, .rounded-none) {
+  border-radius: var(--ui-interactive-radius);
+}
+:where([role="tab"]):is(.rounded-md, .rounded-lg, .rounded-xl) { border-radius: var(--ui-icon-radius); }
 
 .onboarding-primary {
   corner-shape: superellipse(var(--connect-corner-curvature, var(--continuous-corner-curvature)));
@@ -67,9 +82,7 @@
 .morph-menu-shell {
   corner-shape: superellipse(var(--morph-corner-curvature, var(--continuous-corner-curvature)));
 }
-[data-spring-shell] {
-  corner-shape: superellipse(var(--spring-corner-curvature, var(--continuous-corner-curvature)));
-}
+
 
 @layer base {
   html,
@@ -166,32 +179,108 @@ body:has(.app-titlebar) { --app-content-top: var(--app-titlebar-height); }
    stay reachable while a modal blocks application navigation. */
 .app-titlebar :is([data-tauri-drag-region], .app-window-controls) { pointer-events: auto; }
 body:has(.app-modal-layer) .app-titlebar-navigation { pointer-events: none; }
-.app-titlebar-github { height: 26px; min-height: 26px; border-radius: 8px; }
-.app-window-controls { display: flex; height: 100%; }
-.app-window-controls button { width: 46px; height: 100%; padding: 0; border-radius: 0; }
-.app-window-controls svg { width: 14px; height: 14px; }
-.app-window-controls .app-window-close:hover { background: #e81123; color: white; }
+.app-window-controls,
+.app-titlebar-navigation {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding-inline: 12px;
+  height: 100%;
+}
+.app-titlebar-navigation > div:has(.app-titlebar-github)::before {
+  content: "";
+  width: 1px;
+  height: 16px;
+  background-color: var(--theme-border);
+}
+.app-titlebar button {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+}
+.app-titlebar button, .app-navigation-rail .app-navigation-button {
+  position: relative;
+  z-index: 1;
+  color: var(--theme-text-secondary);
+  transition: color 100ms ease-out;
+}
+.ui-active-highlight, .ui-hover-highlight,
+.ui-menu-surface :is([role^="menuitem"], .floating-menu-item, [data-menu-item]) {
+  border-radius: var(--ui-interactive-radius);
+}
+button.ui-icon-button {
+  border-radius: var(--ui-icon-radius);
+  appearance: none;
+  aspect-ratio: 1;
+  flex-shrink: 0;
+  padding: 0;
+}
+button.ui-dialog-close { width: 32px; height: 32px; }
+:where(button:not([role="checkbox"], [role="switch"]), [role="button"], [role^="menuitem"]) > svg.lucide,
+button.ui-dialog-close > svg,
+.ui-menu-surface [role^="menuitem"] > svg.lucide {
+  width: var(--app-nav-icon-size);
+  height: var(--app-nav-icon-size);
+  flex: none;
+}
+:is(button, [role="button"], [role^="menuitem"]) > svg.lucide:is(.lucide-chevron-down, .lucide-chevron-up, .lucide-chevron-left, .lucide-chevron-right) {
+  width: 14px;
+  height: 14px;
+}
+[data-app-surface="dialog"] {
+  --continuous-corner-scale: 1;
+  corner-shape: round;
+  border-radius: var(--ui-dialog-radius);
+}
+.ui-hover-highlight { transition: opacity 100ms ease-out; }
+:where(button:not(:disabled, [aria-disabled="true"])):active { opacity: .78; }
+
+/* Keep small highlights below half the control height even on WebView2
+   with continuous corners. The button and its highlight share a shape. */
+.app-titlebar :is(button, .ui-hover-highlight),
+.app-navigation-rail :is(.app-navigation-button, .ui-active-highlight, .ui-hover-highlight) {
+  --continuous-corner-scale: 1;
+  border-radius: var(--ui-interactive-radius);
+  corner-shape: round;
+}
+
+.app-titlebar button:is(:hover, :focus-visible),
+.app-navigation-rail .app-navigation-button:is(:hover, :focus-visible) { background: transparent; }
+.app-titlebar .ui-hover-highlight,
+.app-navigation-rail .ui-active-highlight { background: var(--theme-hover); }
+.app-navigation-rail .ui-hover-highlight,
+.ui-hover-highlight[data-has-selection] {
+  background: color-mix(in srgb, var(--theme-fg) 4%, transparent);
+  box-shadow: none;
+}
+.app-titlebar .app-titlebar-stars { width: auto; min-width: 36px; aspect-ratio: auto; padding-inline: 2px; }
+.app-titlebar-github span { font-variant-numeric: tabular-nums; }
+.app-titlebar button > svg {
+  width: var(--app-nav-icon-size);
+  height: var(--app-nav-icon-size);
+  flex: none;
+  stroke-width: 1.8;
+}
+/* Solid brand glyphs use the entire viewBox, unlike the inset Lucide strokes. */
+.app-titlebar .app-titlebar-github:not(.app-titlebar-stars) > svg { padding: 1px; box-sizing: border-box; }
+.app-titlebar button:is(:hover, :focus-visible):not(:disabled) { color: var(--theme-fg); }
+.app-titlebar button:focus-visible,
+.app-navigation-rail button:focus-visible {
+  outline: 2px solid var(--theme-accent);
+  outline-offset: 1px;
+}
+.app-window-controls:has(.app-window-close:hover) .ui-hover-highlight { background: #e81123; }
+.app-titlebar .app-window-controls .app-window-close:hover { color: white; }
 /* Old running backends may still inject decorum controls after HMR. React owns
    this header now, so never expose two sets of window controls. */
 body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
-.app-titlebar-navigation {
-  display: flex;
-  align-items: center;
-  gap: var(--app-nav-gap);
-  height: 100%;
-  padding-left: calc((var(--app-rail-width) - var(--app-nav-button-size)) / 2);
-}
-.app-titlebar-navigation .app-titlebar-button {
-  width: var(--app-nav-button-size);
-  height: min(var(--app-nav-button-size), var(--app-titlebar-height));
-  padding: 0;
-  border-radius: 10px;
-}
-.app-titlebar-button > svg,
-.app-navigation-rail button > svg {
+.app-navigation-rail .app-navigation-button > svg {
   width: var(--app-nav-icon-size);
   height: var(--app-nav-icon-size);
   flex-shrink: 0;
+  stroke-width: 1.8;
 }
 .app-navigation-rail {
   display: flex;
@@ -199,19 +288,9 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   align-items: center;
   flex-shrink: 0;
   width: var(--app-rail-width);
-  padding: 12px 4px 8px;
+  padding: 14px 6px;
   gap: var(--app-nav-gap);
 }
-.app-navigation-rail .app-navigation-home {
-  width: var(--app-nav-button-size);
-  height: var(--app-nav-button-size);
-  padding: 0;
-  border-radius: 10px;
-  color: var(--theme-text-secondary);
-  background: transparent;
-}
-.app-navigation-rail .app-navigation-home:hover,
-.app-navigation-rail .app-navigation-home[aria-current="page"] { color: var(--theme-fg); background: var(--theme-hover); }
 .app-navigation-items, .app-navigation-bottom {
   position: relative;
   display: flex;
@@ -224,22 +303,37 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   width: var(--app-nav-button-size);
   height: var(--app-nav-button-size);
   padding: 0;
-  border-radius: 10px;
-  color: var(--theme-text-secondary);
   background: transparent;
 }
-.app-navigation-button[aria-current="page"] { color: var(--theme-fg); }
-.app-navigation-rail .app-navigation-button:hover { background: var(--theme-hover); color: var(--theme-fg); }
-.app-navigation-rail .app-navigation-items .app-navigation-button:hover { background: transparent; }
-.app-navigation-rail button:focus-visible, .app-conversation-sidebar button:focus-visible {
-  outline: none;
+.app-navigation-rail .app-navigation-button:is([aria-current="page"], [aria-expanded="true"], :hover, :focus-visible) {
+  color: var(--theme-fg);
+}
+.app-navigation-items button[data-nav="search"] { margin-bottom: 19px; }
+.app-navigation-items button[data-nav="search"]::after {
+  content: "";
+  position: absolute;
+  width: 24px;
+  height: 1px;
+  bottom: -13px;
+  background-color: var(--theme-border);
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-titlebar button, .app-navigation-rail .app-navigation-button { transition: none; }
+}
+.app-tools-menu [role="menuitem"] {
+  min-height: 38px;
+  padding: 0 10px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: var(--ui-interactive-radius);
+}
+.app-tools-menu [role="menuitem"] + [role="menuitem"] { margin-top: 2px; }
+
+.app-conversation-sidebar button:focus-visible {
   background-color: var(--theme-hover);
   color: var(--theme-fg);
 }
-.app-navigation-rail button[data-nav="other"]:focus-visible {
-  outline: none;
-  box-shadow: none;
-}
+
 .app-content-frame {
   position: relative;
   display: flex;
@@ -260,7 +354,7 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   height: 100%;
   min-height: 0;
   flex-shrink: 0;
-  padding-top: 12px;
+  padding-top: 18px;
   background: transparent;
   font-size: 14px;
   font-weight: 400;
@@ -269,14 +363,28 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 44px;
-  padding: 0 10px 10px 18px;
-  margin-bottom: 8px;
+  min-height: 40px;
+  padding: 0 16px 0 22px;
+  margin-bottom: 6px;
 }
-.app-conversation-sidebar-header strong { font-size: 18px; font-weight: 600; line-height: 26px; letter-spacing: -.025em; }
-.sidebar-action-button { width: 28px; height: 28px; padding: 0; border-radius: 6px; }
-.sidebar-action-button > svg { width: 16px; height: 16px; font-size: 16px; }
-.sidebar-section-heading { min-height: 28px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
+.app-conversation-sidebar-header strong { font-size: 18px; font-weight: 600; line-height: 28px; }
+.sidebar-action-button { width: 28px; height: 28px; padding: 0; border-radius: var(--ui-icon-radius); }
+.sidebar-action-button > svg,
+.app-tools-menu [role="menuitem"] svg,
+.app-conversation-sidebar .sidebar-action-button > svg.lucide {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  stroke-width: 1.8;
+}
+.app-conversation-sidebar :is(.sidebar-main-icon, .sidebar-project-row > svg.lucide) {
+  width: var(--app-nav-icon-size);
+  height: var(--app-nav-icon-size);
+  flex: none;
+  stroke-width: 1.8;
+}
+.sidebar-section-chevron { width: 14px; height: 14px; stroke-width: 1.8; }
+.sidebar-section-heading { min-height: 36px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
 .sidebar-section-heading .sidebar-section-trigger {
   height: auto;
   min-width: 0;
@@ -299,40 +407,72 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 }
 .sidebar-section-content[data-starting-style],
 .sidebar-section-content[data-ending-style] { height: 0; opacity: 0; }
+.sidebar-custom-section .sidebar-section-content > div:not(:empty)::before,
+.sidebar-custom-section .sidebar-session-row::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: var(--theme-border);
+  left: 0;
+}
+.sidebar-custom-section .sidebar-section-content > div::before {
+  width: 1px; top: 4px; bottom: 17px;
+}
+.sidebar-custom-section .sidebar-session-row::before { top: 50%; height: 1px; width: 6px; }
+.sidebar-custom-section {
+  --section-ease: cubic-bezier(.378, .66, .21, 1);
+  --section-duration: 345ms;
+}
+.sidebar-custom-section .sidebar-section-chevron {
+  transition: transform calc(var(--section-duration) * .76) var(--section-ease);
+}
+.sidebar-custom-section .sidebar-section-content {
+  opacity: 1;
+  transition: height var(--section-duration) var(--section-ease);
+}
+/* A single clip keeps the guide attached to the rows throughout a reversal. */
+.sidebar-custom-section .sidebar-section-content > div {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+}
+.sidebar-custom-section .sidebar-session-row { transition: background-color 100ms ease; }
 @media (prefers-reduced-motion: reduce) {
+  .sidebar-custom-section { --section-duration: 0ms; }
   .sidebar-section-content,
   .sidebar-section-chevron { transition: none; }
 }
-.sidebar-project-row { min-height: 34px; border-radius: 8px; font-size: 14px; font-weight: 500; line-height: 20px; }
+.sidebar-project-row { min-height: 36px; border-radius: var(--ui-interactive-radius); font-size: 14px; font-weight: 500; line-height: 20px; }
 .sidebar-project-row:hover .sidebar-project-title,
 .sidebar-project-row:focus-within .sidebar-project-title,
 .sidebar-project-row[data-actions-visible="true"] .sidebar-project-title { padding-right: 92px; }
-.sidebar-session-row { border-radius: 8px; }
-.sidebar-session-trigger { font-size: 14px; line-height: 20px; font-weight: 400; }
+.sidebar-session-row { border-radius: var(--ui-interactive-radius); min-height: 34px; }
+.sidebar-session-trigger { height: 34px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.sidebar-session-trigger:not([aria-current="page"]):not(:hover) { color: var(--theme-text-secondary); }
+
 .sidebar-session-row:hover .sidebar-session-content,
 .sidebar-session-row:focus-within .sidebar-session-content { padding-right: 64px; }
 .sidebar-session-row[data-running="true"] .sidebar-session-content { padding-right: 44px; }
+/* The rounded main surface owns the edge. Only the center grip changes on drag. */
+.app-content-frame > [data-slot="resizable-handle"] { --panel-divider-color: transparent; }
 .app-content-frame .app-main-surface {
   min-width: 0;
   min-height: 0;
-  border: 0;
-  border-radius: 0;
+  border: solid var(--theme-border);
+  border-width: 1px 0 0 1px;
+  border-top-left-radius: 16px;
   background-color: var(--theme-bg);
 }
 /* The selected variant has no rule underneath the conversation title. */
 .app-chat-header { border-bottom: 0; box-shadow: none; }
 @media (max-width: 740px) {
-  :root { --app-rail-width: 48px; --app-titlebar-height: 32px; }
+  :root { --app-rail-width: 48px; --app-nav-button-size: 36px; }
+  .app-titlebar-navigation, .app-window-controls { padding-inline: 8px; }
   .app-navigation-rail { padding-top: 10px; }
 }
-.ui-hover-highlight { transition: opacity 100ms ease-out; }
-.app-navigation-rail .ui-active-highlight { background: var(--theme-hover); }
-.app-navigation-rail .ui-hover-highlight,
-.ui-hover-highlight[data-has-selection] {
-  background: color-mix(in srgb, var(--theme-fg) 4%, transparent);
-  box-shadow: none;
+@media (max-height: 445px) {
+  .app-navigation-rail { --app-nav-gap: 3px; --app-nav-button-size: 32px; padding-block: 6px; overflow-y: auto; }
 }
-
 .composer-suggest-scroll { scrollbar-gutter: stable; }
 .composer-frame { container: composer / inline-size; }
 @container composer (max-width: 640px) {
@@ -449,16 +589,6 @@ html:not(.dark):not(.theme-custom-background) .bg-white:not(:where(.rounded-full
   }
   .hover\:bg-ui-tint-strong:hover {
     background-color: color-mix(in srgb, var(--theme-fg) 10%, transparent);
-  }
-
-  /* WebView 原生 button 会盖掉 Tailwind 圆角，hover 底变方 —— 强制正圆 */
-  .ui-circle-icon-btn {
-    appearance: none;
-    -webkit-appearance: none;
-    border: none;
-    border-radius: 9999px;
-    overflow: hidden;
-    background-color: transparent;
   }
 
   /* Sidebar highlight — 与 Composer chip 同语言（中性 fg 5%）；暗色略加强 */
@@ -714,62 +844,18 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 }
 
 .popover-menu,
-.floating-menu-panel {
-  animation: floating-menu-panel-in 300ms cubic-bezier(0.4, 0, 0.2, 1);
-  will-change: opacity, transform;
-}
-
-/* 入场动画只配 open 态：关闭时必须显式清掉 animation，否则 Radix Presence
-   检测到 animationName 非 none 会一直等 animationend（已播完不再触发），
-   面板永不卸载并持续占据焦点（行内输入框 autoFocus 被吞的根因）。 */
+.floating-menu-panel { animation: floating-menu-panel-in 120ms ease-out; }
 .popover-menu[data-state="closed"],
-.floating-menu-panel[data-state="closed"] {
-  animation: none;
-  will-change: auto;
-}
+.floating-menu-panel[data-state="closed"] { animation: none; }
 
-.floating-menu-item {
-  animation: floating-menu-item-in 220ms cubic-bezier(0.4, 0, 0.2, 1) 60ms both;
-}
-
-/* These surfaces use GSAP; do not run a second CSS entrance on their children. */
+/* The surface itself handles entry and exit. Child rows are ready on frame one. */
 .spring-surface,
-.spring-surface .floating-menu-panel,
-.spring-surface .floating-menu-item {
+.spring-surface .floating-menu-panel {
   animation: none !important;
   transition: none;
 }
-.spring-surface-content { min-width: 0; }
-.spring-surface[data-state="closed"],
-.spring-surface[data-closed] { pointer-events: none; }
-
-.morph-menu-shell .floating-menu-panel,
-.morph-menu-shell .floating-menu-item {
-  animation: none !important;
-}
 .morph-menu-expanded .morph-menu-content { border-radius: inherit; }
-
-@keyframes floating-menu-panel-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-@keyframes floating-menu-item-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
+@keyframes floating-menu-panel-in { from { opacity: 0; } }
 
 .message-notice {
   animation: message-notice-in 160ms ease-out;
@@ -790,6 +876,41 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 .settings-section {
   /* Navigation reveals existing content immediately. */
   min-width: 0;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion="true"]) .runtime-path-tooltip {
+    --path-ease: cubic-bezier(.25, .5, .25, 1);
+    --path-rise: 10px;
+    transform-origin: right bottom;
+    translate: var(--path-shift, 0px) 0;
+    rotate: var(--path-tilt, 0deg);
+    clip-path: inset(-12px round 8px);
+    transition: transform 420ms var(--path-ease), clip-path 420ms var(--path-ease),
+      opacity 420ms var(--path-ease), translate 120ms var(--path-ease), rotate 120ms var(--path-ease);
+  }
+  /* Keep the reversible transition underneath the small settling motion. */
+  @keyframes runtime-path-settle {
+    0%, 36%, 100% { translate: 0 0; scale: 1; }
+    67% { translate: 0 calc(var(--path-rise) * -.14); scale: 1.008; }
+  }
+  html:not([data-reduce-motion="true"]) .runtime-path-tooltip[data-open]:not([data-starting-style]) {
+    animation: runtime-path-settle 420ms var(--path-ease);
+    animation-composition: add;
+  }
+  html:not([data-reduce-motion="true"]) .runtime-path-tooltip[data-side="bottom"] {
+    --path-rise: -10px;
+    transform-origin: right top;
+  }
+  html:not([data-reduce-motion="true"]) .runtime-path-tooltip:is([data-starting-style], [data-ending-style]) {
+    clip-path: inset(0 0 0 74% round 8px);
+    transform: translateY(var(--path-rise)) scale(.93);
+    opacity: 0;
+  }
+  html:not([data-reduce-motion="true"]) .runtime-path-tooltip[data-ending-style] {
+    pointer-events: none;
+    transition-duration: 210ms;
+  }
 }
 
 /* Settings follow a flat document layout. Cards are reserved for dialogs and
@@ -862,7 +983,7 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   filter: blur(0);
   width: min(512px, calc(100% - 40px));
   padding: 40px;
-  animation: onboarding-card-in 350ms ease-out;
+  animation: onboarding-card-in 120ms ease-out;
 }
 
 .onboarding-panel-header { margin-bottom: 32px; }
@@ -958,17 +1079,17 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 .onboarding-radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--theme-fg); transform: scale(0); transition: transform 180ms; }
 .onboarding-choice[aria-checked=true] .onboarding-radio { border-color: var(--theme-fg); }
 .onboarding-choice[aria-checked=true] .onboarding-radio::after { transform: scale(1); }
-.onboarding-language-menu[data-state=open] { animation: onboarding-menu-in 160ms ease-out; }
-.onboarding-language-menu[data-state=closed] { animation: onboarding-menu-out 140ms ease-in; }
+.onboarding-language-menu[data-state=open] { animation: onboarding-menu-in 120ms ease-out; }
+.onboarding-language-menu[data-state=closed] { animation: onboarding-menu-out 90ms ease-out; }
 .onboarding-language-trigger { color: var(--theme-fg); }
 .onboarding-overlay { transition: none; }
 .onboarding-suspense-cover { background-color: var(--theme-bg); }
 body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) !important; }
 .onboarding-overlay .onboarding-card, .onboarding-overlay .onboarding-door, .onboarding-overlay .onboarding-emblem { transition: none; }
 
-@keyframes onboarding-card-in { from { opacity: 0; transform: translateY(10px) scale(.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes onboarding-menu-in { from { opacity: 0; transform: translateY(-4px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
-@keyframes onboarding-menu-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(-4px) scale(.98); } }
+@keyframes onboarding-card-in { from { opacity: 0; } }
+@keyframes onboarding-menu-in { from { opacity: 0; } }
+@keyframes onboarding-menu-out { to { opacity: 0; } }
 @media (max-width: 560px) {
   .onboarding-card { width: calc(100% - 24px); padding: 24px; }
 }
@@ -1395,43 +1516,6 @@ html:not(.dark) .reasoning-slider-fill {
 
 .studio-workflow-canvas .react-flow__node.selected {
   z-index: 20 !important;
-}
-
-.studio-workflow-canvas .react-flow__edge.selected .react-flow__edge-path {
-  stroke: rgba(139, 124, 247, 0.7) !important;
-  stroke-width: 2.4 !important;
-  filter: drop-shadow(0 0 5px rgba(139, 124, 247, 0.3));
-}
-
-.studio-workflow-canvas .react-flow__handle {
-  opacity: 0;
-  width: 16px !important;
-  height: 16px !important;
-  background: rgba(156,163,175,0.8);
-  border: 2px solid rgba(30,30,35,0.95);
-  border-radius: 50%;
-  transition: opacity 0.2s, transform 0.15s, background 0.2s;
-  cursor: crosshair;
-}
-
-.studio-workflow-canvas .react-flow__handle::before {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: transparent;
-  pointer-events: auto;
-}
-
-.studio-workflow-canvas .react-flow__node:hover .react-flow__handle {
-  opacity: 1;
-  transform: scale(1.15);
-  background: rgba(95,201,209,0.9);
-  border-color: rgba(95,201,209,0.6);
 }
 
 .studio-workflow-canvas .react-flow__background {

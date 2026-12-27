@@ -85,7 +85,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await trigger.click();
       await menu.waitFor();
       await page.waitForTimeout(450);
-      const box = await menu.locator('[data-spring-shell]').boundingBox();
+      const box = await menu.boundingBox();
       const gap = side === 'bottom' ? box.y - (anchor.y + anchor.height) : anchor.y - (box.y + box.height);
       assert.ok(gap >= 4 && gap <= 14, `menu should clear its button, gap=${gap}`);
       assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) <= 8, 'right edge follows button');

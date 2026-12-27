@@ -25,3 +25,24 @@
   pointer-events: none;
 }
 .spring-surface[data-opening-pointer] [role^="menuitem"] { pointer-events: none; }
+
+.notification-choices [role="menuitem"][data-highlighted] { background-color: transparent; }
+.notification-highlight { border-radius: var(--ui-interactive-radius); }
+.notification-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+html:not([data-reduce-motion="true"]) .notification-trigger > svg {
+  transition: transform 189.1ms cubic-bezier(.25,.5,.25,1);
+}
+html:not([data-reduce-motion="true"]) .notification-highlight {
+  transition: transform 243.2ms cubic-bezier(.22,.91,.25,1.1);
+}
+html:not([data-reduce-motion="true"]) .session-menu-icon {
+  transition: opacity 189.1ms ease, transform 189.1ms cubic-bezier(.25,.5,.25,1);
+}
+html:not([data-reduce-motion="true"]) .notification-trigger[aria-expanded="true"] > svg,
+html:not([data-reduce-motion="true"]) [aria-expanded="true"] > .session-menu-icon {
+  transition-duration: 305ms;
+}
+html:not([data-reduce-motion="true"]) [aria-expanded="true"] > .session-menu-icon {
+  opacity: .62;
+  transform: scale(.85);
+}

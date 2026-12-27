@@ -1,24 +1,24 @@
 "use client";
 
 // Adapted from https://uiarc.dev/r/color-picker.json (MIT; see ./LICENSE).
-// Local integration: existing Framer Motion, shadcn popovers and app theme tokens.
+// Local integration: existing Framer Motion, shadcn dialogs and app theme tokens.
 
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { AnimatePresence, Reorder, animate, motion, useMotionValue, useReducedMotion, useTransform } from "framer-motion";
-import { Check, Pipette, Plus } from "lucide-react";
-import { TextMorph } from "./text-morph";
+import { Check, ChevronDown, Info, Pipette, Plus, TriangleAlert } from "lucide-react";
 import { motionTokens } from "./motion-tokens";
 import styles from "./color-picker.module.css";
 import { useTranslation } from "react-i18next";
-import { Popover, PopoverContent, PopoverTrigger } from "../popover";
+import { Dialog, DialogContent, DialogTrigger } from "../dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../select";
 
 export type ColorFormat = "hex" | "rgb" | "hsl" | "oklch";
 export interface ColorSwatch { id: string; color: string }
 
 /**
- * A color field whose swatch grows into a full picker. Pick saturation and brightness on the area, hue and opacity on the sliders, or type a value
- * in hex, RGB, HSL, or OKLCH; the format button morphs the text between them. The eyedropper appears where the browser supports it, saved
+ * A color field with a centered picker. Pick saturation and brightness on the area, hue and opacity on the sliders, or type a value
+ * in hex, RGB, HSL, or OKLCH. The eyedropper appears where the browser supports it, saved
  * swatches can be added, applied, dragged or moved with Alt and the arrow keys, and removed with Delete. A contrast readout compares the color with
  * the background it will sit on. Arrow keys move every thumb, Shift takes bigger steps, and Escape closes the panel.
  */
@@ -30,6 +30,7 @@ export interface ColorPickerProps {
   onValueChange?: (hex: string) => void;
   /** The background the color will sit on, for the contrast readout. */
   background?: string;
+  against?: "foreground" | "background";
   /** Name shown on the swatch, such as "Accent". */
   label?: string;
   swatches?: ColorSwatch[];
@@ -44,7 +45,7 @@ export interface ColorPickerProps {
 export type Hsva = { h: number; s: number; v: number; a: number };
 type Rgba = { r: number; g: number; b: number; a: number };
 
-const { spring, duration, ease, blur } = motionTokens;
+const { spring, duration } = motionTokens;
 const clamp = (value: number, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 const round = (value: number, digits = 0) => { const f = 10 ** digits; return Math.round(value * f) / f; };
 const physical = (visualDuration: number, bounce: number) => {
@@ -53,9 +54,6 @@ const physical = (visualDuration: number, bounce: number) => {
 };
 /** Thumbs chase the pointer on a quick spring with a little life, so a click lands with a soft settle and a drag trails by a hair. */
 const thumbSpring = physical(spring.snappy.visualDuration, 0);
-/** Under a finger or mouse drag the thumb stays glued to the pointer: a stiff spring with no bounce, so it never trails or wobbles. */
-// motion: a drag follower, not a transition; it stays near-instant so the thumb never trails the pointer.
-const dragSpring = physical(.1, 0);
 const instant = { duration: 0 };
 
 /* Color math. sRGB channels are 0 to 1. */
@@ -177,8 +175,8 @@ type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 function useFollow(target: number, reduced: boolean, dragging = false) {
   const value = useMotionValue(target);
   useEffect(() => {
-    if (reduced) { value.jump(target); return; }
-    const controls = animate(value, target, dragging ? dragSpring : thumbSpring);
+    if (reduced || dragging) { value.jump(target); return; }
+    const controls = animate(value, target, thumbSpring);
     return () => controls.stop();
   }, [dragging, reduced, target, value]);
   return value;
@@ -242,7 +240,7 @@ let swatchCount = 0;
 const newId = () => `swatch-${Date.now().toString(36)}-${swatchCount++}`;
 
 export function ColorPicker({
-  value, defaultValue = "#2F6BFF", onValueChange, background = "#FFFFFF", label = "Color", swatches: swatchesProp, defaultSwatches, onSwatchesChange,
+  value, defaultValue = "#2F6BFF", onValueChange, background = "#FFFFFF", against = "background", label = "Color", swatches: swatchesProp, defaultSwatches, onSwatchesChange,
   maxSwatches = 7, defaultFormat = "hex", className,
 }: ColorPickerProps) {
   const { i18n } = useTranslation();
@@ -264,7 +262,6 @@ export function ColorPicker({
   const [kind, setKind] = useState<ColorFormat>(defaultFormat);
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
-  const [morph, setMorph] = useState<{ id: number; from: string; to: string; phase: 0 | 1 } | null>(null);
   const [active, setActive] = useState<"area" | "hue" | "alpha" | null>(null);
   const [focusSwatch, setFocusSwatch] = useState<string | null>(null);
 
@@ -272,7 +269,7 @@ export function ColorPicker({
   const inputRef = useRef<HTMLInputElement>(null);
   const swatchRefs = useRef(new Map<string, HTMLButtonElement>());
   const dragged = useRef(false);
-  const fieldX = useMotionValue(0);
+  const triggerRef = useRef<HTMLButtonElement>(null);
 
   const hex = toHex(hsva);
   const rgb = hsvToRgb(hsva);
@@ -290,39 +287,31 @@ export function ColorPicker({
   }
   function setSwatches(next: ColorSwatch[]) { if (!swatchesProp) setOwnSwatches(next); onSwatchesChange?.(next); }
 
-  // Use the shared popup boundary for portal positioning, collision handling, focus and dismissal.
-  const hide = () => { setOpen(false); setDraft(null); setInvalid(false); };
+  useEffect(() => {
+    if (!open) return;
+    const trigger = triggerRef.current;
+    areaThumb.current?.focus({ preventScroll: true });
+    return () => trigger?.focus({ preventScroll: true });
+  }, [open]);
+
+  const hide = () => {
+    setOpen(false);
+    setActive(null);
+    setDraft(null);
+    setInvalid(false);
+  };
 
   // The saturation and brightness area.
   const areaX = useFollow(hsva.s, reduced, active === "area"), areaY = useFollow(1 - hsva.v, reduced, active === "area");
-  const areaLeft = useTransform(areaX, v => `${v * 100}%`), areaTop = useTransform(areaY, v => `${v * 100}%`);
+  const areaLeft = useTransform(areaX, v => `clamp(9px, ${v * 100}%, 100% - 9px)`);
+  const areaTop = useTransform(areaY, v => `clamp(9px, ${v * 100}%, 100% - 9px)`);
   const areaPad = usePad((x, y) => commit({ ...hsva, s: x, v: 1 - y }), on => setActive(on ? "area" : null));
-
-  // Format morph: the new text mounts showing the old string, then morphs to the new one, and the live field returns once it settles.
-  useEffect(() => {
-    if (!morph || morph.phase === 1) return;
-    const frame = requestAnimationFrame(() => setMorph(current => current && current.id === morph.id ? { ...current, phase: 1 } : current));
-    return () => cancelAnimationFrame(frame);
-  }, [morph]);
-  useEffect(() => {
-    if (!morph || morph.phase === 0) return;
-    const timer = window.setTimeout(() => setMorph(current => current?.id === morph.id ? null : current), 620);
-    return () => window.clearTimeout(timer);
-  }, [morph]);
-
-  function cycleFormat() {
-    const next = formats[(formats.indexOf(kind) + 1) % formats.length]!;
-    setKind(next); setDraft(null); setInvalid(false);
-    if (!reduced) setMorph({ id: Date.now(), from: text, to: format(hsva, next), phase: 0 });
-  }
 
   function submitDraft() {
     if (draft === null) return true;
     const next = parseColor(draft, hsva.h);
     if (!next || !Object.values(next).every(Number.isFinite)) {
       setInvalid(true);
-      // motion: an error shake is a physical keyframe effect with its own length.
-      if (!reduced) animate(fieldX, [0, -5, 4, -2, 0], { duration: .32, ease: [...ease.standard] });
       return false;
     }
     commit(next); setDraft(null); setInvalid(false);
@@ -368,31 +357,31 @@ export function ColorPicker({
     swatchRefs.current.get(swatches[target]!.id)?.focus({ preventScroll: true });
   }
 
-  const ratioValue = useFollow(ratio, reduced);
-  const ratioText = useTransform(ratioValue, v => v.toFixed(2));
   const grade = level(ratio);
-  const hidden = reduced ? { opacity: 0 } : { opacity: 0, y: "0.3em", filter: `blur(${blur.subtle}px)` };
+  const targetLabel = against === "foreground" ? (zh ? "前景" : "foreground") : (zh ? "背景" : "background");
   const swatchTab = swatches.some(entry => entry.id === focusSwatch) ? focusSwatch : swatches[0]?.id;
   const style = { "--picker-color": css, "--picker-opaque": opaque, "--picker-hue": pure, "--picker-bg": background } as CSSProperties;
 
-  return <Popover open={open} onOpenChange={next => { if (next) setOpen(true); else hide(); }}>
-    <div className={[styles.root, className].filter(Boolean).join(" ")} style={style}>
-      <PopoverTrigger className={styles.trigger} aria-label={label}>
-        <Chip color={css} />
-        <span className={styles.triggerText}><span className={styles.name}>{label}</span><span className={styles.hex}>{hex}</span></span>
-      </PopoverTrigger>
-    </div>
-    <PopoverContent id={`${uid}-panel`} aria-label={label} align="end" sideOffset={6} initialFocus={areaThumb}
-      className={[styles.root, styles.panel].join(" ")} style={style}>
+  return <Dialog open={open} onOpenChange={next => next ? setOpen(true) : hide()}>
+    <DialogTrigger ref={triggerRef} className={[styles.root, styles.trigger, className].filter(Boolean).join(" ")}
+      aria-haspopup="dialog" aria-expanded={open} aria-label={label} style={style}>
+      <Chip color={css} />
+      <span className={styles.triggerText}><span className={styles.name}>{label}</span><span className={styles.hex}>{hex}</span></span>
+      <ChevronDown className={styles.arrow} size={14} strokeWidth={1.8} aria-hidden />
+    </DialogTrigger>
+    <DialogContent aria-label={label} className={[styles.root, styles.panel, "max-w-[438px]"].join(" ")} style={style}
+      onKeyDown={event => {
+        if (event.key !== "Tab") return;
+        const items = event.currentTarget.querySelectorAll<HTMLElement>('button:enabled:not([tabindex="-1"]), [tabindex="0"], input:enabled');
+        const boundary = event.shiftKey ? items[0] : items[items.length - 1];
+        if (event.target !== boundary) return;
+        event.preventDefault();
+        items[event.shiftKey ? items.length - 1 : 0]?.focus();
+      }}>
         <div className={styles.head}>
-          <Chip color={css} />
-          <span className={styles.triggerText}><span className={styles.name}>{label}</span><span className={styles.hex}>{hex}</span></span>
-          <span className={styles.headActions}>
-            {canPick && <button type="button" className={styles.iconButton} aria-label={zh ? "屏幕取色" : "Pick a color from the screen"} onClick={pickFromScreen}><Pipette size={18} strokeWidth={1.75} aria-hidden="true" /></button>}
-            <button type="button" className={styles.iconButton} aria-label={zh ? "完成" : "Done"} onClick={() => hide()}><Check size={18} strokeWidth={1.75} aria-hidden="true" /></button>
-          </span>
+          <h2>{label}</h2>
+          <button type="button" className={styles.iconButton} aria-label={zh ? "完成" : "Done"} onClick={hide}><Check size={16} strokeWidth={1.8} aria-hidden /></button>
         </div>
-
         <div className={styles.body}>
           <div className={styles.area} data-active={active === "area" || undefined} {...areaPad}>
             <motion.div ref={areaThumb} className={styles.areaThumb} role="slider" tabIndex={0} aria-roledescription="2D slider"
@@ -412,35 +401,30 @@ export function ColorPicker({
           <Slider label={zh ? "透明度" : "Opacity"} value={hsva.a * 100} valueText={`${Math.round(hsva.a * 100)}%`} max={100} unit={1} className={styles.alpha} reduced={reduced} fill={css}
             onChange={a => commit({ ...hsva, a: clamp(a / 100) })} active={active === "alpha"} onActive={on => setActive(on ? "alpha" : null)} />
 
-          <motion.div className={styles.field} data-invalid={invalid || undefined} style={{ x: fieldX }}>
-            <button type="button" className={styles.format} onClick={cycleFormat} aria-label={`Format: ${formatNames[kind]}. Switch format`}>
-              <TextMorph>{formatNames[kind]}</TextMorph>
-            </button>
-            <span className={styles.inputWrap}>
+          <div className={styles.field}>
+            <Chip color={css} />
               <input ref={inputRef} className={styles.input} value={draft ?? text} spellCheck={false} autoComplete="off" aria-label={`${label} in ${formatNames[kind]}`}
-                aria-invalid={invalid || undefined} aria-describedby={invalid ? `${uid}-error` : undefined} data-morphing={morph ? "" : undefined}
+                aria-invalid={invalid || undefined} aria-describedby={invalid ? `${uid}-error` : undefined}
                 onChange={event => { setDraft(event.target.value); setInvalid(false); }}
                 onKeyDown={event => {
                   if (event.key === "Enter") { event.preventDefault(); if (submitDraft()) event.currentTarget.select(); }
                   if (event.key === "Escape" && draft !== null) { event.stopPropagation(); event.nativeEvent.stopImmediatePropagation(); setDraft(null); setInvalid(false); }
                 }}
                 onBlur={() => { if (!submitDraft()) { setDraft(null); setInvalid(false); } }} />
-              {morph && <span className={styles.morph} aria-hidden="true"><TextMorph>{morph.phase === 0 ? morph.from : morph.to}</TextMorph></span>}
-            </span>
-          </motion.div>
-          <p id={`${uid}-error`} className={styles.error} aria-live="polite">{invalid ? (zh ? "请输入有效的 Hex、RGB、HSL 或 OKLCH 颜色" : "Enter a hex, RGB, HSL, or OKLCH color") : ""}</p>
+            <Select value={kind} onValueChange={value => setKind(value as ColorFormat)}>
+              <SelectTrigger aria-label={zh ? "颜色格式" : "Color format"} className={styles.format}>{formatNames[kind]}</SelectTrigger>
+              <SelectContent align="end">
+                {formats.map(id => <SelectItem key={id} value={id}>{formatNames[id]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {canPick && <button type="button" className={styles.iconButton} aria-label={zh ? "屏幕取色" : "Pick a color from the screen"} onClick={pickFromScreen}><Pipette size={16} strokeWidth={1.8} aria-hidden /></button>}
+          </div>
+          {invalid && <p id={`${uid}-error`} className={styles.error} role="alert">{zh ? "请输入有效的 Hex、RGB、HSL 或 OKLCH 颜色" : "Enter a hex, RGB, HSL, or OKLCH color"}</p>}
 
-          <div className={styles.contrast}>
-            <span className={styles.sample} aria-hidden="true">Aa</span>
-            <span className={styles.ratio}><motion.span>{ratioText}</motion.span>:1</span>
-            <span className={styles.against}>{zh ? "与背景对比" : "against background"}</span>
-            <span className={styles.grade} data-grade={grade === "Fails" ? "fail" : grade === "AA large" ? "large" : "pass"}>
-              <AnimatePresence mode="popLayout" initial={false}>
-                <motion.span key={grade} initial={hidden} animate={{ opacity: 1, y: "0em", filter: "blur(0px)" }}
-                  exit={{ ...hidden, transition: { duration: duration.instant } }} transition={reduced ? { duration: duration.instant } : { duration: duration.standard, ease: [...ease.enter] }}>{grade}</motion.span>
-              </AnimatePresence>
-            </span>
-            <span className={styles.srOnly}>{`Contrast ${ratio.toFixed(2)} to 1, ${grade === "Fails" ? "fails" : `passes ${grade}`}`}</span>
+          <div className={styles.contrast} data-low={ratio < 4.5 || undefined}>
+            {ratio < 4.5 ? <TriangleAlert size={16} strokeWidth={1.8} aria-hidden /> : <Info size={16} strokeWidth={1.8} aria-hidden />}
+            <span>{zh ? "与" + targetLabel + "的对比度为 " : "Contrast against " + targetLabel + " "}{ratio.toFixed(2)} : 1
+              {ratio < 4.5 ? (zh ? "，不适合正文。" : ", too low for body text.") : " · " + grade}</span>
           </div>
 
           <div className={styles.swatches}>
@@ -464,8 +448,8 @@ export function ColorPicker({
             </Reorder.Group>
           </div>
         </div>
-    </PopoverContent>
-  </Popover>;
+    </DialogContent>
+  </Dialog>;
 }
 
 export default ColorPicker;

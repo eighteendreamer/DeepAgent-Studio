@@ -1,32 +1,10 @@
 import gsap from "gsap";
-import { prefersReducedMotion } from "./springMotion";
+import { prefersReducedMotion, softEase } from "./springMotion";
 export { prefersReducedMotion } from "./springMotion";
-
-/** 方案 A：从触发按钮中心 scale 展开 / 收回 */
-export const MODAL_ORIGIN_MOTION = {
-  openBackdropDuration: 0.22,
-  openPanelDuration: 0.32,
-  openPanelDelay: 0.02,
-  closePanelDuration: 0.2,
-  closeBackdropDuration: 0.18,
-  closeBackdropDelay: 0.02,
-  scaleFrom: 0.96,
-  openPanelEase: "power3.out",
-  openBackdropEase: "power2.out",
-  closePanelEase: "power2.inOut",
-  closeBackdropEase: "power2.in",
-} as const;
 
 export interface ModalTriggerOrigin {
   centerX: number;
   centerY: number;
-}
-
-export function originTransformFromPanel(panel: HTMLElement, origin: ModalTriggerOrigin): string {
-  const rect = panel.getBoundingClientRect();
-  const originX = origin.centerX - rect.left;
-  const originY = origin.centerY - rect.top;
-  return `${originX}px ${originY}px`;
 }
 
 export function modalOriginFromElement(element: HTMLElement): ModalTriggerOrigin {
@@ -40,76 +18,55 @@ export function modalOriginFromElement(element: HTMLElement): ModalTriggerOrigin
 export function playModalOriginOpen(
   backdrop: HTMLElement,
   panel: HTMLElement,
-  origin: ModalTriggerOrigin | null,
+  _origin: ModalTriggerOrigin | null,
 ): gsap.core.Timeline {
-  const tl = gsap.timeline();
-
-  if (prefersReducedMotion()) {
-    gsap.set(backdrop, { autoAlpha: 1 });
-    gsap.set(panel, { autoAlpha: 1, scale: 1, clearProps: "transform,transformOrigin" });
-    return tl;
-  }
-
-  const transformOrigin = origin ? originTransformFromPanel(panel, origin) : "center center";
-  gsap.set(backdrop, { autoAlpha: 1 });
-  gsap.set(panel, {
-    opacity: 1,
-    visibility: "visible",
-    scale: MODAL_ORIGIN_MOTION.scaleFrom,
-    transformOrigin,
-  });
-
-  tl.to(backdrop, {
-    autoAlpha: 1,
-    duration: MODAL_ORIGIN_MOTION.openBackdropDuration,
-    ease: MODAL_ORIGIN_MOTION.openBackdropEase,
-  }, 0).to(
-    panel,
-    {
-      opacity: 1,
-      scale: 1,
-      duration: MODAL_ORIGIN_MOTION.openPanelDuration,
-      ease: MODAL_ORIGIN_MOTION.openPanelEase,
-    },
-    0,
-  );
-
-  return tl;
+  const timeline = gsap.timeline();
+  if (prefersReducedMotion()) return timeline;
+  return timeline.from([backdrop, panel], { opacity: 0, duration: 0.12, ease: "power1.out", clearProps: "opacity" });
 }
 
-export function playModalOriginClose(
+export type ModalPose = { opacity: number; transform: string; shade: number };
+
+export function playAnchoredDialog(
   backdrop: HTMLElement,
   panel: HTMLElement,
-  origin: ModalTriggerOrigin | null,
-): gsap.core.Timeline {
-  const tl = gsap.timeline();
-
+  trigger: HTMLElement,
+  open: boolean,
+  previous: ModalPose | null,
+  onExit: () => void,
+) {
   if (prefersReducedMotion()) {
-    gsap.set([backdrop, panel], { autoAlpha: 0 });
-    return tl;
+    if (!open) onExit();
+    return;
   }
 
-  const transformOrigin = origin ? originTransformFromPanel(panel, origin) : "center center";
-  gsap.set(panel, { transformOrigin });
+  const { centerX, centerY } = modalOriginFromElement(trigger);
+  const box = panel.getBoundingClientRect();
+  const x = Math.max(0, Math.min(box.width, centerX - box.left));
+  const y = Math.max(0, Math.min(box.height, centerY - box.top));
+  panel.style.transformOrigin = `${x}px ${y}px`;
 
-  tl.to(
-    panel,
-    {
-      autoAlpha: 0,
-      scale: MODAL_ORIGIN_MOTION.scaleFrom,
-      duration: MODAL_ORIGIN_MOTION.closePanelDuration,
-      ease: MODAL_ORIGIN_MOTION.closePanelEase,
-    },
-    0,
-  ).to(
-    backdrop,
-    {
-      autoAlpha: 0,
-      duration: MODAL_ORIGIN_MOTION.closeBackdropDuration,
-      ease: MODAL_ORIGIN_MOTION.closeBackdropEase,
-    },
-    MODAL_ORIGIN_MOTION.closeBackdropDelay,
-  );
+  const duration = 280;
+  const rest = { opacity: 1, transform: "scale(1)" };
+  const initial = previous ? { opacity: previous.opacity, transform: previous.transform }
+    : open ? { opacity: 0, transform: "scale(.9226,.8986)" } : rest;
+  const frames = open
+    ? [initial, { opacity: 1, transform: "scale(.997,.994)", offset: .48 }, rest]
+    : [initial, { opacity: 0, transform: "scale(.9346)" }];
+  const ms = open ? duration : duration * .64 * Math.max(.4, initial.opacity);
+  const timing: KeyframeAnimationOptions = { easing: softEase, duration: ms, fill: open ? "backwards" : "both" };
+  const motion = panel.animate(frames, timing);
+  const shade = backdrop.animate([{ opacity: previous?.shade ?? initial.opacity }, { opacity: open ? 1 : 0 }],
+    { ...timing, duration: open ? ms * .68 : ms });
+  if (!open) motion.onfinish = onExit;
 
-  return tl;
+  return () => {
+    // Preserve the rendered frame across a rapid Escape → Enter reversal.
+    const style = motion.playState === "running" ? getComputedStyle(panel) : null;
+    const pose = style && { opacity: Number(style.opacity), transform: style.transform, shade: Number(getComputedStyle(backdrop).opacity) };
+    motion.onfinish = null;
+    motion.cancel();
+    shade.cancel();
+    return pose;
+  };
 }

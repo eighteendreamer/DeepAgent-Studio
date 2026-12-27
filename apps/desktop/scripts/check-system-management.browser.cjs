@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-const { chromium } = require('playwright');
+const { chromium } = require(process.env.FILES_WORKSPACE_PLAYWRIGHT || 'playwright');
 const root = path.resolve(__dirname, '..');
 const output = path.join(root, 'target/system-management');
 fs.mkdirSync(output, { recursive: true });
@@ -36,6 +36,10 @@ mockIPC((command,args) => {
     case 'get_sidebar_preferences': return {version:1,revision:0,sections:[],unread:{},session_sections:{},default_open_target:'start'};
     case 'composer_initialize': return {protocol_version:1,preferences:{revision:1,follow_up_behavior:'queue',long_text_protection:false}};
     case 'workspace_tools_set_enabled': report.enabled=args.enabled; return null;
+    case 'system_management_backup_list': return { backups: [] };
+    case 'workspace_tools_repair':
+      tools.find(tool => tool.id === args.id).managed = 'installed';
+      return;
     case 'workspace_tools_status': return structuredClone(report);
     case 'workspace_tools_diagnose':
       if(window.failNext){window.failNext=false;throw Error('fixture failure');}
@@ -60,7 +64,7 @@ async function run() {
     // Prebundle lazy settings dependencies before interacting with the app.
     optimizeDeps:{entries:[index,'src/components/settings/{GeneralSettings,RuntimeResourceSettings,SystemManagementSettings}.tsx'],
       include:['@base-ui/react/menu','@base-ui/react/tooltip','@radix-ui/react-slider','strip-ansi']},
-    server:{host:'127.0.0.1',port:1438,strictPort:true,watch:null,hmr:false}});
+    server:{host:'127.0.0.1',port:Number(process.env.SYSTEM_MANAGEMENT_TEST_PORT || 1438),strictPort:true,watch:null,hmr:false}});
   let browser, page;
   const results=[];
   try {
@@ -134,14 +138,26 @@ async function run() {
       await button('打开资源',area).click();await resources.waitFor();
       await resources.getByRole('searchbox').fill('absent');await resources.getByText('未找到匹配的资源').waitFor();
       await resources.getByRole('searchbox').fill('node');await resources.getByText('Node.js',{exact:true}).waitFor();await shot('resources');
+      await select('system');await ready(true);
+      await button('诊断',area).click();
+      await button('修复工具',dialog).click();
+      await dialog.getByText(/预计下载/).waitFor();
+      await button('修复工具',dialog).click();
+      await dialog.getByText('托管包可用',{exact:true}).waitFor();
+      assert.equal(await button('取消下载',dialog).count(),0);
+      assert.ok(await button('复制报告',dialog).isEnabled());
+      await shot('repair-complete');
+      await button('关闭',dialog).click();await dialog.waitFor({state:'hidden'});
+      assert.ok(await button('重新安装',area).isEnabled());
       const calls=await page.evaluate(()=>window.calls);
       assert.equal(calls.filter(c=>c==='workspace_tools_set_enabled').length,2);
-      assert.equal(calls.filter(c=>c==='workspace_tools_diagnose').length,3);
+      assert.equal(calls.filter(c=>c==='workspace_tools_diagnose').length,5);
       assert.ok(calls.includes('runtime_list'));
       assert.ok(calls.includes('system_integration_status'));
       assert.equal(calls.filter(c=>c==='system_integration_set_startup').length,1);
       assert.equal(calls.filter(c=>c==='system_integration_set_path').length,1);
-      assert.ok(!calls.some(c=>/repair|reinstall|runtime_install|uninstall/.test(c)));
+      assert.equal(calls.filter(c=>c==='workspace_tools_repair').length,1);
+      assert.ok(!calls.some(c=>/reinstall|runtime_install|uninstall/.test(c)));
       assert.deepEqual(errors,[]);
       results.push({mode,width,height,ipc:'mock',calls,blockedOrigins:[...blockedOrigins],errors});console.log(JSON.stringify(results.at(-1)));
       await page.close();
@@ -153,4 +169,3 @@ async function run() {
   } finally { await browser?.close();await server.close(); }
 }
 run().catch(e=>{console.error(e);process.exitCode=1;});
-

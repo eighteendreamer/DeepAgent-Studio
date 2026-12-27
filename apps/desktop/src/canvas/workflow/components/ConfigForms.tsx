@@ -2,7 +2,7 @@ import { HoverInfo } from "../../../components/ui/HoverInfo";
 import React, { useRef, useState } from "react";
 import { continuousCornerStyle } from "../../../theme/continuousCorners";
 import { ArrowUp, ChevronDown, Maximize2, Plus, X, Square } from "lucide-react";
-import { Dialog, DialogContent, DialogTitle } from "../../../components/shadcn/dialog";
+import { CanvasPromptDialog, promptKeyHandler } from "./CanvasPromptDialog";
 import { CanvasInput } from "./CanvasFields";
 import {
   DropdownMenu,
@@ -98,7 +98,7 @@ function ChipSelect({
             </span>
           )}
           <span className="whitespace-nowrap">{currentLabel}</span>
-          <ChevronDown className="h-3 w-3 opacity-60" />
+          <ChevronDown className="h-4 w-4 opacity-60" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -119,10 +119,10 @@ function ChipSelect({
                 }
               }}
               className="!rounded-lg !px-2.5 !py-1.5 !text-[12px] data-[highlighted]:!bg-white/10 flex items-center gap-2"
-              style={{ color: active ? "#a78bfa" : "rgba(255,255,255,0.88)" }}
+              style={{ color: active ? "var(--wf-accent-text)" : "rgba(255,255,255,0.88)" }}
             >
               {itemIcon && (
-                <span className="flex h-3.5 w-3.5 flex-shrink-0 items-center justify-center" style={{ color: active ? "#a78bfa" : "rgba(255,255,255,0.7)" }}>
+                <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center" style={{ color: active ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)" }}>
                   {itemIcon}
                 </span>
               )}
@@ -140,7 +140,7 @@ function stopPanelGesture(event: React.SyntheticEvent) {
   event.stopPropagation();
 }
 
-function GlassRunButton({
+function RunButton({
   disabled,
   onClick,
   title = "执行节点",
@@ -152,23 +152,11 @@ function GlassRunButton({
   return (
     <HoverInfo content={title}><button
       type="button"
-
+      aria-label={title}
       disabled={disabled}
       onClick={onClick}
-      className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-[10px] bg-white/[0.12] text-white/75 shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_10px_rgba(0,0,0,0.06)] transition hover:bg-white/[0.18] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+      className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--wf-accent)] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 rounded-[10px] opacity-40"
-        style={{
-          padding: "0.6px",
-          background:
-            "linear-gradient(135deg,rgba(255,255,255,0.95) 0%,rgba(255,255,255,0.18) 30%,rgba(255,255,255,0.18) 70%,rgba(255,255,255,0.95) 100%)",
-          WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-          WebkitMaskComposite: "xor",
-          maskComposite: "exclude",
-        }}
-      />
       <ArrowUp className="h-4 w-4" />
     </button></HoverInfo>
   );
@@ -178,7 +166,7 @@ function SegmentedChips<T extends string>({
   value,
   options,
   onChange,
-  activeColor = "rgba(139,92,246,1)",
+  activeColor = "rgba(4,133,247,1)",
 }: {
   value: T;
   options: Array<{ value: T; label: string }>;
@@ -286,7 +274,6 @@ const SUB_COLOR = "rgba(255,255,255,0.5)";
 export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeData } & FormProps) {
   const [expanded, setExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const expandedTextareaRef = useRef<HTMLTextAreaElement>(null);
   const configuredModel = useCanvasSettingsStore((state) => state.scenarioModels.image.model.trim());
   const nodeModel = data.imageModel?.trim() || configuredModel;
   const modelOptions = useScenarioModelOptions("image_generation", nodeModel);
@@ -352,7 +339,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
   const ratioItemIcons: Record<string, React.ReactNode> = React.useMemo(() => {
     const m: Record<string, React.ReactNode> = {};
     for (const r of ASPECT_RATIOS) {
-      m[r.value] = <RatioIcon ratio={r.value} size={12} />;
+      m[r.value] = <RatioIcon ratio={r.value} size={16} />;
     }
     return m;
   }, []);
@@ -430,20 +417,14 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
     target.style.height = `${Math.min(Math.max(target.scrollHeight, 76), 120)}px`;
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    event.stopPropagation();
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void runWorkflow(nodeId);
-    }
-  };
+  const handleKeyDown = promptKeyHandler(() => void runWorkflow(nodeId));
 
   return (
     <>
       <div
-        className="relative w-full overflow-hidden rounded-[12px] border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
+        className="relative w-full overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
         style={{
-          background: "linear-gradient(rgba(96,104,108,0.55) 0%, rgba(52,58,60,0.55) 100%)",
+          background: "var(--wf-panel)",
           WebkitBackdropFilter: "blur(20px)",
         }}
         onPointerDown={stopPanelGesture}
@@ -452,10 +433,10 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         <HoverInfo content="放大编辑"><button
           type="button"
           onClick={() => setExpanded(true)}
-          className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+          className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-[10px] text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
 
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <Maximize2 className="h-4 w-4" />
         </button></HoverInfo>
 
         <div className="flex flex-wrap items-center gap-1.5 px-4 pb-0 pr-12 pt-3">
@@ -465,18 +446,19 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
           {inputUrls.map((url, idx) => (
             <div
               key={`${idx}-${url.slice(0, 24)}`}
-              className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg transition-transform hover:scale-105"
+              className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg"
               style={{ border: "1px solid rgba(255,255,255,0.15)" }}
             >
               <img src={url} alt={`输入${idx + 1}`} className="h-full w-full object-cover" draggable={false} />
               <HoverInfo content="移除输入图"><button
                 type="button"
+                aria-label="移除输入图"
                 onClick={() => removeInput(idx)}
-                className="absolute right-0 top-0 flex h-4 w-4 items-center justify-center rounded-bl-md opacity-0 transition-opacity group-hover:opacity-100"
+                className="absolute inset-1.5 flex size-7 items-center justify-center rounded-lg opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
                 style={{ background: "rgba(0,0,0,0.6)" }}
 
               >
-                <X className="h-2.5 w-2.5 text-white" />
+                <X className="h-4 w-4 text-white" />
               </button></HoverInfo>
             </div>
           ))}
@@ -487,7 +469,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               fileInputRef.current?.click();
             }}
             disabled={atMaxInput}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg transition-transform hover:scale-105 disabled:cursor-not-allowed disabled:hover:scale-100"
+            className="flex size-8 shrink-0 items-center justify-center rounded-[10px] hover:opacity-80 disabled:cursor-not-allowed"
             style={{
               border: atMaxInput ? "1.5px dashed rgba(255,255,255,0.10)" : "1.5px dashed rgba(255,255,255,0.22)",
               background: atMaxInput ? "rgba(255,255,255,0.02)" : "rgba(255,255,255,0.04)",
@@ -495,7 +477,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
             }}
 
           >
-            <Plus className="h-3.5 w-3.5" style={{ color: "rgba(255,255,255,0.6)" }} />
+            <Plus className="h-4 w-4" style={{ color: "rgba(255,255,255,0.6)" }} />
           </button></HoverInfo>
           <input ref={fileInputRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
         </div>
@@ -503,14 +485,14 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         {hasStoryboardTag && (
           <div className="flex items-center gap-1.5 px-4 pt-2">
             <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
+              className="inline-flex items-center gap-1.5 rounded-xl pl-2.5 pr-1 py-1 text-xs font-medium"
               style={{ background: "rgba(59,130,246,0.15)", color: "#3b82f6" }}
             >
               <span style={{ fontSize: 12 }}>🎬</span>
               分镜·{data._storyboardLabel}
-              <HoverInfo content="移除分镜模板"><button
+              <HoverInfo content="移除分镜模板"><button aria-label="移除分镜模板"
                 type="button"
-                className="flex h-3.5 w-3.5 items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100"
+                className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
                 style={{ background: "rgba(59,130,246,0.25)" }}
 
                 onClick={() =>
@@ -522,7 +504,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
                   })
                 }
               >
-                <X className="h-2 w-2" />
+                <X className="size-4" />
               </button></HoverInfo>
             </span>
           </div>
@@ -531,15 +513,15 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         {hasCreativeTag && (
           <div className="flex items-center gap-1.5 px-4 pt-2">
             <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium"
-              style={{ background: "rgba(139,92,246,0.18)", color: "#8b5cf6" }}
+              className="inline-flex items-center gap-1.5 rounded-xl pl-2.5 pr-1 py-1 text-xs font-medium"
+              style={{ background: "rgba(4,133,247,0.18)", color: "var(--wf-accent-text)" }}
             >
               <span style={{ fontSize: 12 }}>📚</span>
               模板·{data._creativeLabel}
-              <HoverInfo content="移除模板"><button
+              <HoverInfo content="移除模板"><button aria-label="移除模板"
                 type="button"
-                className="flex h-3.5 w-3.5 items-center justify-center rounded-full opacity-70 transition-opacity hover:opacity-100"
-                style={{ background: "rgba(139,92,246,0.28)" }}
+                className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
+                style={{ background: "rgba(4,133,247,0.28)" }}
 
                 onClick={() =>
                   onUpdate({
@@ -549,7 +531,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
                   })
                 }
               >
-                <X className="h-2 w-2" />
+                <X className="size-4" />
               </button></HoverInfo>
             </span>
           </div>
@@ -580,7 +562,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               value={ratio}
               options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
               onChange={setRatio}
-              icon={<RatioIcon ratio={ratio} size={12} />}
+              icon={<RatioIcon ratio={ratio} size={16} />}
               itemIcons={ratioItemIcons}
               keepOpenOnSelectValues={["custom"]}
               footer={isCustomRatio ? renderCustomSizeControls() : null}
@@ -596,73 +578,42 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               onChange={(v) => onUpdate({ batchCount: Number(v) })}
             />
           </div>
-          <GlassRunButton disabled={!prompt.trim()} onClick={() => void runWorkflow(nodeId)} />
+          <RunButton disabled={!prompt.trim()} onClick={() => void runWorkflow(nodeId)} />
         </div>
       </div>
 
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className="w-[min(720px,calc(100vw-32px))] max-w-none rounded-2xl border border-white/10 bg-[#1c1d20]/95 p-0 text-white shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
-          <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-            <DialogTitle className="text-sm font-medium text-white/85">编辑提示词</DialogTitle>
-            <HoverInfo content="关闭"><button
-              type="button"
-              onClick={() => setExpanded(false)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/[0.08] hover:text-white"
-
-            >
-              <X className="h-4 w-4" />
-            </button></HoverInfo>
-          </div>
-          <div className="px-5 py-4">
-            <textarea
-              ref={expandedTextareaRef}
-              autoFocus
-              value={prompt}
-              placeholder="描述你想要生成的内容，并在下方调整生成参数..."
-              onChange={(e) => onUpdate({ imagePrompt: e.target.value })}
-              onKeyDown={handleKeyDown}
-              className="min-h-[220px] w-full resize-y border-0 bg-transparent text-sm leading-6 text-white/90 outline-none placeholder:text-white/40 focus:ring-0"
-            />
-          </div>
-          <div className="flex items-center justify-between border-t border-white/[0.08] px-5 py-3">
-            <div className="flex items-center gap-1.5">
-              <ChipSelect
-                value={model}
-                options={modelOptions}
-                onChange={setModel}
-              />
-              <ChipSelect
-                value={ratio}
-                options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
-                onChange={setRatio}
-                icon={<RatioIcon ratio={ratio} size={12} />}
-                itemIcons={ratioItemIcons}
-                keepOpenOnSelectValues={["custom"]}
-                footer={isCustomRatio ? renderCustomSizeControls() : null}
-              />
-              <ChipSelect
-                value={resolution}
-                options={RESOLUTIONS.map((r) => ({ value: r.value, label: r.label }))}
-                onChange={(resolution) => applyGeometry({ resolution })}
-              />
-              <ChipSelect
-                value={String(count)}
-                options={COUNTS.map((n) => ({ value: String(n), label: `${n}x` }))}
-                onChange={(v) => onUpdate({ batchCount: Number(v) })}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => { setExpanded(false); void runWorkflow(nodeId); }}
-              disabled={!prompt.trim()}
-              className="flex h-8 items-center gap-2 rounded-lg bg-white/[0.1] px-3 text-xs text-white/80 transition hover:bg-white/[0.16] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-              执行节点
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CanvasPromptDialog
+        open={expanded}
+        onOpenChange={setExpanded}
+        value={prompt}
+        onChange={(imagePrompt) => onUpdate({ imagePrompt })}
+        onRun={() => void runWorkflow(nodeId)}
+      >
+        <ChipSelect
+          value={model}
+          options={modelOptions}
+          onChange={setModel}
+        />
+        <ChipSelect
+          value={ratio}
+          options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
+          onChange={setRatio}
+          icon={<RatioIcon ratio={ratio} size={16} />}
+          itemIcons={ratioItemIcons}
+          keepOpenOnSelectValues={["custom"]}
+          footer={isCustomRatio ? renderCustomSizeControls() : null}
+        />
+        <ChipSelect
+          value={resolution}
+          options={RESOLUTIONS.map((r) => ({ value: r.value, label: r.label }))}
+          onChange={(resolution) => applyGeometry({ resolution })}
+        />
+        <ChipSelect
+          value={String(count)}
+          options={COUNTS.map((n) => ({ value: String(n), label: `${n}x` }))}
+          onChange={(v) => onUpdate({ batchCount: Number(v) })}
+        />
+      </CanvasPromptDialog>
     </>
   );
 }
@@ -680,20 +631,14 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
     target.style.height = `${Math.min(Math.max(target.scrollHeight, 76), 120)}px`;
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    event.stopPropagation();
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void runWorkflow(nodeId);
-    }
-  };
+  const handleKeyDown = promptKeyHandler(() => void runWorkflow(nodeId));
 
   return (
     <>
       <div
-        className="w-full overflow-hidden rounded-[12px] border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
+        className="w-full overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
         style={{
-          background: "linear-gradient(rgba(96,104,108,0.55) 0%, rgba(52,58,60,0.55) 100%)",
+          background: "var(--wf-panel)",
           WebkitBackdropFilter: "blur(20px)",
         }}
         onPointerDown={stopPanelGesture}
@@ -704,9 +649,9 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
             type="button"
 
             onClick={() => setExpanded(true)}
-            className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+            className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-[10px] text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <Maximize2 className="h-4 w-4" />
           </button></HoverInfo>
           <textarea
             value={prompt}
@@ -729,53 +674,23 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               onChange={(videoModel) => onUpdate({ videoModel })}
             />
           </div>
-          <GlassRunButton disabled={!prompt.trim()} onClick={() => void runWorkflow(nodeId)} />
+          <RunButton disabled={!prompt.trim()} onClick={() => void runWorkflow(nodeId)} />
         </div>
       </div>
 
-      <Dialog open={expanded} onOpenChange={setExpanded}>
-        <DialogContent className="w-[min(720px,calc(100vw-32px))] max-w-none rounded-2xl border border-white/10 bg-[#1c1d20]/95 p-0 text-white shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
-          <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-            <DialogTitle className="text-sm font-medium text-white/85">编辑提示词</DialogTitle>
-            <HoverInfo content="关闭"><button
-              type="button"
-
-              onClick={() => setExpanded(false)}
-              className="flex h-7 w-7 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/[0.08] hover:text-white"
-            >
-              <X className="h-4 w-4" />
-            </button></HoverInfo>
-          </div>
-          <div className="px-5 py-4">
-            <textarea
-              autoFocus
-              value={prompt}
-              onChange={(event) => onUpdate({ videoPrompt: event.target.value })}
-              onKeyDown={handleKeyDown}
-              className="min-h-[220px] w-full resize-y border-0 bg-transparent text-sm leading-6 text-white/90 outline-none placeholder:text-white/40 focus:ring-0"
-              placeholder="描述你想要生成的内容，并在下方调整生成参数..."
-            />
-          </div>
-          <div className="flex items-center justify-between border-t border-white/[0.08] px-5 py-3">
-            <div className="flex items-center gap-1.5">
-              <ChipSelect
-                value={selectedModel}
-                options={modelOptions}
-                onChange={(videoModel) => onUpdate({ videoModel })}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => { setExpanded(false); void runWorkflow(nodeId); }}
-              disabled={!prompt.trim()}
-              className="flex h-8 items-center gap-2 rounded-lg bg-white/[0.1] px-3 text-xs text-white/80 transition hover:bg-white/[0.16] disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <ArrowUp className="h-3.5 w-3.5" />
-              执行节点
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
+      <CanvasPromptDialog
+        open={expanded}
+        onOpenChange={setExpanded}
+        value={prompt}
+        onChange={(videoPrompt) => onUpdate({ videoPrompt })}
+        onRun={() => void runWorkflow(nodeId)}
+      >
+        <ChipSelect
+          value={selectedModel}
+          options={modelOptions}
+          onChange={(videoModel) => onUpdate({ videoModel })}
+        />
+      </CanvasPromptDialog>
     </>
   );
 }
@@ -943,7 +858,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
           onChange={(audioModel) => onUpdate({ audioModel })}
         />
         <div className="ml-auto">
-          <GlassRunButton
+          <RunButton
             disabled={!options.length}
             title="执行音频节点"
             onClick={() => void runWorkflow(nodeId)}
@@ -988,7 +903,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
               color: "rgba(255,255,255,0.75)",
             }}
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" />
             {importing
               ? "正在入库..."
               : data.audioReference

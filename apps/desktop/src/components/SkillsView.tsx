@@ -291,14 +291,14 @@ export function SkillsView() {
               )}
 
               {marketTab === "installed" && (
-                <HoverInfo content="Upload ZIP Skill"><Button
+                <HoverInfo content={t("skillsView.uploadZip")}><Button
                   type="button"
                   onClick={handleInstallZip}
                   variant="ghost"
                   size="icon"
                   className={toolbarIconBtn}
 
-                  aria-label="Upload ZIP Skill"
+                  aria-label={t("skillsView.uploadZip")}
                 >
                   <FileArchive className="h-4 w-4" aria-hidden="true" />
                 </Button></HoverInfo>
@@ -417,16 +417,16 @@ function InstalledBody({
             return (
               <div
                 key={skill.id}
-                className={`relative flex min-w-0 items-center rounded-lg transition-colors group ${
-                  active ? "bg-ui-tint-strong" : "hover:bg-ui-tint"
+                className={`relative flex min-h-[71px] min-w-0 items-center rounded-[14px] transition-colors group ${
+                  active ? "bg-[color-mix(in_srgb,var(--theme-accent)_15%,transparent)]" : "hover:bg-ui-tint"
                 }`}
               >
                 <SheetTrigger payload={skill} onClick={() => onSelect(skill)}
                   render={<Button variant="ghost" />}
                   data-skill-trigger={skill.id}
-                  className={`h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg p-3 text-left hover:bg-transparent ${builtIn ? "" : "pr-10"}`}>
+                  className={`h-auto min-w-0 flex-1 justify-start gap-3 rounded-[14px] p-3 text-left hover:bg-transparent ${builtIn ? "" : "pr-10"}`}>
                   <CustomizeItem name={skill.name} description={skill.description} badge={originLabel(skill.origin)}
-                    icon={<span className={`size-10 shrink-0 rounded-lg flex items-center justify-center ${v.bg}`}>
+                    icon={<span className={`size-10 shrink-0 rounded-xl flex items-center justify-center ${v.bg}`}>
                       <Icon className="size-5" aria-hidden="true" />
                     </span>} />
                 </SheetTrigger>

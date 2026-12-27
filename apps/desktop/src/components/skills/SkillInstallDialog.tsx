@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 // SkillInstallDialog — controlled modal that drives the
 // scan → AI review → install flow for a single market skill (R4.1-R4.11).
@@ -318,10 +319,9 @@ export function SkillInstallDialog({
           <HoverInfo content={t("skillInstallDialog.cancel")}><button
             onClick={handleCancelClick}
             disabled={phase.kind === "installing"}
-
-            className="w-7 h-7 rounded-full bg-black/5 flex items-center justify-center text-text-secondary hover:bg-black/5 hover:text-text-base transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
+            className="ui-icon-button ui-dialog-close flex items-center justify-center text-text-secondary hover:bg-hover-bg hover:text-text-base transition-colors duration-100 disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <FontAwesomeIcon icon={["fas", "xmark"]} className="text-xs" />
+            <X size={16} strokeWidth={1.8} aria-hidden="true" />
           </button></HoverInfo>
         </div>
 

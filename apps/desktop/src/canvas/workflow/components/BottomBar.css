@@ -1,29 +1,31 @@
-/* One centered surface grows in both directions; controls retain their size
-   and stay mounted while the local clipping viewport changes width. */
+/* Keep the launcher centered while the toolbar fades in at its final width. */
 .canvas-bottom-dock {
   width: 44px;
   max-width: calc(100% - 32px);
-  height: 40px;
+  height: 44px;
   overflow: hidden;
-  border-radius: 14px;
+  --continuous-corner-scale: 1;
+  corner-shape: round;
+  border-radius: 12px;
   contain: layout;
-  background: rgba(76, 80, 82, 0.55);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: var(--wf-panel);
+  border: 1px solid transparent;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
-  transition: width 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .canvas-bottom-dock[data-expanded="true"] {
   width: var(--dock-width, 44px);
+  border-radius: 16px;
 }
 
 .canvas-bottom-dock__launcher {
   position: absolute;
   inset: 0;
+  margin: auto;
   opacity: 1;
-  transition: opacity 80ms ease-out;
+  transition: opacity 100ms ease-out;
 }
 
 .canvas-bottom-dock__tools {
@@ -31,14 +33,14 @@
   top: 0;
   left: 50%;
   width: calc(var(--dock-width, 44px) - 2px);
-  height: 38px;
+  height: 42px;
   transform: translateX(-50%);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 120ms ease-out;
+  transition: opacity 100ms ease-out;
 }
 
 .canvas-bottom-dock__tools::-webkit-scrollbar {
@@ -47,7 +49,7 @@
 
 .canvas-bottom-dock__row {
   width: max-content;
-  height: 38px;
+  height: 42px;
 }
 
 .canvas-bottom-dock[data-expanded="true"] .canvas-bottom-dock__launcher {
@@ -58,6 +60,12 @@
 .canvas-bottom-dock[data-expanded="true"] .canvas-bottom-dock__tools {
   opacity: 1;
   pointer-events: auto;
+}
+
+@media (max-width: 560px) {
+  .canvas-bottom-dock {
+    bottom: 72px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

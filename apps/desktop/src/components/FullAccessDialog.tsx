@@ -43,7 +43,7 @@ export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfi
           className={cn("relative max-h-[88vh] w-full max-w-[440px] overflow-y-auto p-6 outline-none [--ui-dialog-radius:20px]", fadeIn)}
         >
           <AlertDialog.Title className="flex items-center gap-2.5 text-[18px] font-semibold leading-6 text-text-base">
-            <CircleAlert aria-hidden="true" size={20} strokeWidth={1.8} className="shrink-0 text-[color:var(--theme-warning-text)]" />
+            <CircleAlert aria-hidden="true" size={16} strokeWidth={1.8} className="shrink-0 text-[color:var(--theme-warning-text)]" />
             {t("composer.fullAccessTitle")}
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-3 text-sm leading-[22px] text-text-secondary">

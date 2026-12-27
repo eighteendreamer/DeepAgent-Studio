@@ -24,15 +24,16 @@ export function PopoverContent({
   sideOffset = 8,
   anchor,
   motionTone = "menu",
+  reveal,
   ...props
-}: PopoverPrimitive.Popup.Props & { motionTone?: "menu" | "compact" } &
+}: PopoverPrimitive.Popup.Props & { motionTone?: "menu" | "compact"; reveal?: "todos" } &
   Pick<PopoverPrimitive.Positioner.Props, "align" | "side" | "sideOffset" | "anchor">) {
   const motion = useContext(SpringPopupContext);
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner anchor={anchor} align={align} side={side} sideOffset={sideOffset} className="z-[90]">
+      <PopoverPrimitive.Positioner anchor={anchor} align={align} side={side} sideOffset={sideOffset} className="z-[220]">
         <PopoverPrimitive.Popup
-          render={motion ? <SpringSurface motionTone={motionTone} /> : undefined}
+          render={motion ? <SpringSurface motionTone={motionTone} reveal={reveal} /> : undefined}
           data-slot="popover-content"
           data-app-surface="popover"
           className={cn(

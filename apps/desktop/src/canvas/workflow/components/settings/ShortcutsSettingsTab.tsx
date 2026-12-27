@@ -48,7 +48,7 @@ const CANVAS_SHORTCUTS: CanvasShortcut[] = [
 function KeyCap({ children }: { children: string }) {
   return (
     <span
-      className={`${styles.keyCap} inline-flex items-center justify-center rounded px-1.5 py-0.5 text-[10px] font-mono font-medium`}
+      className={`${styles.keyCap} inline-flex items-center justify-center rounded-md px-1.5 py-0.5 text-xs font-mono font-medium`}
       style={{ color: TEXT_PRIMARY }}
     >
       {children}
@@ -60,7 +60,7 @@ function ShortcutCard({ shortcut }: { shortcut: CanvasShortcut }) {
   const { name, desc, keys, Icon } = shortcut;
   return (
     <div
-      className="rounded-lg p-3 transition-colors"
+      className="min-h-[82px] rounded-2xl p-4 transition-colors"
       style={{
         background: CARD_BG,
         border: `1px solid ${BORDER_COLOR}`,
@@ -68,8 +68,8 @@ function ShortcutCard({ shortcut }: { shortcut: CanvasShortcut }) {
     >
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="flex items-center gap-2">
-          <Icon size={14} strokeWidth={1.8} style={{ color: TEXT_SECONDARY }} />
-          <span className="text-[12px] font-medium" style={{ color: TEXT_PRIMARY }}>
+          <Icon size={16} strokeWidth={1.8} style={{ color: TEXT_SECONDARY }} />
+          <span className="text-sm font-medium" style={{ color: TEXT_PRIMARY }}>
             {name}
           </span>
         </div>
@@ -82,7 +82,7 @@ function ShortcutCard({ shortcut }: { shortcut: CanvasShortcut }) {
           ))}
         </div>
       </div>
-      <div className="text-[10px]" style={{ color: TEXT_MUTED }}>
+      <div className="text-xs" style={{ color: TEXT_MUTED }}>
         {desc}
       </div>
     </div>
@@ -95,19 +95,19 @@ export function ShortcutsSettingsTab() {
 
   return (
     <>
-      <h2 className="text-lg font-semibold mb-1" style={{ color: TEXT_PRIMARY }}>
+      <h2 className="text-xl font-semibold mb-1.5" style={{ color: TEXT_PRIMARY }}>
         快捷键
       </h2>
-      <p className="text-[12px] mb-5" style={{ color: TEXT_MUTED }}>
+      <p className="text-xs mb-[18px]" style={{ color: TEXT_MUTED }}>
         画布专属快捷键，系统快捷键请在主窗口设置中查看。
       </p>
 
       <div className="space-y-4">
         <div>
-          <div className="text-[11px] font-medium mb-2 uppercase tracking-wider" style={{ color: TEXT_MUTED }}>
+          <div className="text-xs font-medium mb-2.5" style={{ color: TEXT_MUTED }}>
             画布导航
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-x-3 gap-y-2.5 min-[990px]:grid-cols-2">
             {navShortcuts.map((s) => (
               <ShortcutCard key={s.name} shortcut={s} />
             ))}
@@ -115,10 +115,10 @@ export function ShortcutsSettingsTab() {
         </div>
 
         <div>
-          <div className="text-[11px] font-medium mb-2 uppercase tracking-wider" style={{ color: TEXT_MUTED }}>
+          <div className="text-xs font-medium mb-2.5" style={{ color: TEXT_MUTED }}>
             节点编辑
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-x-3 gap-y-2.5 min-[990px]:grid-cols-2">
             {editShortcuts.map((s) => (
               <ShortcutCard key={s.name} shortcut={s} />
             ))}

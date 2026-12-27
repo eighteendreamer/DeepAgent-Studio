@@ -103,8 +103,10 @@ export function paletteToTokens(palette: ThemePalette): Record<string, string> {
   );
   const textSurfaces = [background, sidebar, palette.elevated, hover, selection];
   const warning = contrastRatio(background, "#FFFFFF") >= 4.5 ? "#FF9F43" : "#AD4200";
+  const accent = parseHex(palette.accent);
   return {
     "--theme-accent": palette.accent,
+    "--theme-on-accent": accent && relativeLuminance(accent) > 0.3 ? "#18181B" : "#FFFFFF",
     "--theme-accent-hover": palette.accentHover,
     "--theme-bg": palette.background,
     "--theme-sidebar": sidebar,

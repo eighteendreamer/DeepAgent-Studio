@@ -2,12 +2,15 @@
   position: relative;
   isolation: isolate;
   container: skills / inline-size;
+  --detail-ease: cubic-bezier(.25, .5, .25, 1);
+  --detail-motion: 450ms var(--detail-ease);
+  --body-motion: 270ms var(--detail-ease);
 }
 
 .page {
   --skills-detail-width: min(560px, 100%);
   clip-path: inset(0 0 0 0);
-  transition: clip-path 200ms cubic-bezier(.2, .8, .2, 1);
+  transition: clip-path var(--detail-motion);
 }
 
 /* Hide only the pixels covered by the translucent sheet, so its material
@@ -15,7 +18,7 @@
 .root[data-detail-open="true"] .page {
   clip-path: inset(0 var(--skills-detail-width) 0 0);
 }
-.marketGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.marketGrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
 
 .markdown { overflow-wrap: anywhere; }
 .markdown table { display: block; max-width: 100%; overflow-x: auto; }
@@ -31,8 +34,70 @@
   .detail { width: 100%; }
 }
 
+/* The popup moves in workspace coordinates. Inside it, the name, source
+   badge and icon start at their own positions in the originating row. */
+.root .detail {
+  clip-path: inset(0 round 0);
+  transition: transform var(--detail-motion), clip-path var(--detail-motion), opacity 153ms ease;
+}
+
+.root .detail[data-from-card]:is([data-starting-style], [data-ending-style]) {
+  transform: translate(var(--card-x), var(--card-y));
+  clip-path: inset(0 max(0px, 100% - var(--card-width)) max(0px, 100% - var(--card-height)) 0 round 14px);
+}
+
+.root .detail[data-starting-style] {
+  opacity: 1;
+  transition: none;
+}
+
+.root .detail[data-ending-style] {
+  pointer-events: none;
+  transition-delay: 0ms, 0ms, 292ms;
+}
+
+.detailName, .detailIcon, .detailOrigin {
+  transform-origin: top left;
+  transition: transform var(--detail-motion);
+}
+
+.detail[data-from-card]:is([data-starting-style], [data-ending-style]) :is(.detailName, .detailIcon, .detailOrigin) {
+  transform: var(--from-card, none);
+}
+
+.detailBody {
+  clip-path: inset(0);
+  transition: transform var(--body-motion), opacity var(--body-motion), clip-path var(--body-motion);
+  transition-delay: 144ms;
+}
+
+.detail:is([data-starting-style], [data-ending-style]) .detailBody {
+  transform: translate(30px, 14px);
+  opacity: 0;
+  clip-path: inset(0 100% 0 0);
+  transition-delay: 0ms;
+}
+
+.detailMeta, .detail header button {
+  transition: opacity 162ms var(--detail-ease) 158ms, scale 243ms var(--detail-ease) 189ms;
+}
+
+.detail:is([data-starting-style], [data-ending-style]) :is(.detailMeta, header button) {
+  opacity: 0;
+  transition-delay: 0ms;
+}
+
+.detail:is([data-starting-style], [data-ending-style]) header button { scale: .6; }
+
+.detail[data-starting-style] :is(.detailName, .detailIcon, .detailOrigin),
+:global(html[data-reduce-motion="true"]) .root :is(.page, .detail, .detailBody, .detailName, .detailIcon, .detailOrigin, .detailMeta, .detail header button) {
+  transition: none;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .page { transition: none; }
+  :global(html:not([data-reduce-motion="false"])) .root :is(.page, .detail, .detailBody, .detailName, .detailIcon, .detailOrigin, .detailMeta, .detail header button) {
+    transition: none;
+  }
 }
 
 @container skills (width < 460px) {

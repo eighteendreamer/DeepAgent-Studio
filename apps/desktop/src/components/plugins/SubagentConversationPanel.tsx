@@ -69,9 +69,12 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
     const assignment = view?.assignment?.trim() || title;
     const output = view?.agent.summary ?? current.summary ?? "";
     const parts = (view?.parts ?? []).map(mapConversationPart);
-    const finalAnswer = state === "succeeded" || state === "failed" ? output.trim() || null : null;
+    const summary = state === "succeeded" || state === "failed" ? output.trim() || null : null;
     const last = parts[parts.length - 1];
-    if (finalAnswer && !(last?.kind === "text" && last.text.trim() === finalAnswer)) {
+    const finalText = last?.kind === "text" ? last.text.trim() : "";
+    // A persisted summary can be the last paragraph of a longer answer.
+    const finalAnswer = summary && finalText.endsWith("\n" + summary) ? finalText : summary;
+    if (finalAnswer && finalText !== finalAnswer) {
       parts.push({ kind: "text", text: finalAnswer });
     }
     const turn = { id: `subagent:${key}`, phase: state === "running" ? "working" as const : "settled" as const,
@@ -86,10 +89,10 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
 
   return (
     <section data-subagent-conversation data-app-surface="workspace" className="flex h-full min-h-0 min-w-0 flex-col bg-bg-base">
-      <header className="flex min-h-11 min-w-0 items-center gap-1.5 border-b border-border-theme px-3">
-        <HoverInfo content={title}><h2 ref={headerRef} tabIndex={-1} className="min-w-0 truncate text-[13px] font-semibold text-text-base outline-none">{title}</h2></HoverInfo>
+      <header className="flex min-h-[43px] min-w-0 items-center gap-1.5 border-b border-border-theme px-3.5">
+        <HoverInfo content={title}><h2 ref={headerRef} tabIndex={-1} className="min-w-0 truncate text-sm font-semibold text-text-base outline-none">{title}</h2></HoverInfo>
         {agents.length > 1 && <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-7 hover:bg-hover-bg" />} aria-label={t("subagent.switch", { defaultValue: "Switch subagent" })}>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-[26px] hover:bg-hover-bg" />} aria-label={t("subagent.switch", { defaultValue: "Switch subagent" })}>
             <ChevronDown size={14} />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-w-[min(300px,90vw)] min-w-52">
@@ -106,15 +109,15 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
             </DropdownMenuRadioGroup>
           </DropdownMenuContent>
         </DropdownMenu>}
-        <div className="ml-auto" role="status"><SubagentStatus state={state} /></div>
-        <HoverInfo content={t("subagent.locate", { defaultValue: "Locate task in main chat" })}><Button variant="ghost" size="icon" className="size-7 hover:bg-hover-bg" onClick={() => onLocate(agent)}
+        <div className="ml-auto flex shrink-0 items-center [&>span]:text-xs [&_svg]:size-3.5" role="status"><SubagentStatus state={state} /></div>
+        <HoverInfo content={t("subagent.locate", { defaultValue: "Locate task in main chat" })}><Button variant="ghost" size="icon" className="size-[26px] hover:bg-hover-bg" onClick={() => onLocate(agent)}
           aria-label={t("subagent.locate", { defaultValue: "Locate task in main chat" })}>
-          <LocateFixed size={14} />
+          <LocateFixed size={16} />
         </Button></HoverInfo>
       </header>
       <div ref={scrollRef} onScroll={(event) => {
         if (visible && event.currentTarget.clientHeight > 0) scrollByKey.current.set(key, event.currentTarget.scrollTop);
-      }} className="stable-scrollbar-gutter min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 py-4">
+      }} className="stable-scrollbar-gutter min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-4 py-4">
         <div key={key} className="motion-safe:animate-[view-frame-in_120ms_ease-out]">
           <ChatTimeline messages={messages} busy={state === "running"} />
         </div>
@@ -123,8 +126,8 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
           <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => setRefresh((n) => n + 1)}>{t("subagent.retry", { defaultValue: "Retry" })}</Button>
         </div>}
       </div>
-      <footer className="mx-3 flex shrink-0 items-center gap-1.5 border-t border-border-theme py-2.5 text-[11px] text-text-secondary">
-        <Lock size={12} />{t("subagent.readOnly", { defaultValue: "Read only · Continue in the main chat" })}
+      <footer className="mx-4 flex shrink-0 items-center gap-2 border-t border-border-theme py-4 text-xs text-text-secondary">
+        <Lock size={14} className="shrink-0" />{t("subagent.readOnly", { defaultValue: "Read only · Continue in the main chat" })}
       </footer>
     </section>
   );

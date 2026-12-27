@@ -22,7 +22,8 @@ async function main() {
     i18n.changeLanguage('zh');
     window.__opened = []; window.__resends = [];
     const block = (id, text) => ({ kind: 'user', id, text, attachments: [], selectedSkills: [], mentions: [], source: { id, role: 'user', content: text } });
-    const long = block('long', Array.from({ length: 180 }, (_, index) => '第 ' + (index + 1) + ' 行：完整保留用户发出的原文。').join('\\n'));
+    // Keep this fixture taller than 4000px at the desktop bubble line height of 20px.
+    const long = block('long', Array.from({ length: 220 }, (_, index) => '第 ' + (index + 1) + ' 行：完整保留用户发出的原文。').join('\\n'));
     const short = block('short', '一条短消息');
     const token = block('token', 'x'.repeat(1600));
     function Fixture() {
@@ -62,6 +63,7 @@ async function main() {
     optimizeDeps: { entries: [path.join(output, 'index.html')], include: ['react-markdown', 'remark-gfm', 'radix-ui'] },
     plugins: [react(), { name: 'env-message-transport', enforce: 'pre', load(id) {
       if (id.replaceAll('\\', '/') === path.join(root, 'src/api.ts').replaceAll('\\', '/')) return `
+        export * from "/src/api.ts?base";
         export async function setWindowTranslucent() {}
         export async function openExternalUrl(url) { window.__opened.push(url); }
         const environments = new Map();
@@ -87,7 +89,7 @@ async function main() {
           return snapshot;
         }
       `;
-    } }], server: { host: '127.0.0.1', port: 0, watch: null } });
+    } }], server: { host: '127.0.0.1', port: Number(process.env.ENV_MESSAGE_TEST_PORT || 0), watch: null, hmr: false } });
   let browser, page, requests = 0;
   const errors = [], results = [];
   try {
@@ -267,12 +269,12 @@ async function main() {
     await settledBubble();
     const expanded = await long.locator('[data-user-message-id]').boundingBox();
     assert.ok(expanded.height > 4000, 'expanded text has no fixed height ceiling');
-    assert.ok((await long.innerText()).includes('第 180 行'));
+    assert.ok((await long.innerText()).includes('第 220 行'));
     assert.ok((await short.boundingBox()).y >= expanded.y + expanded.height, 'following message stays below the full expanded bubble');
-    await long.getByRole('button', { name: '编辑', exact: true }).click();
+    await long.getByRole('button', { name: '编辑消息', exact: true }).click();
     const editor = long.getByRole('textbox', { name: '编辑消息' });
     await editor.waitFor();
-    assert.ok((await editor.inputValue()).includes('第 180 行'), 'editing still receives the full original text');
+    assert.ok((await editor.inputValue()).includes('第 220 行'), 'editing still receives the full original text');
     await long.getByRole('button', { name: '取消', exact: true }).click();
     await collapse.waitFor();
     await page.waitForTimeout(700);
@@ -294,7 +296,7 @@ async function main() {
     const readOnly = page.locator('[data-fixture-message="readonly"]');
     await readOnly.getByRole('button', { name: '展开全文', exact: true }).click();
     assert.equal(await readOnly.getByRole('button', { name: '收起', exact: true }).getAttribute('aria-expanded'), 'true');
-    assert.ok((await readOnly.innerText()).includes('第 180 行'));
+    assert.ok((await readOnly.innerText()).includes('第 220 行'));
     await readOnly.getByRole('button', { name: '收起', exact: true }).click();
     await long.scrollIntoViewIfNeeded();
     await page.screenshot({ path: path.join(output, 'messages-narrow.png') });

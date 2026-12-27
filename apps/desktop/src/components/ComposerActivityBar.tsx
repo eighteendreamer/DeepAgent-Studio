@@ -55,7 +55,7 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
             <span>待办 <span className="ml-1 tabular-nums">{completed}/{todos.length}</span></span>
             <ChevronUp size={12} className={cn("hidden opacity-60 transition-transform sm:block", active === "todos" && "rotate-180")} />
           </PopoverTrigger>
-          <PopoverContent motionTone="compact" side="top" anchor={barRef} className="w-[460px] max-w-[calc(100vw-32px)] overflow-hidden">
+          <PopoverContent motionTone="compact" reveal="todos" side="top" anchor={barRef} className="w-[460px] max-w-[calc(100vw-32px)] overflow-hidden">
             <PopoverTitle className="sr-only">待办清单</PopoverTitle>
             <div className="max-h-[min(340px,calc(100dvh-280px))] overflow-y-auto overscroll-contain p-1.5">
               <ItemGroup aria-label="待办清单">

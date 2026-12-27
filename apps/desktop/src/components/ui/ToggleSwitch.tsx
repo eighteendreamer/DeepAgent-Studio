@@ -14,10 +14,10 @@ const SIZE: Record<
   { track: string; thumb: string; thumbOn: string; thumbOff: string }
 > = {
   sm: {
-    track: "h-5 w-9",
-    thumb: "h-4 w-4 top-[2px]",
+    track: "h-5 w-10",
+    thumb: "h-4 w-[22px] top-[2px]",
     thumbOff: "translate-x-[2px]",
-    thumbOn: "translate-x-[18px]",
+    thumbOn: "translate-x-4",
   },
   md: {
     track: "h-7 w-12",
@@ -63,8 +63,8 @@ export function ToggleSwitch({
         checked
           ? tone === "success"
             ? "bg-green-500"
-            : "bg-text-base"
-          : "bg-ui-tint-strong",
+            : "bg-[var(--theme-accent)]"
+          : "bg-hover-bg",
         disabled && "cursor-not-allowed opacity-45",
         className,
       )}

@@ -2,7 +2,6 @@ import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card
 
 import { cn } from "./utils";
 import { SpringPopupContext, SpringSurface, usePopupMotionRoot } from "../ui/SpringSurface";
-import { useHintPositionMotion } from "../ui/useHintPositionMotion";
 
 function HoverCard<Payload = unknown>({ actionsRef, onOpenChange, ...props }: PreviewCardPrimitive.Root.Props<Payload>) {
   const motion = usePopupMotionRoot(actionsRef);
@@ -30,13 +29,12 @@ function HoverCardContent({
   ...props
 }: PreviewCardPrimitive.Popup.Props & { motionTone?: "hint" | "menu"; continuous?: boolean; passive?: boolean } &
   Pick<PreviewCardPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
-  const { positionerRef, shiftRef } = useHintPositionMotion(continuous);
   const popup = <PreviewCardPrimitive.Popup
     render={<SpringSurface motionTone={motionTone} />}
     data-slot="hover-card-content"
     data-hover-info-continuous={continuous || undefined}
     className={cn(
-      "z-[70] max-w-sm [overflow-wrap:anywhere] origin-(--transform-origin) rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] leading-snug text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.12)] outline-none",
+      "z-[20002] max-w-sm [overflow-wrap:anywhere] origin-(--transform-origin) rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] leading-snug text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.12)] outline-none",
       className,
     )}
     {...props}
@@ -44,14 +42,13 @@ function HoverCardContent({
   return (
     <PreviewCardPrimitive.Portal data-slot="hover-card-portal">
       <PreviewCardPrimitive.Positioner
-        ref={positionerRef}
         side={side}
         align={align}
         sideOffset={sideOffset}
         alignOffset={alignOffset}
-        className={cn("isolate z-[70]", passive && "pointer-events-none")}
+        className={cn("isolate z-[20002]", passive && "pointer-events-none")}
       >
-        {continuous ? <div ref={shiftRef}>{popup}</div> : popup}
+        {popup}
       </PreviewCardPrimitive.Positioner>
     </PreviewCardPrimitive.Portal>
   );

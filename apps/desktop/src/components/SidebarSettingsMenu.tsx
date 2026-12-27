@@ -14,7 +14,7 @@ import { getPetPreferences, isPetAwake, listenPet, nativePet, updatePet, type Pr
 const SETTINGS_MENU = {
   pad: "px-2 py-1.5",
   row: "relative z-[1] flex w-full cursor-pointer items-center rounded-lg px-2.5 py-2 text-left text-[13px] text-text-base whitespace-nowrap hover:bg-transparent",
-  icon: "mr-2.5 h-4 w-4 shrink-0 text-text-secondary",
+  icon: "mr-2.5 size-4 shrink-0 stroke-[1.8] text-text-secondary",
   pill: "left-0 right-0 rounded-lg",
   account: "flex min-w-0 items-center px-2.5 py-2 text-[13px] font-medium text-text-base",
 } as const;
@@ -23,11 +23,12 @@ type Props = {
   onOpenSettings: () => void;
   onLogout: () => void;
   compact?: boolean;
+  active?: boolean;
 };
 
 /** Share the model menu's persistent button/panel shell, including close and
  * rapid reopen. Keep the real button rather than cloning its outer container. */
-export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false }: Props) {
+export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false, active = false }: Props) {
   const { t } = useTranslation();
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [open, setOpen] = useState(false);
@@ -73,14 +74,14 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
       </div>
       <div className={MENU_LIST.divider} />
       <SlidingMenuList activeId="__none__" pillClassName={SETTINGS_MENU.pill}>
-        <div
+        <Button variant="ghost"
           {...{ [MENU_ITEM_ATTR]: "settings" }}
-          className={cn(SETTINGS_MENU.row, MOTION.fast)}
+          className={cn(SETTINGS_MENU.row, "h-auto justify-start gap-0 font-normal", MOTION.fast)}
           onClick={() => run(onOpenSettings)}
         >
           <Settings className={SETTINGS_MENU.icon} />
           {t("sidebar.settings")}
-        </div>
+        </Button>
         {nativePet && <Button
           {...{ [MENU_ITEM_ATTR]: "desktop-pet" }}
           variant="ghost"
@@ -91,14 +92,14 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
           <PawPrint className={SETTINGS_MENU.icon} />
           {t(!petPreferences ? "desktopPet.enabled" : petAwake ? "desktopPet.turnOff" : "desktopPet.turnOn")}
         </Button>}
-        <div
+        <Button variant="ghost"
           {...{ [MENU_ITEM_ATTR]: "logout" }}
-          className={cn(SETTINGS_MENU.row, MOTION.fast)}
+          className={cn(SETTINGS_MENU.row, "h-auto justify-start gap-0 font-normal", MOTION.fast)}
           onClick={() => run(() => setConfirmLogout(true))}
         >
           <LogOut className={SETTINGS_MENU.icon} />
           {t("sidebar.logout")}
-        </div>
+        </Button>
       </SlidingMenuList>
     </div>
   );
@@ -122,12 +123,12 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false 
     panelClassName="w-[224px]" panelAlign="left" panelPlacement="above" zIndex={200}
     staggerContent
     trigger={<HoverInfo content={compact ? t("sidebar.settings") : undefined} side="right">
-      <Button variant="ghost" aria-label={t("sidebar.settings")} aria-expanded={open}
+      <Button variant="ghost" size={compact ? "icon" : "default"} aria-label={t("sidebar.settings")} aria-expanded={open} aria-current={active ? "page" : undefined}
         className={cn(
           compact ? "app-navigation-button" : "flex h-auto w-full justify-start rounded-md px-2.5 py-1.5 text-sm text-text-base",
-          MOTION.fast, open ? "bg-ui-tint" : "hover:bg-ui-tint",
+          MOTION.fast, !compact && (open ? "bg-ui-tint" : "hover:bg-ui-tint"),
         )} onClick={() => setOpen(value => !value)}>
-        <Settings className="h-[18px] w-[18px] shrink-0 text-text-secondary" />
+        <Settings className="size-4 shrink-0" />
         {!compact && <span className="ml-0.5">{t("sidebar.settings")}</span>}
       </Button>
     </HoverInfo>}

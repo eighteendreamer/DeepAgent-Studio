@@ -33,7 +33,7 @@ async function main() {
   const { createServer } = await import("vite");
   const { default: react } = await import("@vitejs/plugin-react");
   const server = await createServer({ root, configFile: false, cacheDir: path.join(output, "vite-cache"), plugins: [react()],
-    optimizeDeps: { entries: [path.join(output, "index.html")] }, server: { host: "127.0.0.1", port: 0, watch: null } });
+    optimizeDeps: { entries: [path.join(output, "index.html")] }, server: { host: "127.0.0.1", port: Number(process.env.SETTINGS_TEST_PORT || 0), watch: null } });
   let browser;
   const errors = [];
   try {
@@ -148,7 +148,11 @@ async function main() {
     const trustBounds = await trust.boundingBox(), testBounds = await testButton.boundingBox();
     assert.ok(Math.abs(trustBounds.y - testBounds.y) < 2, "host trust shares the action row");
     const create = page.getByRole("button", { name: "新建 SSH 连接", exact: true });
-    assert.ok((await create.boundingBox()).y < trustBounds.y, "creation/import moved above connection cards");
+    const createBounds = await create.boundingBox();
+    const importBounds = await page.getByRole("button", { name: "导入 OpenSSH 配置", exact: true }).boundingBox();
+    assert.ok(createBounds.y < trustBounds.y, "creation/import moved above connection cards");
+    assert.deepEqual([createBounds.height, importBounds.height], [36, 36], "SSH toolbar actions use matching heights");
+    assert.equal(createBounds.y, importBounds.y, "SSH toolbar actions align");
     await page.screenshot({ path: path.join(output, "connections.png") });
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ passed: ["notification persistence and controls", "shortcut dialog/capture", "dictionary and recoverable history", "Git settings and draft instruction consumption", "connection toolbar layout"], screenshots: output }, null, 2));

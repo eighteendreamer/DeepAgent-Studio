@@ -1,0 +1,62 @@
+.fileRow {
+  position: relative;
+  isolation: isolate;
+  --file-motion: 460ms;
+  --file-ease: cubic-bezier(.25, .5, .25, 1);
+}
+
+.fileRow::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--theme-selection) 60%, transparent);
+  clip-path: inset(0 100% 0 0 round 8px);
+}
+
+.fileCheck { position: relative; }
+.fileCheck::after { content: ""; position: absolute; inset: -10px; }
+.fileCheck:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 3px; }
+
+:global(html:not([data-reduce-motion="true"])) .fileRow[data-selection-feedback]::before {
+  animation: uncheck-row var(--file-motion) var(--file-ease);
+}
+
+:global(html:not([data-reduce-motion="true"])) .fileRow[data-selection-feedback]:has(.fileCheck[aria-checked="true"])::before {
+  animation-name: check-row;
+}
+
+:global(html:not([data-reduce-motion="true"])) .fileRow[data-selection-feedback] .fileCheck {
+  transition: border-color calc(.46 * var(--file-motion)) ease;
+  animation: check-off var(--file-motion) var(--file-ease);
+}
+
+:global(html:not([data-reduce-motion="true"])) .fileRow[data-selection-feedback] .fileCheck[aria-checked="true"] {
+  animation-name: check-on;
+}
+
+/* Lucide draws the long arm first. A negative offset starts the stroke on the left. */
+:global(html:not([data-reduce-motion="true"])) .fileRow[data-selection-feedback] .fileCheck path {
+  stroke-dasharray: 23;
+  animation: draw-check calc(.92 * var(--file-motion)) var(--file-ease) calc(.08 * var(--file-motion)) backwards;
+}
+
+@keyframes draw-check { from { stroke-dashoffset: -23; } to { stroke-dashoffset: 0; } }
+@keyframes check-on { 20% { transform: scale(.78); } 60% { transform: scale(1.14); } }
+@keyframes check-off { 20% { transform: scale(.78); } 60% { transform: scale(1.14); } }
+
+/* Git initially checks every file. Keep the persistent background for the open diff. */
+@keyframes check-row {
+  from { clip-path: inset(0 100% 0 0 round 8px); }
+  70% { opacity: 1; }
+  to { clip-path: inset(0 round 8px); opacity: 0; }
+}
+@keyframes uncheck-row {
+  from { clip-path: inset(0 round 8px); }
+  to { clip-path: inset(0 100% 0 0 round 8px); opacity: 0; }
+}
+
+:global(html[data-reduce-motion="true"]) .fileRow,
+:global(html[data-reduce-motion="true"]) .fileRow * { transition: none; }

@@ -1,3 +1,4 @@
+import { GitMerge } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { cancelRun, resolveApproval, gitIntegrationValidate, gitIntegrationList, gitIntegrationAction, gitRecoveryStatus, gitRecoveryApply, gitRefDiff, type GitIntegrationEntry, type GitRecoveryStatus } from "../../api";
 import type { ApprovalRequest } from "../../types";
@@ -91,15 +92,23 @@ export function GitIntegrationPanel({ path, onRefresh }: { path: string; onRefre
     setReview({ entry: current, diff: diff.text, truncated: diff.truncated });
   });
   if (!path) return null;
+  const visibleRows = rows.filter(row => maintenance || !["merged", "abandoned"].includes(row.state));
   const approvalCard = approval && <ApprovalDialog request={approval} onApprove={(request, scope) => void answerApproval(request, true, scope)} onReject={request => void answerApproval(request, false)} />;
-  return <section className="mb-8 max-w-[760px] space-y-3" aria-label="Git 合并与恢复">
+  return <section className="mb-8 space-y-[18px]" aria-label="Git 合并与恢复">
     {!review && approvalCard}
-    <div className="flex items-center justify-between"><h2 className="font-medium text-text-base">任务成果</h2><div className="flex gap-2"><Button variant="ghost" size="sm" onClick={() => setMaintenance(value => !value)}>{maintenance ? "收起" : "恢复与清理"}</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>刷新</Button></div></div>
+    <div className="flex min-h-9 flex-wrap items-center justify-between gap-2"><h2 className="text-base font-semibold leading-6 text-text-base">任务成果</h2><div className="flex gap-3"><Button variant="ghost" size="sm" onClick={() => setMaintenance(value => !value)}>{maintenance ? "收起" : "恢复与清理"}</Button><Button variant="ghost" size="sm" disabled={busy} onClick={() => void load()}>刷新</Button></div></div>
     {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
     {recovery?.checkout && <div className="flex items-center justify-between gap-3 border-y border-border-theme py-2 text-sm"><span>有中断的文件更新</span><Button size="sm" disabled={busy} onClick={() => setConfirmation({ title: "核对并恢复文件更新", detail: "仅核对完整的更新前后状态。混合状态或新增编辑会保留，需手动检查。", run: () => gitRecoveryApply(path, "checkout") })}>恢复</Button></div>}
     <div className="divide-y divide-border-theme">
-      {rows.length === 0 && <div className="py-2 text-sm text-text-secondary">暂无合并任务</div>}
-      {rows.filter(row => maintenance || !["merged", "abandoned"].includes(row.state)).map(row => <div key={row.id} className="py-3 text-sm">
+      {visibleRows.length === 0 && !error && !maintenance && (
+        <div className="flex h-[min(392px,52vh)] flex-col items-center justify-center gap-3">
+          <span className="flex size-14 items-center justify-center rounded-2xl bg-ui-tint">
+            <GitMerge className="size-6" strokeWidth={1.8} aria-hidden />
+          </span>
+          <h3 className="text-lg font-semibold leading-7 text-text-base">暂无合并任务</h3>
+        </div>
+      )}
+      {visibleRows.map(row => <div key={row.id} className="py-3 text-sm">
         <div className="flex min-w-0 flex-wrap items-center gap-2"><span className="min-w-0 flex-1 truncate font-mono">{row.origin_run}</span><span>{validation?.id === row.id ? "组合检查中" : labels[row.state] || row.state}</span>
           {row === active && !["merging", "preparing", "validating"].includes(row.state) && <Button size="sm" disabled={busy} onClick={() => inspect(row)}>查看成果</Button>}
           {maintenance && <>

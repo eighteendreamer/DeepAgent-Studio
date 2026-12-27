@@ -6,7 +6,6 @@
 import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { HTMLAttributes, KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import type { Variants } from "framer-motion";
 import { RotateCcw, Search, X } from "lucide-react";
 import { motionTokens } from "./motion-tokens";
 import styles from "./shortcut-recorder.module.css";
@@ -233,13 +232,6 @@ const RESERVED: ShortcutBinding[] = [
 
 type Pending = { shortcut: string; conflict: ShortcutBinding; reserved: boolean };
 
-const chip: Variants = {
-  enter: { opacity: 0, scale: .72, y: 4, filter: `blur(${motionTokens.blur.subtle}px)` },
-  rest: (index: number) => ({ opacity: 1, scale: 1, y: 0, filter: "blur(0px)", transition: { ...motionTokens.spring.snappy, delay: index * motionTokens.stagger.item, opacity: { duration: motionTokens.duration.fast, delay: index * motionTokens.stagger.item }, filter: { duration: motionTokens.duration.fast, delay: index * motionTokens.stagger.item } } }),
-  exit: { opacity: 0, scale: .8, filter: `blur(${motionTokens.blur.subtle}px)`, transition: { duration: motionTokens.duration.instant } },
-};
-const chipFade: Variants = { enter: { opacity: 0 }, rest: { opacity: 1, scale: 1, y: 0, filter: "none", transition: { duration: motionTokens.duration.instant } }, exit: { opacity: 0, transition: { duration: motionTokens.duration.instant } } };
-
 /**
  * A field that records a keyboard shortcut. Press it, then press the combination: held modifiers light up as caps while you
  * build the chord, the finished shortcut settles into place, and a combination that is already taken asks before it is used.
@@ -268,14 +260,6 @@ export function ShortcutRecorder({
   const [settled, setSettled] = useState(0);
   const [announcement, setAnnouncement] = useState("");
   const buttonRef = useRef<HTMLButtonElement>(null);
-  /* The message slot animates to the measured height of its content, so a swap to a message that wraps grows instead of snapping. */
-  const [messageHeight, setMessageHeight] = useState<number | null>(null);
-  const measureMessage = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    const observer = new ResizeObserver(() => setMessageHeight(node.getBoundingClientRect().height));
-    observer.observe(node);
-    return () => { observer.disconnect(); setMessageHeight(null); };
-  }, []);
 
   const spoken = (shortcut: string | null) => shortcut ? formatShortcut(shortcut, platform).spoken : "none";
 
@@ -353,10 +337,10 @@ export function ShortcutRecorder({
   const canReset = !recording && (pending !== null || (current ?? null) !== (restoreTo ?? null));
   const canClear = !recording && !!current && !pending;
   const message = pending
-    ? { tone: "warning" as const, key: `c-${pending.shortcut}`, body: <>{pending.reserved ? (zh ? "系统保留：" : "Reserved for") : (zh ? "已用于：" : "Already used by")} <strong className={styles.strong}>{pending.conflict.label}</strong></> }
-    : nudge ? { tone: "hint" as const, key: `n-${nudge}`, body: <>{nudge}</> }
-    : recording ? { tone: "hint" as const, key: "rec", body: <>{zh ? "Esc 取消，Backspace 清除" : "Esc to cancel, Backspace to clear"}</> }
-    : description ? { tone: "hint" as const, key: "d", body: <>{description}</> } : null;
+    ? { tone: "warning" as const, body: <>{pending.reserved ? (zh ? "系统保留：" : "Reserved for") : (zh ? "已用于：" : "Already used by")} <strong className={styles.strong}>{pending.conflict.label}</strong></> }
+    : nudge ? { tone: "hint" as const, body: <>{nudge}</> }
+    : recording ? { tone: "hint" as const, body: <>{zh ? "Esc 取消 · Backspace 清除" : "Esc to cancel, Backspace to clear"}</> }
+    : description ? { tone: "hint" as const, body: <>{description}</> } : null;
 
   useEffect(() => {
     if (!settled) return;
@@ -364,7 +348,7 @@ export function ShortcutRecorder({
     return () => window.clearTimeout(timer);
   }, [settled]);
 
-  return <div className={[styles.field, className].filter(Boolean).join(" ")} data-disabled={disabled || undefined} data-shortcut-recorder>
+  return <div className={[styles.field, className].filter(Boolean).join(" ")} data-disabled={disabled || undefined} data-shortcut-recorder data-inline={hideLabel || undefined}>
     <span id={labelId} className={hideLabel ? styles.srOnly : styles.label}>{label}</span>
     <div className={styles.control} data-state={state}>
       <button ref={buttonRef} id={buttonId} type="button" className={styles.recorder} disabled={disabled} aria-labelledby={`${labelId} ${buttonId}`} aria-describedby={message ? messageId : undefined}
@@ -374,54 +358,33 @@ export function ShortcutRecorder({
         <span className={styles.srOnly}>{recording ? "Recording" : shown ? spoken(shown) : placeholder}</span>
         <span className={styles.row} aria-hidden="true">
           {recording && <span className={styles.dot} data-reduced={reduced || undefined} />}
-          <AnimatePresence initial={false} mode="popLayout">
-            {tokens.map((token, index) => <motion.span key={`${token.id}`} layout={reduced ? false : "position"} custom={recording ? 0 : index} variants={reduced ? chipFade : chip} initial="enter" animate="rest" exit="exit"
-              transition={reduced ? { duration: 0 } : { layout: motionTokens.spring.snappy }} className={styles.chipSlot}>
-              <ShortcutKbd pressed={recording || (settled > 0 && !pending)} data-tone={pending ? "warning" : undefined}>{token.label}</ShortcutKbd>
-            </motion.span>)}
-            {tokens.length === 0 && <motion.span key={recording ? "prompt" : "placeholder"} className={styles.placeholder} data-recording={recording || undefined}
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: 4, filter: `blur(${motionTokens.blur.subtle}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? { duration: motionTokens.duration.instant } : { duration: motionTokens.duration.fast, ease: [...motionTokens.ease.enter] }}>
-              {recording ? (zh ? "请按快捷键" : "Press keys") : placeholder}
-            </motion.span>}
-          </AnimatePresence>
+          {tokens.map(token => <ShortcutKbd key={token.id} pressed={recording || (settled > 0 && !pending)} data-tone={pending ? "warning" : undefined}>
+            {token.label}
+          </ShortcutKbd>)}
+          {tokens.length === 0 && <span className={styles.placeholder} data-recording={recording || undefined}>
+            {recording ? (zh ? "请按快捷键" : "Press keys") : placeholder}
+          </span>}
         </span>
       </button>
 
       <span className={styles.actions}>
-        <AnimatePresence initial={false}>
-          {canReset && <motion.button key="reset" type="button" className={styles.action} disabled={disabled} aria-label={zh ? "恢复默认快捷键" : `Reset to ${restoreTo ? formatShortcut(restoreTo, platform).spoken : "none"}`}
-            onClick={() => { const conflict = restoreTo ? conflictFor(restoreTo) : null; if (conflict) setPending(conflict); else commit(restoreTo ?? null); buttonRef.current?.focus(); }}
-            initial={{ opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .7, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}>
-            <RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />
-          </motion.button>}
-          {canClear && <motion.button key="clear" type="button" className={styles.action} aria-label={zh ? "清除快捷键" : "Clear shortcut"} disabled={disabled} onClick={() => { commit(null); buttonRef.current?.focus(); }}
-            initial={{ opacity: 0, scale: .7 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: .7, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? { duration: 0 } : motionTokens.spring.snappy}>
-            <X size={16} strokeWidth={1.75} aria-hidden="true" />
-          </motion.button>}
-        </AnimatePresence>
+        {canReset && <button key="reset" type="button" className={styles.action} disabled={disabled} aria-label={zh ? "恢复默认快捷键" : `Reset to ${restoreTo ? formatShortcut(restoreTo, platform).spoken : "none"}`}
+          onClick={() => { const conflict = restoreTo ? conflictFor(restoreTo) : null; if (conflict) setPending(conflict); else commit(restoreTo ?? null); buttonRef.current?.focus(); }}>
+          <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>}
+        {canClear && <button key="clear" type="button" className={styles.action} aria-label={zh ? "清除快捷键" : "Clear shortcut"} disabled={disabled} onClick={() => { commit(null); buttonRef.current?.focus(); }}>
+          <X size={14} strokeWidth={1.8} aria-hidden="true" />
+        </button>}
       </span>
     </div>
 
-    <AnimatePresence initial={false}>
-      {message && <motion.div key="slot" className={styles.messageSlot} initial={reduced ? false : { height: 0, opacity: 0 }} animate={{ height: messageHeight ?? "auto", opacity: 1 }}
-        exit={{ height: 0, opacity: 0, transition: reduced ? { duration: 0 } : { height: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.instant } } }}
-        transition={reduced ? { duration: 0 } : { height: motionTokens.spring.smooth, opacity: { duration: motionTokens.duration.fast } }}>
-        <div ref={measureMessage}>
-          <AnimatePresence initial={false} mode="popLayout">
-            <motion.div key={message.key} id={messageId} className={styles.message} data-tone={message.tone}
-              initial={reduced ? { opacity: 0 } : { opacity: 0, y: "0.35em", filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant } }} transition={{ duration: reduced ? motionTokens.duration.instant : motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>
-              <span className={styles.messageText}>{message.body}</span>
-              {pending && <span className={styles.messageActions}>
-                <button type="button" className={styles.link} onClick={() => { const taken = pending; commit(taken.shortcut, taken.reserved ? undefined : taken.conflict); buttonRef.current?.focus(); }}>{zh ? "仍然使用" : "Use anyway"}</button>
-                <button type="button" className={styles.link} data-quiet="" onClick={() => { setPending(null); setAnnouncement("Kept the previous shortcut"); buttonRef.current?.focus(); }}>{zh ? "取消" : "Cancel"}</button>
-              </span>}
-            </motion.div>
-          </AnimatePresence>
-        </div>
-      </motion.div>}
-    </AnimatePresence>
+    {message && <div id={messageId} className={styles.message} data-tone={message.tone}>
+      <span className={styles.messageText}>{message.body}</span>
+      {pending && <span className={styles.messageActions}>
+        <button type="button" className={styles.link} onClick={() => { const taken = pending; commit(taken.shortcut, taken.reserved ? undefined : taken.conflict); buttonRef.current?.focus(); }}>{zh ? "仍然使用" : "Use anyway"}</button>
+        <button type="button" className={styles.link} data-quiet="" onClick={() => { setPending(null); setAnnouncement("Kept the previous shortcut"); buttonRef.current?.focus(); }}>{zh ? "取消" : "Cancel"}</button>
+      </span>}
+    </div>}
     <span className={styles.srOnly} role="status" aria-live="polite">{announcement}</span>
   </div>;
 }

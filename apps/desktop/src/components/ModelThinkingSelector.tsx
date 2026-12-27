@@ -202,7 +202,7 @@ export function ModelThinkingSelector(props: Props) {
           {options.map(option => <span key={option.id} aria-hidden="true" className="invisible col-start-1 row-start-1">{option.label}</span>)}
           <span className="col-start-1 row-start-1">{effort.label}</span>
         </span>}
-        <ChevronDown size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
+        <ChevronDown size={14} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
       </TintButton>
     </HoverInfo>
   );

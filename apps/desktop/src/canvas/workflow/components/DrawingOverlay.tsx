@@ -122,7 +122,7 @@ function measureTextHeight(text: string, width: number, fontSize: number): numbe
 }
 
 // ─── 视觉 token：与 PM InpaintingOverlay 同源（暗色场景）────────────────
-const TOOLBAR_BG = "rgba(10,10,14,0.82)";
+const TOOLBAR_BG = "var(--wf-panel)";
 const TOOLBAR_BORDER = "1px solid rgba(255,255,255,0.10)";
 const TOOLBAR_BLUR = "blur(20px)";
 const TOOLBAR_SHADOW =
@@ -137,7 +137,7 @@ const TOOLBAR_STYLE: React.CSSProperties = {
 };
 
 const ICON_BTN =
-  "flex h-7 w-7 items-center justify-center rounded-lg transition-all hover:bg-white/[0.06] disabled:opacity-40 disabled:hover:bg-transparent";
+  "flex size-[30px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/[0.06] disabled:opacity-40 disabled:hover:bg-transparent";
 
 const newId = () => `obj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -612,27 +612,27 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* 全屏暗色遮罩 + 毛玻璃 */}
-      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onCancel} />
+      <div className="absolute inset-0 bg-[var(--wf-base)]" onClick={onCancel} />
 
       {/* 顶部标题胶囊 */}
       <div
-        className="relative z-10 mb-3 flex items-center gap-3 rounded-2xl px-5 py-2.5"
+        className="relative z-10 mb-3 flex h-12 max-w-[calc(100vw-32px)] shrink-0 items-center gap-2 rounded-2xl px-3.5"
         style={TOOLBAR_STYLE}
       >
         {isEraseMode ? (
           <Eraser className="h-4 w-4" style={{ color: "#ef4444" }} />
         ) : (
-          <Pencil className="h-4 w-4" style={{ color: "#3b82f6" }} />
+          <Pencil className="h-4 w-4" style={{ color: "var(--wf-accent-text)" }} />
         )}
-        <span className="text-[14px] font-semibold" style={{ color: "rgba(255,255,255,0.92)" }}>
+        <span className="shrink-0 text-[14px] font-semibold" style={{ color: "rgba(255,255,255,0.92)" }}>
           {title}
         </span>
-        <span className="text-[12px]" style={{ color: "rgba(255,255,255,0.55)" }}>
+        <span className="truncate text-xs" style={{ color: "var(--wf-muted)" }}>
           {subtitle}
         </span>
         <HoverInfo content="关闭 (Esc)"><button
           onClick={onCancel}
-          className="ml-3 rounded-lg p-1.5 transition-all hover:bg-white/10"
+          aria-label="关闭图片编辑" className="ml-3 flex size-8 shrink-0 items-center justify-center rounded-[10px] p-0 hover:bg-white/10"
           style={{ color: "rgba(255,255,255,0.65)" }}
 
         >
@@ -714,11 +714,11 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
 
       {/* 底部工具胶囊 */}
       <div
-        className="relative z-10 mt-3 flex items-center gap-2 rounded-2xl px-3 py-2.5"
+        className="relative z-10 mt-3 flex h-14 max-w-[calc(100vw-32px)] shrink-0 items-center overflow-x-auto whitespace-nowrap gap-1.5 rounded-2xl px-3 [&>*]:shrink-0"
         style={TOOLBAR_STYLE}
       >
         {/* 工具按钮 */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-1.5">
           {(isEraseMode ? ERASE_TOOLS : ANNOTATE_TOOLS).map(({ tool, icon: Icon, label }) => {
             const active = currentTool === tool;
             return (
@@ -729,38 +729,40 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
                     setBrushSize((size) => Math.max(size, DEFAULT_TEXT_SIZE));
                   }
                 }}
+                aria-pressed={active}
                 className={ICON_BTN}
                 style={{
-                  background: active ? "rgba(255,255,255,0.12)" : "transparent",
+                  background: active ? "var(--wf-accent-soft)" : "transparent",
                   color: active ? "rgba(255,255,255,0.95)" : "rgba(255,255,255,0.6)",
                 }}
 
               >
-                <Icon className="h-3.5 w-3.5" />
+                <Icon className="h-4 w-4" />
               </button></HoverInfo>
             );
           })}
         </div>
 
-        <div className="h-5 w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
+        <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
 
         {/* 颜色（仅 annotate） */}
         {!isEraseMode && (
           <>
-            <div className="flex items-center gap-0.5">
+            <div className="flex items-center gap-1.5">
               {COLORS.map((c) => {
                 const active = currentColor === c.solid;
                 return (
                   <HoverInfo key={c.solid} content={`${c.label}色`}><button
+                    aria-pressed={active}
                     onClick={() => setCurrentColor(c.solid)}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg transition-all"
+                    className="flex size-6 shrink-0 items-center justify-center rounded-full transition-colors"
                     style={{
                       background: active ? "rgba(255,255,255,0.12)" : "transparent",
                     }}
 
                   >
                     <div
-                      className="h-3.5 w-3.5 rounded-full transition-all"
+                      className="size-3.5 rounded-full transition-shadow"
                       style={{
                         background: c.solid,
                         boxShadow: active
@@ -772,13 +774,13 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
                 );
               })}
             </div>
-            <div className="h-5 w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
+            <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
           </>
         )}
 
         {/* 大小（文字 = 字号；其他 = 画笔粗细） */}
-        <div className="flex items-center gap-2 px-1">
-          <span className="text-[11px] tabular-nums" style={{ color: "rgba(255,255,255,0.55)" }}>
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs tabular-nums" style={{ color: "rgba(255,255,255,0.55)" }}>
             {currentTool === "text" && !isEraseMode
               ? `${brushSize}pt`
               : `${brushSize}px`}
@@ -811,50 +813,50 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
                 );
               }
             }}
-            className="w-28"
+            thumbProps={{ "aria-label": currentTool === "text" ? "字号" : "画笔大小" }}
+            className="w-[110px] [&>span:first-child]:h-1 [&>span:first-child]:bg-[var(--wf-control)] [&>span:first-child>span]:bg-[var(--wf-accent)]"
           />
         </div>
 
-        <div className="h-5 w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
+        <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
 
         {/* 撤销 / 重做 / 清空 */}
-        <div className="flex items-center gap-0.5">
-          <HoverInfo content="撤销 (Ctrl+Z)"><button onClick={handleUndo} disabled={objects.length === 0} className={ICON_BTN}
+        <div className="flex items-center gap-1.5">
+          <HoverInfo content="撤销 (Ctrl+Z)"><button aria-label="撤销" onClick={handleUndo} disabled={objects.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
-            <Undo2 className="h-3.5 w-3.5" />
+            <Undo2 className="h-4 w-4" />
           </button></HoverInfo>
-          <HoverInfo content="重做 (Ctrl+Shift+Z)"><button onClick={handleRedo} disabled={redoStack.length === 0} className={ICON_BTN}
+          <HoverInfo content="重做 (Ctrl+Shift+Z)"><button aria-label="重做" onClick={handleRedo} disabled={redoStack.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
-            <Redo2 className="h-3.5 w-3.5" />
+            <Redo2 className="h-4 w-4" />
           </button></HoverInfo>
-          <HoverInfo content="清空"><button onClick={handleClear} disabled={objects.length === 0} className={ICON_BTN}
+          <HoverInfo content="清空"><button aria-label="清空" onClick={handleClear} disabled={objects.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
-            <Trash2 className="h-3.5 w-3.5" />
+            <Trash2 className="h-4 w-4" />
           </button></HoverInfo>
         </div>
 
-        <div className="h-5 w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
+        <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.10)" }} />
 
         {/* 取消 + 确认 */}
         <button
           onClick={onCancel}
-          className="rounded-xl px-3 py-1.5 text-[12px] font-medium transition-opacity hover:opacity-80"
-          style={{ background: "rgba(255,255,255,0.06)", color: "rgba(255,255,255,0.85)" }}
+          className="h-8 rounded-full bg-[var(--wf-control)] px-3 text-sm font-medium text-[var(--wf-ink)] transition-colors hover:bg-white/10"
         >
           取消
         </button>
         <button
           onClick={handleConfirm}
-          className="flex items-center gap-1.5 rounded-xl px-4 py-1.5 text-[12px] font-semibold transition-all hover:scale-105 active:scale-95"
+          className="flex items-center gap-1.5 h-8 rounded-full px-3 text-[13px] font-medium transition-opacity hover:opacity-90"
           style={{
-            background: isEraseMode ? "#ef4444" : "#f8fafc",
-            color: isEraseMode ? "#ffffff" : "#0f172a",
+            background: isEraseMode ? "#e7000b" : "var(--wf-accent)",
+            color: "white",
             boxShadow: isEraseMode
               ? "0 4px 12px rgba(239,68,68,0.35)"
               : "0 4px 12px rgba(255,255,255,0.10)",
           }}
         >
-          <Check className="h-3.5 w-3.5" />
+          <Check className="h-4 w-4" />
           {confirmLabel}
         </button>
       </div>

@@ -1,5 +1,8 @@
 import { LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../shadcn/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../shadcn/dialog";
+import { Input } from "../shadcn/input";
 import { useTranslation } from "react-i18next";
 
 interface Props {
@@ -43,86 +46,46 @@ export function GitCreateBranchDialog({
     return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, [onClose, open]);
-
-  if (!open) return null;
-
   const trimmed = value.trim();
 
   return (
-    <div className="app-modal-layer z-[120] flex items-center justify-center bg-black/20 px-4" onMouseDown={onClose}>
-      <div
-        className="w-full max-w-[460px] overflow-hidden rounded-2xl bg-white shadow-[0_24px_64px_rgba(15,23,42,0.18)]"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-center justify-between border-b border-border-theme px-6 py-4">
-          <h3 className="text-[16px] font-semibold text-text-base">{title}</h3>
-          <button
-            type="button"
-            className="text-gray-400 transition-colors hover:text-text-base"
-            onClick={onClose}
-            disabled={loading}
-            aria-label={t("git.createBranchDialog.cancel")}
-          >
-            <X aria-hidden size={14} />
-          </button>
-        </div>
-
+    <Dialog open={open} onOpenChange={next => { if (!next && !loading) onClose(); }}>
+      <DialogContent className="max-w-[460px] overflow-y-auto rounded-3xl p-6" aria-labelledby="git-create-branch-title">
+        <DialogHeader className="items-center border-0 p-0">
+          <DialogTitle id="git-create-branch-title" className="text-xl font-bold">{title}</DialogTitle>
+          <Button variant="ghost" size="icon" onClick={onClose} disabled={loading} aria-label={t("git.createBranchDialog.cancel")}>
+            <X aria-hidden size={16} />
+          </Button>
+        </DialogHeader>
         <form
-          className="space-y-4 px-6 py-5"
-          onSubmit={(event) => {
+          className="mt-[22px] space-y-[22px]"
+          onSubmit={event => {
             event.preventDefault();
             if (!trimmed || loading) return;
             void onConfirm(trimmed);
           }}
         >
-          <div>
-            <label className="mb-1.5 block text-[12px] font-medium text-text-base">{label}</label>
-            <input
+          <label className="block space-y-2 text-sm font-medium text-text-base">
+            <span>{label}</span>
+            <Input
               ref={inputRef}
-              type="text"
               value={value}
-              onChange={(event) => setValue(event.target.value)}
-              placeholder={t("git.createBranchDialog.placeholder")}
-              className="w-full rounded-xl border border-border-theme bg-white px-3 py-2 text-[13px] text-text-base outline-none transition-colors focus:border-text-secondary"
-            />
-          </div>
-
-          {error && <div className="rounded-xl bg-red-50 px-3 py-2 text-[12px] text-red-600">{error}</div>}
-
-          <div className="flex items-center justify-end gap-3 pt-1">
-            <button
-              type="button"
-              className="text-[13px] text-text-secondary transition-colors hover:text-text-base disabled:cursor-not-allowed disabled:opacity-60"
-              onClick={onClose}
+              onChange={event => setValue(event.target.value)}
               disabled={loading}
-            >
-              {t("git.createBranchDialog.cancel")}
-            </button>
-            <button
-              type="submit"
-              className="inline-flex min-w-[96px] items-center justify-center rounded-full bg-black px-5 py-2 text-[13px] font-medium text-white transition-colors hover:bg-gray-800 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={!trimmed || loading}
-            >
-              {loading ? (
-                <>
-                  <LoaderCircle aria-hidden size={14} className="mr-2 animate-spin" />
-                  {confirmLabel}
-                </>
-              ) : (
-                confirmLabel
-              )}
-            </button>
-          </div>
+              placeholder={t("git.createBranchDialog.placeholder")}
+              className="h-[42px] rounded-xl text-sm shadow-none"
+            />
+          </label>
+          {error && <p role="alert" className="break-words text-sm text-red-600">{error}</p>}
+          <DialogFooter className="gap-2.5 p-0">
+            <Button variant="secondary" onClick={onClose} disabled={loading}>{t("git.createBranchDialog.cancel")}</Button>
+            <Button type="submit" disabled={!trimmed || loading}>
+              {loading && <LoaderCircle aria-hidden size={16} className="motion-safe:animate-spin" />}
+              {confirmLabel}
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

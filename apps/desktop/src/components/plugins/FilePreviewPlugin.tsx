@@ -1,7 +1,6 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useState, useEffect, useCallback, useRef } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import { File, FileImage, FileSpreadsheet, FileText, FileType, FolderOpen, LoaderCircle, Presentation, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PreviewResult } from "../../types";
 import { pickPreviewFile, previewOpenFile, previewReadDataUrl } from "../../api";
@@ -18,22 +17,15 @@ function formatSize(bytes: number): string {
 }
 
 /** Icon hint per classified kind. */
-function kindIcon(kind: string): IconProp {
+function kindIcon(kind: string): LucideIcon {
   switch (kind) {
-    case "image":
-      return ["far", "image"];
-    case "pdf":
-      return ["far", "file-pdf"];
-    case "docx":
-      return ["far", "file-word"];
+    case "image": return FileImage;
+    case "pdf": return FileType;
+    case "docx": return FileText;
     case "xlsx":
-      return ["far", "file-excel"];
-    case "pptx":
-      return ["far", "file-powerpoint"];
-    case "csv":
-      return ["fas", "table"];
-    default:
-      return ["far", "file-lines"];
+    case "csv": return FileSpreadsheet;
+    case "pptx": return Presentation;
+    default: return File;
   }
 }
 
@@ -196,22 +188,19 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
     if (path && request === requestRef.current) void open(path);
   };
 
+  const FileIcon = preview && kindIcon(preview.metadata.kind);
   return (
-    <div className="w-full h-full flex flex-col bg-white">
+    <div className="flex h-full w-full flex-col bg-bg-base">
       <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
-        <Button variant="outline"
-          type="button"
-          onClick={choose}
-          className="flex flex-shrink-0 whitespace-nowrap items-center text-[13px] text-text-base px-3 py-1.5 rounded-lg border border-border-theme hover:border-primary/50 hover:text-primary transition-colors"
-        >
-          <FontAwesomeIcon icon={["far", "folder-open"]} className="mr-2" />
+        <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
+          <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
           {t("plugins.filePreview.choose")}
         </Button>
         <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
         {preview && (
           <div className="ml-auto flex items-center min-w-0">
             <div className="flex items-center min-w-0 text-[12px] text-text-secondary">
-              <FontAwesomeIcon icon={kindIcon(preview.metadata.kind)} className="mr-2 flex-shrink-0" />
+              {FileIcon && <FileIcon className="mr-2 size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />}
               <HoverInfo content={preview.metadata.path}><span className="truncate" >
                 {preview.metadata.name}
               </span></HoverInfo>
@@ -222,10 +211,10 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-hidden bg-white">
+      <div className="flex-1 min-h-0 overflow-hidden bg-bg-base">
         {loading && (
           <div className="flex h-full items-center justify-center text-text-secondary text-[14px]">
-            <FontAwesomeIcon icon={["fas", "circle-notch"]} className="animate-spin mr-2" />
+            <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin motion-reduce:animate-none" />
             {t("plugins.filePreview.loading")}
           </div>
         )}
@@ -236,7 +225,7 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
 
         {!loading && !error && !preview && (
           <div className="h-full flex flex-col items-center justify-center text-text-secondary">
-            <FontAwesomeIcon icon={["far", "file-lines"]} className="text-3xl mb-3 opacity-60" />
+            <FileText className="mb-4 size-8" strokeWidth={1.8} aria-hidden="true" />
             <div className="text-[13px]">{t("plugins.filePreview.empty")}</div>
           </div>
         )}
@@ -322,7 +311,7 @@ const FileViewerBody = memo(function FileViewerBody({
   if (!FileViewer) {
     return (
       <div className="flex items-center justify-center h-full">
-        <FontAwesomeIcon icon={["fas", "circle-notch"]} className="animate-spin mr-2 text-text-secondary" />
+        <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin motion-reduce:animate-none text-text-secondary" />
         <span className="text-[13px] text-text-secondary">加载预览组件...</span>
       </div>
     );

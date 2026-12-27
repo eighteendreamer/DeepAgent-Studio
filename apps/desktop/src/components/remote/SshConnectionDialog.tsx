@@ -19,12 +19,12 @@ import { SshTimingFields } from "./SshTimingFields";
 const sections = [
   { id: "general", icon: Server },
   { id: "authentication", icon: KeyRound },
+  { id: "identities", icon: BookKey },
   { id: "network", icon: Network },
   { id: "security", icon: ShieldCheck },
   { id: "timing", icon: Timer },
   { id: "forwarding", icon: ArrowRightLeft },
   { id: "advanced", icon: SlidersHorizontal },
-  { id: "identities", icon: BookKey },
 ] as const;
 type Section = typeof sections[number]["id"];
 
@@ -121,11 +121,11 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
                   <Icon size={16} className="text-text-secondary" aria-hidden="true" />{label(`editor.sections.${key}`)}
                 </Button>
               ))}
-              <SlidingPill style={indicatorStyle} className="bg-sidebar-highlight max-[670px]:hidden" />
+              <SlidingPill style={indicatorStyle} className="left-0 right-0 rounded-xl bg-ui-tint-strong max-[670px]:hidden" />
             </div>
           </nav>
           <div className={styles.scroll} ref={scroll} id={`${id}-section`}>
-            <fieldset disabled={saving || discarding} className="min-w-0 space-y-2.5">
+            <fieldset disabled={saving || discarding} className="min-w-0 space-y-7">
               {section === "general" && <>
                 <section className={styles.card} aria-labelledby={`${id}-target`}>
                   <div className={styles.cardHeader}>
@@ -192,7 +192,7 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
             <Button variant={editing ? "primary" : "secondary"} size="sm" type="submit"
               disabled={saving || !canSave}>{label(editing ? "editor.saveChanges" : "save")}</Button>
             {!editing && <Button size="sm" onClick={() => void submit(true)} disabled={saving || !canSave}>
-              <ArrowUpRight size={14} aria-hidden="true" />{label("editor.saveConnect")}
+              <ArrowUpRight size={16} aria-hidden="true" />{label("editor.saveConnect")}
             </Button>}
           </>}
         </DialogFooter>

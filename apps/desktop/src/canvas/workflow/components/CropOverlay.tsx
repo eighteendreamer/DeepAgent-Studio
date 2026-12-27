@@ -260,22 +260,22 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
   return createPortal(
     <div
       className="wf-floating-layer fixed inset-0 flex flex-col"
-      style={{ zIndex: 10000, background: "rgba(0,0,0,0.85)" }}
+      style={{ zIndex: 10000, background: "var(--wf-base)" }}
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* Title bar */}
-      <div className="flex items-center justify-between px-6 py-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+      <div className="flex h-14 shrink-0 items-center justify-between px-6" style={{ background: "var(--wf-panel)", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
         <div className="flex items-center gap-2">
-          <Crop className="h-4 w-4" style={{ color: "#3b82f6" }} />
+          <Crop className="h-4 w-4" style={{ color: "var(--wf-accent)" }} />
           <span className="text-sm font-medium" style={{ color: "rgba(255,255,255,0.85)" }}>
             裁剪 · {itemName}
           </span>
         </div>
         <button
           onClick={onCancel}
-          className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10"
+          aria-label="关闭裁剪" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] hover:bg-white/10"
         >
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>
@@ -323,8 +323,8 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
                 top: crop.y,
                 width: crop.w,
                 height: crop.h,
-                border: "2px solid #3b82f6",
-                boxShadow: "0 0 0 1px rgba(59,130,246,0.3)",
+                border: "2px solid var(--wf-accent)",
+                boxShadow: "0 0 0 1px transparent",
               }}
             >
               <div className="absolute inset-0 pointer-events-none">
@@ -361,7 +361,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
                       ...pos[h],
                       width: size,
                       height: size,
-                      background: "#3b82f6",
+                      background: "var(--wf-accent)",
                       border: "2px solid white",
                       cursor: getHandleCursor(h),
                       zIndex: 3,
@@ -381,25 +381,25 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
 
       {/* Bottom panel */}
       <div
-        className="flex items-center justify-between px-6 py-3"
-        style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: "rgba(24,24,27,0.95)" }}
+        className="flex min-h-16 shrink-0 items-center justify-between gap-2 overflow-x-auto whitespace-nowrap px-5 py-3"
+        style={{ borderTop: "1px solid rgba(255,255,255,0.08)", background: "var(--wf-panel)" }}
       >
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1.5">
           {RATIOS.map((r) => (
             <button
               key={r.key}
+              aria-pressed={ratioKey === r.key}
               onClick={() => applyRatio(r.key)}
-              className="rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
+              className="h-8 shrink-0 rounded-[10px] px-2.5 text-[13px] font-medium transition-colors"
               style={{
-                background: ratioKey === r.key ? "rgba(59,130,246,0.2)" : "transparent",
-                color: ratioKey === r.key ? "#3b82f6" : "rgba(255,255,255,0.6)",
-                border: ratioKey === r.key ? "1px solid rgba(59,130,246,0.3)" : "1px solid transparent",
+                background: ratioKey === r.key ? "var(--wf-accent-soft)" : "transparent",
+                color: ratioKey === r.key ? "var(--wf-accent-text)" : "rgba(255,255,255,0.6)",
               }}
             >
               {r.label}
             </button>
           ))}
-          <div className="mx-1 h-5 w-px" style={{ background: "rgba(255,255,255,0.12)" }} />
+          <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.12)" }} />
           <style>{`
             .crop-input::-webkit-outer-spin-button,
             .crop-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
@@ -408,25 +408,27 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
           <Input
             type="number"
             min={1}
+            aria-label="裁剪宽度"
             placeholder="宽"
             value={customW}
             onChange={(e) => setCustomW(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
-            className="crop-input !h-7 !w-12 !rounded-l !rounded-r-none !border-r-0 !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
+            className="crop-input !h-[30px] !w-12 !rounded-lg !border-white/10 !bg-[var(--wf-card)] !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
           />
           <Input
             type="number"
             min={1}
+            aria-label="裁剪高度"
             placeholder="高"
             value={customH}
             onChange={(e) => setCustomH(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
-            className="crop-input !h-7 !w-12 !rounded-l-none !rounded-r !bg-white/5 !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
+            className="crop-input !h-[30px] !w-12 !rounded-lg !border-white/10 !bg-[var(--wf-card)] !px-2 !py-1 !text-center !text-xs !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-white/30 focus:!ring-0"
           />
           <button
             onClick={applyCustomSize}
-            className="ml-1 rounded px-2 py-1 text-xs transition-colors hover:bg-white/10"
-            style={{ color: "rgba(255,255,255,0.45)" }}
+            className="h-8 rounded-[10px] px-[9px] text-[13px] transition-colors hover:bg-white/10"
+            style={{ color: "var(--wf-muted)" }}
           >
             应用
           </button>
@@ -441,7 +443,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
         <div className="flex items-center gap-2">
           <button
             onClick={onCancel}
-            className="rounded-lg px-4 py-2 text-sm font-medium transition-colors hover:bg-white/10"
+            className="rounded-full px-4 py-2 text-sm font-medium transition-colors hover:bg-white/10"
             style={{ color: "rgba(255,255,255,0.7)" }}
           >
             取消
@@ -449,8 +451,8 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
           <button
             onClick={handleConfirm}
             disabled={confirming || !ready}
-            className="flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium transition-colors disabled:opacity-50"
-            style={{ background: "#3b82f6", color: "white" }}
+            className="flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] font-medium transition-opacity hover:opacity-90 disabled:opacity-50"
+            style={{ background: "var(--wf-accent)", color: "white" }}
           >
             <Check className="h-4 w-4" />
             {confirming ? "处理中..." : "确认裁剪"}

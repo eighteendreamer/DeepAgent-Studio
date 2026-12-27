@@ -4,7 +4,7 @@ import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
 import { MarkdownText } from "../MarkdownText";
-import { ListChecks } from "lucide-react";
+import { ListChecks, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GoalTarget } from "../GoalTarget";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
@@ -16,7 +16,7 @@ import { stripUserMarkers } from "./chatMessageMapper";
 import type { ChatBlock } from "./timelineTypes";
 import { ExpandableText } from "../shadcn/arc/expandable-text";
 
-const USER_BUBBLE_STYLE = "overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
+const USER_BUBBLE_STYLE = "overflow-hidden rounded-[18px] bg-ui-tint px-4 py-3";
 const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
 const USER_MESSAGE_COLLAPSED_LINES = 10;
 
@@ -42,7 +42,7 @@ function AttachmentPreviews({ block }: { block: Extract<ChatBlock, { kind: "user
         }
         return (
           <HoverInfo key={attachment.id} content={attachment.name}><span
-            className="inline-flex max-w-[260px] items-center rounded-xl border border-border-theme bg-white px-3 py-2 text-[12px] text-text-secondary shadow-sm"
+            className="inline-flex max-w-[260px] items-center rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] text-text-secondary shadow-sm"
 
           >
             <FontAwesomeIcon icon={["fas", "paperclip"]} className="mr-2 text-[11px]" />
@@ -103,12 +103,12 @@ export const UserMessageBubble = memo(function UserMessageBubble({
         <div ref={shellRef} data-message-edit-shell data-state={editing ? "open" : "closed"}
           className="morph-menu-shell absolute right-0 top-0 overflow-hidden">
           <div ref={compactRef} data-user-message-id={block.source.id ?? block.id} aria-hidden={editing}
-            className={hasVisibleMessage ? `${USER_BUBBLE_READ} text-[15px] leading-relaxed text-text-base` : "absolute right-0 top-0 h-0 w-0 overflow-hidden"}>
+            className={hasVisibleMessage ? `${USER_BUBBLE_READ} text-sm leading-5 text-text-base` : "absolute right-0 top-0 h-0 w-0 overflow-hidden"}>
             {hasVisibleMessage && <ExpandableText lines={USER_MESSAGE_COLLAPSED_LINES} className="whitespace-pre-wrap" moreLabel={t("userMessage.expand")} lessLabel={t("userMessage.collapse")}>
               <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} onOpenUrl={onOpenUrl}/>
             </ExpandableText>}
           </div>
-          <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 bg-gray-100 p-3.5" style={{ opacity: 0 }}>
+          <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 bg-elevated-bg p-3.5" style={{ opacity: 0 }}>
             {editing ? <Composer
               onOpenUrl={onOpenUrl}
               inlineEdit={{draft:initialDraft, skills:block.selectedSkills, mentions:block.mentions,
@@ -123,16 +123,17 @@ export const UserMessageBubble = memo(function UserMessageBubble({
           </div>
         </div>
             <div ref={actionsRef} aria-hidden={editing}
-              className="absolute bottom-0 right-0 flex h-6 items-center text-[11.5px] text-text-secondary">
+              className="absolute bottom-0 right-0 flex h-7 items-center text-[11.5px] text-text-secondary">
               <button
                 ref={editButtonRef}
                 type="button"
                 disabled={busy}
                 tabIndex={editing ? -1 : 0}
                 onClick={startEdit}
-                className="rounded-md px-1.5 py-0.5 opacity-0 transition group-hover:opacity-90 focus-visible:opacity-100 hover:bg-gray-100 hover:text-text-base disabled:opacity-50"
+                aria-label={t("composer.editMessage")}
+                className="grid size-7 place-items-center rounded-lg transition hover:bg-hover-bg hover:text-text-base disabled:opacity-50"
               >
-                编辑
+                <Pencil size={16} />
               </button>
             </div>
       </div>
@@ -152,6 +153,11 @@ export const UserMessageBubble = memo(function UserMessageBubble({
     (a.selectedSkills === b.selectedSkills || (!a.selectedSkills.length && !b.selectedSkills.length));
 });
 
+export function proposedPlan(text: string) {
+  const wrappedPlan = /^<proposed_plan>([\s\S]*)<\/proposed_plan>$/.exec(text.trim())?.[1].trim();
+  return wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
+}
+
 export function AssistantMessageBubble({
   block,
   onOpenUrl,
@@ -162,8 +168,7 @@ export function AssistantMessageBubble({
   streaming?: boolean;
 }) {
   const { t } = useTranslation();
-  const wrappedPlan = /^<proposed_plan>([\s\S]*)<\/proposed_plan>$/.exec(block.text.trim())?.[1].trim();
-  const plan = wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
+  const plan = proposedPlan(block.text);
   if (plan && block.tone !== "error") {
     return (
       <section data-assistant-plan data-app-surface="card" className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">

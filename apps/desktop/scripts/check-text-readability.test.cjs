@@ -61,7 +61,7 @@ test("token derivation preserves readable colors and saved palette values", () =
   const before = JSON.stringify(palette);
   const tokens = paletteToTokens(palette);
   assert.equal(tokens["--theme-fg"], palette.foreground);
-  assert.equal(tokens["--theme-text-secondary"], "#676767");
+  assert.equal(tokens["--theme-text-secondary"], "#696972");
   assert.equal(JSON.stringify(palette), before);
   for (const contrast of [0, 50, 100]) {
     const custom = { ...palette, foreground: "#AAA", foregroundMuted: "#DDD", contrast };
@@ -88,7 +88,6 @@ test("Tailwind generates tertiary and alpha colors using the live theme variable
 
 const loadUi = () => loader({
   "react-i18next": { useTranslation: () => ({ t: key => key }) },
-  "../ui/useSpringPress": { useSpringPress: () => null },
   "./ui/SlidingPill": { useSlidingIndicator: () => ({ containerProps: {}, indicatorStyle: {} }), SlidingPill: () => null },
   "./settings/settingsCategories": { preloadSettingsCategory: async () => {} },
   "../hooks/usePluginContributions": { usePluginContributions: () => [
@@ -114,7 +113,7 @@ test("ghost text buttons are readable without hover while icon and disabled sema
   assert.match(icon, /(?: |\")text-text-secondary(?: |\")/);
 });
 
-test("settings return and tool tab labels keep the primary foreground in both selection states", () => {
+test("settings return and active row use the primary foreground, tool tabs remain readable", () => {
   const load = loadUi();
   const { SettingsSidebar } = load("src/components/SettingsSidebar.tsx");
   const sidebar = renderToStaticMarkup(React.createElement(SettingsSidebar, {
@@ -127,7 +126,10 @@ test("settings return and tool tab labels keep the primary foreground in both se
   assert.match(sidebar, /data-cat="system"/);
   assert.match(sidebar, /data-cat="plugin:fixture:options"/);
   assert.doesNotMatch(sidebar, /data-cat="worktree"/);
-  for (const button of buttons) assert.match(button, /(?: |\")text-text-base(?: |\")/);
+  assert.match(sidebar, /data-cat="general" aria-current="page"/);
+  assert.equal(buttons.filter(button => button.includes("aria-current")).length, 1);
+  const settings = fs.readFileSync(path.join(__dirname, "../src/components/settings/SettingsSurface.css"), "utf8");
+  assert.match(settings, /\.settings-navigation button:is\(\[aria-current\][^}]*\.settings-navigation \.settings-back \{ color: var\(--theme-fg\)/);
   const { SidebarPluginHeader } = load("src/components/SidebarPluginHeader.tsx");
   const tabs = [{ id: "a", type: "files", title: "文件" }, { id: "b", type: "browser", title: "浏览器" }];
   for (const activeTabId of ["a", "b"]) {

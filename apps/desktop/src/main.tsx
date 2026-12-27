@@ -8,6 +8,7 @@ import { ThemeProvider } from "./theme/ThemeProvider";
 import { ViewLoadBoundary } from "./components/ViewLoadBoundary";
 import { initializeInteractionPreferences } from "./components/settings/interactionPreferences";
 
+initializeInteractionPreferences();
 bootstrapTheme();
 initializeInteractionPreferences();
 

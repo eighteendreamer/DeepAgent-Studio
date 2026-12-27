@@ -55,6 +55,7 @@ td,th{padding:12px 14px;border-bottom:1px solid var(--separator);font-size:13px}
 #foundations td:first-child{padding:17px 10px}.sample{display:block;max-width:460px;overflow:hidden;text-overflow:ellipsis}.marks{display:flex;flex-wrap:wrap;gap:18px 24px;align-items:end;margin-top:20px}.size i{display:block;width:60px;height:44px;background:var(--accent-soft);border:1px solid var(--accent);margin:0 auto 8px}.size{text-align:center}.spacer{display:grid;grid-template-columns:98px 1fr 50px;align-items:center;min-height:27px}.spacer i{height:10px;border-radius:2px;background:var(--accent);max-width:100%}
 .shadowSample{height:88px;background:var(--surface);border-radius:16px;display:grid;place-items:center}.shadowline{display:grid;gap:18px;grid-template-columns:repeat(3,minmax(0,1fr));padding:22px;background:var(--background);color:var(--foreground);border-radius:18px}
 details>summary{font-weight:500;cursor:pointer;padding:10px 0}details[open]>summary{margin-bottom:8px}
+svg.lucide :is(path,line,polyline,polygon,circle,ellipse,rect){vector-effect:non-scaling-stroke;stroke-width:1.2px}
 .brandlist,.iconlist,.lib{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px}
 .ico,.brandlist>div{display:grid;justify-items:center;align-content:center;gap:12px;border-radius:16px;min-height:96px;border:1px solid var(--separator);font-size:13px;color:var(--foreground);padding:10px}.brandlist img,.logo img{object-fit:contain}.ico code{overflow-wrap:anywhere;max-width:100%;font-size:11px}
 [data-theme=Dark] .openai,[data-mode=Dark] .openai{filter:invert(1)}
@@ -121,9 +122,8 @@ function layout(k){const pref=k=='prefs',w=pref?232:240;write('window',`<div cla
 function resize(){let w=$('#window').clientWidth;if(!w)return;$('.win').style.transform='scale('+w/1440+')';$('#window').style.height=(w*900/1440+2)+'px'}
 layout('home');new ResizeObserver(resize).observe($('#window'))
 $('#width').oninput=function(){let w=+this.value;$('#winW').textContent=w+' px';write('breaks',each([32,36,40],(h,i)=>`<span class="btn" style="background:var(--default);height:${h+(w<768?4:0)}px">${['sm','md','lg'][i]} · ${h+(w<768?4:0)} px</span>`))};$('#width').oninput()
-add('assets',`<div class="stack"><h2>应用与模型</h2><div class="brandlist">${each(Object.keys(D.brand),k=>el('',''+logo(k,16)+'<span>'+k+'</span>'))}</div><p class="muted">打开方式与模型菜单均使用 16 × 16 px 图标。应用名与图标相距 8 px，默认应用在行尾显示勾选。</p></div><div class="stack"><div class="headline"><h2>操作图标</h2>${seg('size',[[16,'16 px'],[20,'20 px']])}</div><div id="icons" class="iconlist"></div><p class="muted">点击复制 Lucide 名称。09.10 菜单使用 16 px，确认标题使用 20 px。</p></div><details><summary>项目资源路径</summary>${table(['应用','apps/desktop/public/'],entries(D.brand))}</details>`)
-function icons(n){write('icons',each(['Hand','ShieldHalf','CircleAlert','Check','Brain','Search','Cpu','Plus','ArrowUp','Folder','Laptop','Wallet','Pencil','Pin','EyeOff','ChevronRight','GitBranch','Share','Copy','SquareArrowOutUpRight','Clock','Archive','Keyboard','RotateCcw'],k=>`<button class="ico" data-copy="${k}">${ico(k,n)}<code>${k}</code></button>`))}
-icons(16)
+add('assets',`<div class="stack"><h2>应用与模型</h2><div class="brandlist">${each(Object.keys(D.brand),k=>el('',''+logo(k,16)+'<span>'+k+'</span>'))}</div><p class="muted">打开方式与模型菜单均使用 16 × 16 px 图标。应用名与图标相距 8 px，默认应用在行尾显示勾选。</p></div><div class="stack"><div class="headline"><h2>操作图标</h2>${src('97:521','01.3 图标规范')}</div><p>操作图标为 16 × 16 px，展开箭头为 14 × 14 px。两者的线宽均为 1.2 px。</p><div id="icons" class="iconlist"></div><p class="muted">点击图标可复制 Lucide 名称。图标在按钮内居中，标题栏和导航栏的按钮分别保持 32 px 和 40 px。</p><div class="source">${src('8:21246','桌面框架')+src('64:134347','首页输入框')}</div><p class="muted">菜单勾选和确认框警示图标均为 16 px。复选框、色板和状态标签内的标记沿用组件尺寸，空状态插图按页面设计保留比例。</p></div><details><summary>项目资源路径</summary>${table(['应用','apps/desktop/public/'],entries(D.brand))}</details>`)
+write('icons',each(['PanelLeft','ArrowLeft','ArrowRight','House','SquarePen','Ellipsis','Hand','ShieldHalf','CircleAlert','Check','Brain','Search','Cpu','Plus','ArrowUp','Folder','Laptop','Wallet','Pencil','Pin','EyeOff','ChevronRight','GitBranch','Share','Copy','SquareArrowOutUpRight','Clock','Archive','Keyboard','RotateCcw'],k=>`<button class="ico" data-copy="${k}">${ico(k,k.startsWith('Chevron')?14:16)}<code>${k}</code></button>`))
 const names=Object.keys(button.Light),states=Object.keys(button.Light.primary);
 const opts=(a)=>each(a,n=>'<option>'+n+'</option>')
 add('components',`<div class="panel stack"><div class="headline"><h2>操作按钮</h2>${src('7:6070','Button · 252 个变体')}</div><div class="wrap"><select id="variant" aria-label="按钮变体">${opts(names)}</select>${seg('btnsize',[['md','md'],['sm','sm'],['lg','lg']])}<div id="live"></div><small id="bmeasure"></small></div></div>
@@ -160,7 +160,7 @@ add('guidelines',`<div class="trio">${spec('01','定位设计','按页面和主�
 <div class="stack"><h2>设计来源</h2><p>DeepAgent Studio 的 Figma 原稿是唯一设计源。设计变更后，有权限的成员在同一提交中更新两份文档。遇到缺项或冲突，请注明页面、主题和状态，交由有权限的成员核对。</p><div class="source">${each(D.pages,x=>src(x.id,x.name))}</div><p class="muted">04 至 07 的 184 个画面可切换浅色和深色原稿。08 的 36 个画布场景沿用原色。09 另列 6 组输入菜单示例。</p><p class="muted">基础画板与组件索引采用同一 Figma 文件此前导出的节点记录。本次读取了当前变量、样式和业务页面，未逐一复核全部组件变体。图鉴可离线使用。</p></div>`)
 function select(m,n){chosen[m]=n;const panel=$('[data-perm="'+m+'"]');$$('button',panel).forEach((x,i)=>{x.setAttribute('aria-checked',i===n);x.classList.remove('demo')});$('[data-trigger="'+m+'"]').outerHTML=trigger(m)}
 function flip(m,open){const t=$('[data-trigger="'+m+'"]'),p=$('[data-perm="'+m+'"]');t.setAttribute('aria-expanded',open);$('svg:last-child',t).style.transform=open?'':'rotate(180deg)';p.hidden=!open}
-const dlg=$('dialog');write('dlg-title',ico('CircleAlert',20)+'开启完全访问权限？')
+const dlg=$('dialog');write('dlg-title',ico('CircleAlert',16)+'开启完全访问权限？')
 function ask(m){activeTrial=m;flip(m,false);dlg.dataset.mode=m=='Test'?document.documentElement.dataset.theme:m;$('#failed').hidden=true;$('#yes').textContent='确认开启';dlg.showModal();$('#no').focus()}
 $('#yes').onclick=()=>{if(activeTrial=='Test'&&$('#failOnce').checked){$('#failOnce').checked=false;$('#failed').hidden=false;$('#yes').textContent='重试';return}select(activeTrial,2);dlg.close()}
 $('#no').onclick=()=>dlg.close();dlg.onclose=()=>{flip(activeTrial,false);$('[data-trigger="'+activeTrial+'"]').focus({preventScroll:true})}
@@ -172,7 +172,7 @@ const b=e.target.closest('button');if(!b)return;let a=b.dataset
 if(b.hasAttribute('aria-pressed')&&b.parentNode.classList.contains('seg'))$$('button',b.parentNode).forEach(x=>x.setAttribute('aria-pressed',b===x))
 if(a.scheme){document.documentElement.dataset.theme=a.scheme;live()}
 if(a.zoom)$('main').classList.toggle('actual',a.zoom=='actual')
-if(a.type)type(a.type);if(a.layout)layout(a.layout);if(a.size)icons(a.size)
+if(a.type)type(a.type);if(a.layout)layout(a.layout)
 if(a.btnsize){btnsize=a.btnsize;live()}
 if(a.model!=null){current=+a.model;$$('[data-model]').forEach(x=>x.setAttribute('aria-checked',x===b))}
 if(a.level!=null)slide(a.level,true)

@@ -101,121 +101,126 @@ export function HarnessModelEditor({ model, onSave, onCancel }: Props) {
   };
 
   return (
-    <form onSubmit={save} className="flex min-h-0 flex-col gap-5 overflow-y-auto px-6 pb-6">
-      {error && <div role="alert" className="text-sm text-red-700">{error}</div>}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="col-span-2 flex flex-col gap-1.5">
-          <Label htmlFor="model-name">显示名称</Label>
-          <Input id="model-name" value={name} disabled={saving} onChange={event => setName(event.target.value)} />
+    <form onSubmit={save} className="flex min-h-0 flex-col">
+      <div className="min-h-0 overflow-y-auto px-6">
+        <div className="mb-5 w-fit max-w-full break-all rounded-full bg-ui-tint px-2.5 py-1 text-xs font-medium">{model.modelName}</div>
+        {error && <div role="alert" className="text-sm text-red-700">{error}</div>}
+        <div className="grid grid-cols-2 gap-x-3 gap-y-5 max-sm:grid-cols-1">
+          <div className="flex min-w-0 flex-col gap-2">
+            <Label htmlFor="model-name">显示名称</Label>
+            <Input id="model-name" value={name} disabled={saving} onChange={event => setName(event.target.value)} />
+          </div>
+          <div className="flex min-w-0 flex-col gap-2">
+            <Label>协议</Label>
+            <Select value={protocol ?? "inherit"} onValueChange={value => setProtocol(value === "inherit" ? null : value as HarnessProtocol)}>
+              <SelectTrigger className="bg-hover-bg" disabled={saving}><SelectValue placeholder={protocol ? PROTOCOL_LABEL[protocol] : "继承供应商"} /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="inherit">继承供应商</SelectItem>
+                {HARNESS_PROTOCOLS.map(value => <SelectItem key={value} value={value}>{PROTOCOL_LABEL[value]}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="col-span-full grid grid-cols-[minmax(0,1fr)_188px] items-center gap-x-3 gap-y-2 max-sm:grid-cols-1">
+            <Label className="col-span-full">能力目录匹配</Label>
+            <Input value={catalogQuery} disabled={saving} onChange={event => setCatalogQuery(event.target.value)} placeholder="搜索模型目录" />
+            <Select value={catalogModelId || "auto"} onValueChange={value => setCatalogModelId(value === "auto" ? "" : value)}>
+              <SelectTrigger disabled={saving}><SelectValue placeholder="自动匹配" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">自动匹配模型 ID 与厂商</SelectItem>
+                {catalogModelId && !catalogChoices.some(choice => `${choice.vendorId}/${choice.modelId}` === catalogModelId) && (
+                  <SelectItem value={catalogModelId}>{catalogModelId}</SelectItem>
+                )}
+                {catalogChoices.map(choice => {
+                  const id = `${choice.vendorId}/${choice.modelId}`;
+                  return <SelectItem key={id} value={id}>{choice.modelName} · {choice.vendorName}</SelectItem>;
+                })}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="model-context">上下文窗口</Label>
+            <Input id="model-context" inputMode="numeric" value={context} disabled={saving} onChange={event => setContext(event.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="model-output">输出上限</Label>
+            <Input id="model-output" inputMode="numeric" value={output} disabled={saving} onChange={event => setOutput(event.target.value)} />
+          </div>
         </div>
-        <div className="col-span-2 flex flex-col gap-1.5">
-          <Label>协议</Label>
-          <Select value={protocol ?? "inherit"} onValueChange={value => setProtocol(value === "inherit" ? null : value as HarnessProtocol)}>
-            <SelectTrigger className="rounded-lg bg-hover-bg" disabled={saving}><SelectValue placeholder={protocol ? PROTOCOL_LABEL[protocol] : "继承供应商"} /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">继承供应商</SelectItem>
-              {HARNESS_PROTOCOLS.map(value => <SelectItem key={value} value={value}>{PROTOCOL_LABEL[value]}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="col-span-2 flex flex-col gap-1.5">
-          <Label>能力目录匹配</Label>
-          <Input value={catalogQuery} disabled={saving} onChange={event => setCatalogQuery(event.target.value)} placeholder="搜索模型目录" />
-          <Select value={catalogModelId || "auto"} onValueChange={value => setCatalogModelId(value === "auto" ? "" : value)}>
-            <SelectTrigger disabled={saving}><SelectValue placeholder="自动匹配" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="auto">自动匹配模型 ID 与厂商</SelectItem>
-              {catalogModelId && !catalogChoices.some(choice => `${choice.vendorId}/${choice.modelId}` === catalogModelId) && (
-                <SelectItem value={catalogModelId}>{catalogModelId}</SelectItem>
-              )}
-              {catalogChoices.map(choice => {
-                const id = `${choice.vendorId}/${choice.modelId}`;
-                return <SelectItem key={id} value={id}>{choice.modelName} · {choice.vendorName}</SelectItem>;
-              })}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="model-context">上下文窗口</Label>
-          <Input id="model-context" inputMode="numeric" value={context} disabled={saving} onChange={event => setContext(event.target.value)} />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="model-output">输出上限</Label>
-          <Input id="model-output" inputMode="numeric" value={output} disabled={saving} onChange={event => setOutput(event.target.value)} />
+        <div className="model-options mt-5 divide-y divide-border-theme">
+          <div className="flex items-center justify-between gap-4">
+            <div className="grid gap-1">
+              <Label htmlFor="model-use-full-context">使用完整上下文</Label>
+              <p className="text-xs text-text-secondary">
+                当前有效窗口 {effectiveContextWindow.toLocaleString()}。启用后使用模型窗口 {protocolContextWindow.toLocaleString()}。
+              </p>
+            </div>
+            <Switch id="model-use-full-context" checked={useFullContext} disabled={saving}
+              aria-label="使用完整上下文窗口"
+              onCheckedChange={setUseFullContext} />
+          </div>
+          <div className="model-option-select">
+            <Label htmlFor="model-reasoning-mode">思考强度</Label>
+            <Select value={mode} onValueChange={value => setMode(value as ReasoningMode)}>
+              <SelectTrigger id="model-reasoning-mode" disabled={saving}><SelectValue placeholder={MODE_LABEL[mode]} /></SelectTrigger>
+              <SelectContent>
+                {Object.entries(MODE_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+          {mode !== "disabled" && <div className="model-option-select">
+            <Label>参数格式</Label>
+            <Select value={format} onValueChange={value => setFormat(value as typeof format)}>
+              <SelectTrigger disabled={saving}><SelectValue placeholder={FORMAT_LABEL[format]} /></SelectTrigger>
+              <SelectContent>{Object.entries(FORMAT_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+            </Select>
+          </div>}
+          <div className="flex items-center justify-between gap-3">
+            <Switch className="order-1" id="model-inline-thinking-tags" checked={inlineThinkingTags} disabled={saving}
+              onCheckedChange={checked => setInlineThinkingTags(checked === true)} />
+            <div className="grid gap-1">
+              <Label htmlFor="model-inline-thinking-tags">从正文中的 &lt;thinking&gt; 标签提取思考内容</Label>
+              <p className="text-xs text-text-secondary">仅适用于 Chat Completions 返回 &lt;thinking&gt;…&lt;/thinking&gt; 标签的模型</p>
+            </div>
+          </div>
+          {mode === "custom" && <fieldset className="space-y-2" disabled={saving}>
+            <legend className="mb-2 text-sm font-medium">档位 / API 参数值</legend>
+            {HARNESS_THINKING_LEVELS.map((level: HarnessThinkingLevel) => {
+              const enabled = Object.prototype.hasOwnProperty.call(efforts, level);
+              return <div key={level} className="grid grid-cols-[108px_1fr] items-center gap-3">
+                <Label className="flex items-center gap-2" htmlFor={`model-level-${level}`}>
+                  <Checkbox id={`model-level-${level}`} checked={enabled} disabled={saving} onCheckedChange={checked => setEfforts(current => {
+                    const next = { ...current };
+                    if (checked === true) next[level] = level === "off" ? null : level;
+                    else delete next[level];
+                    return next;
+                  })} />
+                  {LEVEL_LABEL[level]} · {level}
+                </Label>
+                <Input id={`model-wire-${level}`} aria-label={`${level} API 参数值`} value={efforts[level] ?? ""}
+                  placeholder={level === "off" ? "省略参数" : level} disabled={saving || !enabled}
+                  onChange={event => setEfforts(current => ({ ...current,
+                    [level]: level === "off" && !event.target.value.trim() ? null : event.target.value.trim(),
+                  }))} />
+              </div>;
+            })}
+          </fieldset>}
+          {mode !== "disabled" && <div className="model-option-select">
+            <Label htmlFor="model-reasoning-default">默认档位</Label>
+            <Select value={defaultEffort} onValueChange={value => setDefaultEffort(value as typeof defaultEffort)}>
+              <SelectTrigger id="model-reasoning-default" disabled={saving}>
+                <SelectValue placeholder={defaultEffort === "model_default" ? "模型默认" : LEVEL_LABEL[defaultEffort]} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="model_default">模型默认</SelectItem>
+                {HARNESS_THINKING_LEVELS.filter(level => offeredEfforts && Object.prototype.hasOwnProperty.call(offeredEfforts, level))
+                  .map(level => <SelectItem key={level} value={level}>{LEVEL_LABEL[level]} · {level}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>}
         </div>
       </div>
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border-theme px-3 py-3">
-        <div className="grid gap-1">
-          <Label htmlFor="model-use-full-context">使用完整上下文</Label>
-          <p className="text-xs text-text-secondary">
-            当前有效窗口 {effectiveContextWindow.toLocaleString()}。启用后使用模型窗口 {protocolContextWindow.toLocaleString()}。
-          </p>
-        </div>
-        <Switch id="model-use-full-context" checked={useFullContext} disabled={saving}
-          aria-label="使用完整上下文窗口"
-          onCheckedChange={setUseFullContext} />
-      </div>
-      <div className="flex flex-col gap-2">
-        <Label htmlFor="model-reasoning-mode">思考强度</Label>
-        <Select value={mode} onValueChange={value => setMode(value as ReasoningMode)}>
-          <SelectTrigger id="model-reasoning-mode" disabled={saving}><SelectValue placeholder={MODE_LABEL[mode]} /></SelectTrigger>
-          <SelectContent>
-            {Object.entries(MODE_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      {mode !== "disabled" && <div className="flex flex-col gap-2">
-        <Label>参数格式</Label>
-        <Select value={format} onValueChange={value => setFormat(value as typeof format)}>
-          <SelectTrigger disabled={saving}><SelectValue placeholder={FORMAT_LABEL[format]} /></SelectTrigger>
-          <SelectContent>{Object.entries(FORMAT_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>}
-      <div className="flex items-start gap-2">
-        <Checkbox id="model-inline-thinking-tags" checked={inlineThinkingTags} disabled={saving}
-          onCheckedChange={checked => setInlineThinkingTags(checked === true)} />
-        <div className="grid gap-1">
-          <Label htmlFor="model-inline-thinking-tags">从正文中的 &lt;thinking&gt; 标签提取思考内容</Label>
-          <p className="text-xs text-text-secondary">仅适用于 Chat Completions 返回 &lt;thinking&gt;…&lt;/thinking&gt; 标签的模型</p>
-        </div>
-      </div>
-      {mode === "custom" && <fieldset className="space-y-2" disabled={saving}>
-        <legend className="mb-2 text-sm font-medium">档位 / API 参数值</legend>
-        {HARNESS_THINKING_LEVELS.map((level: HarnessThinkingLevel) => {
-          const enabled = Object.prototype.hasOwnProperty.call(efforts, level);
-          return <div key={level} className="grid grid-cols-[108px_1fr] items-center gap-3">
-            <Label className="flex items-center gap-2" htmlFor={`model-level-${level}`}>
-              <Checkbox id={`model-level-${level}`} checked={enabled} disabled={saving} onCheckedChange={checked => setEfforts(current => {
-                const next = { ...current };
-                if (checked === true) next[level] = level === "off" ? null : level;
-                else delete next[level];
-                return next;
-              })} />
-              {LEVEL_LABEL[level]} · {level}
-            </Label>
-            <Input id={`model-wire-${level}`} aria-label={`${level} API 参数值`} value={efforts[level] ?? ""}
-              placeholder={level === "off" ? "省略参数" : level} disabled={saving || !enabled}
-              onChange={event => setEfforts(current => ({ ...current,
-                [level]: level === "off" && !event.target.value.trim() ? null : event.target.value.trim(),
-              }))} />
-          </div>;
-        })}
-      </fieldset>}
-      {mode !== "disabled" && <div className="flex flex-col gap-2">
-        <Label htmlFor="model-reasoning-default">默认档位</Label>
-        <Select value={defaultEffort} onValueChange={value => setDefaultEffort(value as typeof defaultEffort)}>
-          <SelectTrigger id="model-reasoning-default" disabled={saving}>
-            <SelectValue placeholder={defaultEffort === "model_default" ? "模型默认" : LEVEL_LABEL[defaultEffort]} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="model_default">模型默认</SelectItem>
-            {HARNESS_THINKING_LEVELS.filter(level => offeredEfforts && Object.prototype.hasOwnProperty.call(offeredEfforts, level))
-              .map(level => <SelectItem key={level} value={level}>{LEVEL_LABEL[level]} · {level}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>}
-      <div className="flex justify-end gap-2">
-        <Button variant="outline" onClick={onCancel} disabled={saving}>取消</Button>
+      <div className="flex justify-end gap-2 px-6 pb-6 pt-3">
+        <Button variant="ghost" onClick={onCancel} disabled={saving}>取消</Button>
         <Button type="submit" disabled={saving}>{saving ? "保存中" : "保存"}</Button>
       </div>
     </form>

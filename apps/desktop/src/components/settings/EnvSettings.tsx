@@ -1,5 +1,5 @@
-import { useContext, useEffect, useState } from "react";
-import { ChevronRight, NotebookText, Pencil, Plus } from "lucide-react";
+import { useContext, useEffect, useId, useState } from "react";
+import { ChevronRight, NotebookText, Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { getProjectEnvironment, listProjectEnvironments, pickProjectFolder, saveProjectEnvironment } from "../../api";
 import type { EnvironmentSnapshot, EnvironmentSummary, Project, ProjectEnvironment } from "../../types";
@@ -14,7 +14,7 @@ import { EnvironmentDetails, EnvironmentEditor } from "./EnvironmentEditor";
 import type { SettingsCategoryProps } from "./settingsCategories";
 import styles from "./EnvSettings.module.css";
 
-const content = "mx-auto w-full max-w-[728px] pb-10";
+const content = "mx-auto w-full max-w-[840px] pb-10";
 const heading = "text-[26px] font-semibold leading-9 text-text-base";
 const emptyScripts = { default: "", macos: "", linux: "", windows: "" };
 
@@ -65,12 +65,16 @@ export function EnvSettings({ projects = [], onAddProject }: SettingsCategoryPro
         setRecent(prev => [path, ...prev.filter(p => p !== path)]);
       }} />}
     <div className={content}>
-      <h1 className={heading}>{t("settings.env.title")}</h1>
-      <p className="mt-1 text-sm text-text-secondary">
-        {t("settings.env.desc1")}{" "}
-        <Button variant="ghost" className="h-auto p-0 text-sm text-blue-500 hover:bg-transparent hover:underline"
+      <header className="preference-heading-row">
+        <div className="min-w-0 flex-1">
+          <h1 className={heading}>{t("settings.env.title")}</h1>
+          <p className="mt-1.5 text-sm text-text-secondary">{t("settings.env.desc1")}</p>
+        </div>
+        <Button variant="ghost" className="h-8 p-0 text-sm text-primary hover:bg-transparent hover:underline"
           onClick={() => setHelp(true)}>{t("settings.env.learnMore")}</Button>
-      </p>
+        <Button className="rounded-full" disabled={!onAddProject || picking || !!pending}
+          aria-busy={picking} onClick={chooseFolder}>{t("settings.env.addProject")}</Button>
+      </header>
       <Dialog open={help} onOpenChange={setHelp}>
         <DialogContent aria-labelledby="env-help" className="max-w-md p-5">
           <DialogTitle id="env-help">{t("settings.env.localEnv")}</DialogTitle>
@@ -80,26 +84,24 @@ export function EnvSettings({ projects = [], onAddProject }: SettingsCategoryPro
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      <div className="mt-10 flex items-center justify-between gap-3 border-b border-border-theme pb-3">
-        <h2 className="text-sm font-medium">{t("settings.env.selectProject")}</h2>
-        <Button className={styles.button} variant="secondary" disabled={!onAddProject || picking || !!pending}
-          aria-busy={picking} onClick={chooseFolder}>{t("settings.env.addProject")}</Button>
-      </div>
+      <h2 className="preference-heading mb-2.5 mt-5">{t("settings.env.selectProject")}</h2>
       {!projects.length && <p className="py-8 text-center text-[13px] text-text-secondary">{t("settings.env.empty")}</p>}
-      <ul className="space-y-2">
+      <ul className={projects.length ? "preference-card" : ""} data-app-surface="card">
         {ordered.map(({ path, name }) => {
           const row = summaries.get(path);
           const label = t("settings.env.addTo", { project: name });
           return <li key={path}>
             <div className="flex min-h-14 items-center gap-3 py-2">
-              <Button variant="ghost" className="h-auto min-w-0 flex-1 shrink justify-start gap-3 px-0 py-2 text-left hover:bg-transparent"
-                title={path} onClick={() => setSelection({ path, edit: false })}>
-                <NotebookText size={16} className="shrink-0 text-text-secondary" />
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{name}</span>
-                  {row?.owner && <span className="mt-1 block truncate font-normal text-text-secondary">{row.owner}</span>}
-                </span>
-              </Button>
+              <HoverInfo content={path}>
+                <Button variant="ghost" className="h-auto min-w-0 flex-1 shrink justify-start gap-3 px-0 py-2 text-left hover:bg-transparent"
+                  onClick={() => setSelection({ path, edit: false })}>
+                  <NotebookText size={18} className="shrink-0 text-text-secondary" />
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{name}</span>
+                    {row?.owner && <span className="mt-1 block truncate font-normal text-text-secondary">{row.owner}</span>}
+                  </span>
+                </Button>
+              </HoverInfo>
               <HoverInfo content={label} side="top">
                 <Button variant="secondary" size="icon" className={styles.icon} aria-label={label}
                   onClick={() => setSelection({ path, edit: true })}><Plus size={16} /></Button>
@@ -129,6 +131,7 @@ function ProjectPage({ project, initiallyEditing, onBack }: {
   onBack: () => void;
 }) {
   const { t } = useTranslation();
+  const formId = useId();
   const [snapshot, setSnapshot] = useState<EnvironmentSnapshot>();
   const [draft, setDraft] = useState<ProjectEnvironment>();
   const [editing, setEditing] = useState(initiallyEditing);
@@ -177,25 +180,28 @@ function ProjectPage({ project, initiallyEditing, onBack }: {
   }
 
   return <div className="flex h-full min-h-0 flex-col">
-    <div className="shrink-0 px-7 pt-4 pb-2">
-      <Breadcrumb ariaLabel={t("settings.env.breadcrumb")} items={[
-        { label: t("settings.env.title"), onClick: () => leave("list") },
-        { label: project.name, onClick: () => leave("detail") },
-        ...(editing ? [{ label: t("settings.env.edit") }] : []),
-      ]} />
-    </div>
     <div className={styles.scroll} key={editing ? "editor" : "detail"}>
       <div className={content}>
+        <div className="mb-4">
+          <Breadcrumb ariaLabel={t("settings.env.breadcrumb")} items={[
+            { label: t("settings.env.title"), onClick: () => leave("list") },
+            { label: project.name, onClick: () => leave("detail") },
+            ...(editing ? [{ label: t("settings.env.edit") }] : []),
+          ]} />
+        </div>
         <div className="flex items-center justify-between gap-3">
           <h1 className={`${heading} min-w-0 break-words`}>{editing ? t("settings.env.editLocal") : value?.name ?? project.name}</h1>
+          {snapshot && editing && <Button form={formId} type="submit" className={styles.button} disabled={saving || (!draft && !!value && !snapshot.legacy)}>
+            {t(saving ? "settings.env.saving" : "settings.env.save")}
+          </Button>}
           {snapshot && !editing && <Button className={styles.button} variant="secondary" onClick={() => setEditing(true)}>
-            {value && <Pencil size={14} />}{t(value ? "settings.env.edit" : "settings.env.createLocalEnv")}
+            {t(value ? "settings.env.edit" : "settings.env.createLocalEnv")}
           </Button>}
         </div>
         {!snapshot && !error && <p role="status" className="mt-8 text-sm">{t("settings.env.loading")}</p>}
         {snapshot?.legacy && <p className="mt-3 text-sm text-text-secondary">{t("settings.env.migrate")}</p>}
         {snapshot && (editing ? (
-          <EnvironmentEditor value={current} onChange={setDraft} saving={saving} dirty={!!draft || !value || snapshot.legacy} onSave={save} />
+          <EnvironmentEditor formId={formId} value={current} onChange={setDraft} saving={saving} onSave={save} />
         ) : value ? <EnvironmentDetails value={value} />
           : <p className="mt-8 text-sm text-text-secondary">{t("settings.env.noLocalEnv")}</p>)}
         {error && <p role="alert" className="mt-3 break-words text-sm text-red-500">{error}</p>}

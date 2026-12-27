@@ -38,12 +38,12 @@ export function BrowserProfile() {
     finally { setBusy(false); }
   }
   const row = "flex min-h-14 items-center justify-between gap-4 py-3";
-  return <section className="mt-10 text-sm">
+  return <section className="mt-5 text-sm">
     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-      <h2 className="font-semibold">{label("profileTitle")}</h2>
+      <h2 className="preference-heading mb-3">{label("profileTitle")}</h2>
       {profile && <span className="text-xs text-text-secondary">WebView2 {profile.version}</span>}
     </div>
-    <div className="divide-y divide-border-theme border-t border-border-theme">
+    <div className="preference-card">
       {(["password_autosave", "autofill"] as const).map(action =>
         <div className={row} key={action}>
           <div>{label(action)}<p className="mt-1 text-xs text-text-secondary">
@@ -65,18 +65,18 @@ export function BrowserProfile() {
         <div className="min-w-0 flex-1 break-all">{item.name}<p className="text-xs text-text-secondary">{item.id}</p></div>
         <ToggleSwitch aria-label={item.name} checked={item.enabled} disabled={busy}
           onChange={() => void apply({ action: "toggle", id: item.id, enabled: !item.enabled })} />
-        <Button variant="ghost" size="sm" disabled={busy} aria-label={label("remove") + " " + item.name}
-          onClick={() => setRemove(item)}><Trash2 size={15} /></Button>
+        <Button variant="ghost" size="icon" disabled={busy} aria-label={label("remove") + " " + item.name}
+          onClick={() => setRemove(item)}><Trash2 size={16} /></Button>
       </div>)}
     </div>
     {error && <div role="alert" className="flex items-center gap-3 break-all text-xs text-destructive">
       {error}<Button size="sm" variant="secondary" disabled={busy} onClick={() => void apply({action:"read"})}>{label("reload")}</Button>
     </div>}
     <Dialog open={!!remove} onOpenChange={open => { if (!open) setRemove(null); }}>
-      <DialogContent className="max-w-md">
-        <DialogTitle>{label("removeExtension")}</DialogTitle>
+      <DialogContent className="max-w-md p-6" aria-labelledby="browser-extension-remove">
+        <DialogTitle id="browser-extension-remove">{label("removeExtension")}</DialogTitle>
         <DialogDescription className="break-all">{remove?.name} · {remove?.id}</DialogDescription>
-        <DialogFooter>
+        <DialogFooter className="flex-wrap px-0 pb-0">
           <Button variant="secondary" onClick={() => setRemove(null)}>{label("cancel")}</Button>
           <Button onClick={() => { if (remove) void apply({action:"remove", id:remove.id}); setRemove(null); }}>{label("remove")}</Button>
         </DialogFooter>

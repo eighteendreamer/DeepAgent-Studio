@@ -8,12 +8,12 @@ const source = readFileSync(
   "utf8",
 );
 
-test("plugin detail metrics use fixed compact cards", () => {
-  assert.match(source, /className="mb-8 flex flex-wrap gap-2"/);
+test("plugin detail metrics use six responsive cards at desktop width", () => {
+  assert.match(source, /grid-cols-\[repeat\(auto-fit,minmax\(min\(128px,100%\),1fr\)\)\] gap-2\.5/);
   for (const label of ["技能", "MCP", "钩子", "命令", "应用", "样式"]) {
     assert.match(source, new RegExp(`Metric label="${label}"`));
   }
-  assert.match(source, /h-14 w-\[102px\] shrink-0 rounded-md/);
+  assert.match(source, /h-\[76px\] min-w-0 rounded-\[14px\]/);
 });
 
 test("plugin detail uses one state switch and compact contribution tags", () => {

@@ -1,4 +1,4 @@
-import { Box, PanelLeft, Puzzle } from "lucide-react";
+import { Box, PanelLeftClose, Puzzle } from "lucide-react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
@@ -12,8 +12,8 @@ export function WorkspaceSidebar({ title, onCollapse, children }: { title: strin
   return <aside className="app-conversation-sidebar no-select" aria-label={t("sidebar.panelLabel", { title })}>
     <div className="app-conversation-sidebar-header">
       <strong>{title}</strong>
-      <HoverInfo content={collapseLabel} side="right"><Button variant="ghost" size="icon" className="h-7 w-7 rounded-md"
-        onClick={onCollapse} aria-label={collapseLabel}><PanelLeft className="h-4 w-4" /></Button></HoverInfo>
+      <HoverInfo content={collapseLabel} side="right"><Button variant="ghost" size="icon"
+        onClick={onCollapse} aria-label={collapseLabel}><PanelLeftClose className="sidebar-main-icon" aria-hidden="true" /></Button></HoverInfo>
     </div>
     {children}
   </aside>;
@@ -36,17 +36,17 @@ export function CustomizeSidebar({ active, onSelect, onPrepare, onCollapse }: {
     hoverSelector: "[data-nav]", activeSelector: `[data-nav="${active}"]`, followFocus: true,
   });
   return <WorkspaceSidebar title={t("sidebar.customize")} onCollapse={onCollapse}>
-    <nav aria-label={t("sidebar.customize")} className="mx-2">
-      <div ref={containerRef} {...containerProps} className="relative flex flex-col gap-0.5">
+    <nav aria-label={t("sidebar.customize")} className="mx-3">
+      <div ref={containerRef} {...containerProps} className="relative flex flex-col gap-1.5">
         {customizeRoutes.map(({ id, icon: Icon }) => (
           <Button key={id} variant="ghost" data-nav={id} aria-current={id === active ? "page" : undefined}
-            className="relative z-[1] h-8 w-full justify-start gap-2 rounded-lg px-2.5 text-sm font-normal text-text-base hover:bg-transparent aria-[current=page]:font-medium"
+            className="relative z-[1] h-9 w-full justify-start gap-2 rounded-xl pl-2 pr-2.5 text-sm font-medium text-text-secondary hover:bg-transparent hover:text-text-base aria-[current=page]:text-text-base"
             onPointerEnter={() => onPrepare(id)} onFocus={() => onPrepare(id)} onClick={() => onSelect(id)}>
-            <Icon className="size-4 shrink-0" />
+            <Icon className="sidebar-main-icon" aria-hidden="true" />
             <span className="truncate">{t(`sidebar.${id}`)}</span>
           </Button>
         ))}
-        <SlidingPill style={indicatorStyle} className="left-0 right-0 rounded-lg bg-sidebar-highlight" />
+        <SlidingPill style={indicatorStyle} className="left-0 right-0 rounded-xl bg-sidebar-highlight" />
       </div>
     </nav>
   </WorkspaceSidebar>;

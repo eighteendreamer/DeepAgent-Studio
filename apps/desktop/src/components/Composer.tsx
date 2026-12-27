@@ -2008,10 +2008,10 @@ export function Composer({
                       setIsApprovalDropdownOpen(next);
                     }}
                   >
-                    {selectedApproval && <selectedApproval.icon aria-hidden="true" size={16} viewBox="1 1 22 22" strokeWidth={1.65}
+                    {selectedApproval && <selectedApproval.icon aria-hidden="true" {...composerActionIconProps}
                       className="shrink-0" />}
                     <span className="truncate">{t(selectedApproval?.label ?? "settings.general.permissions.title")}</span>
-                    <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", isApprovalDropdownOpen && "rotate-180")} />
+                    <ChevronDown aria-hidden="true" size={14} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", isApprovalDropdownOpen && "rotate-180")} />
                   </button>
                 }
                 className="min-w-0 max-w-full"

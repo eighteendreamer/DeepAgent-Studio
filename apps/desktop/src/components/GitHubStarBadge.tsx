@@ -1,3 +1,4 @@
+import { Star } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -89,13 +90,13 @@ export function GitHubStarBadge() {
   if (stars === null) return null;
 
   return (
-    <div className="flex items-center gap-0.5">
+    <div className="flex items-center gap-1">
       <HoverInfo content="GitHub，打开代码仓库" side="bottom">
         <Button type="button" variant="ghost" size="icon"
-          className="app-titlebar-github w-7 text-text-secondary hover:bg-sidebar-highlight hover:text-text-base"
+          className="app-titlebar-github"
           aria-label="打开 GitHub 代码仓库"
           onClick={() => void openExternalUrl(`https://github.com/${REPOSITORY}`).catch(error => message.error(`打开 GitHub 仓库失败：${String(error)}`))}>
-          <FontAwesomeIcon icon={["fab", "github"]} className="text-[15px]" aria-hidden="true" />
+          <FontAwesomeIcon icon={["fab", "github"]} className="text-base" aria-hidden="true" />
         </Button>
       </HoverInfo>
       <HoverInfo content="Star 数量，点击刷新" side="bottom">
@@ -103,12 +104,12 @@ export function GitHubStarBadge() {
           type="button"
           variant="ghost"
           size="sm"
-          className="app-titlebar-github gap-1.5 px-2 text-[12px] text-text-secondary hover:bg-sidebar-highlight hover:text-text-base"
+          className="app-titlebar-github app-titlebar-stars gap-1 text-[13px]"
           aria-label={`GitHub Star ${stars.toLocaleString("zh-CN")}，点击刷新`}
           disabled={refreshing}
           onClick={() => void refresh(true)}
         >
-          <FontAwesomeIcon icon={["fas", "star"]} className="text-[10px] text-amber-500" aria-hidden="true" />
+          <Star className="text-amber-500" aria-hidden="true" />
           <span>{formatStars(stars)}</span>
         </Button>
       </HoverInfo>

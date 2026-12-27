@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { forwardRef, useCallback, useId, useLayoutEffect, useRef, type ReactNode } from "react";
+import { forwardRef, useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { motion, useIsPresent, useReducedMotion } from "framer-motion";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "./arc/button/button";
@@ -67,8 +67,6 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
   layout: "theme" | "sandbox" | "work";
 }) {
   const { t } = useTranslation();
-  const id = useId();
-  const reduced = useReducedMotion();
   return (
     <div
       role="radiogroup"
@@ -99,20 +97,16 @@ export function OnboardingChoices<T extends string>({ label, value, options, onC
           onClick={event => onChange(option.id, event.currentTarget)}
           className="onboarding-choice"
         >
-          {value === option.id && (
-            <motion.span
-              layoutId={`onboarding-selection-${id}`}
-              className="onboarding-choice-surface"
-              transition={{ duration: reduced ? 0 : 0.2, ease: ONBOARDING_EASE }}
-              aria-hidden="true"
-            />
-          )}
-          {layout !== "theme" && <span className="onboarding-radio" aria-hidden="true" />}
-          <option.icon className="onboarding-choice-icon" aria-hidden="true" />
+          <span className="onboarding-choice-surface" aria-hidden="true" />
+          {layout === "theme"
+            ? <span className="onboarding-theme-preview" data-mode={option.id} aria-hidden="true" />
+            : <span className="onboarding-radio" aria-hidden="true" />}
+          {layout !== "theme" && <option.icon className="onboarding-choice-icon" size={16} strokeWidth={1.8} aria-hidden="true" />}
           <span className="onboarding-choice-copy">
             <span className="onboarding-choice-title">
+              {layout === "theme" && <option.icon className="onboarding-choice-icon" size={16} strokeWidth={1.8} aria-hidden="true" />}
               {option.title}
-              {option.recommended && <span className="ml-2 text-[10px] font-normal text-text-secondary">{t("onboarding.recommended")}</span>}
+              {option.recommended && <span className="onboarding-recommended">{t("onboarding.recommended")}</span>}
             </span>
             {option.description && <span className="onboarding-choice-description">{option.description}</span>}
           </span>

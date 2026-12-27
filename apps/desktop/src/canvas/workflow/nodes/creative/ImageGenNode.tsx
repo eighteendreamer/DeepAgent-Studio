@@ -24,11 +24,11 @@ export function ImageGenContent({ id, data }: Props) {
           className="flex items-center justify-center"
           style={{
             height: 100,
-            background: "rgba(255,255,255,0.03)",
+            background: "var(--wf-card)",
             border: "1px dashed rgba(255,255,255,0.08)",
           }}
         >
-          <span className="text-xs" style={{ color: "rgba(248,248,248,0.25)" }}>
+          <span className="text-xs" style={{ color: "var(--wf-muted)" }}>
             输入提示词生成图片
           </span>
         </div>

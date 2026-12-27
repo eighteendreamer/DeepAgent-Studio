@@ -1,4 +1,3 @@
-import { HoverInfo } from "./ui/HoverInfo";
 import { lazy, Suspense } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import { markdownUrlTransform, renderMarkdownLink } from "./MarkdownLink";
@@ -7,6 +6,8 @@ import { Copy } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { writeClipboardText } from "../clipboard";
 import { message } from "./message";
+import { HoverInfo } from "./ui/HoverInfo";
+import { Button } from "./shadcn/button";
 
 const Highlight = lazy(() => import("./SyntaxHighlightedCode").then(m => ({default:m.SyntaxHighlightedCode})));
 
@@ -22,10 +23,12 @@ const elements: Components = {
     return <div className="my-1 rounded-lg border border-border-theme bg-hover-bg">
       <div className="flex items-center justify-between px-2 py-1 text-xs text-text-secondary">
         {language || "text"}
-        <HoverInfo content={t("composer.copyCode")}><button type="button" className="p-1 hover:text-text-base"
-          onClick={() => void writeClipboardText(content).then(() => message.success(t("composer.codeCopied"))).catch(e => message.error(String(e)))}>
-          <Copy size={14}/>
-        </button></HoverInfo>
+        <HoverInfo content={t("composer.copyCode")}>
+          <Button variant="ghost" size="icon" aria-label={t("composer.copyCode")} className="size-7"
+            onClick={() => void writeClipboardText(content).then(() => message.success(t("composer.codeCopied"))).catch(e => message.error(String(e)))}>
+            <Copy size={16} strokeWidth={1.8} />
+          </Button>
+        </HoverInfo>
       </div>
       <div className="overflow-x-auto px-2 pb-2 text-[13px]">
         <Suspense fallback={<pre>{content}</pre>}><Highlight language={language} content={content}/></Suspense>

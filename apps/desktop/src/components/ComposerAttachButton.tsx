@@ -4,9 +4,7 @@ import { Plus, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 
-// Plus and ArrowUp occupy only 14 of Lucide's 24 units. Match the visible
-// extent of the adjacent 16px ring and model mark without widening the button.
-export const composerActionIconProps = { size: 16, viewBox: "4 4 16 16", strokeWidth: 1.25 } as const;
+export const composerActionIconProps = { size: 16, strokeWidth: 1.8 } as const;
 
 type Props = {
   open: boolean;

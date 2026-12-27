@@ -84,7 +84,7 @@ export function DocumentAttachments({ nodeId, value, onChange }: {
     }
   }
 
-  return <div className="flex min-w-0 flex-col gap-1.5">
+  return <div className="wf-documents flex min-w-0 flex-col gap-1.5">
     <input ref={input} id={`${nodeId}-documents`} type="file" className="hidden" multiple accept={ACCEPT}
       aria-label="选择文档附件" disabled={busy} onChange={async event => {
         const files = Array.from(event.currentTarget.files ?? []);
@@ -94,18 +94,18 @@ export function DocumentAttachments({ nodeId, value, onChange }: {
     {entries.map((document, index) => !isAttachment(document)
       ? <div key={`invalid:${index}`} className="flex items-center gap-2">
         <p role="alert" className="flex-1 text-[11px] text-red-300">无效文档引用，请移除后重新选择。</p>
-        <Button variant="ghost" size="icon" className={`${CANVAS_BUTTON_CLASS} !h-7 !w-7`} disabled={busy}
-          aria-label={`移除无效文档 ${index + 1}`} onClick={() => onChange(entries.filter((_, i) => i !== index))}><X className="h-3 w-3" /></Button>
+        <Button variant="ghost" size="icon" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`} disabled={busy}
+          aria-label={`移除无效文档 ${index + 1}`} onClick={() => onChange(entries.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
       </div>
       : <div key={`${document.reference}:${index}`} className="flex min-w-0 items-center gap-1 rounded-md border border-white/10 px-1.5">
-      <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-white/40" />
+      <FileText aria-hidden="true" className="h-4 w-4 shrink-0 text-white/40" />
       <Button variant="ghost" size="sm" className={`${CANVAS_BUTTON_CLASS} min-w-0 flex-1 justify-start !px-1`}
         aria-label={`预览 ${document.name}`} onClick={() => openPreview(document)}><span className="truncate">{document.name}</span></Button>
-      <Button variant="ghost" size="icon" className={`${CANVAS_BUTTON_CLASS} !h-7 !w-7`} disabled={busy}
-        aria-label={`移除 ${document.name}`} onClick={() => onChange(entries.filter((_, i) => i !== index))}><X className="h-3 w-3" /></Button>
+      <Button variant="ghost" size="icon" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`} disabled={busy}
+        aria-label={`移除 ${document.name}`} onClick={() => onChange(entries.filter((_, i) => i !== index))}><X className="h-4 w-4" /></Button>
     </div>)}
-    <Button variant="ghost" size="sm" className={`${CANVAS_BUTTON_CLASS} self-start`} disabled={busy || entries.length >= 5}
-      onClick={() => input.current?.click()}><Plus className="h-3 w-3" />{busy ? "正在上传…" : `添加文档（${entries.length}/5）`}</Button>
+    <Button variant="ghost" size="sm" className={`${CANVAS_BUTTON_CLASS} wf-add-document self-start !h-8 !rounded-[10px] !px-2.5 !text-[13px]`} disabled={busy || entries.length >= 5}
+      onClick={() => input.current?.click()}><Plus className="h-4 w-4" />{busy ? "正在上传…" : `添加文档（${entries.length}/5）`}</Button>
     {error && <p role="alert" className="text-[11px] text-red-300">{error}</p>}
     <Dialog open={preview !== null} onOpenChange={open => { if (!open) { previewVersion.current += 1; setPreview(null); } }}>
       <DialogContent className="flex h-[80vh] w-[min(1000px,90vw)] max-w-none flex-col overflow-hidden p-0" zIndexClass="z-[200]" aria-label="文档原件预览">

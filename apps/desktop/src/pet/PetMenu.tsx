@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, ExternalLink, LocateFixed, MessageCircle, Moon, Sparkles } from "lucide-react";
 import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from "../components/shadcn/base-context-menu";
 import { openMain, resetPet, updatePet, type Character, type Rect } from "./api";
 import { availableActionGroups } from "./idle-actions";
@@ -44,21 +44,21 @@ export function PetMenu({ character, open, bounds, onPlay, onError }: Props) {
     navigating.current = true;
     setView(next);
   };
-  const left = <ChevronLeft size={13} className="text-neutral-500" aria-hidden="true" />;
-  const right = <ChevronRight size={13} className="ml-auto text-neutral-500" aria-hidden="true" />;
+  const left = <ChevronLeft size={16} className="text-neutral-500" aria-hidden="true" />;
+  const right = <ChevronRight size={16} className="ml-auto text-neutral-500" aria-hidden="true" />;
 
-  return <ContextMenuContent collisionBoundary={bounds ?? undefined} className="pet-context-menu bg-white text-neutral-900 shadow-none [--ui-menu-border:#e4e4e7]">
+  return <ContextMenuContent collisionBoundary={bounds ?? undefined} className="pet-context-menu bg-white text-neutral-900 [--ui-menu-border:#e4e4e7]">
     {view === "main" ? <>
       {groups.length > 0 && <>
         <ContextMenuItem ref={first} closeOnClick={false} onClick={go("groups")}>
-          <span>{t("desktopPet.actions")}</span>{right}
+          <Sparkles size={16} aria-hidden="true" /><span>{t("desktopPet.actions")}</span>{right}
         </ContextMenuItem>
         <ContextMenuSeparator />
       </>}
-      <ContextMenuItem onClick={() => void openMain().catch(onError)}>{t("desktopPet.openMain")}</ContextMenuItem>
-      <ContextMenuItem onClick={() => void updatePet({ sleeping: true }).catch(onError)}>{t("desktopPet.sleep")}</ContextMenuItem>
-      <ContextMenuItem onClick={() => void resetPet().catch(onError)}>{t("desktopPet.reset")}</ContextMenuItem>
-      <ContextMenuItem disabled>{t("desktopPet.chat")}</ContextMenuItem>
+      <ContextMenuItem onClick={() => void openMain().catch(onError)}><ExternalLink size={16} aria-hidden="true" />{t("desktopPet.openMain")}</ContextMenuItem>
+      <ContextMenuItem onClick={() => void updatePet({ sleeping: true }).catch(onError)}><Moon size={16} aria-hidden="true" />{t("desktopPet.sleep")}</ContextMenuItem>
+      <ContextMenuItem onClick={() => void resetPet().catch(onError)}><LocateFixed size={16} aria-hidden="true" />{t("desktopPet.reset")}</ContextMenuItem>
+      <ContextMenuItem disabled><MessageCircle size={16} aria-hidden="true" />{t("desktopPet.chat")}</ContextMenuItem>
     </> : <>
       <ContextMenuItem ref={first} closeOnClick={false} onClick={go(group ? "groups" : "main")}>{left}{t("desktopPet.menuBack")}</ContextMenuItem>
       <ContextMenuSeparator />

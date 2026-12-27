@@ -41,6 +41,9 @@ export interface ResizablePanelProps {
  * Enter hides or restores a collapsible pane, and a double-click resets the layout. The group needs a definite height.
  */
 export interface ResizablePanelsProps {
+  /** Preferred size when switching tools in a two-pane desktop layout. */
+  initialPaneWidth?: number;
+  initialPaneIndex?: 0 | 1;
   /** Side-by-side by default; vertical groups resize top/bottom panes. */
   direction?: "horizontal" | "vertical";
   /** Names the group for assistive technology. */
@@ -87,7 +90,7 @@ export function ResizablePanel({ children }: ResizablePanelProps) {
   return <>{children}</>;
 }
 
-export function ResizablePanels({ label, children, onLayoutChange, className, overlay, overlayBelow, direction = "horizontal" }: ResizablePanelsProps) {
+export function ResizablePanels({ label, children, onLayoutChange, className, overlay, overlayBelow, initialPaneWidth, initialPaneIndex = 0, direction = "horizontal" }: ResizablePanelsProps) {
   const vertical = direction === "vertical";
   function axisPosition(event: { clientX: number; clientY: number }) { return vertical ? event.clientY : event.clientX; }
   const configs = Children.toArray(children).filter((child): child is ReactElement<ResizablePanelProps> => isValidElement(child)).map(child => child.props);
@@ -397,6 +400,18 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
     setCollapsedPair(handle, "open");
     glide(sizes.map((_, index) => index === handle ? size : index === handle + 1 ? pair - size : null));
   }
+
+  // Switch presets without remounting editors or resetting a resize within the same tool.
+  useLayoutEffect(() => {
+    if (!initialPaneWidth || count !== 2 || vertical || overlayIndex !== undefined || drag.current) return;
+    restoreSizes.current[initialPaneIndex] = initialPaneWidth;
+    if (collapsedRef.current[0] || collapsedRef.current[1]) return;
+    const widths = panelRefs.current.map(node => node?.getBoundingClientRect().width ?? 0);
+    const other = widths[0]! + widths[1]! - initialPaneWidth;
+    if (other < minOf(1 - initialPaneIndex) || Math.abs(widths[initialPaneIndex]! - initialPaneWidth) < 0.5) return;
+    begin([0, 1]);
+    glide(initialPaneIndex === 0 ? [initialPaneWidth, other] : [other, initialPaneWidth]);
+  }, [initialPaneWidth, initialPaneIndex, overlayIndex, count, vertical]);
 
   return <div ref={groupRef} className={[styles.group, className].filter(Boolean).join(" ")} role="group" aria-label={label} data-resizing={resizing !== null || undefined}
     data-slot="resizable-panels" data-direction={direction} data-overlay={overlayIndex === undefined ? undefined : overlayIndex === 0 ? "start" : "end"}

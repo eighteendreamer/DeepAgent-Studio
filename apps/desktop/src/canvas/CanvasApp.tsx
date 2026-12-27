@@ -41,6 +41,7 @@ import { useWorkflowPersistence } from "./workflow/hooks/useWorkflowPersistence"
 import { WorkflowPersistenceNotice } from "./workflow/components/WorkflowPersistenceNotice";
 import { CREATIVE_NODE_KINDS, PROFESSIONAL_NODE_CATEGORIES, type WorkflowNode } from "./workflow/types";
 import { isTauri } from "../api";
+import "./canvas.css";
 import { Button } from "../components/shadcn/button";
 
 function buildNodeTypes(prefix: string, kinds: string[]) {
@@ -251,6 +252,7 @@ function WorkflowCanvasInner() {
 
   // Tauri native drag-drop: OS files dragged onto the webview
   useEffect(() => {
+    if (!isDesktop) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
@@ -297,7 +299,7 @@ function WorkflowCanvasInner() {
       disposed = true;
       unlisten?.();
     };
-  }, [handleMediaFiles]);
+  }, [handleMediaFiles, isDesktop]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -577,10 +579,30 @@ function WorkflowCanvasInner() {
   );
 
   const handleNodeClick = useCallback(
-    (_: React.MouseEvent, node: any) => {
+    (_: React.MouseEvent, node: { id: string }) => {
       setSelectedNodeId(node.id);
+      if (!rfInstance) return;
+      // 等 React Flow 挂载上下工具栏。仅平移视口，保留节点坐标和缩放。
+      requestAnimationFrame(() => {
+        const bounds = containerRef.current?.getBoundingClientRect();
+        const tools = containerRef.current?.querySelectorAll<HTMLElement>(
+          `.react-flow__node-toolbar[data-id="${CSS.escape(node.id)}"]`,
+        );
+        if (!bounds || !tools?.length) return;
+        const rects = Array.from(tools, (tool) => tool.getBoundingClientRect());
+        const left = Math.min(...rects.map((rect) => rect.left));
+        const right = Math.max(...rects.map((rect) => rect.right));
+        const top = Math.min(...rects.map((rect) => rect.top));
+        const bottom = Math.max(...rects.map((rect) => rect.bottom));
+        const dx = Math.max(bounds.left + 16 - left, Math.min(0, bounds.right - 16 - right));
+        const dy = Math.max(bounds.top + 16 - top, Math.min(0, bounds.bottom - 68 - bottom));
+        if (Math.abs(dx) < 1 && Math.abs(dy) < 1) return;
+        const viewport = rfInstance.getViewport();
+        const duration = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
+        void rfInstance.setViewport({ ...viewport, x: viewport.x + dx, y: viewport.y + dy }, { duration });
+      });
     },
-    [setSelectedNodeId],
+    [rfInstance, setSelectedNodeId],
   );
 
   const handlePaneClick = useCallback(() => {
@@ -610,6 +632,15 @@ function WorkflowCanvasInner() {
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // The topmost editor or menu handles its own shortcuts and dismissal.
+      const canvas = useCanvasStore.getState();
+      if (e.defaultPrevented || canvas.settingsOpen || canvas.creativeLibraryOpen ||
+          canvas.cropTarget || canvas.drawingTarget || canvas.outpaintTarget ||
+          document.querySelector('[data-app-surface="dialog"], [aria-modal="true"], [data-wf-popover="true"], [role="menu"], [role="listbox"]')) return;
+      if (canvas.nodePicker) {
+        if (e.key === "Escape") closeNodePicker();
+        return;
+      }
       if (e.code === "Space" && !isEditableTarget(e.target)) {
         e.preventDefault();
         if (!isSpaceHeldRef.current) {
@@ -787,7 +818,7 @@ function WorkflowCanvasInner() {
     <div
       ref={containerRef}
       className="relative h-full w-full overflow-hidden"
-      style={{ background: "#0a0a0a" }}
+      style={{ background: "var(--wf-base)" }}
       onDoubleClickCapture={handleDoubleClick}
       onDragOver={handleDragOver}
       onDrop={handleDrop}
@@ -812,23 +843,6 @@ function WorkflowCanvasInner() {
           </div>
         </div>
       )}
-      {gridVisible && (
-        <>
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.16) 1px, transparent 1px)",
-              backgroundSize: "24px 24px",
-            }}
-          />
-          <div
-            className="absolute inset-0 pointer-events-none"
-            style={{
-              backgroundImage: "radial-gradient(circle at center, rgba(255,255,255,0.04) 0%, transparent 70%)",
-            }}
-          />
-        </>
-      )}
 
       <div ref={rfWrapperRef} className="absolute inset-0">
       <ReactFlow
@@ -847,9 +861,9 @@ function WorkflowCanvasInner() {
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         snapToGrid={snapToGrid}
-        snapGrid={[24, 24]}
+        snapGrid={[32, 32]}
         fitView={!viewportHydrated}
-        fitViewOptions={{ maxZoom: 0.9 }}
+        fitViewOptions={{ maxZoom: 1 }}
         defaultViewport={viewportHydrated ? viewport : undefined}
         minZoom={0.2}
         maxZoom={3}
@@ -865,7 +879,7 @@ function WorkflowCanvasInner() {
         style={{ background: "transparent" }}
         className="studio-workflow-canvas"
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
+        {gridVisible && <Background variant={BackgroundVariant.Dots} gap={32} size={1} color="rgb(159 159 169 / .22)" />}
       </ReactFlow>
       <svg
         ref={batchConnectionSvgRef}
@@ -877,23 +891,9 @@ function WorkflowCanvasInner() {
 
       {nodes.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-          <div
-            className="flex flex-col items-center gap-2 px-5 py-3.5 rounded-2xl"
-            style={{
-              background: "rgba(255,255,255,0.04)",
-              color: "rgba(255,255,255,0.72)",
-              border: "1px dashed rgba(255,255,255,0.14)",
-              backdropFilter: "blur(10px)",
-            }}
-          >
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <span style={{ color: "#3b82f6" }}></span>
-              双击屏幕
-              <span className="font-normal" style={{ opacity: 0.68 }}>
-                添加节点
-              </span>
-            </div>
-            <div className="text-xs" style={{ opacity: 0.62 }}>
+          <div className="wf-empty" data-mode={mode}>
+            <div>双击屏幕<span>添加节点</span></div>
+            <div>
               {mode === "creative" ? "拖入图片/视频、Ctrl+V 粘贴，或双击添加创作节点" : "添加 LLM、代码、HTTP 等工作流节点"}
             </div>
           </div>
@@ -970,7 +970,7 @@ function WorkflowCanvasInner() {
 export function CanvasApp() {
   const { ready, error, retry, problems, preserveAndReload, retrySave } = useWorkflowPersistence();
   return (
-    <div className="relative h-screen w-full overflow-hidden text-text-base">
+    <div className="studio-canvas relative h-screen w-full overflow-hidden">
       <WorkflowPersistenceNotice problems={problems} preserveAndReload={preserveAndReload} retrySave={retrySave} />
       {!ready ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#0a0a0a] text-sm text-white/60" role={error ? "alert" : "status"}>

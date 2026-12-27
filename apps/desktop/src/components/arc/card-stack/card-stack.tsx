@@ -7,6 +7,7 @@ import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, use
 import type { MotionValue } from "framer-motion";
 import { Check, RotateCcw, X } from "lucide-react";
 import { motionTokens } from "../motion-tokens";
+import { modulo, SlideTrack, type LoopTransition } from "./slide-track";
 import styles from "./card-stack.module.css";
 
 export type CardDecision = "left" | "right";
@@ -36,6 +37,8 @@ export interface CardStackProps<T> {
   onActiveChange?: (index: number, item: T) => void;
   /** Keep cycling cards back to the bottom of the deck instead of reaching an empty state. */
   loop?: boolean;
+  /** Navigate a looping banner without review decisions. Use onActiveChange for the current slide. */
+  loopTransition?: LoopTransition<T>;
   /** Fill the entire container edge-to-edge like a carousel while keeping CardStack peel-out motion. */
   fullBleed?: boolean;
   /** Automatic advance interval in ms (active only when `loop` is true). */
@@ -93,7 +96,6 @@ const unresistY = (shown: number) => {
   return Math.sign(shown) * (FREE_Y + (1 / (1 - stretch / STRETCH_Y) - 1) * STRETCH_Y / .55);
 };
 const clampUnit = (value: number) => Math.min(1, Math.max(0, value));
-const modulo = (value: number, count: number) => ((value % count) + count) % count;
 // motion: a thrown card's follow-through carries the gesture's velocity off screen, a physical effect
 const throwSpring = { type: "spring", visualDuration: .5, bounce: 0 } as const;
 const fadeOut = { duration: motionTokens.duration.standard, delay: .12, ease: [...motionTokens.ease.standard] } as const;
@@ -272,9 +274,9 @@ function StackCard({ id, depth, decision, returnFrom, interactive, fullBleed, sh
   </motion.div>;
 }
 
-function Control({ children, onClick, disabled, reduced, tone }: { children: ReactNode; onClick: () => void; disabled: boolean; reduced: boolean; tone?: "primary" | "quiet" }) {
+function Control({ children, onClick, disabled, tone }: { children: ReactNode; onClick: () => void; disabled: boolean; tone?: "primary" | "quiet" }) {
   // aria-disabled keeps focus on the button when the stack runs out, instead of dropping it to the page.
-  return <motion.button type="button" className={styles.control} data-tone={tone} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onClick(); }} whileTap={{ scale: reduced || disabled ? 1 : .97 }} transition={motionTokens.spring.snappy}>{children}</motion.button>;
+  return <button type="button" className={styles.control} data-tone={tone} aria-disabled={disabled || undefined} onClick={() => { if (!disabled) onClick(); }}>{children}</button>;
 }
 
 /** Renders a custom empty state; the reset handler travels as a prop so render never touches the stack's refs. */
@@ -297,6 +299,7 @@ export function CardStack<T>({
   onReset,
   onActiveChange,
   loop = false,
+  loopTransition,
   fullBleed = false,
   autoPlayMs = 0,
   pauseOnHover = true,
@@ -317,8 +320,10 @@ export function CardStack<T>({
   const [flying, setFlying] = useState<FlyingEntry<T>[]>([]);
   const [returning, setReturning] = useState<Record<string, Return>>({});
   const [message, setMessage] = useState("");
-  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [keyboardFocus, setKeyboardFocus] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const timeLeft = useRef(autoPlayMs);
   const lift = useMotionValue(0);
   // Where each thrown card left the screen, so undo and start over can bring it back from there. Only those handlers read it,
   // so it lives in a ref: recording an exit must not re-render the stack in the very frame the throw starts.
@@ -326,6 +331,7 @@ export function CardStack<T>({
   const flings = useRef(new Map<string, Point>());
 
   const count = items.length;
+  const transition = loop && count > 1 ? loopTransition : undefined;
   const activeIndex = count > 0 ? (loop ? modulo(position, count) : position) : 0;
   const top = count > 0 && (loop || position < count) ? items[activeIndex] : undefined;
   const remaining = loop ? count : Math.max(0, count - position);
@@ -339,9 +345,16 @@ export function CardStack<T>({
     if (top) onActiveChange?.(activeIndex, top);
   }, [activeIndex, onActiveChange, top]);
 
+  const seek = useCallback((target: number) => {
+    const index = modulo(target, count);
+    setPosition(target);
+    setMessage(`${getLabel(items[index])}，第 ${index + 1} / ${count} 张`);
+  }, [count, getLabel, items]);
+
   const decide = useCallback((decision: CardDecision) => {
     if (!top || count === 0) return;
     if (loop && count < 2) return;
+    if (transition) return seek(position + 1);
     const id = slotId(position);
     lift.set(0);
     setPosition(current => current + 1);
@@ -359,13 +372,14 @@ export function CardStack<T>({
       setMessage(`${getLabel(top)}${outcomes ? ` ${outcomes[decision]}` : `: ${labels[decision]}`}. ${left ? `${left} left.` : "All cards reviewed."}`);
     }
     onDecide?.(top, decision);
-  }, [activeIndex, count, getLabel, items, labels, lift, loop, onDecide, outcomes, position, remaining, slotId, top]);
+  }, [activeIndex, count, getLabel, items, labels, lift, loop, onDecide, outcomes, position, remaining, seek, slotId, top, transition]);
 
   const undo = useCallback(() => {
     if (count === 0) return;
     if (loop) {
       if (count < 2) return;
       const targetPosition = position - 1;
+      if (transition) return seek(targetPosition);
       const targetIndex = modulo(targetPosition, count);
       const item = items[targetIndex];
       const last = history[history.length - 1];
@@ -389,13 +403,17 @@ export function CardStack<T>({
     setReturning(exit ? { [last.id]: { ...exit, delay: 0 } } : {});
     setMessage(`${getLabel(item)} restored.`);
     onUndo?.(item, last.decision);
-  }, [count, getLabel, history, items, loop, onUndo, position, slotId]);
+  }, [count, getLabel, history, items, loop, onUndo, position, seek, slotId, transition]);
 
   const goTo = useCallback((targetIndex: number) => {
     if (!loop || count < 2) return;
     const normalized = modulo(targetIndex, count);
     if (normalized === activeIndex) return;
     const forwardSteps = modulo(normalized - activeIndex, count);
+    if (transition) {
+      seek(position + (forwardSteps <= count / 2 ? forwardSteps : forwardSteps - count));
+      return;
+    }
     const id = slotId(position);
     const decision: CardDecision = forwardSteps <= count / 2 ? "left" : "right";
     lift.set(0);
@@ -407,7 +425,7 @@ export function CardStack<T>({
     setFlying(current => [...current, { id, item: items[activeIndex], itemIndex: activeIndex, decision }]);
     setReturning({});
     setMessage(`${getLabel(items[normalized])}，第 ${normalized + 1} / ${count} 张`);
-  }, [activeIndex, count, getLabel, items, lift, loop, position, slotId]);
+  }, [activeIndex, count, getLabel, items, lift, loop, position, seek, slotId, transition]);
 
   function reset() {
     if (!history.length || loop) return;
@@ -426,14 +444,32 @@ export function CardStack<T>({
     onReset?.();
   }
 
+  const playing = loop && count > 1 && autoPlayMs > 0 && !reduced && !dragging && !hovered && !keyboardFocus;
+  // Each new slide gets a full interval. Hover and tab visibility only suspend the clock.
+  useEffect(() => { timeLeft.current = autoPlayMs; }, [autoPlayMs, position]);
   useEffect(() => {
-    if (!loop || autoPlayMs <= 0 || count < 2 || paused || dragging || reduced) return;
-    const timer = window.setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      decide("left");
-    }, autoPlayMs);
-    return () => window.clearInterval(timer);
-  }, [autoPlayMs, count, decide, dragging, loop, paused, reduced]);
+    if (!playing) return;
+    let timer: number | undefined;
+    let started: number;
+    function pause() {
+      if (timer === undefined) return;
+      window.clearTimeout(timer);
+      timer = undefined;
+      timeLeft.current = Math.max(0, timeLeft.current - (performance.now() - started));
+    }
+    function sync() {
+      pause();
+      if (document.hidden) return;
+      started = performance.now();
+      timer = window.setTimeout(() => decide("left"), timeLeft.current);
+    }
+    sync();
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      pause();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, [playing, decide, autoPlayMs]);
 
   function release(id: string, offset: Point, velocity: Point, width: number) {
     const direction = Math.sign(offset.x);
@@ -449,6 +485,12 @@ export function CardStack<T>({
 
   function key(event: KeyboardEvent<HTMLDivElement>) {
     if (event.target !== event.currentTarget) return;
+    if (transition && (event.key === "Home" || event.key === " ")) {
+      event.preventDefault();
+      if (event.key === "Home") goTo(0);
+      else seek(position + 1);
+      return;
+    }
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
       if (loop && event.key === "ArrowLeft") undo();
@@ -459,7 +501,7 @@ export function CardStack<T>({
     }
   }
 
-  const slotCount = loop ? Math.min(VISIBLE, count) : Math.min(VISIBLE, Math.max(0, count - position));
+  const slotCount = transition ? 0 : Math.min(VISIBLE, remaining);
   const activeSlots = Array.from({ length: slotCount }, (_, depth) => {
     const slotPosition = position + depth;
     const itemIndex = loop ? modulo(slotPosition, count) : slotPosition;
@@ -487,12 +529,15 @@ export function CardStack<T>({
   return <div
     className={[styles.root, className].filter(Boolean).join(" ")}
     data-full-bleed={fullBleed ? "" : undefined}
-    onMouseEnter={pauseOnHover ? () => setPaused(true) : undefined}
-    onMouseLeave={pauseOnHover ? () => setPaused(false) : undefined}
-    onFocusCapture={() => setPaused(true)}
-    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setPaused(false); }}
+    onPointerEnter={event => { if (pauseOnHover && event.pointerType !== "touch") setHovered(true); }}
+    onPointerLeave={() => setHovered(false)}
+    onPointerDownCapture={() => setKeyboardFocus(false)}
+    onFocusCapture={event => setKeyboardFocus(event.target.matches(":focus-visible"))}
+    onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKeyboardFocus(false); }}
   >
     <div className={styles.stage} role="group" aria-roledescription="card stack" aria-label={label} aria-describedby={hintId} tabIndex={0} onKeyDown={key}>
+      {transition && <SlideTrack items={items} getKey={getKey} getLabel={getLabel} renderCard={renderCard}
+        transition={transition} position={position} reduced={reduced} onSeek={seek} onDrag={setDragging} />}
       {rendered.map((slot, idx) => {
         const decision = slot.decision;
         return <StackCard
@@ -533,16 +578,16 @@ export function CardStack<T>({
       goTo,
       canPrev: loop ? count > 1 : history.length > 0,
     }) : showControls ? <div className={styles.controls}>
-      <Control onClick={() => decide("left")} disabled={!top} reduced={reduced}><X size={16} strokeWidth={1.75} aria-hidden="true" />{labels.left}</Control>
-      <Control onClick={undo} disabled={!history.length} reduced={reduced} tone="quiet"><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.controlLabel}>Undo</span></Control>
-      <Control onClick={() => decide("right")} disabled={!top} reduced={reduced} tone="primary"><Check size={16} strokeWidth={1.75} aria-hidden="true" />{labels.right}</Control>
+      <Control onClick={() => decide("left")} disabled={!top}><X size={16} strokeWidth={1.75} aria-hidden="true" />{labels.left}</Control>
+      <Control onClick={undo} disabled={!history.length} tone="quiet"><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.controlLabel}>Undo</span></Control>
+      <Control onClick={() => decide("right")} disabled={!top} tone="primary"><Check size={16} strokeWidth={1.75} aria-hidden="true" />{labels.right}</Control>
     </div> : null}
     <p id={hintId} className={styles.srOnly}>
       {loop
         ? "拖动顶层卡片，或使用左右方向键切换展示卡片。"
         : `Drag the top card, or use the left and right arrow keys to ${labels.left.toLowerCase()} or ${labels.right.toLowerCase()} it. Backspace undoes the last decision.`}
     </p>
-    <p className={styles.srOnly} role="status" aria-live="polite">{message}</p>
+    <p className={styles.srOnly} role="status" aria-live={playing ? "off" : "polite"}>{message}</p>
   </div>;
 }
 

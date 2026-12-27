@@ -42,13 +42,13 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
   return (
     <HoverInfo content={skill.skillUrl}><div
       data-app-surface="card"
-      className="flex flex-col min-w-0 h-full rounded-xl border border-border-theme bg-elevated-bg p-4 hover:border-text-secondary transition-colors"
+      className="flex flex-col min-w-0 h-full min-h-40 rounded-2xl border border-border-theme bg-elevated-bg p-4 hover:border-text-secondary transition-colors"
 
     >
       {/* Header: name + author */}
       <div className="flex items-start justify-between gap-2 mb-2">
         <div className="min-w-0 flex-1">
-          <div className="text-[14px] font-medium text-text-base truncate">
+          <div className="text-[15px] font-semibold text-text-base truncate">
             {skill.name}
           </div>
           <div className="text-[11px] text-text-secondary truncate mt-0.5">
@@ -77,7 +77,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
       </div>
 
       {/* Description */}
-      <p className="text-[12px] text-text-secondary line-clamp-3 leading-relaxed mb-3 flex-1">
+      <p className="text-[13px] text-text-secondary line-clamp-3 leading-[18px] mb-3 flex-1">
         {skill.description}
       </p>
 

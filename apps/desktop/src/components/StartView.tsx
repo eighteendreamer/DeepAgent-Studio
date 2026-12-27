@@ -534,7 +534,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                         {envMode === "remote" && (
                           <Check size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                         )}
-                        <ChevronRight size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
+                        <ChevronRight size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
                       </span>
                     </PopoverTrigger>
                   </div>

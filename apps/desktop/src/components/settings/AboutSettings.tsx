@@ -2,17 +2,15 @@ import {
   CircleUser,
   Code2,
   ExternalLink,
-  LoaderCircle,
   RefreshCw,
   Star,
   X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { getVersion } from "@tauri-apps/api/app";
 import { openExternalUrl } from "../../api";
+import { getVersion } from "@tauri-apps/api/app";
 import { useUpdateState, hasDownloadedUpdate, checkForAvailableUpdateInfo, downloadUpdateForNextShutdown } from "../../update";
-import { message } from "../message";
 
 import {
   Dialog,
@@ -31,7 +29,7 @@ const PROJECT_URL = "https://github.com/eighteendreamer/DeepAgent-Studio";
 
 const STACK = [
   { name: "Tauri", version: "v2", logo: new URL("../../runtime-logos/tauri.svg", import.meta.url).href },
-  { name: "React + TypeScript", version: "18.3 + 5.x", logo: new URL("../../runtime-logos/react.svg", import.meta.url).href },
+  { name: "React + TypeScript", version: "19.3 + 5.x", logo: new URL("../../runtime-logos/react.svg", import.meta.url).href },
   { name: "Rust", version: "stable", logo: new URL("../../runtime-logos/rust.svg", import.meta.url).href, invertDark: true },
   { name: "Vite", version: "v5", logo: new URL("../../runtime-logos/vite.svg", import.meta.url).href },
   { name: "DeepSeek API", version: "原生模型层", logo: "/providers/deepseek.svg" },
@@ -64,18 +62,18 @@ function ContactDialog({ developer }: { developer: DeveloperId }) {
 
   return (
     <Dialog>
-      <DialogTrigger className="inline-flex items-center gap-2 rounded-md bg-black/5 px-3 py-2 text-xs font-medium text-text-base transition-colors hover:bg-black/10">
+      <DialogTrigger className="preference-action inline-flex items-center">
         <CircleUser className="h-4 w-4" />
         {t("settings.about.actions.contact")}
       </DialogTrigger>
       <DialogContent>
-        <DialogHeader>
-          <div>
+        <DialogHeader className="items-center">
+          <div className="min-w-0">
             <DialogTitle>{t("settings.about.contactDialog.title")}</DialogTitle>
             <DialogDescription>{t(`${prefix}.name`)}</DialogDescription>
           </div>
           <DialogCloseIcon aria-label={t("settings.about.actions.close")}>
-            <X className="h-3.5 w-3.5" />
+            <X size={16} strokeWidth={1.8} aria-hidden />
           </DialogCloseIcon>
         </DialogHeader>
         <div className="grid gap-5 px-6 py-6">
@@ -105,7 +103,7 @@ function SupportDialog({ developer }: { developer: DeveloperId }) {
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger className="inline-flex items-center gap-2 rounded-md bg-black/5 px-3 py-2 text-xs font-medium text-text-base transition-colors hover:bg-black/10">
+      <DialogTrigger className="preference-action inline-flex items-center">
         <Star className="h-4 w-4" />
         {t("settings.about.actions.support")}
       </DialogTrigger>
@@ -124,7 +122,7 @@ function SupportDialog({ developer }: { developer: DeveloperId }) {
           {DEVELOPER_ASSETS[developer].hasSupport ? (
             <div className="grid w-full grid-cols-2 gap-4">
               <figure className="min-w-0">
-                <div className="overflow-hidden rounded-md bg-hover-bg">
+                <div className="overflow-hidden rounded-[16px] bg-hover-bg">
                   <img
                     src={DEVELOPER_ASSETS[developer].wechatQr}
                     alt={t("settings.about.supportDialog.wechat")}
@@ -134,7 +132,7 @@ function SupportDialog({ developer }: { developer: DeveloperId }) {
                 <figcaption className="mt-2 text-xs text-text-secondary">{t("settings.about.supportDialog.wechat")}</figcaption>
               </figure>
               <figure className="min-w-0">
-                <div className="overflow-hidden rounded-md bg-hover-bg">
+                <div className="overflow-hidden rounded-[16px] bg-hover-bg">
                   <img
                     src={DEVELOPER_ASSETS[developer].alipayQr}
                     alt={t("settings.about.supportDialog.alipay")}
@@ -145,7 +143,7 @@ function SupportDialog({ developer }: { developer: DeveloperId }) {
               </figure>
             </div>
           ) : (
-            <div className="flex h-44 w-full items-center justify-center rounded-md bg-hover-bg text-sm text-text-secondary">
+            <div className="flex h-44 w-full items-center justify-center rounded-[16px] bg-hover-bg text-sm text-text-secondary">
               {t("settings.about.supportDialog.notAvailable")}
             </div>
           )}
@@ -176,30 +174,30 @@ function DeveloperBlock({ developer }: { developer: DeveloperId }) {
   const prefix = `settings.about.developers.${developer}`;
 
   return (
-    <section className="min-w-0 border-t border-border-theme pt-5">
-      <div className="mb-4 flex items-start justify-between gap-4">
+    <section className="min-w-0 rounded-xl border border-border-theme p-5 flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <DeveloperAvatar developer={developer} />
         <div>
           <h3 className="text-base font-semibold">{t(`${prefix}.name`)}</h3>
           <p className="mt-1 text-xs text-text-secondary">{t(`${prefix}.role`)}</p>
         </div>
-        <DeveloperAvatar developer={developer} />
+        <a
+          href={t(`${prefix}.repository`)}
+          onClick={(event) => {
+            if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+              event.preventDefault();
+              void openExternalUrl(t(`${prefix}.repository`));
+            }
+          }}
+          className="ml-auto inline-flex shrink-0 items-center gap-2 truncate text-xs text-text-secondary hover:text-text-base"
+        >
+          <Code2 className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{t("settings.about.contact.repository")}</span>
+          <ExternalLink className="h-3.5 w-3.5 shrink-0" />
+        </a>
       </div>
-      <p className="min-h-20 text-sm leading-6 text-text-secondary">{t(`${prefix}.bio`)}</p>
-      <a
-        href={t(`${prefix}.repository`)}
-        onClick={(event) => {
-          if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
-            event.preventDefault();
-            void openExternalUrl(t(`${prefix}.repository`));
-          }
-        }}
-        className="mt-4 inline-flex max-w-full items-center gap-2 truncate text-xs text-text-secondary hover:text-text-base"
-      >
-        <Code2 className="h-3.5 w-3.5 shrink-0" />
-        <span className="truncate">{t("settings.about.contact.repository")}</span>
-        <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-      </a>
-      <div className="mt-5 flex flex-wrap gap-2">
+      <p className="text-[13px] leading-[18px] text-text-secondary">{t(`${prefix}.bio`)}</p>
+      <div className="mt-auto flex flex-wrap gap-3">
         <ContactDialog developer={developer} />
         <SupportDialog developer={developer} />
       </div>
@@ -211,82 +209,83 @@ export function AboutSettings() {
   const { t } = useTranslation();
   const [appVersion, setAppVersion] = useState<string | null>(null);
   useEffect(() => { getVersion().then(setAppVersion).catch(() => setAppVersion(null)); }, []);
-  const { snapshot, busy } = useUpdateState();
+  const { snapshot, busy, downloadable } = useUpdateState();
+  const update = snapshot.kind === "available" || snapshot.kind === "downloading" ? snapshot.info : null;
+  const downloadPercent = snapshot.kind === "downloading" ? snapshot.progress.percent : undefined;
+  const [messageText, setMessageText] = useState<string | null>(null);
   const checkUpdate = async () => {
-    if (busy) return;
+    setMessageText(null);
     try {
       const found = await checkForAvailableUpdateInfo();
-      if (hasDownloadedUpdate()) {
-        message.success("更新已下载，退出应用时自动安装");
-        return;
-      }
-      if (!found) {
-        message.info("当前已是最新版本");
-        return;
-      }
-      message.success(`发现新版本 ${found.version}，正在下载`);
-      const downloaded = await downloadUpdateForNextShutdown();
-      if (downloaded) {
-        message.success("更新已下载，退出应用时自动安装");
-      } else {
-        message.error("更新下载失败，请稍后重试");
-      }
+      setMessageText(hasDownloadedUpdate() ? "更新已下载，将在退出应用时安装"
+        : found ? `发现新版本 ${found.version}` : "当前已是最新版本");
     } catch {
-      message.error("更新检查失败，请稍后重试");
+      setMessageText("更新检查失败，请稍后重试");
     }
+  };
+  const downloadUpdate = async () => {
+    setMessageText(null);
+    const downloaded = await downloadUpdateForNextShutdown();
+    setMessageText(downloaded ? "更新已下载，将在退出应用时安装" : "更新下载失败，请重试");
   };
 
   return (
-    <div className="pb-20">
-      <section className="border-b border-border-theme pb-10">
-        <div className="flex items-baseline justify-between gap-4">
-          <h1 className="text-2xl font-semibold text-text-base">DeepAgent Studio</h1>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-text-secondary">{appVersion ? t("settings.about.project.version", { version: appVersion }) : "—"}</span>
-            <Button size="sm" variant="outline" className="h-8 gap-1.5" disabled={busy} onClick={() => void checkUpdate()}>
-              {busy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <RefreshCw className="size-3.5" aria-hidden="true" />}
-              {snapshot.kind === "downloading" ? "下载中" : "检查更新"}
-            </Button>
+    <div className="preference-block">
+      <h1>{t("settings.tabs.about")}</h1>
+      <section aria-label={t("settings.about.project.title")} className="rounded-xl border border-border-theme px-6 py-5">
+        <div className="flex flex-wrap items-center gap-[18px]">
+          <img src="/logo.png" alt="" className="size-[58px]" />
+          <div className="mr-auto">
+            <h2 className="mb-[5px] text-2xl font-bold leading-8">DeepAgent Studio</h2>
+            <span className="block text-sm text-text-secondary">{appVersion ? t("settings.about.project.version", { version: appVersion }) : "—"}</span>
           </div>
+          <a
+            href={PROJECT_URL}
+            onClick={(event) => {
+              if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
+                event.preventDefault();
+                void openExternalUrl(PROJECT_URL);
+              }
+            }}
+            className="preference-action inline-flex items-center"
+          >
+            {t("settings.about.contact.github")}
+            <ExternalLink className="h-3.5 w-3.5" />
+          </a>
         </div>
-        <h2 className="mt-8 text-lg font-semibold">{t("settings.about.project.title")}</h2>
-        <p className="mt-3 max-w-2xl text-sm leading-6 text-text-secondary">
+        <p className="my-[13px] border-y border-border-theme py-[13px] text-sm text-text-secondary">
           {t("settings.about.project.description")}
         </p>
-        <div className="mt-8">
-          <h2 className="mb-4 text-lg font-semibold">{t("settings.about.stack.title")}</h2>
-          <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
-            {STACK.map((item) => (
-              <div key={item.name} className="flex min-w-0 items-center gap-3 py-1">
-                <img src={item.logo} alt="" className={`size-[18px] shrink-0 object-contain ${item.invertDark ? "dark:invert" : ""}`} />
-                <span className="truncate text-sm font-medium">{item.name}</span>
-                <span className="ml-auto shrink-0 text-xs text-text-secondary">{item.version}</span>
-              </div>
-            ))}
-          </div>
+        <div className="flex flex-wrap items-center gap-2.5 text-sm">
+          <RefreshCw size={18} className="text-text-secondary" aria-hidden />
+          <span>{update ? `可更新到 ${update.version}` : "软件更新"}</span>
+          <Button size="sm" variant="outline" className="preference-action ml-auto" disabled={busy} onClick={() => void checkUpdate()}>{snapshot.kind === "checking" ? "检查中…" : "检查更新"}</Button>
+          {downloadable && <Button size="sm" className="h-8 rounded-full" disabled={busy} onClick={() => void downloadUpdate()}>{snapshot.kind === "downloading" ? (downloadPercent == null ? "下载中…" : downloadPercent + "%") : "下载更新"}</Button>}
+          {messageText && <span role="status" className="basis-full text-sm text-text-secondary">{messageText}</span>}
         </div>
       </section>
-
-      <section className="pt-10">
-        <h2 className="mb-6 text-lg font-semibold">{t("settings.about.developer.title")}</h2>
-        <div className="grid gap-10 sm:grid-cols-2 sm:gap-8">
+      <section>
+        <h2 className="preference-heading mb-3">{t("settings.about.stack.title")}</h2>
+        <div className="preference-card">
+          {STACK.map((_, index) => index % 2 === 0 && (
+            <div key={index} className="preference-pair gap-x-8">
+              {STACK.slice(index, index + 2).map((item) => (
+                <div key={item.name} className="flex min-w-0 items-center gap-3 py-[15px]">
+                  <img src={item.logo} alt="" className={`size-[18px] shrink-0 object-contain ${item.invertDark ? "dark:invert" : ""}`} />
+                  <span className="truncate text-sm font-medium">{item.name}</span>
+                  <span className="ml-auto shrink-0 text-xs text-text-secondary">{item.version}</span>
+                </div>
+              ))}
+            </div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h2 className="mb-5 preference-heading">{t("settings.about.developer.title")}</h2>
+        <div className="preference-pair gap-[18px]">
           <DeveloperBlock developer="eighteen" />
           <DeveloperBlock developer="designer" />
         </div>
-        <a
-          href={PROJECT_URL}
-          onClick={(event) => {
-            if ((window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
-              event.preventDefault();
-              void openExternalUrl(PROJECT_URL);
-            }
-          }}
-          className="mt-10 inline-flex items-center gap-2 text-xs text-text-secondary hover:text-text-base"
-        >
-          <Code2 className="h-3.5 w-3.5" />
-          {t("settings.about.contact.github")}
-          <ExternalLink className="h-3.5 w-3.5" />
-        </a>
       </section>
     </div>
   );

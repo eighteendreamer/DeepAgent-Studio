@@ -52,7 +52,7 @@ const { chromium } = require("playwright");
       localStorage.setItem("onboarding_complete", "true");
       window.planAuditModel = model;
     }, { model });
-    await page.route("**/src/harnessModelsApi.ts", async route => {
+    await page.route(/\/src\/harnessModelsApi\.ts(?:\?.*)?$/, async route => {
       const response = await route.fetch();
       const source = (await response.text()).replace(/import\s*\{\s*invoke\s*\}\s*from\s*["'][^"']+["'];?/,
         `const invoke = async command => {
@@ -77,7 +77,7 @@ const { chromium } = require("playwright");
         return result.id;
       }`,
     };
-    await page.route("**/src/api.ts", async route => {
+    await page.route(/\/src\/api\.ts(?:\?.*)?$/, async route => {
       const response = await route.fetch();
       let source = await response.text();
       const ast = ts.createSourceFile("api.js", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -115,14 +115,15 @@ const { chromium } = require("playwright");
     await input.fill("继续，给出最终计划");
     await input.press("Enter");
     await review.waitFor();
-    await page.locator("[data-assistant-plan]").getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
+    await review.locator("[data-assistant-plan]").getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
     assert.equal(runs.length, 2);
     await page.reload({ waitUntil: "domcontentloaded" });
     await page.getByText(summary.title, { exact: true }).first().click();
     await review.waitFor();
-    await page.locator("[data-assistant-plan]").getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
+    await review.locator("[data-assistant-plan]").getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
+    assert.equal(await page.locator("[data-assistant-plan]").count(), 1, "proposal is readable once while reviewing");
     await page.screenshot({ path: path.join(root, "plan-review.png") });
-    await review.getByRole("button", { name: "是，实施此计划" }).click();
+    await review.getByRole("button", { name: "执行计划" }).click();
     await page.getByText("实施验证完成。", { exact: true }).waitFor();
     await review.waitFor({ state: "hidden" });
     assert.equal(runs.length, 3);

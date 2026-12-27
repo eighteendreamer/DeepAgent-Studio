@@ -27,7 +27,7 @@ const LEGACY_FONTS = {
   code: 'ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas',
 };
 const DEFAULT_STACKS = {
-  ui: `${LEGACY_FONTS.ui}, "Helvetica Neue", Arial, sans-serif`,
+  ui: `"DeepAgent Inter", "Noto Sans SC", "DeepAgent Source Han Sans CN", ${LEGACY_FONTS.ui}, Arial, sans-serif`,
   code: `${LEGACY_FONTS.code}, "Liberation Mono", "Courier New", monospace`,
 };
 
@@ -47,6 +47,6 @@ export function resolveFont<K extends FontKind>(kind: K, value: unknown): Catalo
 
 export function fontStack(kind: FontKind, value: unknown): string {
   const { id, family } = resolveFont(kind, value);
-  const fallback = id === "geist" ? `"DeepAgent Inter", ${DEFAULT_STACKS.ui}` : DEFAULT_STACKS[kind];
-  return family === null ? fallback : `"${family}", ${fallback}`;
+  const fallback = DEFAULT_STACKS[kind];
+  return family === null || id === "inter" ? fallback : `"${family}", ${fallback}`;
 }

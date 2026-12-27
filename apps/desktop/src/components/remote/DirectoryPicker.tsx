@@ -37,7 +37,7 @@ export function DirectoryPicker({ endpoint, listing, address, onEdit, onNavigate
       <PopoverTrigger render={<Button type="button" variant="ghost" size="icon"
         className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 rounded-md text-text-secondary hover:bg-hover-bg"
         aria-label={title} title={title} />}>
-        <ChevronDown className="size-4" />
+        <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" />
       </PopoverTrigger>
       <PopoverContent anchor={anchor} align="start" sideOffset={5} motionTone="compact" aria-label={title}
         className="w-[max(260px,var(--anchor-width))] max-w-[calc(100vw-24px)] rounded-xl">

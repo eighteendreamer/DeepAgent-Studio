@@ -15,8 +15,8 @@ const DRIVER = "computer-control_builtin-135864abe389__cua-driver-0-69-0";
 const PLUGIN = "computer-control@builtin";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
-  return <section data-app-surface="card" className="rounded-xl border border-border-theme p-4">
-    <h2 className="mb-3 text-sm font-medium text-text-base">{title}</h2>{children}
+  return <section data-app-surface="card" className="rounded-xl border border-border-theme p-5">
+    <h2 className="mb-4 preference-heading">{title}</h2>{children}
   </section>;
 }
 
@@ -101,12 +101,12 @@ export function ComputerSettings() {
     : status.stopped ? text("stopped") : status.active_runs.length ? text("controlling") : text("ready");
   const diagnostic = error || status?.error;
 
-  return <div className="space-y-4 pb-8">
+  return <div className="preference-block">
     <h1 className="text-2xl font-semibold text-text-base">{text("title")}</h1>
     {diagnostic && <div role="alert" className="rounded-lg border border-red-200 p-3 text-sm text-red-600">{diagnostic}</div>}
     <Section title={text("component")}>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3"><Monitor className="h-6 w-6 shrink-0 text-primary" />
+        <div className="flex min-w-0 items-center gap-3"><Monitor className="size-[18px] shrink-0 text-text-secondary" />
           <div className="min-w-0"><p className="break-words text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
             <p role="status" className="text-sm text-text-secondary">{stateLabel}</p></div></div>
         <div className="flex flex-wrap gap-2">

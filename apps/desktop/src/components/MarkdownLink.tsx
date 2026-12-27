@@ -1,8 +1,8 @@
-import { HoverInfo } from "./ui/HoverInfo";
 import type { ReactNode } from "react";
 import { Atom, FileCode2, FileText, ImageIcon, Sheet } from "lucide-react";
 import { defaultUrlTransform } from "react-markdown";
 import { fileReferencePath, isFileReference, resolveMessageTarget } from "./messageTargets";
+import { HoverInfo } from "./ui/HoverInfo";
 
 type Open = (value: string) => void;
 
@@ -30,7 +30,7 @@ export function renderMarkdownLink(href: string | undefined, children: ReactNode
     const Icon = fileIcon(href);
     const label = <><Icon aria-hidden size="1em" className="mr-1 inline-block align-[-0.14em]" />{children}</>;
     const style = "text-blue-600 dark:text-blue-400 font-medium [overflow-wrap:anywhere]";
-    return <HoverInfo content={<span>{href}</span>}>{open ? (
+    return <HoverInfo content={href}>{open ? (
       <button type="button" data-file-reference onClick={event => {
         event.preventDefault();
         open(href);

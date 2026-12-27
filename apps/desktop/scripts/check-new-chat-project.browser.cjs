@@ -35,7 +35,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       const activeIdRef=useRef(activeId);activeIdRef.current=activeId;
       const activePendingRunKeyRef=useRef(null);
       const detailRef=useRef(null);detailRef.current={summary:{id:activeId},project_path:activeId==='workspace-session'?'D:/fixture/cs-workspace':null};
-      const sessionPrefetch={take:async()=>{throw Error('unexpected read')}};
+      const activeRunIdsRef=useRef(new Set()), liveTranscripts=useRef(new Map());
+      const sessionPrefetch={peek:()=>undefined,take:async()=>{throw Error('unexpected read')}};
       const setMessages=noop,setChatFrameKey=noop,setActivePendingRunKey=noop;
       const [navState,setNavState]=useState({history:[],index:-1});
       const setActiveProject=async path=>{
@@ -58,7 +59,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     }createRoot(document.getElementById('root')).render(<ThemeProvider><Fixture/></ThemeProvider>);
   `);
   const {createServer}=await import('vite');const {default:react}=await import('@vitejs/plugin-react');
-  const server=await createServer({root,configFile:false,logLevel:'error',cacheDir:path.join(out,'.vite'),css:{postcss:root},plugins:[react()],optimizeDeps:{entries:[path.join(out,'index.html')]},server:{host:'127.0.0.1',port:0,watch:null}});
+  const server=await createServer({root,configFile:false,logLevel:'error',cacheDir:path.join(out,'.vite'),css:{postcss:root},plugins:[react()],optimizeDeps:{entries:[path.join(out,'index.html')]},server:{host:'127.0.0.1',port:Number(process.env.UI_AUDIT_PORT || 0),watch:null}});
   let browser,page;const errors=[];
   try{
     await server.listen();browser=await chromium.launch({headless:true,channel:process.platform==='win32'?'msedge':undefined});

@@ -1,0 +1,41 @@
+[data-app-surface="dialog"]:has([data-session-results]) {
+  height: auto;
+  width: min(620px, calc(100vw - 32px));
+  max-height: min(620px, calc(100dvh - 48px));
+  gap: 20px;
+  padding: 24px;
+  border: 0;
+  border-radius: 24px;
+}
+
+[data-app-surface="dialog"]:has([data-session-results]) > div {
+  border: none;
+  padding: 0;
+}
+
+[data-app-surface="dialog"]:has([data-session-results]) > div:first-child {
+  position: relative;
+  gap: 10px;
+}
+
+[data-app-surface="dialog"]:has([data-session-results]) > div:first-child > svg {
+  position: absolute;
+  left: 12px;
+  pointer-events: none;
+}
+
+[data-app-surface="dialog"]:has([data-session-results]) input[type="search"] {
+  height: 32px;
+  min-width: 0;
+  padding-inline: 36px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--theme-border);
+}
+
+[data-app-surface="dialog"]:has([data-session-results]) input[type="search"]:focus-visible {
+  border-color: var(--theme-accent);
+}
+
+[data-session-results] [aria-selected="true"] {
+  background: color-mix(in srgb, var(--theme-fg) 9%, var(--theme-bg));
+}

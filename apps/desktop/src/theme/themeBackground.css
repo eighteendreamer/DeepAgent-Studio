@@ -178,13 +178,10 @@ html.theme-custom-background [data-settings-flat] .settings-section :is(
   box-shadow: none !important;
 }
 
-/* Selection and hover tint only the active control or sliding indicator. */
+/* The rail paints selection and preview once, on their separate indicators. */
 html.theme-custom-background :is(.app-sidebar-region, .app-navigation-rail, .app-titlebar) :is(
   .bg-sidebar-highlight,
   .hover\:bg-sidebar-highlight:hover,
-  .app-navigation-home[aria-current="page"],
-  .app-navigation-home:hover,
-  .app-navigation-bottom .app-navigation-button:hover,
   .app-navigation-bottom .app-navigation-button[aria-expanded="true"]:not([data-sidebar-toggle])
 ) {
   background-color: var(--wallpaper-nav-highlight);
@@ -217,7 +214,7 @@ html.theme-custom-background .morph-menu-expanded .morph-menu-content {
     [data-app-surface="dialog"],
     [data-app-surface="popover"]:not(.spring-surface),
     .ui-menu-surface:not(.spring-surface),
-    .ui-menu-surface[data-spring-tone="menu"] > [data-spring-shell]
+    .ui-menu-surface[data-spring-tone="menu"]
   ) {
     backdrop-filter: blur(10px);
   }

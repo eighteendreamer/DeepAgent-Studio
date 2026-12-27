@@ -63,7 +63,7 @@ test("an absent request never creates an approval surface", () => {
 test("approval is a bordered nonmodal floating surface with one primary single-call action", () => {
   const f = fixture();
   assert.equal(f.tree.props.role, "region");
-  assert.match(f.tree.props.className, /rounded-3xl/);
+  assert.match(f.tree.props.className, /rounded-\[20px\]/);
   assert.match(f.tree.props.className, /border-border-theme/);
   assert.ok(f.all.some(node => node.type === "pre" && text(node) === "src/auth/validators.ts"));
   const approve = f.all.find(node => node.type === "button" && text(node) === "允许一次");
@@ -78,6 +78,8 @@ test("only backend-advertised allowances appear, and each action keeps its exact
   const scoped = { ...request, tool: "bash", arguments: '{"command":"git status --short"}',
     scopes: ["single_call", "command_prefix", "tool_session", "unknown"], command_prefix: "git status" };
   const f = fixture({ request: scoped, queueCount: 3 });
+  assert.match(text(f.tree), /允许运行此命令？/);
+  assert.match(text(f.tree), /中等风险/);
   assert.match(text(f.tree), /还有 2 个待审批/);
   const items = f.all.filter(node => node.type === "menuitem");
   assert.equal(items.length, 2);
@@ -123,7 +125,7 @@ test("approval and plan review share the question overlay above the composer", (
   const end = chat.indexOf("<SessionUsageBar", start);
   const anchor = chat.slice(start, end);
   assert.match(anchor, /absolute/);
-  assert.match(anchor, /bottom-6/);
+  assert.match(anchor, /bottom-\[30px\]/);
   assert.match(anchor, /z-40/);
   assert.match(anchor, /AskUserQuestionCard/);
   assert.match(anchor, /ApprovalDialog/);

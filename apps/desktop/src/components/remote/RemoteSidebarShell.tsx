@@ -29,7 +29,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
 
   return (
     <aside className="remote-sidebar flex h-full w-full min-w-0 flex-col bg-sidebar-bg no-select pb-2">
-      <h2 className="px-6 pb-4 pt-6 text-[15px] font-semibold text-text-base">{t("sidebar.remote")}</h2>
+      <h2 className="flex h-10 shrink-0 items-center mx-[22px] mt-3.5 mb-2 text-[17px] font-semibold text-text-base">{t("sidebar.remote")}</h2>
       <div className="px-3 pb-2">
         <Button variant="ghost"
           type="button"
@@ -41,16 +41,16 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
             void sshListConnections().catch(() => {});
             setManagerOpen(true);
           }}
-          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-text-base transition-colors hover:bg-hover-bg"
+          className="flex h-[42px] w-full items-center gap-2.5 rounded-xl px-2.5 py-0 text-sm font-medium text-text-base transition-colors hover:bg-hover-bg"
         >
-          <Server className="h-4 w-4 shrink-0 text-text-secondary" />
+          <Server size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
           <span className="min-w-0 flex-1 truncate text-left">
             {selected ? selected.name : t("remote.selectConnection")}
           </span>
           {connectingId !== null ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-text-secondary" />
+            <Loader2 size={14} strokeWidth={1.8} className="shrink-0 animate-spin text-text-secondary" aria-hidden="true" />
           ) : (
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-text-secondary" />
+            <ChevronDown size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden="true" />
           )}
         </Button>
       </div>

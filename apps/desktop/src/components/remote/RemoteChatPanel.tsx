@@ -182,17 +182,17 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
   return (
     <section aria-label="远程 AI 助手" className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base text-text-base">
       {/* Header */}
-      <div className="flex shrink-0 items-center justify-between border-b border-border-theme px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between px-3 py-3">
         <div className="flex items-center gap-2">
           <img src="/logo.png" alt="logo" className="h-5 w-5" />
-          <span className="text-[14px] font-medium">远程 AI 助手</span>
+          <span className="text-[14px] font-semibold">远程 AI 助手</span>
         </div>
         <Button
           variant="ghost"
           size="icon"
           onClick={onClose}
           aria-label="收起 AI 对话"
-          className="h-7 w-7 rounded-full"
+          className="size-8 rounded-xl"
         >
           <X className="h-4 w-4" />
         </Button>

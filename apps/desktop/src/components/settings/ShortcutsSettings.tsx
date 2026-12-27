@@ -4,7 +4,7 @@ import { getShortcutsData } from "./shortcutsData";
 import { saveKeyboardBinding, useKeyboardBindings } from "../../keyboardShortcuts";
 import { ShortcutRecorder, formatShortcut } from "../shadcn/arc/shortcut-recorder";
 import { Input } from "../shadcn/input";
-import { HoverInfo } from "../ui/HoverInfo";
+import { Search } from "lucide-react";
 import { message } from "../message";
 
 export function ShortcutsSettings() {
@@ -17,34 +17,41 @@ export function ShortcutsSettings() {
     [item.name, item.desc, ...slotsFor(item.id).map(key => key && `${key} ${formatShortcut(key, platform).text}`)].join(" ").toLowerCase().includes(query)
   );
 
-  return <div className="max-w-[800px] pb-12" data-shortcut-settings>
-    <h1 className="mb-5 text-2xl font-semibold text-text-base">{t("settings.shortcuts.title")}</h1>
-    <Input type="search" aria-label={t("settings.shortcuts.searchPlaceholder")}
-      placeholder={t("settings.shortcuts.searchPlaceholder")} className="mb-3 h-9"
-      value={search} onChange={event => setSearch(event.target.value)} />
-    <div className="rounded-xl border border-border-theme bg-elevated-bg" data-app-surface="card">
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(220px,1fr)] items-center gap-3 border-b border-border-theme px-3 py-2 text-xs font-medium text-text-secondary">
+  return <div className="preference-block" data-shortcut-settings>
+    <header className="preference-heading-row">
+      <h1>{t("settings.shortcuts.title")}</h1>
+      <div className="relative w-full max-w-[274px]">
+        <Input type="search" aria-label={t("settings.shortcuts.searchPlaceholder")}
+          placeholder={t("settings.shortcuts.searchPlaceholder")} className={search ? undefined : "pr-10"}
+          value={search} onChange={event => setSearch(event.target.value)} />
+        {!search && <Search size={16} strokeWidth={1.8} aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-text-secondary" />}
+      </div>
+    </header>
+    <div className="preference-card" data-app-surface="card">
+      <div className="flex min-h-[42px] items-center justify-between gap-3 text-[13px] text-text-secondary">
         <span>{t("settings.shortcuts.command")}</span><span>{t("settings.shortcuts.keybinding")}</span>
       </div>
       {filteredShortcuts.map(item => {
         const slots = slotsFor(item.id);
-        return <div key={item.id} data-shortcut-command={item.id}
-          className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(220px,1fr)] items-center gap-3 border-b border-border-theme px-3 py-1.5 last:border-b-0">
-          <span className="min-w-0 text-[13px] font-medium text-text-base">{item.name}</span>
-          <HoverInfo content="点击录入快捷键">
-            <div className="flex min-w-0 flex-wrap items-start gap-1.5">
-              {slots.map((key, index) => <ShortcutRecorder key={index} hideLabel label={item.name + (slots.length > 1 ? " " + (index + 1) : "")}
-                value={key} resetValue={item.keys[index] ?? null} platform={platform}
-                placeholder={t("settings.shortcuts.unassigned")} className="min-w-0 max-w-full"
-                bindings={shortcuts.flatMap(other =>
-                  slotsFor(other.id).flatMap((shortcut, otherIndex) => shortcut && !(other.id === item.id && otherIndex === index)
-                    ? [{ shortcut, label: other.name }] : []))}
-                onValueChange={value => {
-                  try { saveKeyboardBinding(item.id, index, value, platform); }
-                  catch (error) { message.error("保存快捷键失败：" + String(error)); }
-                }} />)}
+        return <div key={item.id} className="py-px">
+          <div data-shortcut-command={item.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1">
+            <span className="min-w-0 text-sm text-text-base">{item.name}</span>
+            <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-3 gap-y-1">
+              {slots.map((key, index) => <div key={index} className="inline-flex min-w-0 max-w-full items-center gap-3">
+                {index > 0 && <span className="shrink-0 text-[13px] text-text-secondary">{t("settings.shortcuts.alternative")}</span>}
+                <ShortcutRecorder hideLabel label={item.name + (slots.length > 1 ? " " + (index + 1) : "")}
+                  value={key} resetValue={item.keys[index] ?? null} platform={platform}
+                  placeholder={t("settings.shortcuts.unassigned")} className="min-w-0 max-w-full"
+                  bindings={shortcuts.flatMap(other =>
+                    slotsFor(other.id).flatMap((shortcut, otherIndex) => shortcut && !(other.id === item.id && otherIndex === index)
+                      ? [{ shortcut, label: other.name }] : []))}
+                  onValueChange={value => {
+                    try { saveKeyboardBinding(item.id, index, value, platform); }
+                    catch (error) { message.error("保存快捷键失败：" + String(error)); }
+                  }} />
+              </div>)}
             </div>
-          </HoverInfo>
+          </div>
         </div>;
       })}
       {filteredShortcuts.length === 0 && <div className="px-3 py-6 text-center text-[13px] text-text-secondary">{t("settings.shortcuts.noShortcuts")}</div>}

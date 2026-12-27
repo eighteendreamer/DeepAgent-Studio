@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Download, FileText, ListChecks, LoaderCircle, Mic, Pause, Play, Square, type LucideIcon } from "lucide-react";
+import { FileText, ListChecks, LoaderCircle, Pause, Play, Square, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { RecordingSession, TranscriptSegment } from "../../types";
 import {
@@ -263,7 +263,7 @@ export function RecordingPlugin() {
 
   const downloadEngine = () =>
     guard(async () => {
-      await installRuntimeWithProgress(SPEECH_ENGINE_ID, "下载转写引擎");
+      await installRuntimeWithProgress(SPEECH_ENGINE_ID, t("plugins.recording.downloadEngine"));
       const ready = await refreshSpeechDependencies();
       if (ready && session?.audio_path) await transcribe();
     });
@@ -315,17 +315,17 @@ export function RecordingPlugin() {
   const windows = /windows/i.test(navigator.userAgent);
 
   return (
-    <div className="w-full h-full flex flex-col bg-white overflow-y-auto">
-      <div className="flex-1 flex flex-col items-center p-8">
+    <div className="w-full h-full flex flex-col bg-bg-base overflow-y-auto [&_button_svg]:stroke-[1.8]">
+      <div className="flex-1 flex flex-col items-center px-4 py-3">
         <div className="w-full max-w-md flex flex-col items-center">
           {/* Status + timer */}
-          <div className="flex items-center mb-2">
+          <div className="flex items-center mb-[18px] mt-6">
             {isRecording && (
               <span className="w-2.5 h-2.5 rounded-full bg-red-500 mr-2 animate-pulse" aria-hidden />
             )}
-            <span className={`text-[13px] font-medium ${statusColor}`}>{statusLabel}</span>
+            <span className={`text-sm font-medium ${statusColor}`}>{statusLabel}</span>
           </div>
-          <div className="text-5xl font-mono font-semibold text-text-base tabular-nums mb-8">
+          <div className="text-[40px] leading-[48px] font-mono font-medium text-text-base tabular-nums mb-[18px]">
             {formatDuration(elapsedMs)}
           </div>
 
@@ -336,20 +336,18 @@ export function RecordingPlugin() {
                 type="button"
                 onClick={start}
                 disabled={busy || checkingDependencies || downloading || !speechReady}
-                className="flex items-center px-5 py-2.5 rounded-full bg-primary text-white text-[14px] font-medium hover:opacity-90 transition-opacity disabled:opacity-50"
               >
-                <Mic className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("plugins.recording.start")}
               </Button>
             )}
             {isRecording && (
-              <button type="button" onClick={pause} disabled={busy} className="flex items-center px-5 py-2.5 rounded-full border border-border-theme text-text-base text-[14px] hover:border-primary/50 transition-colors disabled:opacity-50">
+              <button type="button" onClick={pause} disabled={busy} className="flex h-9 items-center px-4 rounded-full border border-border-theme text-text-base text-[14px] hover:border-primary/50 transition-colors disabled:opacity-50">
                 <Pause className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("plugins.recording.pause")}
               </button>
             )}
             {isPaused && (
-              <button type="button" onClick={resume} disabled={busy} className="flex items-center px-5 py-2.5 rounded-full border border-border-theme text-text-base text-[14px] hover:border-primary/50 transition-colors disabled:opacity-50">
+              <button type="button" onClick={resume} disabled={busy} className="flex h-9 items-center px-4 rounded-full border border-border-theme text-text-base text-[14px] hover:border-primary/50 transition-colors disabled:opacity-50">
                 <Play className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("plugins.recording.resume")}
               </button>
@@ -359,7 +357,7 @@ export function RecordingPlugin() {
                 type="button"
                 onClick={stop}
                 disabled={busy}
-                className="flex items-center px-5 py-2.5 rounded-full border border-red-300 text-red-500 text-[14px] hover:bg-red-50 transition-colors disabled:opacity-50"
+                className="flex h-9 items-center px-4 rounded-full border border-red-300 text-red-500 text-[14px] hover:bg-red-50 transition-colors disabled:opacity-50"
               >
                 <Square className="mr-2 h-4 w-4" aria-hidden="true" />
                 {t("plugins.recording.stop")}
@@ -407,75 +405,55 @@ export function RecordingPlugin() {
             </div>
           )}
 
-          {/* Engine download prompt */}
-          {needEngine && (
-            <div className="w-full mt-4 border border-border-theme rounded-xl p-4">
-              <div className="text-[13px] text-text-base mb-1 font-medium">
-                需要转写引擎
+          {[
+            {
+              id: "engine",
+              needed: needEngine,
+              busy: engineDownloading,
+              title: t("plugins.recording.engineTitle"),
+              description: t("plugins.recording.engineDesc"),
+              label: t("plugins.recording.downloadEngine"),
+              action: downloadEngine,
+            },
+            {
+              id: "model",
+              needed: needModel,
+              busy: modelDownloading,
+              title: t("plugins.recording.modelNeededTitle"),
+              description: t("plugins.recording.modelNeededDesc"),
+              label: t("plugins.recording.downloadModel"),
+              action: downloadModel,
+            },
+          ].map((item) => item.needed && (
+            <section key={item.id} className="mt-3 flex w-full flex-col gap-4 rounded-3xl border border-border-theme p-4">
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-[15px] font-medium leading-[22px] text-text-base">{item.title}</h3>
+                {!item.busy && (
+                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-1 text-xs font-medium text-amber-800 dark:text-amber-300">
+                    {t("plugins.recording.pendingDownload")}
+                  </span>
+                )}
               </div>
-              <div className="text-[12px] text-text-secondary mb-3">
-                转写需要 whisper.cpp 本地引擎。引擎会下载到应用自身目录，并在使用前校验。
-              </div>
-              {engineDownloading ? (
-                <div>
-                  <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+              <p className="text-sm leading-5 text-text-secondary">{item.description}</p>
+              {item.busy ? (
+                <div role="progressbar" aria-label={item.label} aria-valuenow={downloadPct ?? 0}>
+                  <div className="h-1.5 overflow-hidden rounded-full bg-ui-tint">
                     <div
-                      className="h-full bg-primary transition-all"
+                      className="h-full bg-[var(--theme-accent)] transition-[width] motion-reduce:transition-none"
                       style={{ width: `${downloadPct ?? 0}%` }}
                     />
                   </div>
-                  <div className="text-[11px] text-text-secondary mt-1">
+                  <div className="mt-1 text-xs text-text-secondary">
                     {downloadLabel ?? t("plugins.recording.downloading")} {downloadPct ?? 0}%
                   </div>
                 </div>
               ) : (
-                <button
-                  type="button"
-                  onClick={downloadEngine}
-                  disabled={downloading}
-                  className="flex items-center px-4 py-2 rounded-lg bg-primary text-white text-[13px] hover:opacity-90 disabled:opacity-50"
-                >
-                  <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-                  下载转写引擎
-                </button>
+                <Button variant="secondary" size="sm" onClick={item.action} disabled={downloading} className="self-start">
+                  {item.label}
+                </Button>
               )}
-            </div>
-          )}
-
-          {/* Model download prompt */}
-          {needModel && (
-            <div className="w-full mt-4 border border-border-theme rounded-xl p-4">
-              <div className="text-[13px] text-text-base mb-1 font-medium">
-                {t("plugins.recording.modelNeededTitle")}
-              </div>
-              <div className="text-[12px] text-text-secondary mb-3">
-                {t("plugins.recording.modelNeededDesc")}
-              </div>
-              {modelDownloading ? (
-                <div>
-                  <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all"
-                      style={{ width: `${downloadPct ?? 0}%` }}
-                    />
-                  </div>
-                  <div className="text-[11px] text-text-secondary mt-1">
-                    {downloadLabel ?? t("plugins.recording.downloading")} {downloadPct ?? 0}%
-                  </div>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  onClick={downloadModel}
-                  disabled={downloading}
-                  className="flex items-center px-4 py-2 rounded-lg bg-primary text-white text-[13px] hover:opacity-90 disabled:opacity-50"
-                >
-                  <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-                  {t("plugins.recording.downloadModel")}
-                </button>
-              )}
-            </div>
-          )}
+            </section>
+          ))}
 
           {/* Transcript segments */}
           {segments && (

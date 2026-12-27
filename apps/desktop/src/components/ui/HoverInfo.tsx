@@ -1,6 +1,7 @@
 import { cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from "react";
 
 import { createHoverCardHandle, HoverCard, HoverCardContent, HoverCardTrigger, type HoverCardHandle } from "../shadcn/hover-card";
+import { NAVIGATION_MOTION } from "./motion";
 import { MenuTriggerOpenContext } from "./MorphPanelLayoutContext";
 
 interface HoverInfoProps {
@@ -19,7 +20,7 @@ const HoverInfoGroupContext = createContext<{
 
 /** One information surface for one navigation/toolbar region. First hover waits;
  * sibling triggers update the existing payload and anchor without reopening it. */
-export function HoverInfoGroup({ children, side, delay = 350, closeDelay = 150, passive = false, dismissKey }: {
+export function HoverInfoGroup({ children, side, delay = NAVIGATION_MOTION.tooltipDelay, closeDelay = 0, passive = false, dismissKey }: {
   children: ReactElement<HTMLAttributes<HTMLElement>>;
   side?: HoverInfoProps["side"];
   delay?: number;
@@ -113,8 +114,8 @@ export function HoverInfo({ content, children, side }: HoverInfoProps) {
     }}>
       <HoverCardTrigger
         render={trigger}
-        delay={350}
-        closeDelay={150}
+        delay={NAVIGATION_MOTION.tooltipDelay}
+        closeDelay={0}
         aria-label={ariaLabel}
         className="!no-underline hover:!no-underline"
       />

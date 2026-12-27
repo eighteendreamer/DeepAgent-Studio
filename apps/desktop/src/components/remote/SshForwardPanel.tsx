@@ -188,11 +188,11 @@ export function SshForwardPanel({ connectionId }: { connectionId: string }) {
           </>}
         </div>
         <Label htmlFor="ssh-forward-expose" className="flex items-start gap-2 text-xs leading-snug">
-          <Checkbox id="ssh-forward-expose" className="shrink-0" checked={form.allowNonLoopback} onCheckedChange={checked => patch({ allowNonLoopback: checked === true })} />
+          <Checkbox id="ssh-forward-expose" className="size-[15px] shrink-0" checked={form.allowNonLoopback} onCheckedChange={checked => patch({ allowNonLoopback: checked === true })} />
           {label("expose")}
         </Label>
-        <Button type="button" size="sm" disabled={busy || !request || !details} onClick={() => void start()}>
-          <Play className="size-3.5" />{label("start")}
+        <Button type="button" className="gap-[7px] px-3.5" disabled={busy || !request || !details} onClick={() => void start()}>
+          <Play size={15} strokeWidth={1.8} aria-hidden="true" />{label("start")}
         </Button>
       </div>
     </section>

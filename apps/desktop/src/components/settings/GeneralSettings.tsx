@@ -1,12 +1,15 @@
+import { HoverInfo } from "../ui/HoverInfo";
 import { DictationSettingsSection } from "./DictationSettingsSection";
 import { NotificationSettingsSection } from "./NotificationSettingsSection";
 import { OPEN_TARGET_OPTIONS, OpenTargetIcon } from "../openTargets";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "../sidebarPreferences";
 import { message } from "../message";
-import { ToggleSwitch as SettingsToggleSwitch } from "../ui/ToggleSwitch";
+import { BriefcaseBusiness, Check, ChevronDown, Circle, CircleCheck, CodeXml, Search } from "lucide-react";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { Button } from "../shadcn/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
+import { Popover, PopoverContent, PopoverTrigger } from "../shadcn/popover";
 import { changeComposerPreferences, loadComposerPreferences, useComposerPreferences } from "../composerPreferences";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useState, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -24,248 +27,120 @@ import {
 import type { OutputStyle } from "../../api";
 import type { ExecutionFeatures } from "../../types";
 
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
-  return (
-    <div 
-      className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors ${checked ? 'bg-blue-500' : 'bg-gray-300'}`}
-      onClick={onChange}
-    >
-      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${checked ? 'translate-x-[20px]' : 'translate-x-[3px]'}`} />
-    </div>
-  );
-}
-
 function SegmentedControl({ options, value, onChange }: { options: { label: string, value: string }[], value: string, onChange: (val: string) => void }) {
   return (
-    <div className="inline-flex shrink-0 items-center gap-0.5 bg-black/5 p-0.5 rounded-lg">
+    <div className="inline-flex shrink-0 items-center gap-0.5 rounded-[14px] bg-ui-tint p-1">
       {options.map((opt) => (
-        <div 
+        <button
+          type="button"
+          aria-pressed={value === opt.value}
           key={opt.value}
           onClick={() => onChange(opt.value)}
-          className={`px-3.5 py-1.5 text-[12px] font-medium leading-none whitespace-nowrap cursor-pointer transition-all rounded-md ${value === opt.value ? 'bg-white shadow-[0_1px_2px_rgb(0,0,0,0.1)] text-text-base' : 'text-text-secondary hover:text-text-base'}`}
+          className={`px-3.5 py-1.5 text-[12px] font-medium leading-none whitespace-nowrap transition-colors duration-100 ease-out rounded-[10px] ${value === opt.value ? 'bg-elevated-bg shadow-[0_1px_2px_rgb(0,0,0,0.1)] text-text-base' : 'text-text-secondary hover:text-text-base'}`}
         >
           {opt.label}
-        </div>
+        </button>
       ))}
     </div>
   );
 }
 
-function IconDropdown({ 
-  options, 
-  selectedTitle, 
-  onChange 
-}: { 
-  options: typeof OPEN_TARGET_OPTIONS,
-  selectedTitle: string, 
-  onChange: (title: string) => void 
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+type TargetOption = (typeof OPEN_TARGET_OPTIONS)[number];
+type PreferenceOption = { title: string; description?: string } | TargetOption;
 
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+const preferenceTrigger = "inline-flex h-9 min-w-0 items-center gap-2 rounded-[12px] bg-ui-tint px-3 text-[13px] font-medium text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint-strong aria-expanded:bg-ui-tint-strong";
 
-  const selectedOpt = options.find(o => o.title === selectedTitle) || options[0];
-
-  return (
-    <div className="relative" ref={dropdownRef}>
-      <div 
-        className="flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-3 py-1.5 cursor-pointer transition-colors min-w-[150px] justify-between"
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <div className="flex items-center">
-          <span className="mr-2"><OpenTargetIcon src={selectedOpt.logoUrl} /></span>
-          <span className="text-[12px] font-medium text-text-base">{selectedOpt.title}</span>
-        </div>
-        <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary ml-3" />
-      </div>
-
-      {isOpen && (
-        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[220px] max-h-[300px] overflow-y-auto">
-          {options.map((opt) => (
-            <div 
-              key={opt.title}
-              className="px-4 py-2 hover:bg-black/5 cursor-pointer flex items-center justify-between"
-              onClick={() => {
-                onChange(opt.title);
-                setIsOpen(false);
-              }}
-            >
-              <div className="flex items-center">
-                <span className="mr-3"><OpenTargetIcon src={opt.logoUrl} /></span>
-                <span className="text-[13px] font-medium text-text-base">{opt.title}</span>
-              </div>
-              <div className="w-4 flex justify-end">
-                {selectedTitle === opt.title && (
-                  <FontAwesomeIcon icon={["fas", "check"]} className="text-[12px] text-text-base" />
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ComplexDropdown({ 
-  options, 
-  selectedTitle, 
+function PreferenceDropdown({
+  options,
+  selectedTitle,
   onChange,
-  width = "w-[200px]",
-  dropdownWidth = "w-[320px]"
-}: { 
-  options: { title: string, description?: string }[], 
-  selectedTitle: string, 
-  onChange: (title: string) => void,
-  width?: string,
-  dropdownWidth?: string
+  dropdownWidth = "w-[320px]",
+}: {
+  options: PreferenceOption[];
+  selectedTitle: string;
+  onChange: (title: string) => void;
+  dropdownWidth?: string;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
+  const selected = options.find(option => option.title === selectedTitle) ?? options[0];
   return (
-    <div className="relative" ref={dropdownRef}>
-      <div 
-        className={`flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-3 py-1.5 cursor-pointer transition-colors ${width} justify-between`}
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <span className="text-[12px] font-medium text-text-base">{selectedTitle}</span>
-        <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary ml-3" />
-      </div>
-
-      {isOpen && (
-        <div data-app-surface="popover" className={`absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 ${dropdownWidth}`}>
-          {options.map((opt) => (
-            <div 
-              key={opt.title}
-              className="px-4 py-2 hover:bg-black/5 cursor-pointer flex items-center justify-between"
-              onClick={() => {
-                onChange(opt.title);
-                setIsOpen(false);
-              }}
-            >
-              <div className="flex-1 pr-4">
-                <div className={`text-[13px] text-text-base ${opt.description ? 'font-medium mb-0.5' : ''}`}>{opt.title}</div>
-                {opt.description && (
-                  <div className="text-[12px] text-text-secondary leading-snug">{opt.description}</div>
-                )}
-              </div>
-              <div className="w-4 flex justify-end">
-                {selectedTitle === opt.title && (
-                  <FontAwesomeIcon icon={["fas", "check"]} className="text-[12px] text-text-base" />
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <DropdownMenu>
+      <DropdownMenuTrigger className={`${preferenceTrigger} w-[200px]`}>
+        {"logoUrl" in selected && <OpenTargetIcon src={selected.logoUrl} />}
+        <span className="truncate">{selected.title}</span>
+        <ChevronDown className="ml-auto text-text-secondary" size={16} />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" sideOffset={4} collisionPadding={12} motionTone="compact"
+        className={`${dropdownWidth} max-h-[min(352px,var(--radix-dropdown-menu-content-available-height))] max-w-[calc(100vw-24px)] overflow-y-auto`}>
+        {options.map(opt => (
+          <DropdownMenuItem key={opt.title} role="menuitemradio" aria-checked={selected.title === opt.title}
+            className="min-h-9 gap-2 px-2.5 text-[13px] data-[highlighted]:bg-ui-tint"
+            onSelect={() => onChange(opt.title)}>
+            {"logoUrl" in opt && <OpenTargetIcon src={opt.logoUrl} />}
+            <span className="min-w-0 flex-1">
+              {opt.title}
+              {"description" in opt && opt.description && (
+                <span className="mt-0.5 block text-xs leading-snug text-text-secondary">{opt.description}</span>
+              )}
+            </span>
+            {selected.title === opt.title && <Check className="shrink-0" size={16} strokeWidth={1.8} />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
-function SearchableDropdown({ 
-  options, 
-  selectedTitle, 
-  onChange 
-}: { 
-  options: { title: string }[], 
-  selectedTitle: string, 
-  onChange: (title: string) => void 
+function SearchableDropdown({
+  options,
+  selectedTitle,
+  onChange,
+}: {
+  options: { title: string }[];
+  selectedTitle: string;
+  onChange: (title: string) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
-        setIsOpen(false);
-      }
-    }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
-
+  const searchRef = useRef<HTMLInputElement>(null);
   const filteredOptions = options.filter(opt => opt.title.toLowerCase().includes(search.toLowerCase()));
 
   return (
-    <div className="relative" ref={dropdownRef}>
-      <div 
-        className="flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-3 py-1.5 cursor-pointer transition-colors w-[180px] justify-between"
-        onClick={() => {
-          setIsOpen(!isOpen);
-          setSearch("");
-        }}
-      >
-        <span className="text-[12px] font-medium text-text-base truncate pr-2">{selectedTitle}</span>
-        <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary flex-shrink-0 ml-3" />
-      </div>
-
-      {isOpen && (
-        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 flex flex-col w-[260px] max-h-[320px] overflow-hidden">
-          <div className="p-2 border-b border-border-theme">
-            <div className="flex items-center bg-black/5 rounded-md px-2.5 py-1.5">
-              <FontAwesomeIcon icon={["fas", "magnifying-glass"]} className="text-text-secondary text-[12px] mr-2" />
-              <input 
-                type="text" 
-                placeholder="搜索语言" 
-                className="bg-transparent border-none outline-none text-[12px] w-full placeholder:text-text-secondary"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                autoFocus
-              />
-            </div>
-          </div>
-          <div className="overflow-y-auto py-1">
-            {filteredOptions.map((opt) => (
-              <div 
-                key={opt.title}
-                className="px-4 py-2 hover:bg-black/5 cursor-pointer flex items-center justify-between"
-                onClick={() => {
-                  onChange(opt.title);
-                  setIsOpen(false);
-                }}
-              >
-                <span className="text-[13px] text-text-base">{opt.title}</span>
-                <div className="w-4 flex justify-end">
-                  {selectedTitle === opt.title && (
-                    <FontAwesomeIcon icon={["fas", "check"]} className="text-[12px] text-text-base" />
-                  )}
-                </div>
-              </div>
-            ))}
-            {filteredOptions.length === 0 && (
-              <div className="px-4 py-3 text-[12px] text-text-secondary text-center">
-                未找到相关语言
-              </div>
-            )}
-          </div>
+    <Popover open={isOpen} onOpenChange={open => {
+      if (open) setSearch("");
+      setIsOpen(open);
+    }}>
+      <PopoverTrigger className={`${preferenceTrigger} w-[200px]`}>
+        <span className="truncate">{selectedTitle}</span>
+        <ChevronDown className="ml-auto text-text-secondary" size={16} />
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={4} motionTone="compact" initialFocus={searchRef} aria-label="搜索语言"
+        className="flex max-h-[min(320px,var(--available-height))] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-1.5 p-1.5">
+        <label className="flex h-9 shrink-0 items-center gap-2 rounded-[12px] bg-ui-tint px-2.5 focus-within:ring-1 focus-within:ring-[var(--theme-accent)]">
+          <Search className="shrink-0 text-text-secondary" size={16} strokeWidth={1.8} />
+          <input type="text" ref={searchRef} aria-label="搜索语言" placeholder="搜索语言"
+            className="min-w-0 flex-1 border-none bg-transparent text-[13px] outline-none placeholder:text-text-secondary"
+            value={search} onChange={event => setSearch(event.target.value)} />
+        </label>
+        <div className="min-h-0 overflow-y-auto">
+          {filteredOptions.map(opt => (
+            <button type="button" key={opt.title} aria-pressed={selectedTitle === opt.title}
+              className="flex min-h-9 w-full items-center justify-between gap-2 rounded-[12px] px-2.5 text-left text-[13px] text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint focus-visible:bg-ui-tint"
+              onClick={() => {
+                onChange(opt.title);
+                setIsOpen(false);
+              }}>
+              {opt.title}
+              {selectedTitle === opt.title && <Check className="shrink-0" size={16} strokeWidth={1.8} />}
+            </button>
+          ))}
+          {filteredOptions.length === 0 && (
+            <div role="status" className="px-4 py-3 text-center text-xs text-text-secondary">未找到相关语言</div>
+          )}
         </div>
-      )}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }
-
-
 
 const AGENT_ENV_OPTIONS = [
   { title: "Windows 原生", description: "直接在 Windows 中运行智能体" },
@@ -326,7 +201,7 @@ const LANGUAGE_OPTIONS = [
 
 export function GeneralSettings() {
   const { t, i18n } = useTranslation();
-  
+
   const [workMode, setWorkMode] = useState<"code" | "daily">(() => (localStorage.getItem("workMode") as any) || "code");
 
   const handleWorkModeChange = (mode: "code" | "daily") => {
@@ -448,7 +323,7 @@ export function GeneralSettings() {
       .then(setTrustedProjects)
       .catch((e) => console.error("revoke trust failed:", e));
   };
-  
+
   const mapLangToTitle = (lng: string) => {
     switch (lng) {
       case "sq": return "阿尔巴尼亚语 (阿尔巴尼亚)";
@@ -467,7 +342,7 @@ export function GeneralSettings() {
       default: return "自动检测";
     }
   };
-  
+
   const mapTitleToLang = (title: string) => {
     switch (title) {
       case "阿尔巴尼亚语 (阿尔巴尼亚)": return "sq";
@@ -488,7 +363,7 @@ export function GeneralSettings() {
   };
 
   const [appLanguage, setAppLanguage] = useState(mapLangToTitle(i18n.language));
-  
+
   const composerPreferences = useComposerPreferences();
   useEffect(() => { void loadComposerPreferences().catch(() => {}); }, []);
   const saveComposerPreference = (patch: Parameters<typeof changeComposerPreferences>[0]) => {
@@ -496,7 +371,7 @@ export function GeneralSettings() {
   };
   const [suggestPrompt, setSuggestPrompt] = useState(true);
   const [noProjectChat, setNoProjectChat] = useState(false);
-  
+
   const [codeReviewView, setCodeReviewView] = useState<"inline" | "split">("inline");
 
   const handleLanguageChange = (title: string) => {
@@ -513,53 +388,28 @@ export function GeneralSettings() {
 
       {/* Section: 工作模式 */}
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">{t("settings.general.workMode.title")}</h2>
-        <p className="text-[13px] text-text-secondary mb-4">{t("settings.general.workMode.desc")}</p>
-        <div className="flex space-x-4">
-          <div 
-            data-app-surface="card"
-            className={`flex-1 rounded-xl p-4 cursor-pointer transition-all relative overflow-hidden bg-black/5 hover:bg-black/5`}
-            onClick={() => handleWorkModeChange('code')}
-          >
-            <div className="flex items-start">
-              <div className="w-8 h-8 rounded-lg bg-white border border-border-theme flex items-center justify-center mr-3 shadow-sm flex-shrink-0">
-                <FontAwesomeIcon icon={["fas", "terminal"]} className="text-text-base text-[13px]" />
-              </div>
-              <div className="flex-1">
-                <div className="text-[14px] font-medium text-text-base mb-0.5">{t("settings.general.workMode.code")}</div>
-                <div className="text-[12px] text-text-secondary">{t("settings.general.workMode.codeDesc")}</div>
-              </div>
-              <div className="ml-2 pt-1">
-                <div className={`w-[18px] h-[18px] rounded-full border-[5px] ${workMode === 'code' ? 'border-blue-500 bg-white' : 'border-gray-200'}`} />
-              </div>
-            </div>
-          </div>
-
-          <div 
-            data-app-surface="card"
-            className={`flex-1 rounded-xl p-4 cursor-pointer transition-all relative overflow-hidden bg-black/5 hover:bg-black/5`}
-            onClick={() => handleWorkModeChange('daily')}
-          >
-            <div className="flex items-start">
-              <div className="w-8 h-8 rounded-lg bg-white border border-border-theme flex items-center justify-center mr-3 shadow-sm flex-shrink-0">
-                <FontAwesomeIcon icon={["far", "comments"]} className="text-text-base text-[13px]" />
-              </div>
-              <div className="flex-1">
-                <div className="text-[14px] font-medium text-text-base mb-0.5">{t("settings.general.workMode.daily")}</div>
-                <div className="text-[12px] text-text-secondary">{t("settings.general.workMode.dailyDesc")}</div>
-              </div>
-              <div className="ml-2 pt-1">
-                <div className={`w-[18px] h-[18px] rounded-full border-[5px] ${workMode === 'daily' ? 'border-blue-500 bg-white' : 'border-gray-200'}`} />
-              </div>
-            </div>
-          </div>
+        <h2 className="preference-heading mb-2.5">{t("settings.general.workMode.title")}</h2>
+        <div className="preference-modes" role="group" aria-label={t("settings.general.workMode.desc")}>
+          {(["code", "daily"] as const).map(mode => {
+            const Icon = mode === "code" ? CodeXml : BriefcaseBusiness;
+            const active = workMode === mode;
+            const Choice = active ? CircleCheck : Circle;
+            return <button key={mode} type="button" aria-pressed={active} onClick={() => handleWorkModeChange(mode)}>
+              <Icon size={18} aria-hidden />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[15px] font-medium text-text-base">{t("settings.general.workMode." + mode)}</span>
+                <span className="mt-1 block text-[13px] leading-[18px] text-text-secondary">{t("settings.general.workMode." + mode + "Desc")}</span>
+              </span>
+              <Choice size={18} aria-hidden />
+            </button>;
+          })}
         </div>
       </div>
 
       {/* Section: 权限 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.permissions.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
+        <div data-app-surface="card" className="preference-card permission-choices bg-white">
           <div className="flex items-start justify-between p-4 border-b border-border-theme">
             <div className="pr-8">
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.default")}</div>
@@ -568,7 +418,7 @@ export function GeneralSettings() {
               </div>
             </div>
             <div className="pt-1">
-              <ToggleSwitch checked={permDefault} onChange={() => togglePerm("default", !permDefault)} />
+              <ToggleSwitch aria-label={t("settings.general.permissions.default")} checked={permDefault} onChange={() => togglePerm("default", !permDefault)} />
             </div>
           </div>
 
@@ -580,7 +430,7 @@ export function GeneralSettings() {
               </div>
             </div>
             <div className="pt-1">
-              <ToggleSwitch checked={permAuto} onChange={() => togglePerm("auto", !permAuto)} />
+              <ToggleSwitch aria-label={t("settings.general.permissions.auto")} checked={permAuto} onChange={() => togglePerm("auto", !permAuto)} />
             </div>
           </div>
 
@@ -592,49 +442,54 @@ export function GeneralSettings() {
               </div>
             </div>
             <div className="pt-1">
-              <ToggleSwitch checked={permFull} onChange={() => togglePerm("full", !permFull)} />
+              <span className="preference-tag mr-3 bg-red-500/10 text-red-600 dark:text-red-400">高风险</span><ToggleSwitch aria-label={t("settings.general.permissions.full")} checked={permFull} onChange={() => togglePerm("full", !permFull)} />
             </div>
           </div>
         </div>
 
         {/* 声明式权限规则（allow / ask / deny 模式，每行一条；支持 Bash(git:*)） */}
-        <div className="mt-6 border border-border-theme rounded-xl bg-white p-4">
-          <div className="text-[14px] font-medium text-text-base mb-1">工具权限规则</div>
-          <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
-            声明式规则，每行一条。支持 <code className="bg-gray-100 px-1 rounded">工具名</code>（如 <code className="bg-gray-100 px-1 rounded">WebFetch</code>）或 <code className="bg-gray-100 px-1 rounded">Bash(git:*)</code> 命令前缀。优先级：拒绝 &gt; 询问 &gt; 允许。
+        <div className="mt-5">
+          <div className="preference-heading-row mb-2.5">
+            <h2 className="preference-heading">工具权限规则</h2>
+            <HoverInfo content="每行一条，支持工具名或命令前缀。">
+              <p tabIndex={0} className="text-[13px] text-text-secondary">拒绝优先，其次询问，最后允许</p>
+            </HoverInfo>
           </div>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="preference-card permission-rules bg-white" data-app-surface="card">
             <div>
-              <div className="text-[12px] font-medium text-green-600 mb-1">允许 (allow)</div>
+              <label htmlFor="rule-allow" className="preference-tag mb-2 bg-green-500/10 text-green-700 dark:text-green-400">允许</label>
               <textarea
+                id="rule-allow"
                 value={rulesAllow}
                 onChange={(e) => setRulesAllow(e.target.value)}
                 onBlur={saveRules}
-                rows={5}
+                rows={2}
                 placeholder={"Bash(git:*)\nread_file"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
+                className="w-full border border-border-theme rounded-[12px] p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-elevated-bg"
               />
             </div>
             <div>
-              <div className="text-[12px] font-medium text-amber-600 mb-1">询问 (ask)</div>
+              <label htmlFor="rule-ask" className="preference-tag mb-2 bg-amber-500/10 text-amber-700 dark:text-amber-400">询问</label>
               <textarea
+                id="rule-ask"
                 value={rulesAsk}
                 onChange={(e) => setRulesAsk(e.target.value)}
                 onBlur={saveRules}
-                rows={5}
+                rows={2}
                 placeholder={"Bash(rm:*)\nwrite_file"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
+                className="w-full border border-border-theme rounded-[12px] p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-elevated-bg"
               />
             </div>
             <div>
-              <div className="text-[12px] font-medium text-red-600 mb-1">拒绝 (deny)</div>
+              <label htmlFor="rule-deny" className="preference-tag mb-2 bg-red-500/10 text-red-700 dark:text-red-400">拒绝</label>
               <textarea
+                id="rule-deny"
                 value={rulesDeny}
                 onChange={(e) => setRulesDeny(e.target.value)}
                 onBlur={saveRules}
-                rows={5}
+                rows={2}
                 placeholder={"WebSearch\nBash(sudo:*)"}
-                className="w-full border border-border-theme rounded-lg p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-white"
+                className="w-full border border-border-theme rounded-[12px] p-2 text-[12px] font-mono resize-none focus:outline-none focus:border-text-secondary bg-elevated-bg"
               />
             </div>
           </div>
@@ -657,6 +512,7 @@ export function GeneralSettings() {
             </div>
             <div className="pt-1">
               <ToggleSwitch
+                aria-label="停滞/假完成检测"
                 checked={execFeatures.stall_detector}
                 onChange={() => toggleExecFeature("stall_detector")}
               />
@@ -672,6 +528,7 @@ export function GeneralSettings() {
             </div>
             <div className="pt-1">
               <ToggleSwitch
+                aria-label="命令注入检测（LLM）"
                 checked={execFeatures.command_guard}
                 onChange={() => toggleExecFeature("command_guard")}
               />
@@ -687,6 +544,7 @@ export function GeneralSettings() {
             </div>
             <div className="pt-1">
               <ToggleSwitch
+                aria-label="项目信任网关"
                 checked={execFeatures.project_trust}
                 onChange={() => toggleExecFeature("project_trust")}
               />
@@ -702,6 +560,7 @@ export function GeneralSettings() {
             </div>
             <div className="pt-1">
               <ToggleSwitch
+                aria-label="对抗式目标验证"
                 checked={execFeatures.adversarial_verify}
                 onChange={() => toggleExecFeature("adversarial_verify")}
               />
@@ -710,7 +569,7 @@ export function GeneralSettings() {
         </div>
 
         {/* §6.2 已信任项目列表 + 撤销 */}
-        <div className="mt-4 border border-border-theme rounded-xl bg-white p-4">
+        <div className="mt-4 rounded-[18px] border border-border-theme bg-elevated-bg p-4">
           <div className="text-[14px] font-medium text-text-base mb-1">已信任的项目</div>
           <div className="text-[12px] text-text-secondary mb-3 leading-relaxed">
             你通过信任弹框授予信任的项目目录（子目录自动继承，不单列）。撤销后，开启信任网关时该目录将重新需要确认。
@@ -722,13 +581,13 @@ export function GeneralSettings() {
               {trustedProjects.map((path) => (
                 <div
                   key={path}
-                  className="flex items-center justify-between gap-3 rounded-lg border border-border-theme px-3 py-2"
+                  className="flex items-center justify-between gap-3 rounded-[12px] border border-border-theme px-3 py-2"
                 >
                   <span className="text-[12px] font-mono text-text-base break-all">{path}</span>
                   <button
                     type="button"
                     onClick={() => revokeTrust(path)}
-                    className="flex-shrink-0 px-2.5 py-1 text-[12px] rounded-md border border-border-theme text-red-600 hover:bg-red-50 transition-colors"
+                    className="preference-action shrink-0" data-tone="danger"
                   >
                     撤销
                   </button>
@@ -773,9 +632,9 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.defaultTarget")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.defaultTargetDesc")}</div>
             </div>
-            <IconDropdown 
+            <PreferenceDropdown dropdownWidth="w-[232px]"
               options={OPEN_TARGET_OPTIONS}
-              selectedTitle={editorTarget} 
+              selectedTitle={editorTarget}
               onChange={(target) => { void changeSidebarPreferences({ type: "set_open_target", target }).catch((error) => message.error(String(error))); }}
             />
           </div>
@@ -785,10 +644,10 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.agentEnv")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.agentEnvDesc")}</div>
             </div>
-            <ComplexDropdown 
-              options={AGENT_ENV_OPTIONS} 
-              selectedTitle={agentEnv} 
-              onChange={setAgentEnv} 
+            <PreferenceDropdown
+              options={AGENT_ENV_OPTIONS}
+              selectedTitle={agentEnv}
+              onChange={setAgentEnv}
             />
           </div>
 
@@ -797,13 +656,13 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.shell")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.shellDesc")}</div>
             </div>
-            <ComplexDropdown 
-              options={SHELL_OPTIONS} 
-              selectedTitle={terminalShell} 
+            <PreferenceDropdown
+              options={SHELL_OPTIONS}
+              selectedTitle={terminalShell}
               onChange={(title) => {
                 setTerminalShell(title);
                 persistTerminalShell(shellTitleToKey(title)).catch(() => {});
-              }} 
+              }}
               dropdownWidth="w-[200px]"
             />
           </div>
@@ -813,10 +672,10 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.language")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.languageDesc")}</div>
             </div>
-            <SearchableDropdown 
-              options={LANGUAGE_OPTIONS} 
-              selectedTitle={appLanguage} 
-              onChange={handleLanguageChange} 
+            <SearchableDropdown
+              options={LANGUAGE_OPTIONS}
+              selectedTitle={appLanguage}
+              onChange={handleLanguageChange}
             />
           </div>
 
@@ -825,7 +684,7 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.longText")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.longTextDesc")}</div>
             </div>
-            {composerPreferences.ready ? <SettingsToggleSwitch
+            {composerPreferences.ready ? <ToggleSwitch
               aria-label={t("settings.general.generalSection.longText")}
               checked={composerPreferences.preferences.long_text_protection} disabled={composerPreferences.saving}
               onChange={() => saveComposerPreference({ long_text_protection: !composerPreferences.preferences.long_text_protection })} />
@@ -839,11 +698,11 @@ export function GeneralSettings() {
                 {t("settings.general.generalSection.followUpDesc")}
               </div>
             </div>
-            <div role="group" aria-label={t("settings.general.generalSection.followUp")} className="inline-flex shrink-0 rounded-lg bg-black/5 p-0.5">
+            <div role="group" aria-label={t("settings.general.generalSection.followUp")} className="inline-flex shrink-0 gap-0.5 rounded-[14px] bg-ui-tint p-1">
               {(["queue", "guide"] as const).map(value => <Button key={value} variant="ghost" size="sm"
                 aria-pressed={composerPreferences.ready && composerPreferences.preferences.follow_up_behavior === value}
                 disabled={!composerPreferences.ready || composerPreferences.saving}
-                className={composerPreferences.ready && composerPreferences.preferences.follow_up_behavior === value ? "bg-white shadow-sm" : ""}
+                className="rounded-[10px] aria-pressed:bg-elevated-bg aria-pressed:shadow-sm"
                 onClick={() => saveComposerPreference({ follow_up_behavior: value })}>
                 {t(`settings.general.generalSection.${value}`)}
               </Button>)}
@@ -856,10 +715,10 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.codeReview")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.codeReviewDesc")}</div>
             </div>
-            <SegmentedControl 
-              options={[{label: t("settings.general.generalSection.inline"), value: 'inline'}, {label: t("settings.general.generalSection.split"), value: 'split'}]} 
-              value={codeReviewView} 
-              onChange={(val) => setCodeReviewView(val as "inline" | "split")} 
+            <SegmentedControl
+              options={[{label: t("settings.general.generalSection.inline"), value: 'inline'}, {label: t("settings.general.generalSection.split"), value: 'split'}]}
+              value={codeReviewView}
+              onChange={(val) => setCodeReviewView(val as "inline" | "split")}
             />
           </div>
 
@@ -868,7 +727,7 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.suggestions")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.suggestionsDesc")}</div>
             </div>
-            <ToggleSwitch checked={suggestPrompt} onChange={() => setSuggestPrompt(!suggestPrompt)} />
+            <ToggleSwitch aria-label={t("settings.general.generalSection.suggestions")} checked={suggestPrompt} onChange={() => setSuggestPrompt(!suggestPrompt)} />
           </div>
 
           <div className="flex items-center justify-between p-4">
@@ -876,7 +735,7 @@ export function GeneralSettings() {
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.import")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.importDesc")}</div>
             </div>
-            <button className="px-4 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors ml-4">
+            <button type="button" className="preference-action ml-4">
               {t("settings.general.generalSection.importBtn")}
             </button>
           </div>
@@ -894,7 +753,7 @@ export function GeneralSettings() {
             </div>
             <div className="flex items-center">
               <span className="text-[12px] text-text-secondary mr-3">{t("settings.general.popup.disabled")}</span>
-              <button className="px-3 py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[12px] font-medium text-text-base transition-colors">{t("settings.general.popup.set")}</button>
+              <button type="button" className="preference-action">{t("settings.general.popup.set")}</button>
             </div>
           </div>
           <div className="flex items-center justify-between p-4">
@@ -903,7 +762,7 @@ export function GeneralSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.general.popup.noProjectDesc")}</div>
             </div>
             <div>
-              <ToggleSwitch checked={noProjectChat} onChange={() => setNoProjectChat(!noProjectChat)} />
+              <ToggleSwitch aria-label={t("settings.general.popup.noProject")} checked={noProjectChat} onChange={() => setNoProjectChat(!noProjectChat)} />
             </div>
           </div>
         </div>

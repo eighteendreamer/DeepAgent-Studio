@@ -6,9 +6,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 10px;
   flex-shrink: 0;
-  padding: 10px 16px;
+  padding: 14px 18px;
 }
 
 /* Wrap the action group before the search input becomes too narrow. */
@@ -25,32 +25,35 @@
 
 .knowledge-list {
   display: grid;
+  gap: 8px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+}
+
+.knowledge-body > .knowledge-detail[data-side="right"] {
+  inset: 20px 20px auto auto;
+  max-height: calc(100% - 40px);
+  height: min(604px, 100%);
+  max-width: calc(100% - 40px);
+  border: 1px solid var(--theme-border);
+  border-radius: 24px;
+  box-shadow: 0 12px 36px rgb(0 0 0 / 10%);
+}
+
+.knowledge-detail[data-side="right"] > div:first-child {
   gap: 6px;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  align-items: center;
+  border: none;
+  padding: 24px 24px 0;
 }
+.knowledge-detail form :is(input, [role=combobox]) { height: 40px; border-radius: 12px; }
+.knowledge-detail form label > span, .knowledge-detail form span[id] { display: block; }
+.knowledge-reader .knowledge-detail[data-side="right"] { --drawer-size: 100%; border: none; border-radius: 0; }
+.knowledge-reader .knowledge-detail[data-side="right"] > div:first-child { min-height: 52px; padding: 16px 24px 0 28px; }
+.knowledge-reader .knowledge-detail > div:first-child h2 { font-size: 14px; font-weight: 500; }
+.knowledge-view button svg.lucide { width: 16px; height: 16px; stroke-width: 1.8; }
 
-.knowledge-body { --knowledge-detail-width: min(480px, 100%); }
-.knowledge-body .knowledge-detail { --drawer-size: var(--knowledge-detail-width); }
-.knowledge-results {
-  clip-path: inset(0 0 0 0);
-  transition: clip-path 200ms cubic-bezier(.2, .8, .2, 1);
-}
-
-/* Preserve layout while hiding list pixels beneath the wallpaper-tinted drawer. */
-.knowledge-body[data-detail-open="true"] .knowledge-results {
-  clip-path: inset(0 var(--knowledge-detail-width) 0 0);
-}
-
-@container knowledge (width < 640px) {
-  .knowledge-body { --knowledge-detail-width: 100%; }
-  .knowledge-body .knowledge-detail[data-side="right"] {
-    border: 0;
-    border-radius: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .knowledge-results { transition: none; }
+@container knowledge (width < 560px) {
+  .knowledge-body > .knowledge-detail[data-side="right"] { inset: 0; height: 100%; max-height: 100%; max-width: 100%; border: none; border-radius: 0; }
 }
 
 @container knowledge (width < 680px) {

@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
-import { Box, ChevronDown, Info } from "lucide-react";
+import { Box, CalendarDays, ChartColumn, ChevronDown, ChevronLeft, ChevronRight, Coins, Database, Info, Layers } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import { Button } from "../shadcn/button";
@@ -120,7 +120,7 @@ export function UsageSettings() {
       <div className="usage-title-line">
         <h1>{t("settings.usage.title")}</h1>
       </div>
-      <p>{t("settings.usage.description")}</p>
+      <p className="sr-only">{t("settings.usage.description")}</p>
     </header>
     {failed && <p role="alert">{t("settings.usage.loadError")}</p>}
 
@@ -132,32 +132,33 @@ export function UsageSettings() {
             {option.label}
           </Button>)}
         </div>
+        <div className="usage-date-line">
+          <span>{formatDate(range.start)} — {formatDate(range.end)}</span>
+          <span>{timezone}</span>
+        </div>
         <UsageDropdown value={selectedModel ?? ""} onChange={setModel} label={t("settings.usage.modelFilter")}
           icon={<Box className="size-3.5" />} options={[
             { value: "", label: t("settings.usage.allModels") },
             ...models.map(key => ({ value: key, label: key })),
           ]} />
       </div>
-      <div className="usage-date-line"><span>{formatDate(range.start)} — {formatDate(range.end)}</span>
-        <span>{timezone}</span>
-      </div>
     </div>
 
-    <section data-app-surface="card" className="usage-panel usage-calendar" aria-labelledby="usage-activity-title">
-      <div className="usage-calendar-intro">
-        <div className="usage-calendar-total">
-          <p>{t("settings.usage.rangeTotal")}</p>
-          <div><strong>{formatTokens(totals.total)}</strong><span>Token</span></div>
-        </div>
-        <dl className="usage-calendar-stats">
-          <div><dt>{t("settings.usage.activeDays")}</dt>
-            <dd>{number.format(points.filter(point => point.total > 0).length)}<small>{t("settings.usage.daysUnit")}</small></dd></div>
-          <div><dt>{t("settings.usage.dailyAverage")}</dt>
-            <dd>{formatTokens(totals.total / Math.max(1, points.length))}</dd></div>
-          <div><dt>{t("settings.usage.cacheRate")}</dt><dd>{percent(totals.cacheRead, totals.input)}</dd></div>
-          <div><dt>{t("settings.usage.estimatedCost")}</dt><dd>{cost(totals)}</dd></div>
-        </dl>
+    <section data-app-surface="card" className="usage-panel usage-calendar-intro" aria-label={t("settings.usage.rangeTotal")}>
+      <div className="usage-calendar-total">
+        <p><Layers size={14} aria-hidden />{t("settings.usage.rangeTotal")}</p>
+        <div><strong>{formatTokens(totals.total)}</strong></div>
       </div>
+      <dl className="usage-calendar-stats">
+        <div><dt><CalendarDays size={14} aria-hidden />{t("settings.usage.activeDays")}</dt>
+          <dd>{number.format(points.filter(point => point.total > 0).length)}<small>{t("settings.usage.daysUnit")}</small></dd></div>
+        <div><dt><ChartColumn size={14} aria-hidden />{t("settings.usage.dailyAverage")}</dt>
+          <dd>{formatTokens(totals.total / Math.max(1, points.length))}</dd></div>
+        <div><dt><Database size={14} aria-hidden />{t("settings.usage.cacheRate")}</dt><dd>{percent(totals.cacheRead, totals.input)}</dd></div>
+        <div><dt><Coins size={14} aria-hidden />{t("settings.usage.estimatedCost")}</dt><dd>{cost(totals)}</dd></div>
+      </dl>
+    </section>
+    <section data-app-surface="card" className="usage-panel usage-calendar" aria-labelledby="usage-activity-title">
       <div className="usage-calendar-activity">
         <div className="usage-panel-heading">
           <div><h2 id="usage-activity-title">{t("settings.usage.activity", { year })}</h2>
@@ -175,7 +176,7 @@ export function UsageSettings() {
             chooseDay: t("settings.usage.chooseDay"), future: t("settings.usage.future"),
             level: (level, count) => t("settings.usage.level", { level, count }),
           }} />
-        <div className="usage-calendar-summary">
+        <div className="sr-only">
           <span>{t("settings.usage.activeDays")} <strong>{number.format(annualPoints.filter(point => point.total > 0).length)}</strong></span>
           <span>{t("settings.usage.annualTotal")} <strong>{formatTokens(annualTotal)}</strong> Token</span>
           <span>{t("settings.usage.heatmapHint")}</span>
@@ -218,9 +219,9 @@ export function UsageSettings() {
           </tr>)}</tbody>
         </table></div>
         {modelPageCount > 1 && <nav className="mt-3 flex items-center justify-end gap-3" aria-label={t("settings.usage.rangeModels")}>
-          <Button variant="outline" size="sm" aria-label="上一页" disabled={currentModelPage === 0} onClick={() => setModelPage(currentModelPage - 1)}>←</Button>
+          <Button variant="outline" size="icon" aria-label="上一页" disabled={currentModelPage === 0} onClick={() => setModelPage(currentModelPage - 1)}><ChevronLeft size={16} /></Button>
           <span className="text-xs tabular-nums">{currentModelPage + 1} / {modelPageCount}</span>
-          <Button variant="outline" size="sm" aria-label="下一页" disabled={currentModelPage + 1 === modelPageCount} onClick={() => setModelPage(currentModelPage + 1)}>→</Button>
+          <Button variant="outline" size="icon" aria-label="下一页" disabled={currentModelPage + 1 === modelPageCount} onClick={() => setModelPage(currentModelPage + 1)}><ChevronRight size={16} /></Button>
         </nav>}
       </section>
     </div>

@@ -1,32 +1,11 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { useEffect, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { useState } from "react";
+import { Check, ChevronDown, Pencil, Trash2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useThemeContext } from "../../theme/ThemeProvider";
 import type { ThemePreset, ThemeVariant } from "../../theme/themeTypes";
-import { Panel } from "../ui/Panel";
-import { ListItem } from "../ui/ListItem";
-
-function PaletteSwatches({ preset, variant }: { preset: ThemePreset; variant: ThemeVariant }) {
-  const palette = preset.variants[variant];
-  if (!palette) return null;
-  return (
-    <div className="flex items-center mr-2">
-      <div
-        className="w-3.5 h-3.5 rounded-full border border-black/10"
-        style={{ backgroundColor: palette.background }}
-      />
-      <div
-        className="w-3.5 h-3.5 rounded-full border border-black/10 -ml-1"
-        style={{ backgroundColor: palette.foreground }}
-      />
-      <div
-        className="w-3.5 h-3.5 rounded-full border border-black/10 -ml-1"
-        style={{ backgroundColor: palette.accent }}
-      />
-    </div>
-  );
-}
+import { Button } from "../shadcn/button";
+import { Popover, PopoverContent, PopoverTrigger } from "../shadcn/popover";
 
 export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
   const { t } = useTranslation();
@@ -38,7 +17,6 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
     deleteCustomPreset,
   } = useThemeContext();
   const [isOpen, setIsOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
 
   const selectedId = state.selectedPresetIds[variant];
   const isCustom = selectedId.startsWith("custom-") &&
@@ -50,128 +28,64 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
     ? t("settings.appearance.customTheme", "自定义")
     : selected?.name ?? selectedId;
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if (!containerRef.current?.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setIsOpen(false);
-    };
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-    };
-  }, [isOpen]);
-
   const sourceLabel = (preset: ThemePreset) => {
     if (preset.source === "custom") return t("settings.appearance.sourceCustom", "自定义");
     if (preset.source === "imported") return t("settings.appearance.sourceImported", "导入");
     return null;
   };
 
-  const currentPalette = state.workingPalettes[variant];
-
   return (
-    <div className="relative" ref={containerRef}>
-      <button
-        type="button"
-        className="flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-2 py-1 cursor-pointer transition-colors min-w-[130px] justify-between"
-        onClick={() => setIsOpen((v) => !v)}
-      >
-        <div className="flex items-center">
-          <div className="flex items-center mr-2">
-            <div
-              className="w-3.5 h-3.5 rounded-full border border-black/10"
-              style={{ backgroundColor: currentPalette.background }}
-            />
-            <div
-              className="w-3.5 h-3.5 rounded-full border border-black/10 -ml-1"
-              style={{ backgroundColor: currentPalette.foreground }}
-            />
-            <div
-              className="w-3.5 h-3.5 rounded-full border border-black/10 -ml-1"
-              style={{ backgroundColor: currentPalette.accent }}
-            />
-          </div>
-          <span className="text-[12px] font-medium text-text-base mr-3">{displayName}</span>
-        </div>
-        <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary" />
-      </button>
-
-      {isOpen && (
-        <Panel className="absolute top-full right-0 mt-1 z-20 py-1 w-[220px] max-h-[280px] overflow-y-auto">
-          {presets.map((preset) => {
-            const label = sourceLabel(preset);
-            const isBuiltin = preset.source === "builtin";
-            return (
-              <ListItem
-                key={preset.id}
-                className="px-3 py-1.5 cursor-pointer group"
+    <Popover open={isOpen} onOpenChange={setIsOpen}>
+      <PopoverTrigger className="inline-flex h-10 w-[236px] max-w-full items-center gap-2 rounded-xl border border-border-theme px-3 transition-colors duration-100 ease-out hover:bg-hover-bg aria-expanded:bg-hover-bg">
+        <span className="truncate text-sm font-medium text-text-base">{displayName}</span>
+        <ChevronDown className="ml-auto text-text-secondary" size={16} />
+      </PopoverTrigger>
+      <PopoverContent align="end" sideOffset={4} motionTone="compact" aria-label={t("settings.appearance.theme")}
+        className="max-h-[min(442px,var(--available-height))] w-[236px] max-w-[calc(100vw-24px)] overflow-y-auto p-1.5">
+        {presets.map(preset => {
+          const label = sourceLabel(preset);
+          const checked = selectedId === preset.id;
+          return (
+            <div key={preset.id}
+              data-selected={checked || undefined} className="group flex items-center rounded-[12px] px-1 transition-colors duration-100 ease-out hover:bg-ui-tint data-[selected]:bg-[color-mix(in_srgb,var(--theme-accent)_14%,transparent)]">
+              <button type="button" aria-pressed={checked}
+                className="flex min-h-[39px] min-w-0 flex-1 items-center gap-2 rounded-[12px] px-1.5 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--theme-accent)]"
                 onClick={() => {
                   selectPreset(variant, preset.id);
                   setIsOpen(false);
-                }}
-              >
-                <div className="flex items-center min-w-0">
-                  <PaletteSwatches preset={preset} variant={variant} />
-                  <span className="text-[13px] text-text-base truncate">{preset.name}</span>
-                  {label && (
-                    <span className="ml-2 text-[10px] text-text-secondary shrink-0">{label}</span>
-                  )}
+                }}>
+                <span aria-hidden className="size-3.5 shrink-0 rounded-full" style={{ backgroundColor: preset.variants[variant]?.accent }} />
+                <span className="truncate text-[13px] text-text-base">{preset.name}</span>
+                {label && <span className="shrink-0 text-xs text-text-secondary">{label}</span>}
+                {checked && <Check className="ml-auto shrink-0 text-[color:var(--theme-accent)]" size={16} strokeWidth={1.8} />}
+              </button>
+              {preset.source !== "builtin" && (
+                <div className="flex shrink-0 items-center opacity-0 transition-opacity duration-100 ease-out group-hover:opacity-100 group-focus-within:opacity-100">
+                  <HoverInfo content={t("settings.appearance.rename", "重命名")}>
+                    <Button variant="ghost" size="icon" aria-label={t("settings.appearance.rename", "重命名")}
+                      onClick={() => {
+                        const name = window.prompt(t("settings.appearance.renamePrompt", "新名称"), preset.name);
+                        if (name?.trim()) renameCustomPreset(preset.id, name.trim());
+                      }}>
+                      <Pencil size={16} strokeWidth={1.8} />
+                    </Button>
+                  </HoverInfo>
+                  <HoverInfo content={t("settings.appearance.delete", "删除")}>
+                    <Button variant="ghost" size="icon" className="hover:text-red-500" aria-label={t("settings.appearance.delete", "删除")}
+                      onClick={() => {
+                        if (window.confirm(t("settings.appearance.deleteConfirm", "删除该自定义方案？"))) {
+                          deleteCustomPreset(preset.id);
+                        }
+                      }}>
+                      <Trash2 size={16} strokeWidth={1.8} />
+                    </Button>
+                  </HoverInfo>
                 </div>
-                <div className="flex items-center shrink-0">
-                  {!isBuiltin && (
-                    <>
-                      <HoverInfo content={t("settings.appearance.rename", "重命名")}><button
-                        type="button"
-
-                        className="opacity-0 group-hover:opacity-100 text-[10px] text-text-secondary hover:text-text-base px-1"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const name = window.prompt(
-                            t("settings.appearance.renamePrompt", "新名称"),
-                            preset.name,
-                          );
-                          if (name && name.trim()) renameCustomPreset(preset.id, name.trim());
-                        }}
-                      >
-                        <FontAwesomeIcon icon={["fas", "pen"]} />
-                      </button></HoverInfo>
-                      <HoverInfo content={t("settings.appearance.delete", "删除")}><button
-                        type="button"
-
-                        className="opacity-0 group-hover:opacity-100 text-[10px] text-text-secondary hover:text-red-500 px-1"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          if (
-                            window.confirm(
-                              t("settings.appearance.deleteConfirm", "删除该自定义方案？"),
-                            )
-                          ) {
-                            deleteCustomPreset(preset.id);
-                          }
-                        }}
-                      >
-                        <FontAwesomeIcon icon={["fas", "trash"]} />
-                      </button></HoverInfo>
-                    </>
-                  )}
-                  <div className="w-4 flex justify-end">
-                    {selectedId === preset.id && (
-                      <FontAwesomeIcon icon={["fas", "check"]} className="text-[12px] text-text-base" />
-                    )}
-                  </div>
-                </div>
-              </ListItem>
-            );
-          })}
-        </Panel>
-      )}
-    </div>
+              )}
+            </div>
+          );
+        })}
+      </PopoverContent>
+    </Popover>
   );
 }
