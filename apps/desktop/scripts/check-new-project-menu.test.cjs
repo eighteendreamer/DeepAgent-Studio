@@ -22,6 +22,7 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /selectedFolder/);
   assert.match(dialog, /添加文件夹/);
   assert.match(dialog, /setSelectedFolder\(value\)/);
+  assert.doesNotMatch(dialog, /rounded-lg border border-border-theme bg-bg-base px-3 py-2/);
   assert.match(dialog, /未连接任何远程主机/);
   assert.match(dialog, /<DropdownMenuItem disabled/);
   assert.match(dialog, /添加远程主机/);

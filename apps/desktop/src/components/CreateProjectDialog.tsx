@@ -144,7 +144,7 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
           </DropdownMenu>}
           {selectedFolder ? (
             <>
-              <div className="flex min-w-0 items-center gap-2 rounded-lg border border-border-theme bg-bg-base px-3 py-2">
+              <div className="flex min-w-0 items-center gap-2 px-1 py-2">
                 <Folder className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
                 <span className="min-w-0 flex-1 truncate text-[13px] text-text-base" aria-label={`已选择文件夹：${selectedFolder}`}>
                   {selectedFolder.split(/[\\/]/).filter(Boolean).pop() || selectedFolder}
@@ -154,7 +154,8 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
                   <X className="size-3.5" aria-hidden="true" />
                 </Button>
               </div>
-              <Button type="button" variant="ghost" size="sm" className="h-8 self-start px-1.5 font-normal text-text-secondary" disabled={locked}
+              <div className="-mx-4 border-t border-border-theme" aria-hidden="true" />
+              <Button type="button" variant="ghost" size="sm" className="h-9 w-full justify-start rounded-none px-1.5 font-normal text-text-secondary" disabled={locked}
                 onClick={() => void chooseFolder()}>
                 <FolderPlus className="size-4" aria-hidden="true" />
                 {picking ? "选择中…" : "添加文件夹"}
