@@ -18,7 +18,9 @@ test("new-project flow uses a compact source-folder form with local and remote c
   assert.match(dialog, /defaultProjectParent\(\)/);
   assert.match(dialog, /setFolder\(current => current \|\| value\)/);
   assert.match(dialog, /disabled=\{locked \|\| !name\.trim\(\)\}/);
-  assert.match(dialog, /min-h-\[104px\].*flex-col justify-center/);
+  assert.match(dialog, /flex flex-col justify-center/);
+  assert.match(dialog, /min-h-\[104px\] items-center gap-2 px-4 py-4/);
+  assert.match(dialog, /min-h-0 items-stretch gap-0 px-4 py-2/);
   assert.match(dialog, /selectedFolder/);
   assert.match(dialog, /添加文件夹/);
   assert.match(dialog, /setSelectedFolder\(value\)/);

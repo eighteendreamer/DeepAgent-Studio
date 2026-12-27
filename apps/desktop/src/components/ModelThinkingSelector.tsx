@@ -7,7 +7,6 @@ import { OpenModelSettingsContext } from "./ModelSettingsContext";
 import { Button } from "./shadcn/button";
 import { cn } from "./shadcn/utils";
 import { EffortSlider } from "./ui/EffortSlider";
-import { HoverInfo } from "./ui/HoverInfo";
 import { MorphingMenuShell } from "./ui/MorphingMenuShell";
 import { MENU_LIST } from "./ui/motion";
 import { TintButton } from "./ui/TintButton";
@@ -141,22 +140,18 @@ function ModelList({ models, selectedModel, switchingTo, noModelsLabel, disabled
           const selected = model.id === selectedModel;
           const pending = model.id === switchingTo;
           const missingKey = model.hasApiKey === false;
-          const detail = [model.label, model.label !== model.modelName && model.modelName, model.providerLabel].filter(Boolean).join(" · ");
-          return <HoverInfo key={model.id} content={!searchable || model.label !== model.modelName ||
-            model.label.length > 24 ? detail : undefined}>
-            <Button variant="ghost" size="sm" data-menu-item={model.id} disabled={missingKey || disabled}
-              aria-disabled={busy || undefined} aria-pressed={selected} aria-busy={pending || undefined}
-              data-cursor={cursor === model.id} onClick={() => choose(model)}
-              className={cn("h-9 w-full shrink-0 justify-start gap-2 px-2 text-left text-[13px] font-medium",
-                MENU_LIST.choiceFeedback, cursor === model.id && "bg-ui-tint",
-                cursor && cursor !== model.id && "enabled:hover:bg-transparent")}>
-              <ModelFamilyIcon modelName={model.modelName} />
-              <span className="ml-1 min-w-0 flex-1 truncate">{model.label}</span>
-              {missingKey && <span className="shrink-0 text-xs text-text-secondary">{t("composer.missingModelKey")}</span>}
-              {pending ? <LoaderCircle aria-label={t("composer.modelSwitching")} className={cn(glyph, "animate-spin text-primary motion-reduce:animate-none")} />
-                : !missingKey && <Check className={cn(glyph, "text-text-base", !selected && "invisible")} />}
-            </Button>
-          </HoverInfo>;
+          return <Button key={model.id} variant="ghost" size="sm" data-menu-item={model.id} disabled={missingKey || disabled}
+            aria-disabled={busy || undefined} aria-pressed={selected} aria-busy={pending || undefined}
+            data-cursor={cursor === model.id} onClick={() => choose(model)}
+            className={cn("h-9 w-full shrink-0 justify-start gap-2 px-2 text-left text-[13px] font-medium",
+              MENU_LIST.choiceFeedback, cursor === model.id && "bg-ui-tint",
+              cursor && cursor !== model.id && "enabled:hover:bg-transparent")}>
+            <ModelFamilyIcon modelName={model.modelName} />
+            <span className="ml-1 min-w-0 flex-1 truncate">{model.label}</span>
+            {missingKey && <span className="shrink-0 text-xs text-text-secondary">{t("composer.missingModelKey")}</span>}
+            {pending ? <LoaderCircle aria-label={t("composer.modelSwitching")} className={cn(glyph, "animate-spin text-primary motion-reduce:animate-none")} />
+              : !missingKey && <Check className={cn(glyph, "text-text-base", !selected && "invisible")} />}
+          </Button>;
         })}
       </div>)}
     </div>
@@ -190,21 +185,19 @@ export function ModelThinkingSelector(props: Props) {
       </span>;
 
   const trigger = (
-    <HoverInfo content={[pillModel, effort?.label, current?.hasApiKey === false && t("composer.missingModelKey")].filter(Boolean).join(" / ")}>
-      <TintButton type="button" disabled={disabled} aria-expanded={open} aria-haspopup="dialog"
-        aria-label={current ? `${selectModelLabel} · ${pillModel}` : selectModelLabel}
-        onClick={() => onOpenChange(!open)}
-        className={cn("flex h-8 min-w-0 max-w-[218px] items-center gap-2 rounded-[10px] bg-transparent px-2.5 text-[13px] hover:bg-ui-tint aria-expanded:bg-ui-tint",
-          modelOnly && "max-w-[210px]", triggerClassName)}>
-        {current && <ModelFamilyIcon modelName={current.modelName} />}
-        <span data-model-label className="truncate font-medium">{pillModel}</span>
-        {effort && <span className="inline-grid shrink-0 text-center text-xs text-text-secondary">
-          {options.map(option => <span key={option.id} aria-hidden="true" className="invisible col-start-1 row-start-1">{option.label}</span>)}
-          <span className="col-start-1 row-start-1">{effort.label}</span>
-        </span>}
-        <ChevronDown size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
-      </TintButton>
-    </HoverInfo>
+    <TintButton type="button" disabled={disabled} aria-expanded={open} aria-haspopup="dialog"
+      aria-label={current ? `${selectModelLabel} · ${pillModel}` : selectModelLabel}
+      onClick={() => onOpenChange(!open)}
+      className={cn("flex h-8 min-w-0 max-w-[218px] items-center gap-2 rounded-[10px] bg-transparent px-2.5 text-[13px] hover:bg-ui-tint aria-expanded:bg-ui-tint",
+        modelOnly && "max-w-[210px]", triggerClassName)}>
+      {current && <ModelFamilyIcon modelName={current.modelName} />}
+      <span data-model-label className="truncate font-medium">{pillModel}</span>
+      {effort && <span className="inline-grid shrink-0 text-center text-xs text-text-secondary">
+        {options.map(option => <span key={option.id} aria-hidden="true" className="invisible col-start-1 row-start-1">{option.label}</span>)}
+        <span className="col-start-1 row-start-1">{effort.label}</span>
+      </span>}
+      <ChevronDown size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
+    </TintButton>
   );
 
   return (

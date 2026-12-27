@@ -102,7 +102,9 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
           <span>{selectedFolder ? "源文件夹" : "工作区位置"}</span>
           {selectedFolder && <span className="flex items-center gap-1.5 font-normal text-text-secondary"><Laptop className="size-3.5" aria-hidden="true" />此电脑</span>}
         </Label>
-        <div className={`flex min-h-[104px] flex-col justify-center gap-2 rounded-xl border border-border-theme bg-bg-base px-4 py-4 ${selectedFolder ? "items-stretch" : "items-center"}`}>
+        <div className={`flex flex-col justify-center rounded-xl border border-border-theme bg-bg-base ${selectedFolder
+          ? "min-h-0 items-stretch gap-0 px-4 py-2"
+          : "min-h-[104px] items-center gap-2 px-4 py-4"}`}>
           {!selectedFolder && <DropdownMenu open={sourceOpen} onOpenChange={setSourceOpen}>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" aria-label="文件夹来源：此电脑" disabled={locked}
