@@ -361,8 +361,9 @@ pub use runtime_service::{
 };
 pub use sandbox_backend::{
     DirectSandboxBackend, SandboxBackend, SandboxBackendCommandExecutor, SandboxBackendKind,
-    SandboxBackendRegistry, SandboxCapabilities, SandboxExecutionRequest, SandboxExecutionResult,
-    SandboxNetworkPolicy, SandboxieBackend, WindowsSandboxBackend, WindowsSandboxTaskPlan,
+    SandboxBackendRegistry, SandboxCapabilities, SandboxErrorCode, SandboxExecutionAudit,
+    SandboxExecutionRequest, SandboxExecutionResult, SandboxLifecyclePhase, SandboxNetworkPolicy,
+    SandboxPolicy, SandboxieBackend, WindowsSandboxBackend, WindowsSandboxTaskPlan,
     WindowsSandboxTaskPlanRequest,
 };
 pub use sandboxie_service::{SandboxieExecutor, SandboxieService, SandboxieStatusDto};
@@ -370,10 +371,10 @@ pub use secret_store::{EnvSecretStore, MemorySecretStore, SecretStore, SqliteSec
 pub use service::AppService;
 pub use session_state_service::SessionStateService;
 pub use settings::{
-    AppSettings, ApprovalPolicy, EffectivePermissionProfile, ExecutionFeatures, LocalExecutionMode,
-    OutputStyle, PermissionPreset, PermissionPresetVisibility, SandboxMode, SettingsService,
-    SettingsView, TerminalShell, VerificationPolicy, WebSearchConfigState, WebSearchEngineId,
-    WebSearchEngineSettings, WebSearchEngineStatus, WebSearchRankingMethod,
+    AppSettings, ApprovalPolicy, ApprovalPrompt, EffectivePermissionProfile, ExecutionFeatures,
+    LocalExecutionMode, OutputStyle, PermissionPreset, PermissionPresetVisibility, SandboxMode,
+    SettingsService, SettingsView, TerminalShell, VerificationPolicy, WebSearchConfigState,
+    WebSearchEngineId, WebSearchEngineSettings, WebSearchEngineStatus, WebSearchRankingMethod,
     WebSearchRankingProfile, WebSearchRankingSettings, WebSearchRequest, WebSearchRuntimeConfig,
     WebSearchSettings, WebSearchSettingsView, WebSearchStrategy,
 };

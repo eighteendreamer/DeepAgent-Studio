@@ -102,6 +102,11 @@ impl RunEnvironment {
                 ));
             }
         };
+        if sandbox_backend.is_none() && local_execution_mode != LocalExecutionMode::Direct {
+            return Err(deepagent_core::error::CoreError::other(
+                "sandbox_unavailable: restricted execution requires a registered platform sandbox",
+            ));
+        }
         let access = fs_access_for(sandbox_mode);
         append_runtime_log(
             runtime_logs,
@@ -218,6 +223,26 @@ mod tests {
         }
     }
 
+    #[test]
+    fn restricted_profile_without_registered_backend_fails_closed() {
+        let error = RunEnvironment::resolve(
+            RunConfigOverlay {
+                value: serde_json::json!({}),
+                sources: Vec::new(),
+                layers: Vec::new(),
+                errors: Vec::new(),
+            },
+            crate::settings::PermissionPreset::Default.to_effective_profile(),
+            false,
+            &None,
+            None,
+            None,
+            "missing-backend-fixture",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("sandbox_unavailable"));
+    }
+
     #[tokio::test]
     async fn three_modes_enforce_workspace_scope_at_the_actual_file_tool() {
         let root = tempfile::tempdir().unwrap();
@@ -310,7 +335,7 @@ mod tests {
                 false,
                 &None,
                 None,
-                None,
+                Some(SandboxBackendKind::Sandboxie),
                 "permission-fixture",
             )
             .unwrap();

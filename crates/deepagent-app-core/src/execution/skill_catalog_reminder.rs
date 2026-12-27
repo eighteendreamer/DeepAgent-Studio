@@ -106,6 +106,7 @@ mod tests {
     fn settings_default() -> AppSettings {
         AppSettings {
             approval_policy: crate::settings::ApprovalPolicy::default(),
+            approval_prompt: crate::settings::ApprovalPrompt::default(),
             sandbox_mode: crate::settings::SandboxMode::default(),
             terminal_shell: crate::settings::TerminalShell::default(),
             composer: Default::default(),

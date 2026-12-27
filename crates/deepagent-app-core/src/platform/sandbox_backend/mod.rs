@@ -25,6 +25,7 @@ mod code;
 #[path = "git_read_tests.rs"]
 mod git_read_tests;
 use crate::settings::SandboxMode;
+use crate::settings::{ApprovalPrompt, EffectivePermissionProfile};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,18 +100,21 @@ impl SandboxBackendRegistry {
     ) -> Result<(SandboxBackendKind, Arc<dyn SandboxBackend>)> {
         let kind = requested.unwrap_or(self.default_kind);
         let backend = self.backends.get(&kind).cloned().ok_or_else(|| {
-            CoreError::invalid(format!(
-                "sandbox backend is not configured: {}",
-                kind.label()
-            ))
+            sandbox_error(
+                SandboxErrorCode::InvalidBackend,
+                format!("sandbox backend is not configured: {}", kind.label()),
+            )
         })?;
         let capabilities = backend.capabilities();
         if !capabilities.available {
-            return Err(CoreError::other(format!(
-                "sandbox backend '{}' unavailable: {}",
-                kind.label(),
-                capabilities.message
-            )));
+            return Err(sandbox_error(
+                SandboxErrorCode::SandboxUnavailable,
+                format!(
+                    "sandbox backend '{}' unavailable: {}",
+                    kind.label(),
+                    capabilities.message
+                ),
+            ));
         }
         Ok((kind, backend))
     }
@@ -121,6 +125,131 @@ impl SandboxBackendRegistry {
 pub enum SandboxNetworkPolicy {
     Enabled,
     Disabled,
+}
+
+/// Stable failure classes shared by planning, launch and cleanup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxErrorCode {
+    SandboxUnavailable,
+    SetupRequired,
+    UnsupportedPolicy,
+    InvalidBackend,
+    ApprovalRequired,
+    AccessDenied,
+    LaunchFailed,
+    Timeout,
+    Cancelled,
+    ReapFailed,
+}
+
+impl SandboxErrorCode {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::SandboxUnavailable => "sandbox_unavailable",
+            Self::SetupRequired => "setup_required",
+            Self::UnsupportedPolicy => "unsupported_policy",
+            Self::InvalidBackend => "invalid_backend",
+            Self::ApprovalRequired => "approval_required",
+            Self::AccessDenied => "access_denied",
+            Self::LaunchFailed => "launch_failed",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+            Self::ReapFailed => "reap_failed",
+        }
+    }
+}
+
+fn sandbox_error(code: SandboxErrorCode, message: impl std::fmt::Display) -> CoreError {
+    CoreError::other(format!("{}: {message}", code.label()))
+}
+
+/// Immutable, run-scoped policy derived from the effective permission profile.
+///
+/// The policy is created before a process is started and is never mutated by
+/// the backend. Platform adapters in later phases consume this same snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxPolicy {
+    pub workspace_root: PathBuf,
+    pub cwd: PathBuf,
+    pub sandbox_mode: SandboxMode,
+    pub network: SandboxNetworkPolicy,
+    pub approval_prompt: ApprovalPrompt,
+    pub readable_roots: Vec<PathBuf>,
+    pub writable_roots: Vec<PathBuf>,
+    pub max_processes: u32,
+    pub interactive: bool,
+}
+
+impl SandboxPolicy {
+    pub fn from_profile(
+        workspace_root: impl AsRef<Path>,
+        cwd: impl AsRef<Path>,
+        profile: EffectivePermissionProfile,
+        network: SandboxNetworkPolicy,
+        interactive: bool,
+    ) -> Result<Self> {
+        let workspace_root = canonical_existing_dir(workspace_root.as_ref(), "workspace root")?;
+        let cwd = canonical_existing_dir(cwd.as_ref(), "cwd")?;
+        if !cwd.starts_with(&workspace_root) {
+            return Err(sandbox_error(
+                SandboxErrorCode::UnsupportedPolicy,
+                format!("cwd is outside workspace: {}", cwd.display()),
+            ));
+        }
+        let writable_roots = match profile.sandbox_mode {
+            SandboxMode::ReadOnly => Vec::new(),
+            SandboxMode::WorkspaceWrite => vec![workspace_root.clone()],
+            SandboxMode::FullAccess => Vec::new(),
+        };
+        let readable_roots = if profile.sandbox_mode == SandboxMode::FullAccess {
+            Vec::new()
+        } else {
+            vec![workspace_root.clone()]
+        };
+        Ok(Self {
+            workspace_root,
+            cwd,
+            sandbox_mode: profile.sandbox_mode,
+            network,
+            approval_prompt: profile.approval_prompt,
+            readable_roots,
+            writable_roots,
+            max_processes: 256,
+            interactive,
+        })
+    }
+
+    pub fn permits_write(&self, path: &Path) -> bool {
+        if self.sandbox_mode == SandboxMode::FullAccess {
+            return path.exists() || path.parent().is_some();
+        }
+        self.writable_roots
+            .iter()
+            .any(|root| path_within_root(path, root))
+    }
+
+    pub fn permits_read(&self, path: &Path) -> bool {
+        if self.sandbox_mode == SandboxMode::FullAccess {
+            return path.exists() || path.parent().is_some();
+        }
+        self.readable_roots
+            .iter()
+            .any(|root| path_within_root(path, root))
+    }
+}
+
+fn path_within_root(path: &Path, root: &Path) -> bool {
+    let normalized = path
+        .canonicalize()
+        .or_else(|_| {
+            path.parent()
+                .and_then(|parent| parent.canonicalize().ok())
+                .map(|parent| parent.join(path.file_name().unwrap_or_default()))
+                .ok_or_else(|| std::io::Error::other("path has no parent"))
+        })
+        .unwrap_or_else(|_| path.to_path_buf());
+    normalized.starts_with(root)
 }
 
 impl SandboxNetworkPolicy {
@@ -157,11 +286,69 @@ pub struct SandboxExecutionRequest {
     pub allow_writable_host_workspace: bool,
 }
 
+impl SandboxExecutionRequest {
+    pub fn policy(&self, interactive: bool) -> Result<SandboxPolicy> {
+        self.policy_from_profile(
+            EffectivePermissionProfile::from_parts(
+                crate::settings::ApprovalPolicy::AlwaysAsk,
+                self.sandbox_mode,
+            ),
+            interactive,
+        )
+    }
+
+    pub fn policy_from_profile(
+        &self,
+        profile: EffectivePermissionProfile,
+        interactive: bool,
+    ) -> Result<SandboxPolicy> {
+        SandboxPolicy::from_profile(
+            &self.workspace_root,
+            &self.cwd,
+            profile,
+            self.network,
+            interactive,
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SandboxExecutionResult {
     pub outcome: CommandOutcome,
     pub backend: SandboxBackendKind,
     pub artifacts: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SandboxLifecyclePhase {
+    Planned,
+    Prepared,
+    Started,
+    Terminated,
+    Reaped,
+    Completed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SandboxExecutionAudit {
+    pub backend: SandboxBackendKind,
+    pub phases: Vec<SandboxLifecyclePhase>,
+    pub terminal: Option<SandboxErrorCode>,
+}
+
+impl SandboxExecutionAudit {
+    pub fn planned(backend: SandboxBackendKind) -> Self {
+        Self {
+            backend,
+            phases: vec![SandboxLifecyclePhase::Planned],
+            terminal: None,
+        }
+    }
+
+    fn push(&mut self, phase: SandboxLifecyclePhase) {
+        self.phases.push(phase);
+    }
 }
 
 /// Strict code profile, separate from shell-command text. A backend must start
@@ -180,6 +367,21 @@ pub trait SandboxBackend: Send + Sync {
     fn capabilities(&self) -> SandboxCapabilities;
 
     async fn execute(&self, request: SandboxExecutionRequest) -> Result<SandboxExecutionResult>;
+
+    async fn execute_with_audit(
+        &self,
+        request: SandboxExecutionRequest,
+    ) -> Result<(SandboxExecutionResult, SandboxExecutionAudit)> {
+        let backend = self.capabilities().kind;
+        let mut audit = SandboxExecutionAudit::planned(backend);
+        audit.push(SandboxLifecyclePhase::Prepared);
+        audit.push(SandboxLifecyclePhase::Started);
+        let result = self.execute(request).await?;
+        audit.push(SandboxLifecyclePhase::Terminated);
+        audit.push(SandboxLifecyclePhase::Reaped);
+        audit.push(SandboxLifecyclePhase::Completed);
+        Ok((result, audit))
+    }
 
     async fn execute_captured(
         &self,
@@ -724,7 +926,7 @@ impl CommandExecutor for SandboxBackendCommandExecutor {
     ) -> Result<CommandOutcome> {
         let result = self
             .backend
-            .execute(SandboxExecutionRequest {
+            .execute_captured(SandboxExecutionRequest {
                 command: command.to_string(),
                 cwd: PathBuf::from(cwd),
                 workspace_root: self.workspace_root.clone(),
@@ -737,6 +939,18 @@ impl CommandExecutor for SandboxBackendCommandExecutor {
                 allow_writable_host_workspace: self.allow_writable_host_workspace,
             })
             .await?;
+        if result.cancelled {
+            return Err(sandbox_error(
+                SandboxErrorCode::Cancelled,
+                "process tree terminated after cancellation",
+            ));
+        }
+        if result.timed_out {
+            return Err(sandbox_error(
+                SandboxErrorCode::Timeout,
+                "process tree terminated after deadline",
+            ));
+        }
         Ok(result.outcome)
     }
 }
@@ -980,6 +1194,71 @@ mod tests {
     }
 
     #[test]
+    fn p1_policy_snapshot_keeps_workspace_boundary_and_prompt_independent() {
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let child = root.path().join("src");
+        std::fs::create_dir_all(&child).unwrap();
+        let profile = crate::settings::PermissionPreset::Default
+            .to_effective_profile()
+            .with_approval_prompt(crate::settings::ApprovalPrompt::Never);
+        let policy = SandboxPolicy::from_profile(
+            root.path(),
+            &child,
+            profile,
+            SandboxNetworkPolicy::Disabled,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            policy.approval_prompt,
+            crate::settings::ApprovalPrompt::Never
+        );
+        assert!(policy.permits_read(&child.join("file.txt")));
+        assert!(policy.permits_write(&child.join("file.txt")));
+        assert!(!policy.permits_write(&outside.path().join("outside.txt")));
+        assert_eq!(policy.network, SandboxNetworkPolicy::Disabled);
+        assert!(!policy.interactive);
+    }
+
+    #[test]
+    fn p1_policy_rejects_cwd_outside_workspace_before_launch() {
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let error = SandboxPolicy::from_profile(
+            workspace.path(),
+            outside.path(),
+            crate::settings::PermissionPreset::Default.to_effective_profile(),
+            SandboxNetworkPolicy::Disabled,
+            false,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("unsupported_policy"));
+    }
+
+    #[test]
+    fn p2_lifecycle_audit_has_single_ordered_terminal_path() {
+        let mut audit = SandboxExecutionAudit::planned(SandboxBackendKind::Direct);
+        audit.push(SandboxLifecyclePhase::Prepared);
+        audit.push(SandboxLifecyclePhase::Started);
+        audit.push(SandboxLifecyclePhase::Terminated);
+        audit.push(SandboxLifecyclePhase::Reaped);
+        audit.push(SandboxLifecyclePhase::Completed);
+        assert_eq!(
+            audit.phases,
+            vec![
+                SandboxLifecyclePhase::Planned,
+                SandboxLifecyclePhase::Prepared,
+                SandboxLifecyclePhase::Started,
+                SandboxLifecyclePhase::Terminated,
+                SandboxLifecyclePhase::Reaped,
+                SandboxLifecyclePhase::Completed,
+            ]
+        );
+        assert!(audit.terminal.is_none());
+    }
+
+    #[test]
     fn windows_sandbox_wsb_maps_workspace_read_only_and_outputs_writable() {
         let temp = tempfile::tempdir().unwrap();
         let workspace = temp.path().join("workspace");
@@ -1132,6 +1411,28 @@ mod tests {
 
         let err = backend.execute(request).await.unwrap_err();
         assert!(err.to_string().contains("unavailable"));
+    }
+
+    #[tokio::test]
+    async fn p2_cancelled_command_is_rejected_with_stable_error_code() {
+        let backend: Arc<dyn SandboxBackend> = Arc::new(DirectSandboxBackend::new());
+        let executor = SandboxBackendCommandExecutor::new(
+            backend,
+            std::env::current_dir().unwrap(),
+            crate::settings::SandboxMode::WorkspaceWrite,
+        );
+        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let error = executor
+            .run_controlled(
+                "echo must-not-run",
+                ".",
+                CommandShell::Auto,
+                cancel,
+                Duration::from_secs(1),
+            )
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("cancelled"));
     }
 
     #[test]

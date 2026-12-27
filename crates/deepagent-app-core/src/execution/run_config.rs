@@ -7,7 +7,9 @@ use deepagent_hooks::{HookDefinitions, PermissionRules};
 
 #[cfg(test)]
 use crate::settings::LocalExecutionMode;
-use crate::settings::{ApprovalPolicy, EffectivePermissionProfile, PermissionPreset, SandboxMode};
+use crate::settings::{
+    ApprovalPolicy, ApprovalPrompt, EffectivePermissionProfile, PermissionPreset, SandboxMode,
+};
 
 #[cfg(test)]
 #[path = "run_config/lsp_tests.rs"]
@@ -212,6 +214,11 @@ impl RunConfigOverlay {
         {
             profile.sandbox_mode = sandbox;
         }
+        if let Some(prompt) =
+            parse_overlay_enum::<ApprovalPrompt>(value, &["approval_prompt", "approvalPrompt"])?
+        {
+            profile.approval_prompt = prompt;
+        }
         Ok(profile)
     }
 
@@ -321,6 +328,10 @@ fn restrict_profile_to(
     mut candidate: EffectivePermissionProfile,
     ceiling: EffectivePermissionProfile,
 ) -> EffectivePermissionProfile {
+    candidate.approval_prompt = match (ceiling.approval_prompt, candidate.approval_prompt) {
+        (ApprovalPrompt::Never, _) => ApprovalPrompt::Never,
+        (_, prompt) => prompt,
+    };
     candidate.approval_policy = match (ceiling.approval_policy, candidate.approval_policy) {
         (ApprovalPolicy::AlwaysAsk, _) => ApprovalPolicy::AlwaysAsk,
         (ApprovalPolicy::AutoReview, ApprovalPolicy::FullAccess) => ApprovalPolicy::AutoReview,
@@ -336,6 +347,7 @@ fn restrict_profile_to(
 
 fn normalize_profile(profile: EffectivePermissionProfile) -> EffectivePermissionProfile {
     EffectivePermissionProfile::from_parts(profile.approval_policy, profile.sandbox_mode)
+        .with_approval_prompt(profile.approval_prompt)
 }
 
 fn collect_hook_definitions(value: &serde_json::Value, merged: &mut HookDefinitions) -> Result<()> {
@@ -452,6 +464,33 @@ mod tests {
             LocalExecutionMode::SandboxiePreferred
         );
         assert!(profile.network_always_ask);
+    }
+
+    #[test]
+    fn permission_matrix_keeps_prompt_independent_from_approval_and_filesystem_scope() {
+        for preset in [
+            PermissionPreset::Default,
+            PermissionPreset::AutoReview,
+            PermissionPreset::FullAccess,
+        ] {
+            for prompt in [ApprovalPrompt::OnRequest, ApprovalPrompt::Never] {
+                for mode in [
+                    SandboxMode::ReadOnly,
+                    SandboxMode::WorkspaceWrite,
+                    SandboxMode::FullAccess,
+                ] {
+                    let config = RunConfigOverlay::from_value(serde_json::json!({
+                        "approval_prompt": prompt.label(),
+                        "sandbox_mode": mode.label(),
+                    }));
+                    let profile = config
+                        .apply_permission_profile(preset.to_effective_profile(), false)
+                        .unwrap();
+                    assert_eq!(profile.approval_prompt, prompt);
+                    assert_eq!(profile.sandbox_mode, mode);
+                }
+            }
+        }
     }
 
     #[test]

@@ -49,6 +49,38 @@ pub enum ApprovalPolicy {
     FullAccess,
 }
 
+/// Controls what happens when an operation still requires a human decision.
+///
+/// This is intentionally independent from [`ApprovalPolicy`] and
+/// [`SandboxMode`]. A value of `Never` rejects an unresolved approval instead
+/// of widening the filesystem or process boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ApprovalPrompt {
+    /// Ask through the existing approval channel.
+    #[default]
+    OnRequest,
+    /// Reject operations that still need a human decision.
+    Never,
+}
+
+impl ApprovalPrompt {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::OnRequest => "on_request",
+            Self::Never => "never",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "on_request" | "on-request" | "ask" => Some(Self::OnRequest),
+            "never" | "deny" => Some(Self::Never),
+            _ => None,
+        }
+    }
+}
+
 impl ApprovalPolicy {
     /// The three Composer choices name the approval owner, not sandbox combinations.
     pub const fn permission_preset(self) -> PermissionPreset {
@@ -152,6 +184,7 @@ pub enum LocalExecutionMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EffectivePermissionProfile {
     pub approval_policy: ApprovalPolicy,
+    pub approval_prompt: ApprovalPrompt,
     pub sandbox_mode: SandboxMode,
     pub local_execution_mode: LocalExecutionMode,
     pub network_always_ask: bool,
@@ -162,6 +195,7 @@ impl EffectivePermissionProfile {
     pub fn from_parts(approval_policy: ApprovalPolicy, sandbox_mode: SandboxMode) -> Self {
         Self {
             approval_policy,
+            approval_prompt: ApprovalPrompt::OnRequest,
             sandbox_mode,
             local_execution_mode: if approval_policy == ApprovalPolicy::FullAccess
                 && sandbox_mode == SandboxMode::FullAccess
@@ -172,6 +206,11 @@ impl EffectivePermissionProfile {
             },
             network_always_ask: approval_policy == ApprovalPolicy::AlwaysAsk,
         }
+    }
+
+    pub fn with_approval_prompt(mut self, approval_prompt: ApprovalPrompt) -> Self {
+        self.approval_prompt = approval_prompt;
+        self
     }
 }
 
@@ -428,6 +467,9 @@ pub struct AppSettings {
     /// How tool approvals are resolved.
     #[serde(default)]
     pub approval_policy: ApprovalPolicy,
+    /// Whether unresolved approvals are prompted or rejected.
+    #[serde(default)]
+    pub approval_prompt: ApprovalPrompt,
     /// Maximum filesystem boundary for tool execution.
     #[serde(default)]
     pub sandbox_mode: SandboxMode,
@@ -721,6 +763,9 @@ pub struct SettingsView {
     pub configured: bool,
     /// Current approval policy label (always_ask / auto_review / full_access).
     pub approval_policy: String,
+    /// Current unresolved-approval behavior.
+    #[serde(default)]
+    pub approval_prompt: String,
     /// Current sandbox mode label (read_only / workspace_write / full_access).
     pub sandbox_mode: String,
     /// Current preferred integrated-terminal shell.
@@ -861,6 +906,7 @@ impl SettingsService {
     /// this contract.
     const MANAGEMENT_FIELDS: &'static [&'static str] = &[
         "approval_policy",
+        "approval_prompt",
         "sandbox_mode",
         "terminal_shell",
         "composer",
@@ -1563,7 +1609,11 @@ impl SettingsService {
             .as_ref()
             .map(|s| s.sandbox_mode)
             .unwrap_or_default();
-        EffectivePermissionProfile::from_parts(policy, sandbox)
+        let prompt = settings
+            .as_ref()
+            .map(|s| s.approval_prompt)
+            .unwrap_or_default();
+        EffectivePermissionProfile::from_parts(policy, sandbox).with_approval_prompt(prompt)
     }
 
     /// Set the Thinking Mode depth, persisting it. Returns the redacted view.
@@ -1591,6 +1641,16 @@ impl SettingsService {
     pub fn set_approval_policy(&self, policy: ApprovalPolicy) -> Result<SettingsView> {
         let settings = self.update_settings(|settings| {
             settings.approval_policy = policy;
+            Ok(())
+        })?;
+        self.view_from_settings(&settings)
+    }
+
+    /// Persist the unresolved-approval behavior without changing any other
+    /// permission field.
+    pub fn set_approval_prompt(&self, prompt: ApprovalPrompt) -> Result<SettingsView> {
+        let settings = self.update_settings(|settings| {
+            settings.approval_prompt = prompt;
             Ok(())
         })?;
         self.view_from_settings(&settings)
@@ -1729,6 +1789,7 @@ impl SettingsService {
         Ok(SettingsView {
             configured,
             approval_policy: settings.approval_policy.label().to_string(),
+            approval_prompt: settings.approval_prompt.label().to_string(),
             sandbox_mode: settings.sandbox_mode.label().to_string(),
             terminal_shell: settings.terminal_shell.label().to_string(),
             reasoning_effort,
@@ -2093,6 +2154,36 @@ mod tests {
         let view = svc.view().unwrap().unwrap();
         assert!(view.execution_features.stall_detector);
         assert!(view.execution_features.project_trust);
+    }
+
+    #[tokio::test]
+    async fn approval_prompt_round_trips_without_widening_permissions() {
+        let (svc, _secrets) = service();
+        crate::registry_fixture::configure(&svc, "sk-secret-1234")
+            .await
+            .unwrap();
+        let before = svc.effective_permission_profile().unwrap();
+        assert_eq!(before.approval_prompt, ApprovalPrompt::OnRequest);
+
+        let view = svc.set_approval_prompt(ApprovalPrompt::Never).unwrap();
+        assert_eq!(view.approval_prompt, "never");
+        let after = svc.effective_permission_profile().unwrap();
+        assert_eq!(after.approval_prompt, ApprovalPrompt::Never);
+        assert_eq!(after.sandbox_mode, before.sandbox_mode);
+        assert_eq!(after.approval_policy, before.approval_policy);
+
+        let reopened = SettingsService::new(
+            svc.db.clone(),
+            transport_with_models(),
+            Arc::new(MemorySecretStore::new()),
+        );
+        assert_eq!(
+            reopened
+                .effective_permission_profile()
+                .unwrap()
+                .approval_prompt,
+            ApprovalPrompt::Never
+        );
     }
 
     #[tokio::test]
