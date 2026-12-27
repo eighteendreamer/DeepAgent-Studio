@@ -17,6 +17,7 @@ function load(relative) {
 }
 
 const { parseProposedPlan } = load('src/components/chat-timeline/proposedPlan.ts');
+const { isPlanExecutionRequest, settlePlanPreview } = load('src/components/conversationModePreview.ts');
 
 test('enters the plan container as soon as the opening marker arrives', () => {
   assert.deepEqual(JSON.parse(JSON.stringify(parseProposedPlan('<proposed_plan>第一步'))), {
@@ -53,4 +54,25 @@ test('returns text after the closing marker to normal rendering', () => {
     hasPlan: true,
     active: false,
   });
+});
+
+test('recognizes the explicit plan execution follow-up', () => {
+  assert.equal(isPlanExecutionRequest('开始执行这个方案'), true);
+  assert.equal(isPlanExecutionRequest('执行此方案。'), true);
+  assert.equal(isPlanExecutionRequest('请实施这个计划'), true);
+  assert.equal(isPlanExecutionRequest('implement this plan'), true);
+  assert.equal(isPlanExecutionRequest('请修改第二步'), false);
+});
+
+test('preserves a dismissed proposal for later execution', () => {
+  const parked = {
+    runId: 'proposal-1',
+    phase: 'parked',
+    markdown: '# 方案',
+    proposalId: 'proposal-1',
+  };
+  assert.deepEqual(settlePlanPreview(parked, 'proposal-1', true, {
+    id: 'proposal-1',
+    markdown: '# 方案',
+  }), parked);
 });

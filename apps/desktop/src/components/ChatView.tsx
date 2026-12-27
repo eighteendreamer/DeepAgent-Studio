@@ -149,6 +149,7 @@ interface Props {
   showPlanReview?: boolean;
   onConfirmPlan: () => void;
   onDismissPlanReview: () => void;
+  onRevisePlan: () => void;
   /** Explicitly selected project path. Empty means the chat is not project-bound. */
   activeProjectPath?: string | null;
   /** Authoritative current chat repository path, supplied independently of global selection. */
@@ -781,6 +782,7 @@ export function ChatView({
   showPlanReview,
   onConfirmPlan,
   onDismissPlanReview,
+  onRevisePlan,
   activeProjectPath = null,
   repositoryPath = null,
   projectMapOpenSignal = 0,
@@ -1356,10 +1358,7 @@ export function ChatView({
               <PlanReviewActions
                 onAccept={onConfirmPlan}
                 onDismiss={onDismissPlanReview}
-                onRevise={() => {
-                  onDismissPlanReview();
-                  requestAnimationFrame(() => composerFrameRef.current?.querySelector<HTMLTextAreaElement>("textarea.composer-textarea")?.focus());
-                }}
+                onRevise={onRevisePlan}
               />
             )}
           </div>

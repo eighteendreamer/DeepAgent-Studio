@@ -2,7 +2,7 @@ import type { PlanProposal, SessionGoal } from "../api";
 
 export type PlanPreview = { runId: string } & (
   | { phase: "drafting" | "planning" }
-  | { phase: "review" | "executing"; markdown: string; proposalId: string }
+  | { phase: "review" | "parked" | "executing"; markdown: string; proposalId: string }
 );
 
 export type ConversationModePreview = {
@@ -20,11 +20,31 @@ export function settlePlanPreview(
   active: boolean,
   proposal: PlanProposal | null,
 ): PlanPreview | undefined {
-  if (plan?.runId !== runId) return plan;
   if (!active) return undefined;
-  return proposal
-    ? { runId, phase: "review", markdown: proposal.markdown, proposalId: proposal.id }
-    : { runId, phase: "planning" };
+  if (!proposal) return plan?.runId === runId ? { runId, phase: "planning" } : plan;
+  if (plan?.phase === "parked" && plan.proposalId === proposal.id) return plan;
+  return { runId, phase: "review", markdown: proposal.markdown, proposalId: proposal.id };
+}
+
+function normalizePlanExecutionText(value: string): string {
+  return value.trim().toLocaleLowerCase().replace(/[\s\u3000]+/g, " ");
+}
+
+/**
+ * Detect the explicit follow-up used to execute a reviewed plan.
+ *
+ * This intentionally only accepts short, unambiguous commands. Ordinary
+ * follow-up requests must continue through the normal Plan-mode turn so that
+ * they can produce a revised plan.
+ */
+export function isPlanExecutionRequest(text: string, localizedRequest?: string): boolean {
+  const normalized = normalizePlanExecutionText(text);
+  if (!normalized) return false;
+  if (localizedRequest && normalized === normalizePlanExecutionText(localizedRequest)) return true;
+
+  return /^(?:请)?(?:开始|现在)?执行(?:这个|该|此)?(?:方案|计划)[。！!,.，。]?$/u.test(normalized)
+    || /^(?:请)?(?:开始|现在)?实施(?:这个|该|此)?(?:方案|计划)[。！!,.，。]?$/u.test(normalized)
+    || /^(?:execute|implement|run|start)\s+(?:this|the)?\s*plan[.!?,，。]?$/u.test(normalized);
 }
 
 export function updateConversationModePreview(

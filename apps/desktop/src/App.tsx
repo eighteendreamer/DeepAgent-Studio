@@ -6,6 +6,7 @@ import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
 import { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } from "./components/chat-timeline/orderedToolParts";
 import {
   adoptConversationModePreview,
+  isPlanExecutionRequest,
   settlePlanPreview,
   updateConversationModePreview,
   type ConversationModePreview,
@@ -1857,11 +1858,21 @@ export function App() {
       const goalInput: GoalRunInput | undefined = goal
         ? { type: "start", objective: goal.text }
         : resumeGoal ? { type: "resume", revision: resumeGoal } : undefined;
-      const requestedPlanMode = !goalInput && !approvedPlan && mentions.some((mention) => mention.kind === "plan_mode");
       const currentMode = continueId ? modePreviews.get(continueId) : undefined;
+      const parkedPlan = currentMode?.plan?.phase === "parked" || currentMode?.plan?.phase === "review"
+        ? currentMode.plan
+        : undefined;
+      const planForExecution = approvedPlan ?? (
+        continueId
+        && parkedPlan
+        && isPlanExecutionRequest(trimmedText, t("composer.plan.executionRequest"))
+          ? { id: parkedPlan.proposalId, markdown: parkedPlan.markdown }
+          : undefined
+      );
+      const requestedPlanMode = !goalInput && !planForExecution && mentions.some((mention) => mention.kind === "plan_mode");
       if (goal && (currentMode?.plan || (continueId && planMode !== false)
           || mentions.some((mention) => mention.kind === "plan_mode"))) return;
-      if ((requestedPlanMode || approvedPlan) && currentMode?.goal && currentMode.goal.status !== "complete") return;
+      if ((requestedPlanMode || planForExecution) && currentMode?.goal && currentMode.goal.status !== "complete") return;
 
       // Wall-clock start of this run, for the "total time" footer metric.
       const runStart = Date.now();
@@ -1878,9 +1889,11 @@ export function App() {
       const pendingKey = `__pending__:${runId}`;
       if (ownerTask && !continueId) taskChats.current.set(ownerTask, pendingKey);
       let runKey = continueId ?? pendingKey;
-      if (requestedPlanMode || approvedPlan) {
+      if (requestedPlanMode || planForExecution) {
         updateModePreview(runKey, () => ({
-          plan: approvedPlan ? { runId, phase: "executing", markdown: approvedPlan.markdown, proposalId: approvedPlan.id } : { runId, phase: "drafting" },
+          plan: planForExecution
+            ? { runId, phase: "executing", markdown: planForExecution.markdown, proposalId: planForExecution.id }
+            : { runId, phase: "drafting" },
         }));
       }
       activeRunIdsRef.current.set(runKey, runId);
@@ -2626,11 +2639,11 @@ export function App() {
 
       const finishRun = () => {
         if (goalInput && runKey !== pendingKey) refreshSessionGoal(runKey);
-        if (requestedPlanMode || approvedPlan) {
+        if (requestedPlanMode || planForExecution) {
           const finishedKey = runKey;
           if (requestedPlanMode && finishedKey === pendingKey) {
             updateModePreview(finishedKey, (current) => ({ ...current, plan: undefined }));
-          } else if (requestedPlanMode || approvedPlan) {
+          } else if (requestedPlanMode || planForExecution) {
             void getPlanReview(finishedKey)
               .then(({ active, proposal }) => {
                 const running = activeRunIdsRef.current.get(finishedKey);
@@ -2718,7 +2731,7 @@ export function App() {
           adoptSession(sid);
         },
         preflightController.signal,
-        approvedPlan?.id,
+        planForExecution?.id,
         goalInput,
       )
         .then((newSessionId) => {
@@ -2726,7 +2739,7 @@ export function App() {
           // The run created (or continued) a session under the active project;
           // refresh the sidebar lists and focus that session.
           refreshSessions();
-          if (!requestedPlanMode && !approvedPlan && newSessionId && visibleSessionIdRef.current === newSessionId) {
+          if (!requestedPlanMode && !planForExecution && newSessionId && visibleSessionIdRef.current === newSessionId) {
             getPlanMode(newSessionId)
               .then((next) => {
                 if (visibleSessionIdRef.current !== newSessionId) return;
@@ -2824,10 +2837,15 @@ export function App() {
   };
   const dismissPlanReview = () => {
     if (!modePreviewKey || modePreview?.plan?.phase !== "review") return;
-    const planId = modePreview.plan.runId;
-    updateModePreview(modePreviewKey, (current) => current.plan?.runId === planId && current.plan.phase === "review"
-      ? { ...current, plan: { runId: planId, phase: "planning" } }
+    const plan = modePreview.plan;
+    updateModePreview(modePreviewKey, (current) => current.plan?.runId === plan.runId && current.plan.phase === "review"
+      ? { ...current, plan: { ...plan, phase: "parked" } }
       : current);
+  };
+  const revisePlan = () => {
+    if (!modePreviewKey || (modePreview?.plan?.phase !== "review" && modePreview?.plan?.phase !== "parked")) return;
+    updateModePreview(modePreviewKey, (current) => current.plan ? { ...current, plan: undefined } : current);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-textarea")?.focus());
   };
   const confirmPlan = () => {
     if (!activeId || activePendingRunKey || modePreview?.plan?.phase !== "review" || activeRunIdsRef.current.has(activeId)) return;
@@ -3303,6 +3321,7 @@ export function App() {
         showPlanReview={modePreview?.plan?.phase === "review"}
         onConfirmPlan={confirmPlan}
         onDismissPlanReview={dismissPlanReview}
+        onRevisePlan={revisePlan}
         activeProjectPath={activeProjectPath}
         projectMapOpenSignal={projectMapOpenSignal}
         contextUsage={activeContextUsage}
