@@ -2890,7 +2890,7 @@ export function App() {
   };
   const confirmPlan = () => {
     if (!activeId || activePendingRunKey || modePreview?.plan?.phase !== "review" || activeRunIdsRef.current.has(activeId)) return;
-    void onSubmit(t("composer.plan.executionRequest"), [], undefined, undefined, [], [], t("composer.plan.accept"), {
+    void onSubmit(t("composer.plan.accept"), [], undefined, undefined, [], [], t("composer.plan.accept"), {
       id: modePreview.plan.proposalId,
       markdown: modePreview.plan.markdown,
     });

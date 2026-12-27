@@ -1614,6 +1614,7 @@ impl ChatService {
             run_id,
             None,
             connection_id,
+            None,
             on_event,
             on_approval,
         )
@@ -1629,6 +1630,7 @@ impl ChatService {
         run_id: &str,
         env_mode: Option<&str>,
         connection_id: Option<&str>,
+        recorded_prompt: Option<&str>,
         on_event: F,
         on_approval: A,
     ) -> Result<String>
@@ -1638,6 +1640,9 @@ impl ChatService {
     {
         let mut assembler = self.run_assembler();
         assembler.confirmed_plan_id = Some(proposal_id);
+        if let Some(recorded_prompt) = recorded_prompt {
+            assembler = assembler.with_recorded_prompt(recorded_prompt);
+        }
         assembler
             .run(
                 "Implement the plan I confirmed and verify the result.",
@@ -2354,6 +2359,7 @@ impl ChatService {
             attachments: Vec::new(),
             prepared_run: None,
             confirmed_plan_id: None,
+            recorded_prompt: None,
             goal_input: None,
         }
     }

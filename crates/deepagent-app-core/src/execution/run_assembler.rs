@@ -253,6 +253,9 @@ pub(crate) struct RunAssembler<'a> {
     pub(crate) attachments: Vec<deepagent_runtime::InputAttachment>,
     pub(crate) prepared_run: Option<PreparedChatRun>,
     pub(crate) confirmed_plan_id: Option<String>,
+    /// Optional user-facing text to persist when the model prompt is an
+    /// internal control instruction, such as confirmed-plan execution.
+    pub(crate) recorded_prompt: Option<String>,
     pub(crate) goal_input: Option<crate::goal_mode::GoalRunInput>,
 }
 
@@ -347,6 +350,13 @@ impl<'a> RunAssembler<'a> {
         attachments: Vec<deepagent_runtime::InputAttachment>,
     ) -> Self {
         self.attachments = attachments;
+        self
+    }
+
+    /// Preserve the text shown in the transcript separately from the prompt
+    /// used to drive the model.
+    pub(crate) fn with_recorded_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.recorded_prompt = Some(prompt.into());
         self
     }
     /// Execute the full run assembly pipeline.
@@ -635,7 +645,10 @@ impl<'a> RunAssembler<'a> {
             self.dynamic_command_prompt(prompt)?
                 .unwrap_or_else(|| prompt.to_owned())
         };
-        let mut prompt_to_record = prompt.to_string();
+        let mut prompt_to_record = self
+            .recorded_prompt
+            .clone()
+            .unwrap_or_else(|| prompt.to_string());
 
         if let Some(cost) = self.cost {
             cost.check_budget()?;

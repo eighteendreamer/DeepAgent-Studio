@@ -2666,6 +2666,7 @@ async fn start_chat_v2(
                 &run_id,
                 env_mode.as_deref(),
                 connection_id.as_deref(),
+                Some(&prompt),
                 on_event,
                 on_approval,
             )
