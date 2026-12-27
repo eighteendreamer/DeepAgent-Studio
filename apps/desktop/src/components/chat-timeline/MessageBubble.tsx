@@ -15,6 +15,7 @@ import { UserInlineContent, USER_SKILL_MARKER, USER_MENTION_MARKER } from "../Us
 import { stripUserMarkers } from "./chatMessageMapper";
 import type { ChatBlock } from "./timelineTypes";
 import { ExpandableText } from "../shadcn/arc/expandable-text";
+import { parseProposedPlan } from "./proposedPlan";
 
 const USER_BUBBLE_STYLE = "overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
 const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
@@ -162,23 +163,31 @@ export function AssistantMessageBubble({
   streaming?: boolean;
 }) {
   const { t } = useTranslation();
-  const wrappedPlan = /^<proposed_plan>([\s\S]*)<\/proposed_plan>$/.exec(block.text.trim())?.[1].trim();
-  const plan = wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
-  if (plan && block.tone !== "error") {
+  const parsed = parseProposedPlan(block.text);
+  const renderMarkdown = (text: string, key: string) => text.trim() ? (
+    <div key={key} data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
+      <MarkdownText text={text} tone={block.tone} onOpenUrl={onOpenUrl} streaming={streaming} />
+    </div>
+  ) : null;
+  if (parsed.hasPlan && block.tone !== "error") {
     return (
-      <section data-assistant-plan data-app-surface="card" className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
-        <div className="flex items-center gap-2 border-b border-border-theme px-4 py-2.5 text-xs text-text-secondary">
-          <ListChecks aria-hidden="true" className="size-4" />{t(streaming ? "composer.plan.drafting" : "composer.plan.proposal")}
-        </div>
-        <div className="custom-scrollbar max-h-80 overflow-y-auto px-4 py-3">
-          <MarkdownText
-            text={plan}
-            streaming={streaming}
-            onOpenUrl={onOpenUrl}
-            className="[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6"
-          />
-        </div>
-      </section>
+      <>
+        {renderMarkdown(parsed.before, "before-plan")}
+        <section data-assistant-plan data-app-surface="card" className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
+          <div className="flex items-center gap-2 border-b border-border-theme px-4 py-2.5 text-xs text-text-secondary">
+            <ListChecks aria-hidden="true" className="size-4" />{t(parsed.active ? "composer.plan.drafting" : "composer.plan.proposal")}
+          </div>
+          <div className="custom-scrollbar max-h-80 overflow-y-auto px-4 py-3">
+            <MarkdownText
+              text={parsed.plan}
+              streaming={streaming && parsed.active}
+              onOpenUrl={onOpenUrl}
+              className="[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6"
+            />
+          </div>
+        </section>
+        {renderMarkdown(parsed.after, "after-plan")}
+      </>
     );
   }
   return (

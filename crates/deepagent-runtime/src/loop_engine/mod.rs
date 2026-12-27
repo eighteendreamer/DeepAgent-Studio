@@ -214,7 +214,7 @@ impl Default for RuntimeConfig {
         Self {
             verification_disabled: None,
             max_steps: None,
-            task_timeout: Some(std::time::Duration::from_secs(30 * 60)),
+            task_timeout: None,
             max_total_tokens: None,
             completion_policy: crate::completion::CompletionPolicy::default(),
             max_completion_retries: 2,
