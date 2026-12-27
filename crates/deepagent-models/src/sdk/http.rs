@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use anthropic_sdk::HttpMiddleware;
+use async_openai::traits::RequestOptionsBuilder;
 use deepagent_core::error::{CoreError, Result};
 use futures::{future::BoxFuture, StreamExt, TryStreamExt};
 use reqwest_sdk::{header::HeaderMap, Response};
@@ -201,8 +202,15 @@ impl SdkRuntime {
         match request {
             SdkRequest::Responses(request) => {
                 let client = self.openai(config, context.clone());
-                let stream = client
-                    .responses()
+                let session_id = request.prompt_cache_key.clone();
+                let responses = client.responses();
+                let responses = match session_id {
+                    Some(session_id) => responses
+                        .header("session-id", session_id)
+                        .map_err(|e| errors::openai(e, &context))?,
+                    None => responses,
+                };
+                let stream = responses
                     .create_stream(request)
                     .await
                     .map_err(|e| errors::openai(e, &context))?;
