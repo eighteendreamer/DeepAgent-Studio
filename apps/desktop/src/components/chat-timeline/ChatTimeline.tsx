@@ -38,6 +38,7 @@ export function ChatTimeline({
   busy,
   onResend,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoingRunId,
@@ -53,6 +54,7 @@ export function ChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
@@ -78,6 +80,7 @@ export function ChatTimeline({
       busy={busy}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
+      onOpenPlanPreview={onOpenPlanPreview}
       onOpenChanges={onOpenChanges}
       onUndoChanges={onUndoChanges}
       undoingRunId={undoingRunId}
@@ -96,6 +99,7 @@ function MeasuredChatTimeline({
   busy,
   onResend,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoingRunId,
@@ -110,6 +114,7 @@ function MeasuredChatTimeline({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
@@ -311,6 +316,7 @@ function MeasuredChatTimeline({
             busy={busy}
             onResend={onResend}
             onOpenUrl={onOpenUrl}
+            onOpenPlanPreview={onOpenPlanPreview}
             onOpenChanges={onOpenChanges}
             onUndoChanges={onUndoChanges}
             undoing={undoingRunId === item.turn.activity?.id}
@@ -374,6 +380,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   busy,
   onResend,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoing,
@@ -388,6 +395,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
@@ -417,6 +425,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
         busy={busy}
         onResend={onResend}
         onOpenUrl={onOpenUrl}
+        onOpenPlanPreview={onOpenPlanPreview}
         onOpenChanges={onOpenChanges}
         onUndoChanges={onUndoChanges}
         undoing={undoing}

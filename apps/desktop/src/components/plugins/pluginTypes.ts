@@ -23,6 +23,7 @@ export type PluginTab = {
   url?: string;
   filePath?: string;
   fileLine?: number;
+  content?: string;
   changeTarget?: { runId: string; request: number };
   subagent?: { agent: SubagentSummary; returnTabId: string };
 };
@@ -70,6 +71,7 @@ export type PluginRenderContext = {
   activeProjectPath?: string | null;
   changesProjectPath?: string | null;
   changesRevision?: string;
+  runActive?: boolean;
   onOpenWorkspaceFile?: (path: string) => void;
   envMode?: "local" | "remote";
   selectedConnectionId?: string | null;
@@ -88,6 +90,7 @@ export type CreatePluginTabOptions = {
   url?: string;
   filePath?: string;
   fileLine?: number;
+  content?: string;
 };
 
 export type PluginDefinition = {

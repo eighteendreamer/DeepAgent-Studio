@@ -1109,6 +1109,20 @@ export function ChatView({
     setIsRightSidebarOpen(true);
   }, [activeProjectPath, envMode, selectedConnection, sessionId, t, ensureBrowserPlugin]);
 
+  const openPlanPreview = useCallback((markdown: string) => {
+    const id = `plan-preview:${sessionId ?? "new"}`;
+    const tab = createPluginTab("file_preview", { activeProjectPath, envMode, selectedConnection, t }, {
+      id,
+      title: t("composer.plan.preview", { defaultValue: "方案预览" }),
+      content: markdown,
+    });
+    setSidebarTabs(tabs => tabs.some(existing => existing.id === id)
+      ? tabs.map(existing => existing.id === id ? tab : existing)
+      : [...tabs, tab]);
+    setActiveSidebarTabId(id);
+    setIsRightSidebarOpen(true);
+  }, [activeProjectPath, envMode, selectedConnection, sessionId, t]);
+
   useEffect(() => {
     const saved = sessionStorage.getItem("workspace-browser-reopen");
     if (!saved) return;
@@ -1200,7 +1214,6 @@ export function ChatView({
         }}
       />
       <WorkbenchWindowActions
-        className={isRightSidebarOpen ? undefined : "h-14"}
         isRightSidebarOpen={isRightSidebarOpen}
         onToggleRightSidebar={() => setIsRightSidebarOpen((open) => !open)}
         isBottomPanelOpen={isBottomPanelOpen}
@@ -1231,13 +1244,14 @@ export function ChatView({
         renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
           changesProjectPath: gitProjectPath,
           changesRevision,
+          runActive: busy,
           onOpenWorkspaceFile: openMessageTarget,
           onProjectMapStatusChange: setMapStatus,
           subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
         }}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="app-chat-header relative flex h-14 w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
+        <header className="app-chat-header relative flex h-8 w-full flex-shrink-0 items-center justify-between pl-3 pr-6">
           {header ? <div className={isRightSidebarOpen ? "w-full" : "w-full pr-20"}>{header}</div> : <>
           <div className="relative min-w-0 flex-1 pr-28">
             <ChatSessionMenu
@@ -1314,6 +1328,7 @@ export function ChatView({
               preserveAnchor={historyLoading}
               busy={busy}
               onOpenUrl={openMessageTarget}
+              onOpenPlanPreview={openPlanPreview}
               onOpenChanges={envMode === "local" ? openChanges : undefined}
               onUndoChanges={envMode === "local" && !busy ? undoChanges : undefined}
               undoingRunId={undoingRunId}

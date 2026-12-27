@@ -16,7 +16,7 @@ function load(relative) {
   return module.exports;
 }
 
-const { parseProposedPlan } = load('src/components/chat-timeline/proposedPlan.ts');
+const { parseProposedPlan, summarizeProposedPlan } = load('src/components/chat-timeline/proposedPlan.ts');
 const { isPlanExecutionRequest, settlePlanPreview } = load('src/components/conversationModePreview.ts');
 
 test('enters the plan container as soon as the opening marker arrives', () => {
@@ -53,6 +53,15 @@ test('returns text after the closing marker to normal rendering', () => {
     after: '\n继续回答',
     hasPlan: true,
     active: false,
+  });
+});
+
+test('summarizes a plan for the compact inline preview', () => {
+  assert.deepEqual(JSON.parse(JSON.stringify(summarizeProposedPlan(
+    '# 学生管理系统实施方案\n\n目标是先完成基础架构和核心业务模块。\n\n## 数据库设计\n- users',
+  ))), {
+    title: '学生管理系统实施方案',
+    description: '目标是先完成基础架构和核心业务模块。',
   });
 });
 

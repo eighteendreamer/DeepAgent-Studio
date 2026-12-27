@@ -29,6 +29,7 @@ interface MessageTurnProps {
   busy: boolean;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
@@ -41,6 +42,7 @@ function MessageTurnComponent({
   busy,
   onResend,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoing,
@@ -91,7 +93,7 @@ function MessageTurnComponent({
               open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
               className={block.kind === "assistant" ? "pb-3" : "pb-1"}>
               {block.kind === "assistant" ? (
-                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing && index === orderedBlocks.length - 1} />
+                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} onOpenPlanPreview={onOpenPlanPreview} streaming={processing && index === orderedBlocks.length - 1} />
               ) : block.kind === "tool_draft" ? (
                 <FileGenerationRow processing={processing} progress={block.progress} />
               ) : (
@@ -149,6 +151,7 @@ export const MessageTurn = memo(
     previous.busy === next.busy &&
     previous.onResend === next.onResend &&
     previous.onOpenUrl === next.onOpenUrl &&
+    previous.onOpenPlanPreview === next.onOpenPlanPreview &&
     previous.onOpenChanges === next.onOpenChanges &&
     previous.onUndoChanges === next.onUndoChanges &&
     previous.undoing === next.undoing &&

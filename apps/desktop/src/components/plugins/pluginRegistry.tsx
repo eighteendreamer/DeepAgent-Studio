@@ -64,9 +64,9 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
     type: "changes", icon: ["fas", "code-compare"], titleKey: "changes", descKey: "changesDesc",
     fallbackTitle: "变更", fallbackDesc: "查看文件差异",
-    render: ({ tab, sessionId, changesProjectPath, changesRevision, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
+    render: ({ tab, sessionId, changesProjectPath, changesRevision, runActive, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
       <WorkspaceChangesPanel key={`${sessionId}:${changesProjectPath}:${envMode}`} sessionId={sessionId}
-        projectPath={changesProjectPath} revision={changesRevision} active={active} remote={envMode === "remote"}
+        projectPath={changesProjectPath} revision={changesRevision} runActive={runActive} active={active} remote={envMode === "remote"}
         onOpenFile={onOpenWorkspaceFile} target={tab.changeTarget} />,
     ),
   },
@@ -174,7 +174,9 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     fallbackTitle: "File Preview",
     fallbackDesc: "Preview office and project files",
     getTabTitle: ({ t }) => t?.("chatView.tools.file_preview", { defaultValue: "File Preview" }) || "File Preview",
-    render: ({ tab }) => renderLazyPlugin(<FilePreviewPlugin initialPath={tab.filePath} initialLine={tab.fileLine} />),
+    render: ({ tab }) => renderLazyPlugin(
+      <FilePreviewPlugin initialPath={tab.filePath} initialLine={tab.fileLine} initialContent={tab.content} />,
+    ),
   },
 ];
 
@@ -302,6 +304,7 @@ export function createPluginTab(
     url: options.url,
     filePath: options.filePath,
     fileLine: options.fileLine,
+    content: options.content,
   };
 }
 

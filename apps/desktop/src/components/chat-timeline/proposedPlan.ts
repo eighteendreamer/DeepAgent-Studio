@@ -9,6 +9,39 @@ export type ProposedPlanParse = {
   active: boolean;
 };
 
+export type ProposedPlanSummary = {
+  title: string;
+  description: string;
+};
+
+function stripMarkdown(value: string): string {
+  return value
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/[`*_~]/g, "")
+    .replace(/^\s*[-*+]\s+/g, "")
+    .replace(/^\s*\d+[.)]\s+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function summarizeProposedPlan(markdown: string): ProposedPlanSummary {
+  const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
+  const nonEmpty = lines.map(line => line.trim()).filter(Boolean);
+  const heading = nonEmpty.find(line => /^#{1,6}\s+/.test(line));
+  const title = stripMarkdown(heading?.replace(/^#{1,6}\s+/, "") || nonEmpty[0] || "实施计划");
+  const titleIndex = heading ? nonEmpty.indexOf(heading) : -1;
+  const description = nonEmpty
+    .slice(titleIndex >= 0 ? titleIndex + 1 : 1)
+    .filter(line => !/^#{1,6}\s+/.test(line))
+    .map(stripMarkdown)
+    .find(Boolean) || "";
+  return {
+    title: title.slice(0, 120),
+    description: description.slice(0, 240),
+  };
+}
+
 function trailingPartialMarker(text: string, marker: string): number | null {
   const maxLength = Math.min(text.length, marker.length - 1);
   for (let length = maxLength; length > 0; length -= 1) {

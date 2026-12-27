@@ -9,6 +9,7 @@ import type { PluginDefinition } from "./pluginTypes";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HtmlFilePreview } from "./HtmlFilePreview";
 import { Button } from "../shadcn/button";
+import { MarkdownText } from "../MarkdownText";
 
 /** Human-readable size. */
 function formatSize(bytes: number): string {
@@ -126,7 +127,15 @@ function SourceLocation({ blob, line, fallback }: { blob: Blob; line: number; fa
   </pre>;
 }
 
-export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: string; initialLine?: number } = {}) {
+export function FilePreviewPlugin({
+  initialPath,
+  initialLine,
+  initialContent,
+}: {
+  initialPath?: string;
+  initialLine?: number;
+  initialContent?: string;
+} = {}) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -183,9 +192,17 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
   }, []);
 
   useEffect(() => {
+    if (initialContent !== undefined) {
+      setError(null);
+      setLoading(false);
+      setPreview(null);
+      setFileBlob(null);
+      setFileName("plan.md");
+      return () => { requestRef.current += 1; };
+    }
     if (initialPath) void open(initialPath);
     return () => { requestRef.current += 1; };
-  }, [initialPath, open]);
+  }, [initialContent, initialPath, open]);
 
   const choose = async () => {
     const request = requestRef.current;
@@ -199,14 +216,21 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
   return (
     <div className="w-full h-full flex flex-col bg-white">
       <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
-        <Button variant="outline"
-          type="button"
-          onClick={choose}
-          className="flex flex-shrink-0 whitespace-nowrap items-center text-[13px] text-text-base px-3 py-1.5 rounded-lg border border-border-theme hover:border-primary/50 hover:text-primary transition-colors"
-        >
-          <FontAwesomeIcon icon={["far", "folder-open"]} className="mr-2" />
-          {t("plugins.filePreview.choose")}
-        </Button>
+        {initialContent !== undefined ? (
+          <div className="flex min-w-0 items-center text-[13px] font-medium text-text-base">
+            <FontAwesomeIcon icon={["far", "file-lines"]} className="mr-2 flex-shrink-0" />
+            <span className="truncate">{t("composer.plan.preview", { defaultValue: "方案预览" })}</span>
+          </div>
+        ) : (
+          <Button variant="outline"
+            type="button"
+            onClick={choose}
+            className="flex flex-shrink-0 whitespace-nowrap items-center text-[13px] text-text-base px-3 py-1.5 rounded-lg border border-border-theme hover:border-primary/50 hover:text-primary transition-colors"
+          >
+            <FontAwesomeIcon icon={["far", "folder-open"]} className="mr-2" />
+            {t("plugins.filePreview.choose")}
+          </Button>
+        )}
         <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
         {preview && (
           <div className="ml-auto flex items-center min-w-0">
@@ -234,7 +258,13 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
           <div className="h-full p-4 text-[13px] text-red-500 whitespace-pre-wrap">{error}</div>
         )}
 
-        {!loading && !error && !preview && (
+        {!loading && !error && initialContent !== undefined && (
+          <div className="h-full overflow-y-auto bg-bg-base px-6 py-5">
+            <MarkdownText text={initialContent} />
+          </div>
+        )}
+
+        {!loading && !error && initialContent === undefined && !preview && (
           <div className="h-full flex flex-col items-center justify-center text-text-secondary">
             <FontAwesomeIcon icon={["far", "file-lines"]} className="text-3xl mb-3 opacity-60" />
             <div className="text-[13px]">{t("plugins.filePreview.empty")}</div>
