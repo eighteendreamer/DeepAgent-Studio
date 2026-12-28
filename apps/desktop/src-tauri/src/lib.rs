@@ -8514,6 +8514,44 @@ fn extract_zip_limited(
 /// the hidden `main` window loads. The main window is revealed only when both
 /// the animation has finished and the main window has painted its first frame,
 /// so the user never sees a blank main window or a cut-off animation.
+#[derive(Clone)]
+struct StartupTimeline {
+    started: Arc<std::time::Instant>,
+}
+
+impl StartupTimeline {
+    fn new() -> Self {
+        Self {
+            started: Arc::new(std::time::Instant::now()),
+        }
+    }
+
+    fn mark(&self, phase: &str) {
+        eprintln!(
+            "[startup] phase={phase} elapsed_ms={}",
+            self.started.elapsed().as_millis()
+        );
+    }
+}
+
+struct StartupDeferrals(Mutex<Option<Box<dyn FnOnce() + Send + 'static>>>);
+
+impl StartupDeferrals {
+    fn new(task: impl FnOnce() + Send + 'static) -> Self {
+        Self(Mutex::new(Some(Box::new(task))))
+    }
+
+    fn start(&self) {
+        let task = match self.0.lock() {
+            Ok(mut task) => task.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(task) = task {
+            task();
+        }
+    }
+}
+
 #[derive(Default)]
 struct SplashGate {
     animation_done: bool,
@@ -8526,6 +8564,9 @@ struct SplashGate {
 const SPLASH_FALLBACK: std::time::Duration = std::time::Duration::from_secs(8);
 
 fn finish_splash(app: &tauri::AppHandle) {
+    if let Some(deferrals) = app.try_state::<StartupDeferrals>() {
+        deferrals.start();
+    }
     let gate = app.state::<Mutex<SplashGate>>();
     {
         let mut gate = match gate.lock() {
@@ -8540,6 +8581,7 @@ fn finish_splash(app: &tauri::AppHandle) {
     if let Some(main) = app.get_webview_window("main") {
         let _ = main.show();
         let _ = main.set_focus();
+        app.state::<StartupTimeline>().mark("main_window_revealed");
     }
     if let Some(splash) = app.get_webview_window("splashscreen") {
         let _ = splash.close();
@@ -8564,6 +8606,16 @@ fn splash_signal(
     if window.label() != expected_window {
         return Ok(());
     }
+    app.state::<StartupTimeline>().mark(match kind.as_str() {
+        "animation" => "splash_animation_ready",
+        "ready" => "frontend_first_frame",
+        _ => "splash_signal",
+    });
+    if kind == "ready" {
+        if let Some(deferrals) = app.try_state::<StartupDeferrals>() {
+            deferrals.start();
+        }
+    }
     let should_finish = {
         let mut gate = gate.lock().map_err(|error| error.to_string())?;
         if gate.finished {
@@ -8584,6 +8636,8 @@ fn splash_signal(
 
 /// Entry point invoked by `main.rs`.
 pub fn run() {
+    let startup_timeline = StartupTimeline::new();
+    startup_timeline.mark("process_start");
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -8596,8 +8650,10 @@ pub fn run() {
         .manage(workspace_browser::WorkspaceBrowser::default())
         .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
+        .manage(startup_timeline.clone())
         .on_window_event(system_tray::on_window_event)
-        .setup(|app| {
+        .setup(move |app| {
+            startup_timeline.mark("setup_start");
             // Main-window chrome is rendered by React, including after a reload.
             let paths = prepare_data_root(app.handle())?;
             app.manage(desktop_notifications::DesktopNotifications::load(paths.root.join("desktop-notifications.json"))?);
@@ -8889,20 +8945,6 @@ pub fn run() {
             runtime.apply_workspace_tools_enabled(settings_arc.workspace_tools_enabled()
                 .map_err(|error| format!("read workspace tools preference: {error}"))?);
             plugins.attach_workspace_runtime(runtime.clone());
-            // Resource synchronization can walk and copy a large plugin tree on
-            // a fresh install. Keep it off Tauri's setup thread so Windows can
-            // paint the splash and the first window while the managed catalog
-            // finishes warming in the background. Chat preparation below runs
-            // the same sync again before a run if this task has not completed.
-            {
-                let warm_runtime = runtime.clone();
-                let warm_plugins = plugins.clone();
-                rt.spawn_blocking(move || {
-                    if let Err(error) = warm_runtime.sync_plugin_resources(&warm_plugins) {
-                        eprintln!("plugin runtime resource warmup failed: {error}");
-                    }
-                });
-            }
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
             let agent_cli = Arc::new(
                 deepagent_app_core::agent_cli::AgentCliService::new(
@@ -8938,11 +8980,6 @@ pub fn run() {
             );
             app.state::<workspace_browser::WorkspaceBrowser>()
                 .initialize(plugins.clone(), app.handle().clone());
-            // Warm probes only. A process-wide PATH would outlive a toggle or project switch.
-            let warm_broker = runtime_broker.clone();
-            rt.spawn_blocking(move || {
-                let _ = warm_broker.build_process_environment(None);
-            });
             let terminal = Arc::new(TerminalService::new(
                 projects.clone(),
                 workspace_root.to_string_lossy().into_owned(),
@@ -8970,16 +9007,6 @@ pub fn run() {
                     .with_runtime(runtime_broker.clone(), projects.clone())
                     .with_builtin_mcp(builtin_mcp_root.clone(), builtin_mcp_data.clone()),
             );
-            {
-                let mut changes = mcp.subscribe_status_changes();
-                let emitter = app.handle().clone();
-                rt.spawn(async move {
-                    while changes.changed().await.is_ok() {
-                        let revision = *changes.borrow_and_update();
-                        let _ = emitter.emit("deepagent:mcp-status-checked", revision);
-                    }
-                });
-            }
             let computer_control = {
                 // setup runs on the UI thread, outside a Tokio context. Only
                 // schedule the access watcher here; verification stays async.
@@ -8988,17 +9015,6 @@ pub fn run() {
                     settings_arc.clone(), plugins.clone(), runtime.clone(), mcp.clone(), paths.root.join("computer-control"),
                 )
             };
-            {
-                let computer = computer_control.clone(); let emitter = app.handle().clone();
-                let mut changes = computer.subscribe_changes();
-                rt.spawn(async move {
-                    if let Err(error) = computer.refresh().await { eprintln!("computer provider startup verification failed: {error}"); }
-                    while changes.changed().await.is_ok() {
-                        let _ = changes.borrow_and_update();
-                        let _ = emitter.emit("computer:changed", ());
-                    }
-                });
-            }
 
             // Cost tracking: records per-run token cost over the shared DB and
             // enforces optional daily/monthly budget limits using persisted rates.
@@ -9037,25 +9053,6 @@ pub fn run() {
             ));
             let transfers=deepagent_app_core::file_transfer_service::TransferCoordinator::new(service.shared_database(),ssh.clone()).map_err(|error|format!("initialize file transfer queue: {error}"))?;
             let external_editor = deepagent_app_core::external_editor::ExternalEditorService::new(paths.root.join("external-edits"), ssh.clone(), transfers.clone());
-            {
-                let ssh_monitor = ssh.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::select! {
-                            _ = ssh_monitor_stop.cancelled() => break,
-                            result = ssh_monitor.refresh_due_statuses() => {
-                                if let Err(err) = result {
-                                    eprintln!("ssh background status refresh loop failed: {err}");
-                                }
-                            }
-                        }
-                        tokio::select! {
-                            _ = ssh_monitor_stop.cancelled() => break,
-                            _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
-                        }
-                    }
-                });
-            }
 
             // Canvas model configuration: same database as the main-window
             // settings, same encrypted secret store for api keys. The gateway is
@@ -9207,20 +9204,6 @@ pub fn run() {
                 )
             };
 
-            {
-                let host = chat.clone();
-                let emitter = app.handle().clone();
-                let plugins = plugins.clone();
-                let runtime = runtime.clone();
-                rt.spawn(async move {
-                    host.start_plugin_preparation(Arc::new(move || {
-                        if let Err(error) = runtime.sync_plugin_resources(&plugins) {
-                            eprintln!("failed to sync plugin runtime resources: {error}");
-                        }
-                        let _ = emitter.emit("deepagent:plugins-changed", ());
-                    }));
-                });
-            }
             // Initialize and attach Cron service for scheduled tasks
             let run_events = RunEventNotifier::new();
             let progress = run_events.clone();
@@ -9282,33 +9265,168 @@ pub fn run() {
             }
             let workspace_plugins = workspace_root.join(".deepagent").join("plugins");
             inventory_roots.push(("workspace_plugins".to_string(), workspace_plugins));
-            // Inventory is diagnostic metadata and is not required to render the
-            // first window. Scanning plugin/runtime trees can involve tens of
-            // thousands of files, so never perform the initial refresh on the
-            // Tauri setup thread; doing so makes Windows report the window as
-            // unresponsive during startup.
-            {
-                let inventory = inventory.clone();
-                let roots = inventory_roots.clone();
-                let runtime_logs = runtime_logs.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        let inventory_for_refresh = inventory.clone();
-                        let roots_for_refresh = roots.clone();
-                        let refresh_result = tauri::async_runtime::spawn_blocking(move || {
-                            let mut failures = Vec::new();
-                            for (category, root) in &roots_for_refresh {
-                                if let Err(error) = inventory_for_refresh.refresh(category, root) {
-                                    failures.push((category.clone(), root.clone(), error));
+            app.manage(inventory.clone());
+
+            // Initialize mobile service with Android backend and discovery
+            let mobile_service = Arc::new(AppMobileService::new());
+
+            // These services are needed by later commands, but their initial
+            // probes, listeners and metadata scans do not affect the first
+            // frame. Start them together after the frontend reports its first
+            // painted frame so setup stays focused on creating the usable
+            // application shell.
+            let deferred_runtime_handle = rt.handle().clone();
+            let deferred_timeline = startup_timeline.clone();
+            let deferred_app = app.handle().clone();
+            let deferred_runtime = runtime.clone();
+            let deferred_runtime_broker = runtime_broker.clone();
+            let deferred_plugins = plugins.clone();
+            let deferred_mcp = mcp.clone();
+            let deferred_computer_control = computer_control.clone();
+            let deferred_ssh = ssh.clone();
+            let deferred_chat = chat.clone();
+            let deferred_inventory = inventory.clone();
+            let deferred_runtime_logs = runtime_logs.clone();
+            let deferred_mobile_service = mobile_service.clone();
+            let deferred_tasks = StartupDeferrals::new(move || {
+                deferred_timeline.mark("post_frame_tasks_scheduled");
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let runtime = deferred_runtime.clone();
+                    let plugins = deferred_plugins.clone();
+                    deferred_runtime_handle.spawn_blocking(move || {
+                        timeline.mark("plugin_resource_warmup_start");
+                        if let Err(error) = runtime.sync_plugin_resources(&plugins) {
+                            eprintln!("plugin runtime resource warmup failed: {error}");
+                        }
+                        timeline.mark("plugin_resource_warmup_done");
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let broker = deferred_runtime_broker.clone();
+                    deferred_runtime_handle.spawn_blocking(move || {
+                        timeline.mark("process_environment_warmup_start");
+                        let _ = broker.build_process_environment(None);
+                        timeline.mark("process_environment_warmup_done");
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let mut changes = deferred_mcp.subscribe_status_changes();
+                    let emitter = deferred_app.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("mcp_status_listener_start");
+                        while changes.changed().await.is_ok() {
+                            let revision = *changes.borrow_and_update();
+                            let _ = emitter.emit("deepagent:mcp-status-checked", revision);
+                        }
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let computer = deferred_computer_control.clone();
+                    let emitter = deferred_app.clone();
+                    let mut changes = computer.subscribe_changes();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("computer_control_refresh_start");
+                        if let Err(error) = computer.refresh().await {
+                            eprintln!("computer provider startup verification failed: {error}");
+                        }
+                        while changes.changed().await.is_ok() {
+                            let _ = changes.borrow_and_update();
+                            let _ = emitter.emit("computer:changed", ());
+                        }
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let ssh_monitor = deferred_ssh.clone();
+                    let ssh_monitor_stop = ssh_monitor_stop.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("ssh_status_monitor_start");
+                        loop {
+                            tokio::select! {
+                                _ = ssh_monitor_stop.cancelled() => break,
+                                result = ssh_monitor.refresh_due_statuses() => {
+                                    if let Err(err) = result {
+                                        eprintln!("ssh background status refresh loop failed: {err}");
+                                    }
                                 }
                             }
-                            failures
-                        })
-                        .await;
+                            tokio::select! {
+                                _ = ssh_monitor_stop.cancelled() => break,
+                                _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
+                            }
+                        }
+                    });
+                }
 
-                        match refresh_result {
-                            Ok(failures) => {
-                                for (category, root, error) in failures {
+                {
+                    let timeline = deferred_timeline.clone();
+                    let host = deferred_chat.clone();
+                    let emitter = deferred_app.clone();
+                    let plugins = deferred_plugins.clone();
+                    let runtime = deferred_runtime.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("plugin_preparation_start");
+                        host.start_plugin_preparation(Arc::new(move || {
+                            if let Err(error) = runtime.sync_plugin_resources(&plugins) {
+                                eprintln!("failed to sync plugin runtime resources: {error}");
+                            }
+                            let _ = emitter.emit("deepagent:plugins-changed", ());
+                        }));
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let inventory = deferred_inventory.clone();
+                    let roots = inventory_roots.clone();
+                    let runtime_logs = deferred_runtime_logs.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("managed_file_inventory_start");
+                        loop {
+                            let inventory_for_refresh = inventory.clone();
+                            let roots_for_refresh = roots.clone();
+                            let refresh_result = tauri::async_runtime::spawn_blocking(move || {
+                                let mut failures = Vec::new();
+                                for (category, root) in &roots_for_refresh {
+                                    if let Err(error) =
+                                        inventory_for_refresh.refresh(category, root)
+                                    {
+                                        failures.push((category.clone(), root.clone(), error));
+                                    }
+                                }
+                                failures
+                            })
+                            .await;
+
+                            match refresh_result {
+                                Ok(failures) => {
+                                    for (category, root, error) in failures {
+                                        let _ = runtime_logs.append(
+                                            NewRuntimeLogEntry::info(
+                                                "persistence",
+                                                "managed_file_inventory_failed",
+                                            )
+                                            .with_source("desktop-tauri")
+                                            .with_message(format!(
+                                                "background managed-file refresh failed for '{category}': {error}"
+                                            ))
+                                            .with_data(serde_json::json!({
+                                                "category": category,
+                                                "root": root,
+                                            })),
+                                        );
+                                    }
+                                }
+                                Err(error) => {
                                     let _ = runtime_logs.append(
                                         NewRuntimeLogEntry::info(
                                             "persistence",
@@ -9316,45 +9434,32 @@ pub fn run() {
                                         )
                                         .with_source("desktop-tauri")
                                         .with_message(format!(
-                                            "background managed-file refresh failed for '{category}': {error}"
-                                        ))
-                                        .with_data(serde_json::json!({
-                                            "category": category,
-                                            "root": root,
-                                        })),
+                                            "background managed-file refresh task failed: {error}"
+                                        )),
                                     );
                                 }
                             }
-                            Err(error) => {
-                                let _ = runtime_logs.append(
-                                    NewRuntimeLogEntry::info(
-                                        "persistence",
-                                        "managed_file_inventory_failed",
-                                    )
-                                    .with_source("desktop-tauri")
-                                    .with_message(format!(
-                                        "background managed-file refresh task failed: {error}"
-                                    )),
-                                );
-                            }
+
+                            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
                         }
+                    });
+                }
 
-                        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                    }
-                });
-            }
-            app.manage(inventory);
-
-            // Initialize mobile service with Android backend and discovery
-            let mobile_service = Arc::new(AppMobileService::new());
-            let mobile_service_for_events = mobile_service.clone();
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                mobile_service_for_events.init().await;
-                mobile_service_for_events.start_event_forwarding(move |event| {
-                    let _ = app_handle.emit("mobile://event", event);
-                });
+                {
+                    let timeline = deferred_timeline.clone();
+                    let mobile = deferred_mobile_service.clone();
+                    let app_handle = deferred_app.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("mobile_service_init_start");
+                        mobile.init().await;
+                        mobile.start_event_forwarding(move |event| {
+                            let _ = app_handle.emit("mobile://event", event);
+                        });
+                        timeline.mark("mobile_service_init_done");
+                    });
+                }
             });
+            app.manage(deferred_tasks);
 
             app.manage(AppState {
                 computer_control,
@@ -9405,11 +9510,14 @@ pub fn run() {
 
             pet::setup(app.handle(), paths.files.join("pets"));
             system_tray::install(app.handle());
+            startup_timeline.mark("setup_complete");
 
             // Never leave the user staring at the splash if a signal is lost.
             let splash_app = app.handle().clone();
+            let splash_timeline = startup_timeline.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(SPLASH_FALLBACK).await;
+                splash_timeline.mark("splash_fallback");
                 finish_splash(&splash_app);
             });
             Ok(())
@@ -9927,6 +10035,20 @@ mod tests {
     use super::*;
     use std::fs;
     use std::io::Write;
+
+    #[test]
+    fn startup_deferrals_are_one_shot() {
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let runs_for_task = runs.clone();
+        let deferrals = StartupDeferrals::new(move || {
+            runs_for_task.fetch_add(1, Ordering::SeqCst);
+        });
+
+        deferrals.start();
+        deferrals.start();
+
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
 
     #[test]
     fn feedback_copy_receipt_limits_windows_and_text() {
