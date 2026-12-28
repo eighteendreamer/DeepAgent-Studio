@@ -65,7 +65,7 @@ pub(super) struct McpPreparation {
     cancelled: Mutex<deepagent_runtime::CancellationTree>,
     local: Arc<Semaphore>,
     remote: Arc<Semaphore>,
-    project_started: std::sync::atomic::AtomicBool,
+    started: std::sync::atomic::AtomicBool,
     payload_verified: std::sync::atomic::AtomicBool,
     payload_change_generation: AtomicU64,
     payload_lock: AsyncMutex<()>,
@@ -90,7 +90,7 @@ impl Default for McpPreparation {
             cancelled: Mutex::new(Default::default()),
             local: Arc::new(Semaphore::new(2)),
             remote: Arc::new(Semaphore::new(4)),
-            project_started: Default::default(),
+            started: Default::default(),
             payload_verified: std::sync::atomic::AtomicBool::new(false),
             payload_change_generation: AtomicU64::new(0),
             payload_lock: AsyncMutex::new(()),
@@ -801,12 +801,11 @@ impl McpService {
         }
     }
 
-    pub(crate) fn ensure_project_preparation(self: &Arc<Self>) {
+    /// Start one host or project preparation on first demand. Explicit refresh
+    /// and configuration changes still use start_preparation to reconcile.
+    pub fn ensure_preparation(self: &Arc<Self>) {
         if tokio::runtime::Handle::try_current().is_ok()
-            && !self
-                .preparation
-                .project_started
-                .swap(true, Ordering::AcqRel)
+            && !self.preparation.started.swap(true, Ordering::AcqRel)
         {
             self.start_preparation();
         }
@@ -815,6 +814,7 @@ impl McpService {
     /// Start configured user servers independently of the bundled payload.
     /// Slow bundle verification cannot delay other servers or conversation.
     pub fn start_preparation(self: &Arc<Self>) {
+        self.preparation.started.store(true, Ordering::Release);
         let service = self.clone();
         tokio::spawn(async move {
             // Serialize configuration I/O off both the caller and async workers.
@@ -1363,7 +1363,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
             Database::open_in_memory().unwrap(),
         )));
 
-        service.start_preparation();
+        assert!(!service.preparation.started.load(Ordering::Acquire));
+        service.ensure_preparation();
+        service.ensure_preparation();
+        assert!(service.preparation.started.load(Ordering::Acquire));
         tokio::time::timeout(Duration::from_secs(5), async {
             while service.preparation.generation.load(Ordering::Acquire) == 0 {
                 tokio::time::sleep(Duration::from_millis(10)).await;

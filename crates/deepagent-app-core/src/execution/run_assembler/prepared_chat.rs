@@ -278,6 +278,12 @@ impl RunAssembler<'_> {
         prepared: &mut PreparedChatEnvironment,
         pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     ) -> Result<PreparedChatTools> {
+        if let Some(mcp) = &self.mcp {
+            mcp.ensure_preparation();
+        }
+        if let Some(knowledge) = &self.knowledge {
+            knowledge.ensure_loaded()?;
+        }
         let mut preparation_timings_us = BTreeMap::new();
         let mut phase_started = std::time::Instant::now();
         let mut observe_phase = |phase| {
@@ -461,7 +467,7 @@ impl RunAssembler<'_> {
             .map(|mcp| mcp.project_service(root))
             .transpose()?;
         if let Some(project) = &project_mcp {
-            project.ensure_project_preparation();
+            project.ensure_preparation();
         }
         if let Some(inspection) = &inspection {
             main_only_tools.extend(inspection.tools());

@@ -65,7 +65,7 @@ use deepagent_app_core::{
     GitBranchDto, GitChangesDto, GitCommitMessageDraftDto, GitDiffDto, GitLogEntryDto,
     GitOperationResultDto, GitProjectStatusDto, GitPushPreviewDto, GitPushRiskScanDto,
     GitRefCompareDto, GitService, GitWorktreeDto, KeychainStore, KnowledgeDraftDto, KnowledgeDto,
-    KnowledgeHitDto, KnowledgeService, LocalPtyHandle, ManagedFileInventory, McpServerDto,
+    KnowledgeHitDto, KnowledgeService, LocalPtyHandle, McpServerDto,
     McpService, NewRuntimeLogEntry, OfficeService, PdfRenderResultDto, PluginAppEntry, PluginDto,
     PluginOutputStyleEntry, PluginRoots, PluginRuntimeInspectionDto, PluginScanReportDto,
     PluginService, PluginSummaryDto, PreflightToolCallDto, PreviewMetadataDto, PreviewResultDto,
@@ -488,7 +488,9 @@ struct AppState {
     /// gate (opt-in) escalates bash in untrusted projects to approval.
     trust: Arc<TrustService>,
     /// Mobile device debugging subsystem (Android/iOS/Remote Mac).
-    mobile: Arc<AppMobileService>,
+    mobile: AppMobileService,
+    mobile_ready: tokio::sync::OnceCell<()>,
+    inventory_roots: Vec<(String, PathBuf)>,
     /// Tokio runtime for async calls invoked from sync commands.
     rt: tokio::runtime::Runtime,
     /// Wakes durable run-event followers after a row has been committed.
@@ -538,7 +540,7 @@ struct PendingScan {
     created_at: std::time::Instant,
 }
 
-use deepagent_app_core::runtime_service::copy_legacy_runtime_dir;
+use deepagent_app_core::runtime_service::{copy_legacy_runtime_dir, import_bundled_runtimes};
 
 fn preferred_runtime_resource_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(resource_dir) = app.path().resource_dir() {
@@ -2300,9 +2302,21 @@ fn skill_market_cancel(state: State<'_, AppState>, temp_id: String) -> Result<()
 
 // ---- knowledge base -------------------------------------------------------
 
+async fn read_knowledge<T: Send + 'static>(
+    state: State<'_, AppState>,
+    read: impl FnOnce(&KnowledgeService) -> T + Send + 'static,
+) -> Result<T, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        knowledge.ensure_loaded().map_err(|error| error.to_string())?;
+        Ok(read(&knowledge))
+    })
+    .await
+}
+
 #[tauri::command]
-fn kb_list(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    Ok(state.knowledge.list())
+async fn kb_list(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    read_knowledge(state, KnowledgeService::list).await
 }
 
 #[tauri::command]
@@ -2317,6 +2331,8 @@ async fn kb_summaries(
     run_blocking(move || {
         if rescan {
             knowledge.reload().map_err(|error| error.to_string())?;
+        } else {
+            knowledge.ensure_loaded().map_err(|error| error.to_string())?;
         }
         Ok(knowledge.summaries(&query, offset, graph))
     })
@@ -2330,24 +2346,23 @@ async fn kb_graph_page(
     scope: deepagent_app_core::knowledge_service::GraphScope,
     page: usize,
 ) -> Result<deepagent_app_core::knowledge_service::KnowledgeGraphPage, String> {
-    let knowledge = state.knowledge.clone();
-    run_blocking(move || Ok(knowledge.graph_page(&query, scope, page))).await
+    read_knowledge(state, move |knowledge| knowledge.graph_page(&query, scope, page)).await
 }
 
 #[tauri::command]
-fn kb_search(
+async fn kb_search(
     state: State<'_, AppState>,
     query: String,
     kind: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<KnowledgeHitDto>, String> {
     let limit = limit.unwrap_or(10).clamp(1, 50);
-    Ok(state.knowledge.search(&query, kind.as_deref(), limit))
+    read_knowledge(state, move |knowledge| knowledge.search(&query, kind.as_deref(), limit)).await
 }
 
 #[tauri::command]
-fn kb_get(state: State<'_, AppState>, id: String) -> Result<Option<KnowledgeDto>, String> {
-    Ok(state.knowledge.get(&id))
+async fn kb_get(state: State<'_, AppState>, id: String) -> Result<Option<KnowledgeDto>, String> {
+    read_knowledge(state, move |knowledge| knowledge.get(&id)).await
 }
 
 #[tauri::command]
@@ -2361,9 +2376,13 @@ fn kb_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn kb_reload(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    state.knowledge.reload().map_err(|e| e.to_string())?;
-    Ok(state.knowledge.list())
+async fn kb_reload(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        knowledge.reload().map_err(|error| error.to_string())?;
+        Ok(knowledge.list())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2378,8 +2397,8 @@ fn kb_passive_enabled(state: State<'_, AppState>) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn kb_list_drafts(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    Ok(state.knowledge.list_drafts())
+async fn kb_list_drafts(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    read_knowledge(state, KnowledgeService::list_drafts).await
 }
 
 #[tauri::command]
@@ -4381,6 +4400,7 @@ fn set_skill_install_ai_review_model(
 
 #[tauri::command]
 async fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
+    state.mcp.ensure_preparation();
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
     run_blocking(move || {
@@ -8216,18 +8236,32 @@ fn office_export_minutes_docx(
 
 // ---- mobile device debugging (Android/iOS/Remote Mac) ---------------------
 
+impl AppState {
+    async fn mobile(&self) -> &AppMobileService {
+        self.mobile_ready
+            .get_or_init(|| self.mobile.register_android())
+            .await;
+        &self.mobile
+    }
+}
+
 /// Probe all mobile backends and return their status.
 #[tauri::command]
 async fn mobile_backend_status(
     state: State<'_, AppState>,
 ) -> Result<Vec<BackendStatusDto>, String> {
-    Ok(state.mobile.probe_backends().await)
+    Ok(state.mobile().await.probe_backends().await)
 }
 
 /// List all known mobile devices.
 #[tauri::command]
 async fn mobile_list_devices(state: State<'_, AppState>) -> Result<Vec<DeviceDto>, String> {
-    Ok(state.mobile.list_devices().await)
+    let mobile = state.mobile().await;
+    mobile
+        .ensure_discovery()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(mobile.list_devices().await)
 }
 
 /// Get device info by ID.
@@ -8237,7 +8271,8 @@ async fn mobile_device_info(
     device_id: String,
 ) -> Result<DeviceDto, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .device_info(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8250,7 +8285,8 @@ async fn mobile_screenshot(
     device_id: String,
 ) -> Result<ArtifactRefDto, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .screenshot(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8263,7 +8299,8 @@ async fn mobile_ui_snapshot(
     device_id: String,
 ) -> Result<deepagent_mobile_protocol::UiSnapshot, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .ui_snapshot_full(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8280,7 +8317,7 @@ async fn mobile_install_app(
         device_id,
         artifact_path,
     };
-    state.mobile.install(&req).await.map_err(|e| e.to_string())
+    state.mobile().await.install(&req).await.map_err(|e| e.to_string())
 }
 
 /// Launch an application on a device.
@@ -8296,7 +8333,7 @@ async fn mobile_launch_app(
         package,
         activity,
     };
-    state.mobile.launch(&req).await.map_err(|e| e.to_string())
+    state.mobile().await.launch(&req).await.map_err(|e| e.to_string())
 }
 
 /// Stop a running application on a device.
@@ -8308,7 +8345,8 @@ async fn mobile_stop_app(
 ) -> Result<(), String> {
     let target = deepagent_mobile_protocol::AppTarget { device_id, package };
     state
-        .mobile
+        .mobile()
+        .await
         .terminate(&target)
         .await
         .map_err(|e| e.to_string())
@@ -8319,7 +8357,7 @@ async fn mobile_stop_app(
 async fn mobile_list_avds(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_mobile_protocol::AvdInfo>, String> {
-    state.mobile.list_avds().await.map_err(|e| e.to_string())
+    state.mobile().await.list_avds().await.map_err(|e| e.to_string())
 }
 
 /// Start an Android Emulator.
@@ -8336,7 +8374,8 @@ async fn mobile_start_emulator(
         boot_timeout_ms: boot_timeout_ms.unwrap_or(60_000),
     };
     state
-        .mobile
+        .mobile()
+        .await
         .start_emulator(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8347,7 +8386,8 @@ async fn mobile_start_emulator(
 async fn mobile_stop_emulator(state: State<'_, AppState>, serial: String) -> Result<(), String> {
     let req = deepagent_mobile_protocol::StopEmulatorRequest { serial };
     state
-        .mobile
+        .mobile()
+        .await
         .stop_emulator(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8366,7 +8406,7 @@ async fn mobile_ui_action(
         snapshot_id,
         action,
     };
-    state.mobile.input(&req).await.map_err(|e| e.to_string())
+    state.mobile().await.input(&req).await.map_err(|e| e.to_string())
 }
 
 /// Read device logs (logcat / syslog).
@@ -8383,7 +8423,8 @@ async fn mobile_read_logs(
         since_ms,
     };
     state
-        .mobile
+        .mobile()
+        .await
         .read_logs(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8396,7 +8437,8 @@ async fn mobile_start_network_capture(
     device_id: String,
 ) -> Result<(), String> {
     state
-        .mobile
+        .mobile()
+        .await
         .start_network_capture(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8409,7 +8451,8 @@ async fn mobile_stop_network_capture(
     device_id: String,
 ) -> Result<(), String> {
     state
-        .mobile
+        .mobile()
+        .await
         .stop_network_capture(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8422,7 +8465,8 @@ async fn mobile_get_network_records(
     device_id: String,
 ) -> Result<Vec<deepagent_mobile_protocol::NetworkRecord>, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .get_network_records(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8764,18 +8808,14 @@ pub fn run() {
             // keychain entries into encrypted SQLite records. The device wrap
             // key remains in the keychain; migrated plaintext entries are
             // removed only after the SQLite write succeeds.
-            let legacy_keychain = KeychainStore::new(KEYCHAIN_SERVICE);
-            for name in [
-                "vision_api_key",
-                "anysearch_api_key",
-                KEYCHAIN_SKILLSMP_KEY_NAME,
-            ] {
-                if sqlite_secrets.get(name).map_err(|e| e.to_string())?.is_none() {
-                    if let Some(value) = legacy_keychain.get(name).map_err(|e| e.to_string())? {
-                        sqlite_secrets.set(name, &value).map_err(|e| e.to_string())?;
-                        legacy_keychain.delete(name).map_err(|e| e.to_string())?;
-                    }
-                }
+            if !data_root::is_explicitly_overridden() {
+                sqlite_secrets
+                    .migrate_legacy_keychain(&[
+                        "vision_api_key",
+                        "anysearch_api_key",
+                        KEYCHAIN_SKILLSMP_KEY_NAME,
+                    ])
+                    .map_err(|error| format!("migrate legacy keychain: {error}"))?;
             }
 
             // SkillsMP API key uses the same encrypted SQLite store. Errors and
@@ -8904,7 +8944,7 @@ pub fn run() {
             // plus a user-global vault (under the data root), loaded into one
             // index. Drives passive injection + the knowledge_search/write tools.
             let knowledge = Arc::new(
-                KnowledgeService::open(&workspace_root, &paths.root)
+                KnowledgeService::open_deferred(&workspace_root, &paths.root)
                     .map_err(|e| format!("failed to open knowledge service: {e}"))?,
             );
 
@@ -8932,7 +8972,13 @@ pub fn run() {
             // `resources/runtimes` remains a read-only fallback, since it ships
             // with the installer and is removed with it.
             let legacy_resource_runtime_dir = preferred_runtime_resource_dir(app.handle());
-            let _ = copy_legacy_runtime_dir(&legacy_resource_runtime_dir, &runtimes_dir);
+            if let Err(error) = import_bundled_runtimes(
+                &legacy_resource_runtime_dir,
+                &runtimes_dir,
+                env!("CARGO_PKG_VERSION"),
+            ) {
+                eprintln!("bundled runtime import incomplete, will retry at next launch: {error}");
+            }
             let legacy_runtime_roots = vec![legacy_resource_runtime_dir];
             let runtime = Arc::new(
                 RuntimeService::with_lookup_roots(
@@ -9244,10 +9290,7 @@ pub fn run() {
             ));
             app.manage(dictation::Dictation::start(app.handle(), &paths.root, recording.clone(), speech.clone())?);
 
-            // Keep a SQLite metadata projection of every managed file while
-            // leaving file contents on disk. Built-in and workspace roots are
-            // indexed too, so diagnostics can explain where an asset came from.
-            let inventory = Arc::new(ManagedFileInventory::new(service.shared_database()));
+            // Inventory is refreshed only when the user creates a recovery point.
             let mut inventory_roots = vec![
                 ("attachments".to_string(), attachments_dir.clone()),
                 ("recordings".to_string(), recordings_dir.clone()),
@@ -9265,29 +9308,25 @@ pub fn run() {
             }
             let workspace_plugins = workspace_root.join(".deepagent").join("plugins");
             inventory_roots.push(("workspace_plugins".to_string(), workspace_plugins));
-            app.manage(inventory.clone());
+            // Forward events without starting ADB or a discovery timer.
+            let mobile = AppMobileService::new();
+            {
+                let _entered = rt.enter();
+                let emitter = app.handle().clone();
+                mobile.start_event_forwarding(move |event| {
+                    let _ = emitter.emit("mobile://event", event);
+                });
+            }
 
-            // Initialize mobile service with Android backend and discovery
-            let mobile_service = Arc::new(AppMobileService::new());
-
-            // These services are needed by later commands, but their initial
-            // probes, listeners and metadata scans do not affect the first
-            // frame. Start them together after the frontend reports its first
-            // painted frame so setup stays focused on creating the usable
-            // application shell.
             let deferred_runtime_handle = rt.handle().clone();
             let deferred_timeline = startup_timeline.clone();
             let deferred_app = app.handle().clone();
             let deferred_runtime = runtime.clone();
-            let deferred_runtime_broker = runtime_broker.clone();
             let deferred_plugins = plugins.clone();
             let deferred_mcp = mcp.clone();
             let deferred_computer_control = computer_control.clone();
             let deferred_ssh = ssh.clone();
             let deferred_chat = chat.clone();
-            let deferred_inventory = inventory.clone();
-            let deferred_runtime_logs = runtime_logs.clone();
-            let deferred_mobile_service = mobile_service.clone();
             let deferred_tasks = StartupDeferrals::new(move || {
                 deferred_timeline.mark("post_frame_tasks_scheduled");
 
@@ -9301,16 +9340,6 @@ pub fn run() {
                             eprintln!("plugin runtime resource warmup failed: {error}");
                         }
                         timeline.mark("plugin_resource_warmup_done");
-                    });
-                }
-
-                {
-                    let timeline = deferred_timeline.clone();
-                    let broker = deferred_runtime_broker.clone();
-                    deferred_runtime_handle.spawn_blocking(move || {
-                        timeline.mark("process_environment_warmup_start");
-                        let _ = broker.build_process_environment(None);
-                        timeline.mark("process_environment_warmup_done");
                     });
                 }
 
@@ -9375,87 +9404,12 @@ pub fn run() {
                     let runtime = deferred_runtime.clone();
                     deferred_runtime_handle.spawn(async move {
                         timeline.mark("plugin_preparation_start");
-                        host.start_plugin_preparation(Arc::new(move || {
+                        host.start_plugin_watcher(Arc::new(move || {
                             if let Err(error) = runtime.sync_plugin_resources(&plugins) {
                                 eprintln!("failed to sync plugin runtime resources: {error}");
                             }
                             let _ = emitter.emit("deepagent:plugins-changed", ());
                         }));
-                    });
-                }
-
-                {
-                    let timeline = deferred_timeline.clone();
-                    let inventory = deferred_inventory.clone();
-                    let roots = inventory_roots.clone();
-                    let runtime_logs = deferred_runtime_logs.clone();
-                    deferred_runtime_handle.spawn(async move {
-                        timeline.mark("managed_file_inventory_start");
-                        loop {
-                            let inventory_for_refresh = inventory.clone();
-                            let roots_for_refresh = roots.clone();
-                            let refresh_result = tauri::async_runtime::spawn_blocking(move || {
-                                let mut failures = Vec::new();
-                                for (category, root) in &roots_for_refresh {
-                                    if let Err(error) =
-                                        inventory_for_refresh.refresh(category, root)
-                                    {
-                                        failures.push((category.clone(), root.clone(), error));
-                                    }
-                                }
-                                failures
-                            })
-                            .await;
-
-                            match refresh_result {
-                                Ok(failures) => {
-                                    for (category, root, error) in failures {
-                                        let _ = runtime_logs.append(
-                                            NewRuntimeLogEntry::info(
-                                                "persistence",
-                                                "managed_file_inventory_failed",
-                                            )
-                                            .with_source("desktop-tauri")
-                                            .with_message(format!(
-                                                "background managed-file refresh failed for '{category}': {error}"
-                                            ))
-                                            .with_data(serde_json::json!({
-                                                "category": category,
-                                                "root": root,
-                                            })),
-                                        );
-                                    }
-                                }
-                                Err(error) => {
-                                    let _ = runtime_logs.append(
-                                        NewRuntimeLogEntry::info(
-                                            "persistence",
-                                            "managed_file_inventory_failed",
-                                        )
-                                        .with_source("desktop-tauri")
-                                        .with_message(format!(
-                                            "background managed-file refresh task failed: {error}"
-                                        )),
-                                    );
-                                }
-                            }
-
-                            tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                        }
-                    });
-                }
-
-                {
-                    let timeline = deferred_timeline.clone();
-                    let mobile = deferred_mobile_service.clone();
-                    let app_handle = deferred_app.clone();
-                    deferred_runtime_handle.spawn(async move {
-                        timeline.mark("mobile_service_init_start");
-                        mobile.init().await;
-                        mobile.start_event_forwarding(move |event| {
-                            let _ = app_handle.emit("mobile://event", event);
-                        });
-                        timeline.mark("mobile_service_init_done");
                     });
                 }
             });
@@ -9503,7 +9457,9 @@ pub fn run() {
                 office,
                 ssh,
                 trust,
-                mobile: mobile_service,
+                mobile,
+                mobile_ready: tokio::sync::OnceCell::new(),
+                inventory_roots,
                 rt,
                 run_events,
             });

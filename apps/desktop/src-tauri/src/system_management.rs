@@ -51,12 +51,26 @@ pub async fn system_management_backup_create(
     let skills = state.skills.clone();
     let plugins = state.plugins.clone();
     let runtime = state.runtime.clone();
+    let roots = state.inventory_roots.clone();
+    let logs = state.runtime_logs.clone();
     let db = state
         .service
         .lock()
         .map_err(|error| error.to_string())?
         .shared_database();
     let result = run_blocking(move || {
+        // Refresh the diagnostic projection only on explicit backup. A
+        // directory error must not prevent backing up unrelated settings.
+        let inventory = deepagent_app_core::ManagedFileInventory::new(db.clone());
+        for (category, root) in &roots {
+            if let Err(error) = inventory.refresh(category, root) {
+                let _ = logs.append(
+                    NewRuntimeLogEntry::info("persistence", "managed_file_inventory_failed")
+                        .with_source("desktop-tauri")
+                        .with_message(format!("inventory refresh failed for '{category}': {error}")),
+                );
+            }
+        }
         let skills = skills
             .lock()
             .map_err(|error| error.to_string())?

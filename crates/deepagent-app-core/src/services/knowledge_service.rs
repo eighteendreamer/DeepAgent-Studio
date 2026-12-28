@@ -273,6 +273,7 @@ struct KnowledgeState {
 }
 
 struct ProjectKnowledge {
+    loaded: bool,
     root: PathBuf,
     materialized: bool,
     base: KnowledgeBase<HashingEmbedder>,
@@ -313,15 +314,24 @@ impl KnowledgeService {
     /// The project vault lives at `<project_root>/.deepagent/knowledge/`; the
     /// global vault at `<global_root>/knowledge/`. Neither needs to exist yet.
     pub fn open(project_root: &Path, global_root: &Path) -> Result<Self> {
+        let service = Self::open_deferred(project_root, global_root)?;
+        service.ensure_loaded()?;
+        Ok(service)
+    }
+
+    /// Desktop hosts resolve the roots at startup but scan Markdown only on
+    /// first use. Call ensure_loaded before accessing unbound read projections.
+    pub fn open_deferred(project_root: &Path, global_root: &Path) -> Result<Self> {
         let (project_root, materialized) = knowledge_root(project_root)?;
         let (global_root, _) = knowledge_root(global_root)?;
-        let base = Self::build_base(&project_root, &global_root, KnowledgeConfig::default())?;
+        let base = Self::empty_base(&project_root, &global_root, KnowledgeConfig::default());
         Ok(Self {
             inner: Arc::new(Mutex::new(KnowledgeState {
                 active: 0,
                 bases: BTreeMap::from([(
                     0,
                     ProjectKnowledge {
+                        loaded: false,
                         root: project_root,
                         materialized,
                         base,
@@ -337,20 +347,48 @@ impl KnowledgeService {
         })
     }
 
+    /// Loading is serialized with every project mutation and only published
+    /// after a successful scan. Failed reads are retryable on the next request.
+    pub fn ensure_loaded(&self) -> Result<()> {
+        let mut state = self.lock();
+        let project = Self::project_key(&state, self.project.unwrap_or(state.active));
+        Self::load_if_needed(&mut state, project).map(|_| ())
+    }
+
+    fn load_if_needed(state: &mut KnowledgeState, project: u64) -> Result<bool> {
+        if state.bases[&project].loaded {
+            return Ok(false);
+        }
+        Self::mutate_base(state, project, KnowledgeBase::load_all)?;
+        state
+            .bases
+            .get_mut(&project)
+            .expect("project exists")
+            .loaded = true;
+        Ok(true)
+    }
+
     fn build_base(
         project_root: &Path,
         global_root: &Path,
         config: KnowledgeConfig,
     ) -> Result<KnowledgeBase<HashingEmbedder>> {
+        let mut base = Self::empty_base(project_root, global_root, config);
+        base.load_all()?;
+        Ok(base)
+    }
+
+    fn empty_base(
+        project_root: &Path,
+        global_root: &Path,
+        config: KnowledgeConfig,
+    ) -> KnowledgeBase<HashingEmbedder> {
         let project = Vault::new(
             project_root.join(".deepagent").join("knowledge"),
             Scope::Project,
         );
         let global = Vault::new(global_root.join("knowledge"), Scope::Global);
-        let mut base =
-            KnowledgeBase::new(vec![project, global], HashingEmbedder::default(), config);
-        base.load_all()?;
-        Ok(base)
+        KnowledgeBase::new(vec![project, global], HashingEmbedder::default(), config)
     }
 
     /// Build over an already-constructed base (for tests / custom wiring).
@@ -361,6 +399,7 @@ impl KnowledgeService {
                 bases: BTreeMap::from([(
                     0,
                     ProjectKnowledge {
+                        loaded: true,
                         root: PathBuf::new(),
                         materialized: true,
                         base,
@@ -524,7 +563,8 @@ impl KnowledgeService {
             .iter()
             .find(|(_, cached)| cached.root == project)
         {
-            return Ok((id, false));
+            let loaded = Self::load_if_needed(state, id)?;
+            return Ok((id, loaded));
         }
         let current = &state.bases[&state.active].base;
         let base = Self::build_base(
@@ -548,6 +588,7 @@ impl KnowledgeService {
         state.bases.insert(
             id,
             ProjectKnowledge {
+                loaded: true,
                 root: project.to_path_buf(),
                 materialized,
                 base,
@@ -577,6 +618,7 @@ impl KnowledgeService {
         mutate: impl FnOnce(&mut KnowledgeBase<HashingEmbedder>) -> Result<T>,
     ) -> Result<T> {
         let project = Self::reconcile_project(state, project)?;
+        Self::load_if_needed(state, project)?;
         let result = Self::mutate_base(state, project, mutate);
         match (result, Self::reconcile_project(state, project)) {
             (result, Ok(_)) => result,
@@ -618,7 +660,16 @@ impl KnowledgeService {
 
     /// Re-scan all vaults from disk and reconcile the index. Returns entry count.
     pub fn reload(&self) -> Result<usize> {
-        self.mutate(KnowledgeBase::load_all)
+        let mut state = self.lock();
+        let project = self.project.unwrap_or(state.active);
+        let project = Self::reconcile_project(&mut state, project)?;
+        let count = Self::mutate_base(&mut state, project, KnowledgeBase::load_all)?;
+        state
+            .bases
+            .get_mut(&project)
+            .expect("project exists")
+            .loaded = true;
+        Ok(count)
     }
 
     /// List all entries as DTOs.
@@ -1542,6 +1593,40 @@ mod tests {
             tier: None,
             importance: None,
         }
+    }
+
+    #[test]
+    fn startup_knowledge_failed_scan_can_be_retried_without_reopening() {
+        let tmp = tempfile::tempdir().unwrap();
+        let global = tmp.path().join("glob");
+        std::fs::create_dir_all(&global).unwrap();
+        std::fs::write(global.join("knowledge"), "conflict").unwrap();
+        let lazy = KnowledgeService::open_deferred(&tmp.path().join("proj"), &global).unwrap();
+        assert!(lazy.ensure_loaded().is_err());
+        assert!(!lazy.lock().bases[&0].loaded);
+        std::fs::rename(global.join("knowledge"), global.join("preserved")).unwrap();
+        lazy.ensure_loaded().unwrap();
+        assert!(lazy.lock().bases[&0].loaded);
+    }
+
+    #[test]
+    fn startup_knowledge_loads_on_first_binding_then_reuses_the_index() {
+        let tmp = tempfile::tempdir().unwrap();
+        let project = tmp.path().join("proj");
+        std::fs::create_dir_all(&project).unwrap();
+        let lazy = KnowledgeService::open_deferred(&project, &tmp.path().join("glob")).unwrap();
+        assert!(!lazy.lock().bases[&0].loaded);
+        let writer = service(tmp.path());
+        writer
+            .save(draft("first", "first body", "note", "project"))
+            .unwrap();
+        assert_eq!(lazy.for_project(&project).unwrap().entry_count(), 1);
+        writer
+            .save(draft("second", "second body", "note", "project"))
+            .unwrap();
+        lazy.ensure_loaded().unwrap();
+        assert_eq!(lazy.entry_count(), 1);
+        assert_eq!(lazy.reload().unwrap(), 2);
     }
 
     #[test]

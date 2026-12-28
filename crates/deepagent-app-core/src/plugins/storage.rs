@@ -37,9 +37,24 @@ pub fn prepare_builtin_plugins(paths: &UserPaths, source: Option<&Path>) -> Resu
         ));
     }
 
+    // A completed import allows a read-only check without contending for
+    // the install lock. The marker alone never authenticates executable code.
+    let marker = state.join(".builtin-sync-v1");
+    let identity = serde_json::to_vec(&(
+        env!("CARGO_PKG_VERSION"),
+        fs::canonicalize(source).map_err(|error| io_error(source, error))?,
+    ))?;
+    if fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && !is_link(&m))
+        && fs::read(&marker).is_ok_and(|bytes| bytes == identity)
+        && check_directory(destination)?
+        && same_tree(source, destination, &tree(source)?)?
+    {
+        return Ok(destination.clone());
+    }
     LedgerStore::open(paths).with_locked(|_| {
         let expected = tree(source)?;
         if check_directory(destination)? && same_tree(source, destination, &expected)? {
+            crate::atomic_file::write_file_atomically(&marker, &identity)?;
             return Ok(destination.clone());
         }
         check_directory(&state.join(".staging"))?;
@@ -52,6 +67,7 @@ pub fn prepare_builtin_plugins(paths: &UserPaths, source: Option<&Path>) -> Resu
             }
         }
         result?;
+        crate::atomic_file::write_file_atomically(&marker, &identity)?;
         tracing::info!(path = %destination.display(), "prepared managed built-in plugins");
         Ok(destination.clone())
     })
@@ -188,6 +204,15 @@ mod tests {
             fs::metadata(&copied_manifest).unwrap().modified().unwrap(),
             original
         );
+
+        assert!(paths.plugin_state_root.join(".builtin-sync-v1").is_file());
+        let installed = builtin.join("demo/commands/old.md");
+        fs::write(&installed, "bad contents").unwrap();
+        prepare_builtin_plugins(&paths, Some(&bundle)).unwrap();
+        assert_eq!(fs::read_to_string(&installed).unwrap(), "old contents");
+        fs::write(packaged.join("commands/old.md"), "new contents").unwrap();
+        prepare_builtin_plugins(&paths, Some(&bundle)).unwrap();
+        assert_eq!(fs::read_to_string(installed).unwrap(), "new contents");
 
         fs::remove_file(packaged.join("commands/old.md")).unwrap();
         fs::write(packaged.join("commands/new.md"), "new contents").unwrap();

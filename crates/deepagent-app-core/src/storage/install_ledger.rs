@@ -186,6 +186,33 @@ impl Default for InstallLedger {
 }
 
 impl InstallLedger {
+    pub(super) fn record(&mut self, root: &Path, mut entry: LedgerEntry) -> Result<LedgerEntry> {
+        entry.absolute_path(root)?;
+        entry.sidecar_paths(root)?;
+        let now = now_millis();
+        match self
+            .entries
+            .iter_mut()
+            .find(|existing| existing.kind == entry.kind && existing.id == entry.id)
+        {
+            Some(existing) => {
+                entry.installed_at = existing.installed_at.clone();
+                entry.last_updated.clone_from(&existing.last_updated);
+                if *existing == entry {
+                    return Ok(entry);
+                }
+                entry.last_updated = Some(now);
+                *existing = entry.clone();
+            }
+            None => {
+                entry.installed_at = now.clone();
+                entry.last_updated = None;
+                self.entries.push(entry.clone());
+            }
+        }
+        Ok(entry)
+    }
+
     /// Entries in the order an uninstall should delete them: regenerable caches
     /// first (lowest kind rank), installed assets last, and within a kind the
     /// newest install first.
@@ -291,29 +318,8 @@ impl LedgerStore {
     }
 
     /// Upsert `entry`, keeping the original `installed_at` on re-install.
-    pub fn record(&self, mut entry: LedgerEntry) -> Result<LedgerEntry> {
-        entry.absolute_path(&self.root)?;
-        entry.sidecar_paths(&self.root)?;
-        self.with_locked(|ledger| {
-            let now = now_millis();
-            match ledger
-                .entries
-                .iter_mut()
-                .find(|existing| existing.kind == entry.kind && existing.id == entry.id)
-            {
-                Some(existing) => {
-                    entry.installed_at = existing.installed_at.clone();
-                    entry.last_updated = Some(now);
-                    *existing = entry.clone();
-                }
-                None => {
-                    entry.installed_at = now.clone();
-                    entry.last_updated = None;
-                    ledger.entries.push(entry.clone());
-                }
-            }
-            Ok(entry)
-        })
+    pub fn record(&self, entry: LedgerEntry) -> Result<LedgerEntry> {
+        self.with_locked(|ledger| ledger.record(&self.root, entry))
     }
 
     /// Drop the entry for `(kind, id)` and return it, so the caller can delete
@@ -374,6 +380,9 @@ impl LedgerStore {
         let result = change(&mut ledger)?;
         ledger.version = LEDGER_SCHEMA_VERSION;
         let bytes = serde_json::to_vec_pretty(&ledger)?;
+        if previous.as_deref().map(str::as_bytes) == Some(bytes.as_slice()) {
+            return Ok(result);
+        }
         write_file_atomically(&self.path, &bytes)?;
         // Keep the lock through readback and rollback, so a concurrent writer's
         // transaction can never be overwritten by this recovery.

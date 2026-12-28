@@ -1090,6 +1090,14 @@ impl ChatService {
     pub fn start_plugin_preparation(&self, changed: Arc<dyn Fn() + Send + Sync>) {
         if let Some(mcp) = &self.mcp {
             mcp.start_preparation();
+        }
+        self.start_plugin_watcher(changed);
+    }
+
+    /// Desktop hosts can keep plugin snapshots current while postponing
+    /// user-configured MCP connections until a run or MCP management request.
+    pub fn start_plugin_watcher(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        if let Some(mcp) = &self.mcp {
             if let Some(plugins) = &self.plugins {
                 let skills = self.skills.clone();
                 let skill_catalog_state = self.skill_catalog_state.clone();

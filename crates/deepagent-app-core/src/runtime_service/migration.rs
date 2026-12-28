@@ -1,10 +1,40 @@
 //! Explicit, non-destructive migration shared by both desktop shells.
 use std::{io, path::Path};
 
+/// Only the automatic import of installer resources is one-shot. An explicit
+/// migration or update must always be able to repair missing files.
+pub fn import_bundled_runtimes(
+    source: &Path,
+    destination: &Path,
+    package_version: &str,
+) -> io::Result<bool> {
+    if !source.try_exists()? || crate::migrate::same_path(source, destination) {
+        return Ok(false);
+    }
+    check_directory(source)?;
+    if destination.try_exists()? {
+        check_directory(destination)?;
+    }
+    let marker = destination.join(".bundled-import-v1");
+    let identity = serde_json::to_vec(&(
+        package_version,
+        source.canonicalize()?,
+        source.metadata()?.modified()?,
+    ))?;
+    if std::fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && !linked(&m))
+        && std::fs::read(&marker).is_ok_and(|bytes| bytes == identity)
+    {
+        return Ok(false);
+    }
+    copy_legacy_runtime_dir(source, destination)?;
+    crate::atomic_file::write_file_atomically(&marker, &identity).map_err(io::Error::other)?;
+    Ok(true)
+}
+
 /// Copy only missing regular files. Leave existing files and the source intact.
 /// Refuse links/reparse points instead of following them outside either root.
 pub fn copy_legacy_runtime_dir(source: &Path, destination: &Path) -> io::Result<()> {
-    if !source.exists() || crate::migrate::same_path(source, destination) {
+    if !source.try_exists()? || crate::migrate::same_path(source, destination) {
         return Ok(());
     }
     check_directory(source)?;
@@ -64,18 +94,24 @@ fn copy_missing(source: &Path, destination: &Path) -> io::Result<()> {
             std::fs::create_dir_all(&to)?;
             copy_missing(&from, &to)?;
         } else if meta.is_file() {
-            let mut input = std::fs::File::open(from)?;
-            // create_new also prevents a racing existing file from being overwritten.
-            match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&to)
-            {
-                Ok(mut output) => {
-                    std::io::copy(&mut input, &mut output)?;
+            if to.try_exists()? {
+                if !to.is_file() {
+                    return Err(io::Error::other(
+                        "runtime destination is not a regular file",
+                    ));
                 }
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) => return Err(e),
+                continue;
+            }
+            // A failed copy must never be mistaken for an existing, complete
+            // runtime on the next attempt. Preserve concurrent user installs.
+            let mut input = std::fs::File::open(from)?;
+            let mut output = tempfile::NamedTempFile::new_in(destination)?;
+            std::io::copy(&mut input, &mut output)?;
+            output.as_file().set_permissions(meta.permissions())?;
+            if let Err(error) = output.persist_noclobber(&to) {
+                if error.error.kind() != io::ErrorKind::AlreadyExists {
+                    return Err(error.error);
+                }
             }
         }
     }
@@ -85,6 +121,25 @@ fn copy_missing(source: &Path, destination: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn startup_runtime_import_retries_then_skips_until_upgrade() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("bundle");
+        let dest = tmp.path().join("active");
+        std::fs::create_dir_all(source.join("nested")).unwrap();
+        std::fs::create_dir_all(&dest).unwrap();
+        std::fs::write(dest.join("nested"), "conflict").unwrap();
+        assert!(import_bundled_runtimes(&source, &dest, "1").is_err());
+        assert!(!dest.join(".bundled-import-v1").exists());
+        std::fs::remove_file(dest.join("nested")).unwrap();
+        assert!(import_bundled_runtimes(&source, &dest, "1").unwrap());
+        std::fs::write(source.join("nested/new"), "added").unwrap();
+        assert!(!import_bundled_runtimes(&source, &dest, "1").unwrap());
+        assert!(!dest.join("nested/new").exists());
+        assert!(import_bundled_runtimes(&source, &dest, "2").unwrap());
+        assert!(dest.join("nested/new").is_file());
+    }
+
     #[test]
     fn copies_missing_files_without_overwriting_or_removing_source() {
         let root = tempfile::tempdir().unwrap();

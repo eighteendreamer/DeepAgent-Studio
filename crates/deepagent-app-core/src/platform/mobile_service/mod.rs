@@ -129,13 +129,13 @@ pub struct AppMobileService {
     default_timeout: Duration,
     event_tx: mpsc::UnboundedSender<MobileEvent>,
     event_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<MobileEvent>>>,
-    cancel_token: std::sync::Mutex<CancellationToken>,
+    discovery: tokio::sync::OnceCell<CancellationToken>,
 }
 
 impl AppMobileService {
     /// Create a new AppMobileService with default settings.
     ///
-    /// Note: This does not register backends or start discovery. Call `init()`
+    /// This does not register backends or start discovery. Call `register_android()`
     /// asynchronously to complete initialization.
     pub fn new() -> Self {
         let (event_tx, event_rx) = mpsc::unbounded_channel::<MobileEvent>();
@@ -149,40 +149,65 @@ impl AppMobileService {
             default_timeout: Duration::from_secs(30),
             event_tx,
             event_rx: std::sync::Mutex::new(Some(event_rx)),
-            cancel_token: std::sync::Mutex::new(CancellationToken::new()),
+            discovery: tokio::sync::OnceCell::new(),
         }
     }
 
-    /// Initialize the service: register Android backend and start discovery loop.
-    ///
-    /// This must be called asynchronously after construction to enable device discovery.
+    /// Explicitly start Android discovery for hosts that opt into eager polling.
     pub async fn init(&self) {
-        let resolver = ToolResolver::new();
-        let runner = std::sync::Arc::new(SystemAdbRunner::new());
-        let adb_backend = std::sync::Arc::new(AdbBackend::new(resolver, runner));
+        self.register_android().await;
+        if let Err(error) = self.ensure_discovery().await {
+            tracing::warn!(%error, "initial mobile discovery failed");
+            let _ = self.event_tx.send(MobileEvent::BackendError {
+                message: error.to_string(),
+            });
+        }
+    }
 
+    /// Register the Android backend without starting a device scan. Backend
+    /// diagnostics and AVD commands work independently of device discovery.
+    pub async fn register_android(&self) {
+        let backend = AdbBackend::new(ToolResolver::new(), Arc::new(SystemAdbRunner::new()));
         self.inner
             .register_backend(
                 deepagent_mobile_core::MobilePlatform::Android,
-                adb_backend.clone(),
+                Arc::new(backend),
             )
             .await;
+    }
 
-        let cancel_token = CancellationToken::new();
-        let config = DiscoveryConfig::default();
-        let registry_for_discovery = std::sync::Arc::new(self.inner.registry().clone());
-
-        tokio::spawn(deepagent_mobile_runtime::run_discovery_loop(
-            adb_backend,
-            registry_for_discovery,
-            config,
-            cancel_token.clone(),
-            self.event_tx.clone(),
-        ));
-
-        if let Ok(mut token) = self.cancel_token.lock() {
-            *token = cancel_token;
-        }
+    /// The first device request awaits a real scan. Concurrent callers share
+    /// one poller. Failed scans leave the cell empty for an explicit retry.
+    pub async fn ensure_discovery(&self) -> MobileResult<()> {
+        self.discovery
+            .get_or_try_init(|| async {
+                let backend = self
+                    .inner
+                    .backend_arc(deepagent_mobile_core::MobilePlatform::Android)
+                    .await?;
+                let config = DiscoveryConfig::default();
+                let ctx =
+                    OperationContext::new("discovery".into(), String::new(), config.poll_interval);
+                let devices = backend.list_devices(&ctx).await?;
+                let registry = Arc::new(self.inner.registry().clone());
+                for device in devices {
+                    registry.upsert(device).await;
+                }
+                let token = CancellationToken::new();
+                let cancel = token.clone();
+                let events = self.event_tx.clone();
+                tokio::spawn(async move {
+                    // The interval inside run_discovery_loop ticks immediately.
+                    tokio::time::sleep(config.poll_interval).await;
+                    deepagent_mobile_runtime::run_discovery_loop(
+                        backend, registry, config, cancel, events,
+                    )
+                    .await;
+                });
+                Ok(token)
+            })
+            .await
+            .map(|_| ())
     }
 
     /// Take the event receiver and spawn a forwarding task.
@@ -214,7 +239,7 @@ impl AppMobileService {
             default_timeout: Duration::from_secs(30),
             event_tx,
             event_rx: std::sync::Mutex::new(Some(event_rx)),
-            cancel_token: std::sync::Mutex::new(CancellationToken::new()),
+            discovery: tokio::sync::OnceCell::new(),
         }
     }
 
@@ -377,6 +402,14 @@ impl AppMobileService {
     }
 }
 
+impl Drop for AppMobileService {
+    fn drop(&mut self) {
+        if let Some(cancel) = self.discovery.get() {
+            cancel.cancel();
+        }
+    }
+}
+
 impl Default for AppMobileService {
     fn default() -> Self {
         Self::new()
@@ -468,6 +501,34 @@ mod tests {
         assert!(dto.available);
         assert_eq!(dto.toolchain_version, Some("1.0".into()));
         assert_eq!(dto.diagnostics, vec!["OK"]);
+    }
+
+    #[tokio::test]
+    async fn startup_device_discovery_is_retryable_and_shares_the_first_scan() {
+        use deepagent_mobile_android::FakeAndroidBackend;
+        use deepagent_mobile_core::{DeviceState, MobilePlatform};
+
+        let service = AppMobileService::new();
+        assert!(service.ensure_discovery().await.is_err());
+        assert!(!service.discovery.initialized());
+        let fake = Arc::new(FakeAndroidBackend::new());
+        fake.set_devices(vec![FakeAndroidBackend::fake_device(
+            "first",
+            DeviceState::Ready,
+        )])
+        .await;
+        service
+            .inner
+            .register_backend(MobilePlatform::Android, fake.clone())
+            .await;
+        assert!(service.list_devices().await.is_empty());
+        let (a, b) = tokio::join!(service.ensure_discovery(), service.ensure_discovery());
+        a.unwrap();
+        b.unwrap();
+        assert_eq!(service.list_devices().await[0].id, "first");
+        let token = service.discovery.get().unwrap().clone();
+        drop(service);
+        assert!(token.is_cancelled());
     }
 
     /// Integration test: full chain from backend registration through discovery,

@@ -43,37 +43,39 @@ pub fn record_managed_dirs(target: &UserPaths) -> Result<()> {
                     .absolute_path(&target.root)
                     .is_ok_and(|path| path == target.artifacts))
         });
+        let managed = [
+            ("cache", target.cache.as_path()),
+            ("vision-cache", target.vision_cache.as_path()),
+            ("tool-results", target.tool_results.as_path()),
+            ("builtin-plugins", target.builtin_plugins.as_path()),
+        ];
+        for (id, path) in managed {
+            let Ok(relative) = path.strip_prefix(&target.root) else {
+                return Err(CoreError::invalid(format!(
+                    "managed directory {} is outside the data root",
+                    path.display()
+                )));
+            };
+            let entry = LedgerEntry {
+                id: id.to_string(),
+                kind: InstallKind::Cache,
+                version: None,
+                source: InstallSource {
+                    kind: InstallSourceKind::Bundled,
+                    spec: format!("created by the {id} layout"),
+                },
+                path: relative.display().to_string(),
+                sidecars: Vec::new(),
+                sha256: None,
+                installed_at: String::new(),
+                last_updated: None,
+            };
+            // The recorded layout is the completion marker. Repair missing or
+            // outdated entries without stamping a fresh install on every launch.
+            state.record(&target.root, entry)?;
+        }
         Ok(())
-    })?;
-    let managed = [
-        ("cache", target.cache.as_path()),
-        ("vision-cache", target.vision_cache.as_path()),
-        ("tool-results", target.tool_results.as_path()),
-        ("builtin-plugins", target.builtin_plugins.as_path()),
-    ];
-    for (id, path) in managed {
-        let Ok(relative) = path.strip_prefix(&target.root) else {
-            return Err(CoreError::invalid(format!(
-                "managed directory {} is outside the data root",
-                path.display()
-            )));
-        };
-        ledger.record(LedgerEntry {
-            id: id.to_string(),
-            kind: InstallKind::Cache,
-            version: None,
-            source: InstallSource {
-                kind: InstallSourceKind::Bundled,
-                spec: format!("created by the {id} layout"),
-            },
-            path: relative.display().to_string(),
-            sidecars: Vec::new(),
-            sha256: None,
-            installed_at: String::new(),
-            last_updated: None,
-        })?;
-    }
-    Ok(())
+    })
 }
 
 /// What a host asked the data-root installer to do.
@@ -817,6 +819,17 @@ mod tests {
         file(&install.join("data").join("deepagent.db"), "x");
         let target = install.join("data");
         assert!(discover_legacy_sources(Some(&install), None, &target).is_empty());
+    }
+
+    #[test]
+    fn startup_does_not_rewrite_unchanged_managed_entries() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = UserPaths::under(tmp.path().join("root"));
+        paths.ensure_dirs().unwrap();
+        record_managed_dirs(&paths).unwrap();
+        let first = std::fs::read(paths.install_ledger()).unwrap();
+        record_managed_dirs(&paths).unwrap();
+        assert_eq!(first, std::fs::read(paths.install_ledger()).unwrap());
     }
 
     #[test]
