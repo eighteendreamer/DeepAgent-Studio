@@ -52,6 +52,8 @@ interface RightSidebarWorkbenchProps {
 }
 
 const MIN_CHAT_WIDTH = 500;
+const CHAT_MAX_WIDTH = 752;
+const CHAT_RESPONSIVE_BUFFER = 80;
 const SIDEBAR_MIN_WIDTH = {
   launcher: 280,
   chat: 420,
@@ -237,11 +239,13 @@ export function RightSidebarWorkbench({
 
   return (
     <ResizablePanels label="对话与工作区" className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
-      overlay={isMaximized ? 1 : undefined} overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
+      overlay={isMaximized ? 1 : undefined}
+      overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth + (activeTab?.type === "chat" ? CHAT_RESPONSIVE_BUFFER : 0)}>
       <ResizablePanel id={`${panelId}-conversation`} label="对话" defaultSize={70} minSize={MIN_CHAT_WIDTH}>
         {children}
       </ResizablePanel>
       <ResizablePanel id={`${panelId}-workspace`} label="工作区" defaultSize={30} minSize={sidebarMinWidth}
+        maxSize={activeTab?.type === "chat" ? CHAT_MAX_WIDTH : undefined}
         overlaySize={Math.max(400, sidebarMinWidth)} collapsible collapsed={!open}
         onCollapsedChange={(collapsed) => {
           onOpenChange(!collapsed);

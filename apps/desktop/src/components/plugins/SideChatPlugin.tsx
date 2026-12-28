@@ -94,13 +94,13 @@ export function SideChatPlugin() {
         <div className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 pb-40">
           {messages.map((m, i) =>
             m.role === "user" ? (
-              <div key={i} className="flex flex-col items-end mb-8 w-full max-w-4xl mx-auto">
+              <div key={i} className="side-chat-content-width flex flex-col items-end mb-8">
                 <div data-app-surface="card" className="bg-ui-tint text-text-base px-4 py-3 rounded-[18px] text-sm max-w-[90%] whitespace-pre-wrap break-words">
                   {m.content}
                 </div>
               </div>
             ) : (
-              <div key={i} className="flex flex-col items-start mb-6 w-full max-w-4xl mx-auto pl-2">
+              <div key={i} className="side-chat-content-width flex flex-col items-start mb-6 pl-2">
                 <div
                   data-app-surface="copy"
                   className={`min-w-0 max-w-full break-words text-sm leading-relaxed whitespace-pre-wrap ${
@@ -116,7 +116,7 @@ export function SideChatPlugin() {
 
         {/* Composer */}
         <div className="absolute bottom-[30px] left-0 w-full min-w-0 px-4">
-          <div className="w-full">
+          <div className="side-chat-content-width">
             <Composer
               value={value}
               onChange={setValue}

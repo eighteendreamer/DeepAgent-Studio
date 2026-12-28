@@ -10,6 +10,17 @@
   max-width: none;
 }
 
+/* Side chat follows the conversation measure and stops growing with a wide workbench pane. */
+.side-chat-content-width {
+  width: min(80%, 752px);
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+@media (max-width: 560px) {
+  .side-chat-content-width { width: 100%; }
+}
+
 /* Reserve a lane only while conversation navigation is visible; keep text centered. */
 [data-conversation-panel]:has([data-conversation-rail]) > [data-chat-scroll] {
   padding-inline: 3.5rem;

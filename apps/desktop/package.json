@@ -32,6 +32,7 @@
     "test:timeline-memory": "node --test scripts/check-timeline-memory.test.cjs scripts/check-edited-files.test.cjs",
     "test:conversation-rail": "node --test scripts/check-conversation-rail.test.cjs",
     "test:process-collapse": "node --test scripts/check-process-collapse.test.cjs scripts/check-chat-responsiveness.test.cjs scripts/check-message-targets.test.cjs scripts/check-tool-presentation.test.cjs scripts/check-working-orb.test.cjs",
+    "test:side-chat-layout": "node --test scripts/check-side-chat-layout.test.cjs",
     "test:proposed-plan": "node --test scripts/check-proposed-plan.test.cjs",
     "test:run-completion-error": "node --test scripts/check-run-completion-error.test.cjs",
     "test:message-edit": "node --test scripts/check-message-edit-motion.test.cjs scripts/check-menu-mount.test.cjs scripts/check-spring-press.test.cjs",
