@@ -122,7 +122,7 @@ pub enum PermissionPreset {
     Default,
     /// 自动审查: only prompt on detected-risk operations; still sandboxed.
     AutoReview,
-    /// 完全访问权限: unrestricted file/network/execution, no Sandboxie.
+    /// 完全访问权限: unrestricted file/network/execution, no native sandbox.
     FullAccess,
 }
 
@@ -174,7 +174,7 @@ fn default_true() -> bool {
 /// How local shell commands are executed at the OS level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalExecutionMode {
-    /// Commands run inside Sandboxie-Plus.
+    /// Commands run inside the selected native sandbox backend.
     SandboxiePreferred,
     /// Commands run directly on the system (no sandbox).
     Direct,
@@ -1521,7 +1521,7 @@ impl SettingsService {
         Ok(())
     }
 
-    // ---- Permission Preset (Sandboxie integration) --------------------------
+    // ---- Permission Preset (native sandbox integration) ---------------------
 
     /// The current active permission preset (default `Default`).
     pub fn active_permission_preset(&self) -> Result<PermissionPreset> {

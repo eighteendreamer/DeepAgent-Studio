@@ -8,9 +8,9 @@ import {
   onboardingResources,
   runtimeInstall,
   runtimeProgressSubscribe,
-  sandboxieInstall,
+  sandboxInitialize,
 } from "../api";
-import type { OnboardingResource, SandboxieStatus } from "../types";
+import type { OnboardingResource, SandboxStatus } from "../types";
 import { Button } from "./arc/button/button";
 import { Progress } from "./arc/progress/progress";
 import { message } from "./message";
@@ -24,10 +24,9 @@ export type SandboxInstallPhase =
   | "unavailable"
   | "unsupported";
 
-export function phaseFromSandboxStatus(status: SandboxieStatus): SandboxInstallPhase {
+export function phaseFromSandboxStatus(status: SandboxStatus): SandboxInstallPhase {
   if (!status.supported) return "unsupported";
   if (status.ready) return "ready";
-  if (status.bundled_installer) return "needs_install";
   return "unavailable";
 }
 
@@ -37,8 +36,8 @@ type ResourceState = OnboardingResource & {
 };
 
 interface OnboardingSandboxInstallProps {
-  status: SandboxieStatus | null;
-  onStatusChange: (status: SandboxieStatus) => void;
+  status: SandboxStatus | null;
+  onStatusChange: (status: SandboxStatus) => void;
   onNoResources?: () => void;
   onBack: () => void;
   onNext: () => void;
@@ -224,7 +223,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
         updateResource(current.id, { status: "installing", error: undefined });
         setProgress(Math.max(35, Math.round((index / total) * 100)));
         if (current.kind === "sandbox") {
-          const next = await sandboxieInstall();
+          const next = await sandboxInitialize();
           if (!mountedRef.current) return;
           onStatusChange(next);
           if (!next.ready) throw new Error(next.message || t("onboarding.incomplete"));
@@ -263,7 +262,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
   }, [onStatusChange, resources, t, updateResource]);
 
   const busy = phase === "detecting" || phase === "installing";
-  const boxName = status?.box_name || "DeepAgentStudio";
+  const boxName = status?.backend || "platform sandbox";
   const progressLabel =
     phase === "detecting" ? t("onboarding.detectingResources") :
     phase === "needs_install" ? t("onboarding.resourceNeedsInit") :

@@ -1002,14 +1002,11 @@ export interface WorkspaceInfo {
   path: string;
 }
 
-export interface SandboxieStatus {
+export interface SandboxStatus {
+  platform: string;
+  backend: string;
   supported: boolean;
   ready: boolean;
-  box_name: string;
-  install_dir?: string | null;
-  start_exe?: string | null;
-  sbie_ini_exe?: string | null;
-  bundled_installer?: string | null;
   message: string;
 }
 
@@ -1023,7 +1020,7 @@ export interface OnboardingResource {
 }
 
 export interface OnboardingResources {
-  sandbox: SandboxieStatus;
+  sandbox: SandboxStatus;
   resources: OnboardingResource[];
 }
 

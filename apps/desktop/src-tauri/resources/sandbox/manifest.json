@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "product": "DeepAgent Studio",
+  "protocol": "native-sandbox-v1",
+  "releasePolicy": "bundled-with-application",
+  "repairSource": "github-release",
+  "helpers": {
+    "windows": [
+      {
+        "id": "deepagent-command-runner",
+        "architectures": ["x64", "arm64"],
+        "required": true,
+        "bundled": false,
+        "sha256": null
+      }
+    ],
+    "linux": [
+      {
+        "id": "bwrap",
+        "architectures": ["x64", "arm64"],
+        "required": true,
+        "bundled": false,
+        "systemPreferred": true,
+        "sha256": null
+      }
+    ],
+    "macos": [
+      {
+        "id": "sandbox-exec",
+        "architectures": ["x64", "arm64"],
+        "required": true,
+        "systemProvided": true
+      }
+    ]
+  },
+  "verification": {
+    "signatureRequired": true,
+    "digestRequired": true,
+    "protocolCompatibilityRequired": true
+  }
+}

@@ -210,7 +210,7 @@ pub struct ChatService {
     /// of local execution.
     executor_factory: Option<ExecutorFactory>,
     /// Optional executor for local command execution. The desktop app uses this
-    /// to wrap local shell/git commands in Sandboxie-Plus when available.
+    /// to wrap local shell/git commands in the legacy executor when available.
     local_command_executor: Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>,
     runtime_broker: Option<Arc<crate::RuntimeBroker>>,
     /// Typed reference to the sandboxie executor for per-run mode updates.
@@ -1398,7 +1398,7 @@ impl ChatService {
     }
 
     /// Bind a local command executor. Used by the desktop shell to run local
-    /// shell/git commands through Sandboxie-Plus while remote sessions keep
+    /// shell/git commands through the native sandbox registry while remote sessions keep
     /// using the SSH executor factory above.
     pub fn with_local_command_executor(
         mut self,

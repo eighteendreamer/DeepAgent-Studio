@@ -83,9 +83,7 @@ impl RunEnvironment {
         let sandbox_mode = profile.sandbox_mode;
         let local_execution_mode = profile.local_execution_mode;
         let sandbox_backend = match config.value.get("sandbox_backend") {
-            None if default_sandbox_backend == Some(SandboxBackendKind::Sandboxie)
-                && local_execution_mode == LocalExecutionMode::Direct =>
-            {
+            None if local_execution_mode == LocalExecutionMode::Direct => {
                 Some(SandboxBackendKind::Direct)
             }
             None => default_sandbox_backend,
@@ -178,17 +176,17 @@ mod tests {
             (
                 crate::settings::PermissionPreset::AutoReview,
                 None,
-                SandboxBackendKind::Sandboxie,
+                SandboxBackendKind::LinuxBubblewrap,
             ),
             (
                 crate::settings::PermissionPreset::Default,
                 None,
-                SandboxBackendKind::Sandboxie,
+                SandboxBackendKind::LinuxBubblewrap,
             ),
             (
                 crate::settings::PermissionPreset::FullAccess,
-                Some("sandboxie"),
-                SandboxBackendKind::Sandboxie,
+                Some("linux_bubblewrap"),
+                SandboxBackendKind::LinuxBubblewrap,
             ),
         ] {
             let config = RunConfigOverlay {
@@ -205,7 +203,7 @@ mod tests {
                 false,
                 &None,
                 None,
-                Some(SandboxBackendKind::Sandboxie),
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "backend-fixture",
             )
             .unwrap();

@@ -87,7 +87,7 @@ import type {
   RewindResult,
   RuntimeLogEntry,
   ScanResult,
-  SandboxieStatus,
+  SandboxStatus,
   OnboardingResources,
   SessionDetail,
   SessionSearchReport,
@@ -1511,14 +1511,15 @@ export function unwrapRuntimeEvent(payload: unknown): RuntimeEvent | null {
   return typeof bare.type === "string" ? bare : null;
 }
 
-export async function sandboxieStatus(): Promise<SandboxieStatus> {
+export async function sandboxStatus(): Promise<SandboxStatus> {
   const invoke = getInvoke();
-  if (invoke) return invoke<SandboxieStatus>("sandboxie_status");
+  if (invoke) return invoke<SandboxStatus>("sandbox_status");
   return {
+    platform: "unknown",
+    backend: "unknown",
     supported: false,
     ready: false,
-    box_name: "DeepAgentStudio",
-    message: "Sandboxie-Plus status requires the desktop app",
+    message: "Sandbox status requires the desktop app",
   };
 }
 
@@ -1534,28 +1535,23 @@ export async function onboardingResources(): Promise<OnboardingResources> {
   if (invoke) return invoke<OnboardingResources>("onboarding_resources");
   return {
     sandbox: {
+      platform: "unknown",
+      backend: "unknown",
       supported: false,
       ready: false,
-      box_name: "DeepAgentStudio",
       message: "资源初始化需要桌面应用",
     },
     resources: [],
   };
 }
 
-export async function sandboxieInitialize(): Promise<SandboxieStatus> {
+export async function sandboxInitialize(): Promise<SandboxStatus> {
   const invoke = getInvoke();
-  if (invoke) return invoke<SandboxieStatus>("sandboxie_initialize");
-  return sandboxieStatus();
+  if (invoke) return invoke<SandboxStatus>("sandbox_initialize");
+  return sandboxStatus();
 }
 
-export async function sandboxieInstall(): Promise<SandboxieStatus> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<SandboxieStatus>("sandboxie_install");
-  return sandboxieStatus();
-}
-
-// ---- permission presets (Sandboxie integration) -----------------------------
+// ---- permission presets ------------------------------------------------------
 
 /** Get the current active permission preset label. */
 export async function getActivePermissionPreset(): Promise<PermissionPreset> {

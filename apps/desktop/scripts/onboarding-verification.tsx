@@ -48,13 +48,13 @@ mockIPC(async (command, args) => {
     document.querySelector("#connected-provider")!.textContent = String((args as { providerId: string }).providerId);
     return;
   }
-  if (command === "sandboxie_status") {
-    return { supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: "bundled/Sandboxie-Plus.exe", message: "Sandboxie-Plus is bundled but not installed yet." };
+  if (command === "sandbox_status") {
+    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: false, message: "The native sandbox helper is ready to initialize." };
   }
-  if (command === "sandboxie_install") {
+  if (command === "sandbox_initialize") {
     await delay(900);
     if (failSave) throw new Error("fixture: sandbox install rejected");
-    return { supported: true, ready: true, box_name: "DeepAgentStudio", install_dir: "C:\\Program Files\\Sandboxie-Plus", message: "Sandboxie-Plus is installed and ready." };
+    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: true, message: "The native sandbox is initialized and ready." };
   }
   if (command === "set_sandbox_mode") {
     saveCalls++;

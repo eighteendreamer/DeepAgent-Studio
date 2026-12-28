@@ -300,10 +300,9 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
     { module: phaseMod, exports: phaseMod.exports },
   );
   const { phaseFromSandboxStatus } = phaseMod.exports;
-  assert.equal(phaseFromSandboxStatus({ supported: false, ready: false, box_name: "DeepAgentStudio", message: "" }), "unsupported");
-  assert.equal(phaseFromSandboxStatus({ supported: true, ready: true, box_name: "DeepAgentStudio", message: "" }), "ready");
-  assert.equal(phaseFromSandboxStatus({ supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: "setup.exe", message: "" }), "needs_install");
-  assert.equal(phaseFromSandboxStatus({ supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: null, message: "" }), "unavailable");
+  assert.equal(phaseFromSandboxStatus({ platform: "fixture", backend: "linux_bubblewrap", supported: false, ready: false, message: "" }), "unsupported");
+  assert.equal(phaseFromSandboxStatus({ platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: true, message: "" }), "ready");
+  assert.equal(phaseFromSandboxStatus({ platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: false, message: "" }), "unavailable");
 
   assert.match(installSource, /from "\.\/arc\/progress\/progress"/);
   assert.match(installSource, /onboardingResources/);
@@ -313,8 +312,8 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   const detection = backend.slice(backend.indexOf("fn onboarding_resources("), backend.indexOf("fn initialize_plugin_dependencies("));
   assert.match(detection, /service\.missing_sdks\(\)[\s\S]*for runtime in missing[\s\S]*pending_builtin_dependencies\(\)[\s\S]*kind: "plugin"/);
   assert.match(installSource, /runtimeProgressSubscribe/);
-  assert.match(installSource, /sandboxieInstall/);
-  assert.doesNotMatch(installSource, /sandboxieInitialize/, "onboarding sandbox step installs only; no warmup initialization");
+  assert.match(installSource, /sandboxInitialize/);
+  assert.doesNotMatch(installSource, /sandboxie/, "onboarding sandbox step must use the native sandbox API");
   assert.match(installSource, /onboarding-resource-timeline/);
   assert.match(installSource, /resources\.length === 0 \? null :/);
   assert.match(installSource, /onNoResources/);

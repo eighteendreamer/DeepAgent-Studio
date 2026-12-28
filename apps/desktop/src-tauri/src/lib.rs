@@ -74,13 +74,13 @@ use deepagent_app_core::{
     ProjectMapStatusDto, ProjectService, ProjectTrustDto, PtyReadChunk, RecordingService,
     RecordingSessionDto, RewindResultDto, RuntimeBroker, RuntimeLogEntry, RuntimeLogStore,
     RuntimeProgressDto, RuntimeRootsDto, RuntimeService, RuntimeStatusDto, SandboxBackend,
-    SandboxBackendRegistry, SandboxieBackend, SandboxieExecutor, SandboxieService,
-    SandboxieStatusDto, SecretStore, SessionDetailDto, SessionSearchReportDto, SessionStateService,
+    SandboxBackendRegistry,
+    SecretStore, SessionDetailDto, SessionSearchReportDto, SessionStateService,
     SessionSummaryDto, SessionUiPrefsDto, SettingsService, SettingsView, SkillActivationDto,
     SkillDto, SkillsMpClientHandle, SkillsRoots, SkillsService, SpeechService, SqliteSecretStore,
     StoredRunEvent, TerminalResultDto, TerminalService, TerminalShell, TranscriptDto,
     TranscriptSegmentDto, TrustService, WebSearchSettings, WebSearchSettingsView,
-    WindowsSandboxBackend, WorkspaceInfoDto, WorkspaceService,
+    WorkspaceInfoDto, WorkspaceService,
 };
 use deepagent_models::ReqwestTransport;
 use deepagent_ssh::SshService;
@@ -476,8 +476,8 @@ struct AppState {
     runtime: Arc<RuntimeService>,
     agent_cli: Arc<deepagent_app_core::agent_cli::AgentCliService>,
     video_trim_operations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    /// Windows software sandbox integration (Sandboxie-Plus).
-    sandboxie: Arc<SandboxieService>,
+    /// Platform-native sandbox registry used by new runs and onboarding.
+    sandbox_registry: Arc<SandboxBackendRegistry>,
     /// Speech transcription + meeting-minutes (office-agent).
     speech: Arc<SpeechService>,
     /// Office document read/generate (office-agent).
@@ -536,25 +536,6 @@ struct PendingScan {
     report: deepagent_app_core::ScanReport,
     /// When the scan was initiated. Stale entries (>30 min) are reaped.
     created_at: std::time::Instant,
-}
-
-fn locate_bundled_sandboxie_installer(resource_dir: &Path) -> Option<PathBuf> {
-    let candidates = [
-        resource_dir
-            .join("resources")
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-        resource_dir
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-        resource_dir
-            .join("_up_")
-            .join("resources")
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-    ];
-
-    candidates.into_iter().find(|path| path.is_file())
 }
 
 use deepagent_app_core::runtime_service::copy_legacy_runtime_dir;
@@ -1442,9 +1423,32 @@ async fn reset_conversation_memories(state: State<'_, AppState>) -> Result<usize
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct SandboxStatusDto {
+    platform: String,
+    backend: String,
+    supported: bool,
+    ready: bool,
+    message: String,
+}
+
+fn current_sandbox_status(registry: &SandboxBackendRegistry) -> SandboxStatusDto {
+    let kind = registry.default_kind();
+    let capabilities = registry.capabilities(kind);
+    SandboxStatusDto {
+        platform: std::env::consts::OS.to_string(),
+        backend: kind.label().to_string(),
+        supported: capabilities.as_ref().is_some_and(|value| value.available),
+        ready: capabilities.as_ref().is_some_and(|value| value.available),
+        message: capabilities
+            .map(|value| value.message)
+            .unwrap_or_else(|| "platform sandbox is not registered".to_string()),
+    }
+}
+
 #[tauri::command]
-fn sandboxie_status(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    Ok(state.sandboxie.status())
+fn sandbox_status(state: State<'_, AppState>) -> Result<SandboxStatusDto, String> {
+    Ok(current_sandbox_status(&state.sandbox_registry))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1458,7 +1462,7 @@ struct OnboardingResourceDto {
 
 #[derive(Debug, Clone, Serialize)]
 struct OnboardingResourcesDto {
-    sandbox: SandboxieStatusDto,
+    sandbox: SandboxStatusDto,
     /// Only resources that are missing and can be initialized are returned.
     /// Installed or unsupported runtimes stay backend-only.
     resources: Vec<OnboardingResourceDto>,
@@ -1466,15 +1470,15 @@ struct OnboardingResourcesDto {
 
 #[tauri::command]
 async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
-    let sandbox = state.sandboxie.status();
+    let sandbox = current_sandbox_status(&state.sandbox_registry);
     let mut resources = Vec::new();
 
     if sandbox.supported && !sandbox.ready {
         resources.push(OnboardingResourceDto {
-            id: "sandboxie-plus".to_string(),
+            id: "sandbox".to_string(),
             kind: "sandbox".to_string(),
-            name: "Sandboxie-Plus".to_string(),
-            version: "隔离引擎".to_string(),
+            name: sandbox.backend.clone(),
+            version: "原生隔离后端".to_string(),
             runtime_id: None,
         });
     }
@@ -1549,24 +1553,8 @@ async fn initialize_plugin_dependencies(
 }
 
 #[tauri::command]
-fn sandboxie_initialize(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    let project_root = state
-        .projects
-        .active()
-        .ok()
-        .flatten()
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(std::env::temp_dir);
-    state
-        .sandboxie
-        .initialize_for_project(project_root)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn sandboxie_install(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    state.sandboxie.install_bundled().map_err(|e| e.to_string())
+fn sandbox_initialize(state: State<'_, AppState>) -> Result<SandboxStatusDto, String> {
+    Ok(current_sandbox_status(&state.sandbox_registry))
 }
 
 /// AnySearch API-key state surfaced to the web-search settings panel.
@@ -4091,7 +4079,7 @@ fn set_sandbox_mode(state: State<'_, AppState>, mode: String) -> Result<Settings
         .map_err(|e| e.to_string())
 }
 
-// ---- permission presets (Sandboxie integration) -----------------------------
+// ---- permission presets (native sandbox integration) ------------------------
 
 #[tauri::command]
 fn get_active_permission_preset(state: State<'_, AppState>) -> Result<String, String> {
@@ -8992,24 +8980,6 @@ pub fn run() {
                     }
                 });
             }
-            let bundled_sandboxie_installer = app
-                .path()
-                .resource_dir()
-                .ok()
-                .and_then(|resource_dir| locate_bundled_sandboxie_installer(&resource_dir));
-            let sandboxie = Arc::new(SandboxieService::new(bundled_sandboxie_installer));
-            if let Ok(Some(_)) = settings_arc.view() {
-                let project_root = projects
-                    .active()
-                    .ok()
-                    .flatten()
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| workspace_root.clone());
-                if let Err(err) = sandboxie.initialize_for_project(project_root) {
-                    eprintln!("sandboxie startup initialize failed: {err}");
-                }
-            }
-
             let computer_control = {
                 // setup runs on the UI thread, outside a Tokio context. Only
                 // schedule the access watcher here; verification stays async.
@@ -9138,6 +9108,17 @@ pub fn run() {
             // is attached for passive injection + active tools, and the skill
             // service powers channel-A catalog reminders + the channel-B
             // `skill` tool (skill-marketplace task 14).
+            let default_backend =
+                deepagent_app_core::sandbox_backend::host_default_sandbox_backend();
+            let mut registered_backends =
+                vec![Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>];
+            registered_backends.extend(
+                deepagent_app_core::sandbox_backend::host_sandbox_backends(
+                    std::env::temp_dir().join("deepagent-sandbox"),
+                ),
+            );
+            let sandbox_registry =
+                Arc::new(SandboxBackendRegistry::new(default_backend, registered_backends));
             let chat = {
                 let browser = app
                     .state::<workspace_browser::WorkspaceBrowser>()
@@ -9153,31 +9134,6 @@ pub fn run() {
                 let ssh_clone = ssh.clone();
                 let ssh_context = ssh.clone();
                 let ssh_ops = ssh.clone();
-                // Route local command execution through the unified
-                // SandboxBackend boundary. RunEnvironment captures the selected
-                // profile; each execution owns its isolated resource lifecycle.
-                // Backend intent is resolved before execution. A failure in an
-                // isolated backend must never retry the workload on the host.
-                let sandboxie_executor = Arc::new(SandboxieExecutor::new(sandboxie.clone()));
-                let sandbox_backend: Arc<dyn SandboxBackend> =
-                    Arc::new(SandboxieBackend::new(sandboxie_executor.clone()));
-                let default_backend = if cfg!(windows) {
-                    deepagent_app_core::SandboxBackendKind::Sandboxie
-                } else {
-                    // Sandboxie is Windows-only. FullAccess on Windows also
-                    // resolves to Direct at the run policy boundary.
-                    deepagent_app_core::SandboxBackendKind::Direct
-                };
-                let sandbox_backend_registry = Arc::new(SandboxBackendRegistry::new(
-                    default_backend,
-                    vec![
-                        Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>,
-                        sandbox_backend.clone(),
-                        Arc::new(WindowsSandboxBackend::new(
-                            std::env::temp_dir().join("deepagent-windows-sandbox"),
-                        )) as Arc<dyn SandboxBackend>,
-                    ],
-                ));
                 Arc::new(
                     ChatService::new(
                         service.shared_database(),
@@ -9220,8 +9176,7 @@ pub fn run() {
                             connection_id,
                         })
                     })
-                    .with_sandbox_backend_registry(sandbox_backend_registry)
-                    .with_sandboxie_executor(sandboxie_executor)
+                    .with_sandbox_backend_registry(sandbox_registry.clone())
                     .with_remote_context_factory(move |connection_id: String| {
                         build_remote_context(ssh_context.clone(), connection_id)
                     })
@@ -9438,7 +9393,7 @@ pub fn run() {
                 runtime,
                 agent_cli,
                 video_trim_operations: Arc::new(Mutex::new(HashMap::new())),
-                sandboxie,
+                sandbox_registry,
                 speech,
                 office,
                 ssh,
@@ -9546,11 +9501,10 @@ pub fn run() {
             get_personalization,
             update_personalization,
             reset_conversation_memories,
-            sandboxie_status,
+            sandbox_status,
             onboarding_resources,
             initialize_plugin_dependencies,
-            sandboxie_initialize,
-            sandboxie_install,
+            sandbox_initialize,
             get_anysearch_api_key,
             set_anysearch_api_key,
             clear_anysearch_api_key,

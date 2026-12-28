@@ -390,7 +390,12 @@ export interface EventAckResult {
 
 /** Host capabilities only; this read does not grant execution permissions. */
 export interface SandboxStatus {
-  kind: "direct" | "sandboxie" | "windows_sandbox";
+  kind:
+    | "direct"
+    | "windows_mxc"
+    | "windows_restricted_token"
+    | "linux_bubblewrap"
+    | "macos_seatbelt";
   available: boolean;
   supports_one_shot: boolean;
   supports_interactive_pty: boolean;

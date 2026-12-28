@@ -39,7 +39,7 @@ test("envelope unwrap is implemented once and handles both published shapes", ()
   const api = read("api.ts");
   const helper = api.slice(
     api.indexOf("export function unwrapRuntimeEvent"),
-    api.indexOf("export async function sandboxieStatus")
+    api.indexOf("export async function sandboxStatus")
   );
   assert.ok(helper.length > 80, "unwrapRuntimeEvent must exist in api.ts");
   assert.match(helper, /\.payload\b/, "handles the run envelope shape");
@@ -204,6 +204,15 @@ test("the block breakdown truncates nothing and names its own gap", () => {
   assert.doesNotMatch(indicator, /\.slice\(0, 3\)/, "dropping rows made them disagree with the total");
   assert.match(indicator, /其他上下文/, "context the named rows do not cover gets a row");
   assert.match(indicator, /上下文组成（估算）/, "the rows are an estimate, and must say so");
+});
+
+test("detailed context usage stays close to its toolbar trigger", () => {
+  const indicator = read("components/ContextCapacityIndicator.tsx");
+  assert.match(
+    indicator,
+    /if \(snapshot\) return 6;/,
+    "a detailed snapshot must not add the whole composer height to its popover offset",
+  );
 });
 
 // H-163 crosses the existing UI contract; exercise its real mapper, event

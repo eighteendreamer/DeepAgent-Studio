@@ -3,7 +3,7 @@ import { continuousRadius, CORNER_CURVATURE } from "../theme/continuousCorners";
 import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Package, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
 import { getWelcomeName, isTauri, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
-import type { SandboxieStatus } from "../types";
+import type { SandboxStatus } from "../types";
 import { connectHarnessProvider, getHarnessModelSelection, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
 import { message } from "./message";
 import { Trans, useTranslation } from "react-i18next";
@@ -87,7 +87,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   ] as const;
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
-  const [sandboxStatus, setSandboxStatus] = useState<SandboxieStatus | null>(null);
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus | null>(null);
   const [resourceInitSkipped, setResourceInitSkipped] = useState(false);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 

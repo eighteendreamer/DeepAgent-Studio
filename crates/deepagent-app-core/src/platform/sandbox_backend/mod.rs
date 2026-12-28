@@ -24,6 +24,7 @@ mod code;
 #[cfg(test)]
 #[path = "git_read_tests.rs"]
 mod git_read_tests;
+mod platform;
 use crate::settings::SandboxMode;
 use crate::settings::{ApprovalPrompt, EffectivePermissionProfile};
 
@@ -31,6 +32,10 @@ use crate::settings::{ApprovalPrompt, EffectivePermissionProfile};
 #[serde(rename_all = "snake_case")]
 pub enum SandboxBackendKind {
     Direct,
+    WindowsMxc,
+    WindowsRestrictedToken,
+    LinuxBubblewrap,
+    MacosSeatbelt,
     Sandboxie,
     WindowsSandbox,
 }
@@ -39,6 +44,10 @@ impl SandboxBackendKind {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Direct => "direct",
+            Self::WindowsMxc => "windows_mxc",
+            Self::WindowsRestrictedToken => "windows_restricted_token",
+            Self::LinuxBubblewrap => "linux_bubblewrap",
+            Self::MacosSeatbelt => "macos_seatbelt",
             Self::Sandboxie => "sandboxie",
             Self::WindowsSandbox => "windows_sandbox",
         }
@@ -47,8 +56,20 @@ impl SandboxBackendKind {
     pub fn parse(value: &str) -> Option<Self> {
         match value.trim().to_ascii_lowercase().as_str() {
             "direct" | "system" => Some(Self::Direct),
-            "sandboxie" | "sandboxie_preferred" => Some(Self::Sandboxie),
-            "windows_sandbox" | "windows-sandbox" | "wsb" => Some(Self::WindowsSandbox),
+            "windows_mxc" | "windows-mxc" | "mxc" => Some(Self::WindowsMxc),
+            "windows_restricted_token" | "windows-restricted-token" | "restricted_token" => {
+                Some(Self::WindowsRestrictedToken)
+            }
+            "linux_bubblewrap" | "linux-bubblewrap" | "bubblewrap" | "bwrap" => {
+                Some(Self::LinuxBubblewrap)
+            }
+            "macos_seatbelt" | "macos-seatbelt" | "seatbelt" => Some(Self::MacosSeatbelt),
+            // Legacy product backends are deliberately rejected. Existing
+            // configuration must surface an invalid-backend error instead of
+            // being rewritten to a native backend or Direct execution.
+            "sandboxie" | "sandboxie_preferred" | "windows_sandbox" | "windows-sandbox" | "wsb" => {
+                None
+            }
             _ => None,
         }
     }
@@ -406,6 +427,8 @@ pub trait SandboxBackend: Send + Sync {
 pub struct DirectSandboxBackend {
     executor: SystemExecutor,
 }
+
+pub use platform::{host_default_sandbox_backend, host_sandbox_backends, PlatformSandboxBackend};
 
 impl DirectSandboxBackend {
     pub fn new() -> Self {
@@ -1182,14 +1205,8 @@ mod tests {
             SandboxBackendKind::parse("direct"),
             Some(SandboxBackendKind::Direct)
         );
-        assert_eq!(
-            SandboxBackendKind::parse("sandboxie"),
-            Some(SandboxBackendKind::Sandboxie)
-        );
-        assert_eq!(
-            SandboxBackendKind::parse("windows_sandbox"),
-            Some(SandboxBackendKind::WindowsSandbox)
-        );
+        assert_eq!(SandboxBackendKind::parse("sandboxie"), None);
+        assert_eq!(SandboxBackendKind::parse("windows_sandbox"), None);
         assert_eq!(SandboxBackendKind::parse("unknown"), None);
     }
 
