@@ -303,6 +303,12 @@ fn windows_command_available(command: &str) -> bool {
 fn allowed_system_paths(workspace_root: &str) -> Vec<String> {
     let mut paths = Vec::new();
     if let Some(root) = volume_root(workspace_root) {
+        // Codex grants read traversal from the workspace volume before
+        // applying the more-specific workspace and denied-path entries.
+        // Without this root grant, MXC can start a child on C: but leave its
+        // current directory at the system drive for a workspace on another
+        // local volume.
+        paths.push(root.clone());
         paths.push(format!(r"{root}Windows"));
         paths.push(format!(r"{root}Program Files"));
         paths.push(format!(r"{root}Program Files (x86)"));
