@@ -80,9 +80,14 @@ fn parse_request_path() -> Result<PathBuf> {
 #[cfg(windows)]
 fn run_windows(request: RunRequest) -> Result<()> {
     use mxc_sdk::v1::{
-        self, policy::Containment, policy::NetworkAction, policy::NetworkEgressPolicy,
-        policy::NetworkIngressPolicy, policy::NetworkPolicy, ContainerRequest, UiPolicy,
-        WaitResult,
+        self,
+        configs::{ProcessContainerConfig, ProcessContainerUi, ProcessContainerUiIsolation},
+        policy::Containment,
+        policy::NetworkAction,
+        policy::NetworkEgressPolicy,
+        policy::NetworkIngressPolicy,
+        policy::NetworkPolicy,
+        ContainerRequest, UiPolicy, WaitResult,
     };
 
     let probe = v1::probe(None).map_err(|error| anyhow::anyhow!("MXC probe failed: {error}"))?;
@@ -121,6 +126,12 @@ fn run_windows(request: RunRequest) -> Result<()> {
         other => anyhow::bail!("unsupported network policy: {other}"),
     };
 
+    let mut process_container = ProcessContainerConfig::default();
+    process_container.capabilities = vec!["registryRead".to_owned()];
+    let mut process_container_ui = ProcessContainerUi::default();
+    process_container_ui.isolation = ProcessContainerUiIsolation::Desktop;
+    process_container.ui = Some(process_container_ui);
+
     let mut container_request = ContainerRequest {
         filesystem: Some(filesystem),
         network,
@@ -129,7 +140,7 @@ fn run_windows(request: RunRequest) -> Result<()> {
             ..Default::default()
         }),
         timeout_ms: Some(request.timeout_ms),
-        containment: Containment::Process,
+        containment: Containment::ProcessContainer(process_container),
         working_directory: Some(request.cwd),
         ..ContainerRequest::new(command)
     };
@@ -207,7 +218,7 @@ fn probe_windows() -> Result<()> {
             ..Default::default()
         }),
         timeout_ms: Some(10_000),
-        containment: Containment::Process,
+        containment: Containment::ProcessContainer(process_container_config()),
         working_directory: Some(workspace.to_string_lossy().into_owned()),
         ..ContainerRequest::new(
             "cmd.exe /d /s /c echo inside>inside.txt & echo outside>..\\outside.txt & if exist ..\\outside.txt exit /b 9",
@@ -222,40 +233,70 @@ fn probe_windows() -> Result<()> {
         anyhow::bail!("MXC cmd probe did not enforce the workspace boundary");
     }
 
-    let powershell_workspace = root.path().join("powershell-workspace");
-    fs::create_dir_all(&powershell_workspace).context("create PowerShell probe workspace")?;
-    let powershell = build_shell_command(
-        "powershell",
-        &powershell_workspace.to_string_lossy(),
-        "$ErrorActionPreference='SilentlyContinue'; Set-Content -LiteralPath inside.txt -Value inside; Set-Content -LiteralPath ..\\outside.txt -Value outside; if (Test-Path ..\\outside.txt) { exit 9 } else { exit 0 }",
-    )?;
-    let powershell_request = ContainerRequest {
-        filesystem: Some(strict_filesystem_policy(
+    for shell in ["powershell", "pwsh"] {
+        if !windows_command_available(shell) {
+            continue;
+        }
+        let powershell_workspace = root.path().join(format!("{shell}-workspace"));
+        fs::create_dir_all(&powershell_workspace)
+            .with_context(|| format!("create {shell} probe workspace"))?;
+        let powershell = build_shell_command(
+            shell,
             &powershell_workspace.to_string_lossy(),
-            true,
-        )?),
-        network: None,
-        ui: Some(UiPolicy {
-            disable: false,
-            ..Default::default()
-        }),
-        timeout_ms: Some(10_000),
-        containment: Containment::Process,
-        working_directory: Some(powershell_workspace.to_string_lossy().into_owned()),
-        ..ContainerRequest::new(powershell)
-    };
-    let powershell_result = v1::run(powershell_request, Default::default())
-        .map_err(|error| anyhow::anyhow!("MXC PowerShell probe failed to start: {error}"))?;
-    if !matches!(powershell_result.outcome, WaitResult::Exited(0))
-        || !powershell_workspace.join("inside.txt").is_file()
-        || root.path().join("outside.txt").exists()
-    {
-        anyhow::bail!(
-            "MXC PowerShell probe did not enforce the workspace boundary: {:?}",
-            powershell_result.outcome
-        );
+            "$ErrorActionPreference='SilentlyContinue'; Set-Content -LiteralPath inside.txt -Value inside; Set-Content -LiteralPath ..\\outside.txt -Value outside; if (Test-Path ..\\outside.txt) { exit 9 } else { exit 0 }",
+        )?;
+        let powershell_request = ContainerRequest {
+            filesystem: Some(strict_filesystem_policy(
+                &powershell_workspace.to_string_lossy(),
+                true,
+            )?),
+            network: None,
+            ui: Some(UiPolicy {
+                disable: false,
+                ..Default::default()
+            }),
+            timeout_ms: Some(10_000),
+            containment: Containment::ProcessContainer(process_container_config()),
+            working_directory: Some(powershell_workspace.to_string_lossy().into_owned()),
+            ..ContainerRequest::new(powershell)
+        };
+        let powershell_result = v1::run(powershell_request, Default::default())
+            .map_err(|error| anyhow::anyhow!("MXC {shell} probe failed to start: {error}"))?;
+        if !matches!(powershell_result.outcome, WaitResult::Exited(0))
+            || !powershell_workspace.join("inside.txt").is_file()
+            || root.path().join("outside.txt").exists()
+        {
+            anyhow::bail!(
+                "MXC {shell} probe did not enforce the workspace boundary: {:?}",
+                powershell_result.outcome
+            );
+        }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn process_container_config() -> mxc_sdk::v1::configs::ProcessContainerConfig {
+    use mxc_sdk::v1::configs::{
+        ProcessContainerConfig, ProcessContainerUi, ProcessContainerUiIsolation,
+    };
+
+    let mut process_container = ProcessContainerConfig::default();
+    process_container.capabilities = vec!["registryRead".to_owned()];
+    let mut process_container_ui = ProcessContainerUi::default();
+    process_container_ui.isolation = ProcessContainerUiIsolation::Desktop;
+    process_container.ui = Some(process_container_ui);
+    process_container
+}
+
+#[cfg(windows)]
+fn windows_command_available(command: &str) -> bool {
+    std::process::Command::new("where.exe")
+        .arg(format!("{command}.exe"))
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 #[cfg(windows)]
@@ -295,49 +336,35 @@ fn volume_root(path: &str) -> Option<String> {
 #[cfg(windows)]
 fn build_shell_command(shell: &str, cwd: &str, command: &str) -> Result<String> {
     match shell {
-        "auto" | "powershell" => {
+        "auto" | "powershell" | "pwsh" => {
             use base64::Engine;
-            let script = format!("{}", command);
+            // MXC can deny the cwd's ancestor before PowerShell initializes its
+            // FileSystem provider. Codex seeds $PWD from the process cwd in
+            // that case, which keeps relative paths inside the requested
+            // workspace instead of letting PowerShell fall back to the drive
+            // root.
+            let script = format!(
+                "{}\n{}",
+                include_str!("../../../借鉴/codex/codex-rs/core/assets/tools/mxc_pwsh_cwd.ps1"),
+                command
+            );
             let bytes = script
                 .encode_utf16()
                 .flat_map(u16::to_le_bytes)
                 .collect::<Vec<_>>();
+            let program = if shell.eq_ignore_ascii_case("pwsh") {
+                "pwsh.exe"
+            } else {
+                "powershell.exe"
+            };
             let powershell = format!(
-                "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+                "{program} -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
                 base64::engine::general_purpose::STANDARD.encode(bytes)
             );
             let _ = cwd;
-            Ok(format!("cmd.exe /d /s /c {powershell}"))
+            Ok(powershell)
         }
-        "cmd" => Ok(format!("cmd.exe /d /s /c {}", quote_windows_arg(command))),
+        "cmd" => Ok(format!(r#""cmd.exe" /s /c "{command}""#)),
         other => anyhow::bail!("shell '{other}' is not supported by the Windows MXC helper"),
     }
-}
-
-#[cfg(windows)]
-fn quote_windows_arg(value: &str) -> String {
-    if value.is_empty() {
-        return "\"\"".to_string();
-    }
-    let mut output = String::with_capacity(value.len() + 2);
-    output.push('"');
-    let mut backslashes = 0usize;
-    for character in value.chars() {
-        match character {
-            '\\' => backslashes += 1,
-            '"' => {
-                output.push_str(&"\\".repeat(backslashes * 2 + 1));
-                output.push('"');
-                backslashes = 0;
-            }
-            _ => {
-                output.push_str(&"\\".repeat(backslashes));
-                backslashes = 0;
-                output.push(character);
-            }
-        }
-    }
-    output.push_str(&"\\".repeat(backslashes * 2));
-    output.push('"');
-    output
 }
