@@ -1438,8 +1438,8 @@ fn current_sandbox_status(registry: &SandboxBackendRegistry) -> SandboxStatusDto
     SandboxStatusDto {
         platform: std::env::consts::OS.to_string(),
         backend: kind.label().to_string(),
-        supported: capabilities.as_ref().is_some_and(|value| value.available),
-        ready: capabilities.as_ref().is_some_and(|value| value.available),
+        supported: registry.supported(kind).unwrap_or(false),
+        ready: registry.ready(kind).unwrap_or(false),
         message: capabilities
             .map(|value| value.message)
             .unwrap_or_else(|| "platform sandbox is not registered".to_string()),
@@ -9113,7 +9113,7 @@ pub fn run() {
             let mut registered_backends =
                 vec![Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>];
             registered_backends.extend(
-                deepagent_app_core::sandbox_backend::host_sandbox_backends(
+                deepagent_app_core::sandbox_backend::host_sandbox_backends_async_probe(
                     std::env::temp_dir().join("deepagent-sandbox"),
                 ),
             );

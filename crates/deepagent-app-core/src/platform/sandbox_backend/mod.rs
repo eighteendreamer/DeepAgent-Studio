@@ -100,6 +100,16 @@ impl SandboxBackendRegistry {
             .map(|backend| backend.capabilities())
     }
 
+    pub fn supported(&self, kind: SandboxBackendKind) -> Option<bool> {
+        self.backends
+            .get(&kind)
+            .map(|backend| backend.is_supported())
+    }
+
+    pub fn ready(&self, kind: SandboxBackendKind) -> Option<bool> {
+        self.backends.get(&kind).map(|backend| backend.is_ready())
+    }
+
     /// Resolve a requested backend and reject an unavailable explicit choice.
     /// There is intentionally no fallback here: a caller that requests an
     /// isolated backend must not silently execute through another backend.
@@ -115,7 +125,7 @@ impl SandboxBackendRegistry {
             )
         })?;
         let capabilities = backend.capabilities();
-        if !capabilities.available {
+        if !backend.is_ready() {
             return Err(sandbox_error(
                 SandboxErrorCode::SandboxUnavailable,
                 format!(
@@ -366,6 +376,14 @@ pub struct SandboxCodeRequest {
 pub trait SandboxBackend: Send + Sync {
     fn capabilities(&self) -> SandboxCapabilities;
 
+    fn is_supported(&self) -> bool {
+        self.capabilities().available
+    }
+
+    fn is_ready(&self) -> bool {
+        self.capabilities().available
+    }
+
     /// Produce a launcher for the existing PTY owner. Never open a host shell
     /// when an isolated backend cannot provide a command session.
     fn prepare_pty(
@@ -422,7 +440,10 @@ pub struct DirectSandboxBackend {
     executor: SystemExecutor,
 }
 
-pub use platform::{host_default_sandbox_backend, host_sandbox_backends, PlatformSandboxBackend};
+pub use platform::{
+    host_default_sandbox_backend, host_sandbox_backends, host_sandbox_backends_async_probe,
+    PlatformSandboxBackend,
+};
 
 impl DirectSandboxBackend {
     pub fn new() -> Self {
@@ -826,5 +847,48 @@ mod tests {
         assert!(error.to_string().contains("not configured"));
         let (_, selected) = registry.resolve(None).unwrap();
         assert_eq!(selected.capabilities().kind, SandboxBackendKind::Direct);
+    }
+
+    #[test]
+    fn registry_distinguishes_supported_from_ready_without_fallback() {
+        #[derive(Debug, Clone, Copy)]
+        struct PendingBackend;
+
+        #[async_trait]
+        impl SandboxBackend for PendingBackend {
+            fn capabilities(&self) -> SandboxCapabilities {
+                SandboxCapabilities {
+                    kind: SandboxBackendKind::WindowsMxc,
+                    available: false,
+                    supports_one_shot: true,
+                    supports_interactive_pty: false,
+                    supports_network_toggle: true,
+                    supports_readonly_mapping: true,
+                    message: "Windows MXC strict isolation probe is still running".to_string(),
+                }
+            }
+
+            fn is_supported(&self) -> bool {
+                true
+            }
+
+            async fn execute(
+                &self,
+                _request: SandboxExecutionRequest,
+            ) -> Result<SandboxExecutionResult> {
+                Err(CoreError::other("pending backend must not execute"))
+            }
+        }
+
+        let registry = SandboxBackendRegistry::new(
+            SandboxBackendKind::WindowsMxc,
+            [Arc::new(PendingBackend) as Arc<dyn SandboxBackend>],
+        );
+        assert_eq!(
+            registry.supported(SandboxBackendKind::WindowsMxc),
+            Some(true)
+        );
+        assert_eq!(registry.ready(SandboxBackendKind::WindowsMxc), Some(false));
+        assert!(registry.resolve(None).is_err());
     }
 }

@@ -21,40 +21,52 @@ use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 
 #[derive(Debug, Clone)]
 pub struct PlatformSandboxBackend {
     kind: SandboxBackendKind,
     executable: Option<PathBuf>,
-    reason: Option<String>,
+    supported: bool,
+    reason: Arc<RwLock<Option<String>>>,
     executor: SystemExecutor,
 }
 
 impl PlatformSandboxBackend {
     pub fn new(kind: SandboxBackendKind, executable: Option<PathBuf>) -> Self {
-        let reason = match executable.as_ref() {
-            None => Some(format!("{} sandbox helper is not configured", kind.label())),
-            Some(path) if !path.is_file() => {
-                Some(format!("sandbox helper does not exist: {}", path.display()))
-            }
+        let (supported, reason) = match executable.as_ref() {
+            None => (
+                false,
+                Some(format!("{} sandbox helper is not configured", kind.label())),
+            ),
+            Some(path) if !path.is_file() => (
+                false,
+                Some(format!("sandbox helper does not exist: {}", path.display())),
+            ),
             Some(path) => {
                 #[cfg(windows)]
                 {
-                    (kind == SandboxBackendKind::WindowsMxc)
-                        .then(|| verify_windows_helper(path).err())
-                        .flatten()
+                    if kind == SandboxBackendKind::WindowsMxc {
+                        match verify_windows_helper(path) {
+                            Ok(()) => (true, None),
+                            Err(error) => (false, Some(error)),
+                        }
+                    } else {
+                        (true, None)
+                    }
                 }
                 #[cfg(not(windows))]
                 {
                     let _ = (kind, path);
-                    None
+                    (true, None)
                 }
             }
         };
         Self {
             kind,
             executable,
-            reason,
+            supported,
+            reason: Arc::new(RwLock::new(reason)),
             executor: SystemExecutor,
         }
     }
@@ -63,23 +75,66 @@ impl PlatformSandboxBackend {
         Self {
             kind,
             executable: None,
-            reason: Some(reason.into()),
+            supported: false,
+            reason: Arc::new(RwLock::new(Some(reason.into()))),
             executor: SystemExecutor,
         }
     }
 
+    fn current_reason(&self) -> Option<String> {
+        match self.reason.read() {
+            Ok(reason) => reason.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    fn set_reason(&self, reason: Option<String>) {
+        match self.reason.write() {
+            Ok(mut current) => *current = reason,
+            Err(poisoned) => *poisoned.into_inner() = reason,
+        }
+    }
+
+    #[cfg(windows)]
+    fn mark_probe_pending(&self) {
+        self.set_reason(Some(
+            "Windows MXC strict isolation probe is still running".to_string(),
+        ));
+    }
+
+    #[cfg(windows)]
+    fn start_background_probe(self: &Arc<Self>) {
+        let Some(helper) = self.executable.clone() else {
+            return;
+        };
+        let reason = Arc::clone(&self.reason);
+        let worker = std::thread::Builder::new()
+            .name("deepagent-windows-mxc-probe".to_string())
+            .spawn(move || {
+                let result = probe_windows_mxc(&helper);
+                match reason.write() {
+                    Ok(mut current) => *current = result,
+                    Err(poisoned) => *poisoned.into_inner() = result,
+                }
+            });
+        if let Err(error) = worker {
+            self.set_reason(Some(format!(
+                "Windows MXC strict isolation probe worker could not start: {error}"
+            )));
+        }
+    }
+
     fn available_path(&self) -> Result<&Path> {
-        self.executable
-            .as_deref()
-            .filter(|_| self.reason.is_none())
-            .ok_or_else(|| {
-                sandbox_error(
-                    super::SandboxErrorCode::SandboxUnavailable,
-                    self.reason
-                        .clone()
-                        .unwrap_or_else(|| "platform sandbox helper is unavailable".to_string()),
-                )
-            })
+        if self.current_reason().is_none() {
+            if let Some(path) = self.executable.as_deref() {
+                return Ok(path);
+            }
+        }
+        Err(sandbox_error(
+            super::SandboxErrorCode::SandboxUnavailable,
+            self.current_reason()
+                .unwrap_or_else(|| "platform sandbox helper is unavailable".to_string()),
+        ))
     }
 
     fn unix_args(&self, request: &SandboxPolicy, command: &str) -> Result<Vec<String>> {
@@ -295,12 +350,22 @@ impl WindowsMxcRequest {
 
 #[async_trait]
 impl SandboxBackend for PlatformSandboxBackend {
+    fn is_supported(&self) -> bool {
+        self.supported
+    }
+
+    fn is_ready(&self) -> bool {
+        self.supported && self.current_reason().is_none()
+    }
+
     fn capabilities(&self) -> SandboxCapabilities {
+        let reason = self.current_reason();
+        let ready = self.is_ready();
         SandboxCapabilities {
             kind: self.kind,
-            available: self.reason.is_none(),
+            available: ready,
             supports_one_shot: true,
-            supports_interactive_pty: self.reason.is_none()
+            supports_interactive_pty: ready
                 && self.kind == host_default_sandbox_backend()
                 && self.kind != SandboxBackendKind::Direct,
             supports_network_toggle: matches!(
@@ -310,10 +375,7 @@ impl SandboxBackend for PlatformSandboxBackend {
                     | SandboxBackendKind::MacosSeatbelt
             ),
             supports_readonly_mapping: true,
-            message: self
-                .reason
-                .clone()
-                .unwrap_or_else(|| format!("{} platform sandbox", self.kind.label())),
+            message: reason.unwrap_or_else(|| format!("{} platform sandbox", self.kind.label())),
         }
     }
 
@@ -413,7 +475,19 @@ impl SandboxBackend for PlatformSandboxBackend {
 pub fn host_sandbox_backends(
     task_root: impl AsRef<Path>,
 ) -> Vec<std::sync::Arc<dyn SandboxBackend>> {
-    let task_root = task_root.as_ref();
+    host_sandbox_backends_impl(task_root.as_ref(), false)
+}
+
+pub fn host_sandbox_backends_async_probe(
+    task_root: impl AsRef<Path>,
+) -> Vec<std::sync::Arc<dyn SandboxBackend>> {
+    host_sandbox_backends_impl(task_root.as_ref(), true)
+}
+
+fn host_sandbox_backends_impl(
+    task_root: &Path,
+    background_windows_probe: bool,
+) -> Vec<std::sync::Arc<dyn SandboxBackend>> {
     let mut backends: Vec<std::sync::Arc<dyn SandboxBackend>> = Vec::new();
     #[cfg(target_os = "linux")]
     {
@@ -442,12 +516,22 @@ pub fn host_sandbox_backends(
                         .map(|dir| dir.join("resources/sandbox/deepagent-command-runner.exe"))
                 })
             });
-        let mut windows_backend =
-            PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper);
+        let windows_backend = Arc::new(PlatformSandboxBackend::new(
+            SandboxBackendKind::WindowsMxc,
+            helper,
+        ));
         if let Ok(path) = windows_backend.available_path() {
-            windows_backend.reason = probe_windows_mxc(path);
+            let path = path.to_path_buf();
+            if background_windows_probe {
+                windows_backend.mark_probe_pending();
+            } else {
+                windows_backend.set_reason(probe_windows_mxc(&path));
+            }
         }
-        backends.push(std::sync::Arc::new(windows_backend));
+        if background_windows_probe && windows_backend.is_supported() {
+            windows_backend.start_background_probe();
+        }
+        backends.push(windows_backend);
         backends.push(std::sync::Arc::new(PlatformSandboxBackend::unavailable(
             SandboxBackendKind::WindowsRestrictedToken,
             format!(
@@ -573,7 +657,51 @@ fn verify_windows_authenticode(helper: &Path) -> std::result::Result<(), String>
 
 #[cfg(windows)]
 fn probe_windows_mxc(helper: &Path) -> Option<String> {
-    match std::process::Command::new(helper).arg("--probe").output() {
+    use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    const PROBE_TIMEOUT: Duration = Duration::from_secs(15);
+
+    let mut command = std::process::Command::new(helper);
+    command
+        .arg("--probe")
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = match command.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return Some(format!(
+                "Windows MXC strict isolation probe could not start: {error}"
+            ))
+        }
+    };
+    let started = Instant::now();
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => break,
+            Ok(None) if started.elapsed() >= PROBE_TIMEOUT => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(format!(
+                    "Windows MXC strict isolation probe timed out after {} seconds",
+                    PROBE_TIMEOUT.as_secs()
+                ));
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(25)),
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Some(format!(
+                    "Windows MXC strict isolation probe could not wait: {error}"
+                ));
+            }
+        }
+    }
+
+    match child.wait_with_output() {
         Ok(output) if output.status.success() => None,
         Ok(output) => {
             let mut details = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -585,7 +713,7 @@ fn probe_windows_mxc(helper: &Path) -> Option<String> {
             ))
         }
         Err(error) => Some(format!(
-            "Windows MXC strict isolation probe could not start: {error}"
+            "Windows MXC strict isolation probe could not collect output: {error}"
         )),
     }
 }
