@@ -539,8 +539,8 @@ async fn h249_full_access_never_turns_an_isolated_backend_into_host_network() {
     }
     for kind in [
         SandboxBackendKind::Direct,
-        SandboxBackendKind::Sandboxie,
-        SandboxBackendKind::WindowsSandbox,
+        SandboxBackendKind::LinuxBubblewrap,
+        SandboxBackendKind::WindowsMxc,
     ] {
         let wire = WireServer::start(response("200 OK", "", AUDIO), false).await;
         let root = tempfile::tempdir().unwrap();

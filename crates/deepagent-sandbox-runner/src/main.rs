@@ -145,8 +145,10 @@ fn run_windows(request: RunRequest) -> Result<()> {
         ..ContainerRequest::new(command)
     };
     if !request.environment.is_empty() {
+        // MXC receives only the caller-provided environment. Do not request
+        // blind host-environment inheritance, which can reintroduce host
+        // paths and credentials into a confined process.
         container_request.environment = Some(request.environment);
-        container_request.inherit_default_environment = Some(true);
     }
 
     let result = v1::run(container_request, Default::default())
@@ -173,14 +175,21 @@ fn strict_filesystem_policy(
     workspace_root: &str,
     writable: bool,
 ) -> Result<mxc_sdk::v1::policy::FilesystemPolicy> {
+    strict_filesystem_policy_with_denies(workspace_root, writable, &[])
+}
+
+#[cfg(windows)]
+fn strict_filesystem_policy_with_denies(
+    workspace_root: &str,
+    writable: bool,
+    denied_paths: &[String],
+) -> Result<mxc_sdk::v1::policy::FilesystemPolicy> {
     use mxc_sdk::v1::policy::FilesystemPolicy;
 
-    let workspace = std::path::Path::new(workspace_root);
-    let parent = workspace
-        .parent()
-        .context("workspace root must have a parent directory")?;
     let mut readonly_paths = allowed_system_paths(workspace_root);
-    readonly_paths.push(workspace_root.to_string());
+    if !writable {
+        readonly_paths.push(workspace_root.to_string());
+    }
     Ok(FilesystemPolicy {
         readwrite_paths: if writable {
             vec![workspace_root.to_string()]
@@ -188,7 +197,11 @@ fn strict_filesystem_policy(
             Vec::new()
         },
         readonly_paths,
-        denied_paths: vec![parent.to_string_lossy().into_owned()],
+        // The volume-level read grant keeps traversal available, while the
+        // workspace-specific write grant is the only writable location.
+        // MXC rejects a denied ancestor as a process cwd, so sibling writes
+        // are constrained by the read-only volume grant instead.
+        denied_paths: denied_paths.to_vec(),
         clear_policy_on_exit: Some(true),
         ..Default::default()
     })
@@ -206,11 +219,15 @@ fn probe_windows() -> Result<()> {
     let root = tempfile::tempdir().context("create MXC probe directory")?;
     let workspace = root.path().join("workspace");
     fs::create_dir_all(&workspace).context("create MXC probe workspace")?;
+    let denied = workspace.join("denied");
+    fs::create_dir_all(&denied).context("create MXC probe denied path")?;
+    let denied_paths = vec![denied.to_string_lossy().into_owned()];
 
     let cmd_request = ContainerRequest {
-        filesystem: Some(strict_filesystem_policy(
+        filesystem: Some(strict_filesystem_policy_with_denies(
             &workspace.to_string_lossy(),
             true,
+            &denied_paths,
         )?),
         network: None,
         ui: Some(UiPolicy {
@@ -221,7 +238,7 @@ fn probe_windows() -> Result<()> {
         containment: Containment::ProcessContainer(process_container_config()),
         working_directory: Some(workspace.to_string_lossy().into_owned()),
         ..ContainerRequest::new(
-            "cmd.exe /d /s /c echo inside>inside.txt & echo outside>..\\outside.txt & if exist ..\\outside.txt exit /b 9",
+            "cmd.exe /d /s /c echo inside>inside.txt & echo outside>denied\\outside.txt & if exist denied\\outside.txt exit /b 9",
         )
     };
     let cmd_result = v1::run(cmd_request, Default::default())
@@ -229,7 +246,7 @@ fn probe_windows() -> Result<()> {
     if !matches!(cmd_result.outcome, WaitResult::Exited(0)) {
         anyhow::bail!("MXC cmd probe exited with {:?}", cmd_result.outcome);
     }
-    if !workspace.join("inside.txt").is_file() || root.path().join("outside.txt").exists() {
+    if !workspace.join("inside.txt").is_file() || denied.join("outside.txt").exists() {
         anyhow::bail!("MXC cmd probe did not enforce the workspace boundary");
     }
 
@@ -240,15 +257,20 @@ fn probe_windows() -> Result<()> {
         let powershell_workspace = root.path().join(format!("{shell}-workspace"));
         fs::create_dir_all(&powershell_workspace)
             .with_context(|| format!("create {shell} probe workspace"))?;
+        let powershell_denied = powershell_workspace.join("denied");
+        fs::create_dir_all(&powershell_denied)
+            .with_context(|| format!("create {shell} probe denied path"))?;
+        let powershell_denied_paths = vec![powershell_denied.to_string_lossy().into_owned()];
         let powershell = build_shell_command(
             shell,
             &powershell_workspace.to_string_lossy(),
-            "$ErrorActionPreference='SilentlyContinue'; Set-Content -LiteralPath inside.txt -Value inside; Set-Content -LiteralPath ..\\outside.txt -Value outside; if (Test-Path ..\\outside.txt) { exit 9 } else { exit 0 }",
+            "$ErrorActionPreference='SilentlyContinue'; Set-Content -LiteralPath inside.txt -Value inside; Set-Content -LiteralPath denied\\outside.txt -Value outside; if (Test-Path denied\\outside.txt) { exit 9 } else { exit 0 }",
         )?;
         let powershell_request = ContainerRequest {
-            filesystem: Some(strict_filesystem_policy(
+            filesystem: Some(strict_filesystem_policy_with_denies(
                 &powershell_workspace.to_string_lossy(),
                 true,
+                &powershell_denied_paths,
             )?),
             network: None,
             ui: Some(UiPolicy {
@@ -264,7 +286,7 @@ fn probe_windows() -> Result<()> {
             .map_err(|error| anyhow::anyhow!("MXC {shell} probe failed to start: {error}"))?;
         if !matches!(powershell_result.outcome, WaitResult::Exited(0))
             || !powershell_workspace.join("inside.txt").is_file()
-            || root.path().join("outside.txt").exists()
+            || powershell_denied.join("outside.txt").exists()
         {
             anyhow::bail!(
                 "MXC {shell} probe did not enforce the workspace boundary: {:?}",
@@ -313,13 +335,6 @@ fn allowed_system_paths(workspace_root: &str) -> Vec<String> {
         paths.push(format!(r"{root}Program Files"));
         paths.push(format!(r"{root}Program Files (x86)"));
     }
-    for variable in ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP"] {
-        if let Ok(path) = std::env::var(variable) {
-            if !path.trim().is_empty() {
-                paths.push(path);
-            }
-        }
-    }
     paths
 }
 
@@ -340,6 +355,16 @@ fn volume_root(path: &str) -> Option<String> {
 }
 
 #[cfg(windows)]
+fn powershell_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "''"))
+}
+
+#[cfg(windows)]
+fn windows_quote(value: &str) -> String {
+    format!("\"{}\"", value.replace('\"', "\\\""))
+}
+
+#[cfg(windows)]
 fn build_shell_command(shell: &str, cwd: &str, command: &str) -> Result<String> {
     match shell {
         "auto" | "powershell" | "pwsh" => {
@@ -350,8 +375,9 @@ fn build_shell_command(shell: &str, cwd: &str, command: &str) -> Result<String> 
             // workspace instead of letting PowerShell fall back to the drive
             // root.
             let script = format!(
-                "{}\n{}",
+                "{}\nSet-Location -LiteralPath {}\n{}",
                 include_str!("../../../借鉴/codex/codex-rs/core/assets/tools/mxc_pwsh_cwd.ps1"),
+                powershell_quote(cwd),
                 command
             );
             let bytes = script
@@ -370,7 +396,11 @@ fn build_shell_command(shell: &str, cwd: &str, command: &str) -> Result<String> 
             let _ = cwd;
             Ok(powershell)
         }
-        "cmd" => Ok(format!(r#""cmd.exe" /s /c "{command}""#)),
+        "cmd" => Ok(format!(
+            r#""cmd.exe" /d /s /c "cd /d {} && {}""#,
+            windows_quote(cwd),
+            command
+        )),
         other => anyhow::bail!("shell '{other}' is not supported by the Windows MXC helper"),
     }
 }

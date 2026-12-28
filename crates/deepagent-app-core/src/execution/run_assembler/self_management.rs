@@ -67,7 +67,7 @@ impl Inspection {
     ) -> Option<Self> {
         // Like other host metadata, this does not need a local shell. Never
         // substitute the host for a remote project or a separate Windows VM.
-        (mode != Some("remote") && backend != Some(SandboxBackendKind::WindowsSandbox))
+        (mode != Some("remote") && backend != Some(SandboxBackendKind::WindowsMxc))
             .then(Self::default)
     }
 
@@ -1279,9 +1279,7 @@ mod tests {
             );
         }
         assert!(Inspection::for_local_run(Some("remote"), None).is_none());
-        assert!(
-            Inspection::for_local_run(None, Some(SandboxBackendKind::WindowsSandbox)).is_none()
-        );
+        assert!(Inspection::for_local_run(None, Some(SandboxBackendKind::WindowsMxc)).is_none());
     }
 
     #[test]

@@ -330,12 +330,12 @@ mod command_session_tests {
         ));
         assert!(!command_sessions_available(
             false,
-            Some(SandboxBackendKind::Sandboxie),
+            Some(SandboxBackendKind::LinuxBubblewrap),
             LocalExecutionMode::Direct
         ));
         assert!(!command_sessions_available(
             false,
-            Some(SandboxBackendKind::WindowsSandbox),
+            Some(SandboxBackendKind::WindowsMxc),
             LocalExecutionMode::Direct
         ));
     }

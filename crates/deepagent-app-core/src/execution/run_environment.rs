@@ -6,7 +6,6 @@ use deepagent_persistence::runtime_log_store::{NewRuntimeLogEntry, RuntimeLogSto
 use crate::run_config::RunConfigOverlay;
 use crate::runtime_event_log::append_runtime_log;
 use crate::sandbox_backend::SandboxBackendKind;
-use crate::sandboxie_service::SandboxieExecutor;
 use crate::settings::{
     ApprovalPolicy, EffectivePermissionProfile, LocalExecutionMode, SandboxMode,
 };
@@ -37,7 +36,6 @@ impl RunEnvironment {
         base_profile: EffectivePermissionProfile,
         project_trusted: bool,
         runtime_logs: &Option<Arc<RuntimeLogStore>>,
-        _sandboxie_executor: Option<&Arc<SandboxieExecutor>>,
         default_sandbox_backend: Option<SandboxBackendKind>,
         run_id: &str,
     ) -> Result<Self> {
@@ -202,7 +200,6 @@ mod tests {
                 preset.to_effective_profile(),
                 false,
                 &None,
-                None,
                 Some(SandboxBackendKind::LinuxBubblewrap),
                 "backend-fixture",
             )
@@ -213,7 +210,7 @@ mod tests {
                 expected == SandboxBackendKind::Direct
             );
             let mut isolated = environment;
-            isolated.sandbox_backend = Some(SandboxBackendKind::WindowsSandbox);
+            isolated.sandbox_backend = Some(SandboxBackendKind::WindowsMxc);
             assert!(!isolated.allows_mcp_management(false));
             isolated.sandbox_backend = Some(SandboxBackendKind::Direct);
             isolated.sandbox_mode = SandboxMode::ReadOnly;
@@ -233,7 +230,6 @@ mod tests {
             crate::settings::PermissionPreset::Default.to_effective_profile(),
             false,
             &None,
-            None,
             None,
             "missing-backend-fixture",
         )
@@ -260,8 +256,7 @@ mod tests {
                 preset.to_effective_profile(),
                 false,
                 &None,
-                None,
-                Some(SandboxBackendKind::Sandboxie),
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "mode-file-fixture",
             )
             .unwrap();
@@ -332,8 +327,7 @@ mod tests {
                 crate::settings::PermissionPreset::Default.to_effective_profile(),
                 false,
                 &None,
-                None,
-                Some(SandboxBackendKind::Sandboxie),
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "permission-fixture",
             )
             .unwrap();
@@ -351,7 +345,7 @@ mod tests {
                 assert_eq!(environment.sandbox_mode, SandboxMode::ReadOnly);
                 assert_eq!(
                     environment.local_execution_mode,
-                    LocalExecutionMode::SandboxiePreferred
+                    LocalExecutionMode::PlatformPreferred
                 );
             } else {
                 assert_eq!(std::fs::read_to_string(target).unwrap(), "managed fixture");

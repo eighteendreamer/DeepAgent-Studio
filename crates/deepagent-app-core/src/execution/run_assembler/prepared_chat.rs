@@ -340,7 +340,7 @@ impl RunAssembler<'_> {
         let browser_tool = (model_plan
             .is_some_and(crate::model_runtime::RunModelPlan::supports_tools)
             && effective_env_mode != Some("remote")
-            && environment.sandbox_backend != Some(SandboxBackendKind::WindowsSandbox))
+            && environment.sandbox_backend != Some(SandboxBackendKind::WindowsMxc))
         .then(|| {
             self.service
                 .desktop_browser_tool(session_id, accepts_tool_images)
@@ -424,7 +424,7 @@ impl RunAssembler<'_> {
             effective_env_mode != Some("remote")
                 && !matches!(
                     environment.sandbox_backend,
-                    Some(SandboxBackendKind::Sandboxie | SandboxBackendKind::WindowsSandbox)
+                    Some(SandboxBackendKind::WindowsMxc)
                 ),
             accepts_tool_images,
         );
@@ -432,8 +432,7 @@ impl RunAssembler<'_> {
             effective_env_mode,
             environment.sandbox_backend,
         );
-        let manage = inspection.is_some()
-            && environment.allows_mcp_management(self.sandboxie_executor.is_some());
+        let manage = inspection.is_some() && environment.allows_mcp_management(false);
         let project_mcp = self
             .mcp
             .as_ref()
@@ -489,7 +488,7 @@ impl RunAssembler<'_> {
             ))]
             screen_capture: effective_env_mode != Some("remote")
                 && environment.policy == crate::settings::ApprovalPolicy::AlwaysAsk
-                && environment.sandbox_backend != Some(SandboxBackendKind::WindowsSandbox)
+                && environment.sandbox_backend != Some(SandboxBackendKind::WindowsMxc)
                 && accepts_tool_images,
         })?;
         observe_phase("main_toolset");

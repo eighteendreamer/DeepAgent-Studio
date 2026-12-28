@@ -15,7 +15,7 @@ use deepagent_builtins::bash_tool::{CapturedCommand, CommandExecutor, SystemExec
 use deepagent_core::error::Result;
 use deepagent_tools::ToolExecutionContext;
 #[cfg(windows)]
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 #[cfg(windows)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -30,13 +30,25 @@ pub struct PlatformSandboxBackend {
 
 impl PlatformSandboxBackend {
     pub fn new(kind: SandboxBackendKind, executable: Option<PathBuf>) -> Self {
-        let reason = executable.as_ref().and_then(|path| {
-            if path.is_file() {
-                None
-            } else {
+        let reason = match executable.as_ref() {
+            None => Some(format!("{} sandbox helper is not configured", kind.label())),
+            Some(path) if !path.is_file() => {
                 Some(format!("sandbox helper does not exist: {}", path.display()))
             }
-        });
+            Some(path) => {
+                #[cfg(windows)]
+                {
+                    (kind == SandboxBackendKind::WindowsMxc)
+                        .then(|| verify_windows_helper(path).err())
+                        .flatten()
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = (kind, path);
+                    None
+                }
+            }
+        };
         Self {
             kind,
             executable,
@@ -332,6 +344,118 @@ pub fn host_sandbox_backends(
         )));
     }
     backends
+}
+
+#[cfg(windows)]
+#[derive(Debug, Deserialize)]
+struct SandboxManifest {
+    protocol: String,
+    helpers: SandboxManifestHelpers,
+    verification: SandboxManifestVerification,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Deserialize)]
+struct SandboxManifestHelpers {
+    windows: Vec<SandboxManifestHelper>,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Deserialize)]
+struct SandboxManifestHelper {
+    id: String,
+    required: bool,
+    bundled: bool,
+    sha256: Option<String>,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SandboxManifestVerification {
+    signature_required: bool,
+    digest_required: bool,
+    protocol_compatibility_required: bool,
+}
+
+#[cfg(windows)]
+fn verify_windows_helper(helper: &Path) -> std::result::Result<(), String> {
+    let manifest_path = helper
+        .parent()
+        .map(|parent| parent.join("manifest.json"))
+        .ok_or_else(|| "sandbox helper has no resource directory".to_string())?;
+    let manifest: SandboxManifest =
+        serde_json::from_slice(&std::fs::read(&manifest_path).map_err(|error| {
+            format!("read sandbox manifest {}: {error}", manifest_path.display())
+        })?)
+        .map_err(|error| {
+            format!(
+                "decode sandbox manifest {}: {error}",
+                manifest_path.display()
+            )
+        })?;
+    if manifest.verification.protocol_compatibility_required
+        && manifest.protocol != "native-sandbox-v1"
+    {
+        return Err(format!(
+            "sandbox manifest protocol mismatch: {}",
+            manifest.protocol
+        ));
+    }
+    let entry = manifest
+        .helpers
+        .windows
+        .into_iter()
+        .find(|entry| entry.id == "deepagent-command-runner")
+        .ok_or_else(|| "sandbox manifest does not declare deepagent-command-runner".to_string())?;
+    if entry.required && !entry.bundled {
+        return Err("required Windows sandbox helper is not bundled".to_string());
+    }
+    if manifest.verification.digest_required {
+        let expected = entry
+            .sha256
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+            .ok_or_else(|| "sandbox manifest has no valid helper SHA-256".to_string())?;
+        let actual = crate::runtime_service::sha256_file(helper)
+            .map_err(|error| format!("hash Windows sandbox helper: {error}"))?;
+        if !actual.eq_ignore_ascii_case(&expected) {
+            return Err(format!(
+                "Windows sandbox helper digest mismatch: expected {expected}, got {actual}"
+            ));
+        }
+    }
+    if manifest.verification.signature_required {
+        verify_windows_authenticode(helper)?;
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn verify_windows_authenticode(helper: &Path) -> std::result::Result<(), String> {
+    let escaped = helper.to_string_lossy().replace('\'', "''");
+    let script = format!(
+        "$signature = Get-AuthenticodeSignature -LiteralPath '{}'; if ($signature.Status -ne 'Valid') {{ exit 1 }}",
+        escaped
+    );
+    let output = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .output()
+        .map_err(|error| format!("verify Windows sandbox Authenticode signature: {error}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let details = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        Err(if details.is_empty() {
+            format!(
+                "Windows sandbox helper Authenticode status is not Valid ({})",
+                output.status
+            )
+        } else {
+            format!("Windows sandbox helper Authenticode verification failed: {details}")
+        })
+    }
 }
 
 #[cfg(windows)]

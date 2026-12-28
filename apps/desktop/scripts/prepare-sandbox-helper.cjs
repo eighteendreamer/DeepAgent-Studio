@@ -7,6 +7,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const os = require("node:os");
 const readline = require("node:readline");
 const { spawn, spawnSync } = require("node:child_process");
 const { prepareNativeBuildEnv } = require("./native-build-env.cjs");
@@ -89,7 +90,33 @@ function copyIfChanged(source, destination) {
   return true;
 }
 
-function writeRuntimeManifest(source, destination, helperDigest) {
+function signWindowsHelper(file, env = process.env) {
+  const certificate = env.WINDOWS_CERTIFICATE;
+  if (!certificate) throw new Error("WINDOWS_CERTIFICATE is required to sign the Windows sandbox helper");
+  const password = env.WINDOWS_CERTIFICATE_PASSWORD || "";
+  const pfx = path.join(os.tmpdir(), `deepagent-sandbox-${process.pid}.pfx`);
+  try {
+    fs.writeFileSync(pfx, Buffer.from(certificate, "base64"));
+    const lookup = spawnSync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$candidate = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin' -Recurse -Filter signtool.exe | Where-Object { $_.DirectoryName -match '[\\\\/]x64$' } | Sort-Object FullName -Descending | Select-Object -First 1; if (-not $candidate) { exit 1 }; $candidate.FullName",
+    ], { encoding: "utf8", windowsHide: true });
+    if (lookup.status !== 0) {
+      throw new Error("signtool.exe was not found");
+    }
+    const signtool = lookup.stdout.trim();
+    const signed = spawnSync(signtool, [
+      "sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "https://timestamp.digicert.com",
+      "/f", pfx, "/p", password, file,
+    ], { stdio: "inherit", windowsHide: true });
+    if (signed.error) throw signed.error;
+    if (signed.status !== 0) throw new Error(`signtool.exe failed with exit code ${signed.status}`);
+  } finally {
+    if (fs.existsSync(pfx)) fs.unlinkSync(pfx);
+  }
+}
+
+function writeRuntimeManifest(source, destination, helperDigest, { signatureRequired }) {
   const manifest = JSON.parse(fs.readFileSync(source, "utf8"));
   const windowsHelper = manifest.helpers?.windows?.find(
     (helper) => helper.id === "deepagent-command-runner",
@@ -98,6 +125,7 @@ function writeRuntimeManifest(source, destination, helperDigest) {
     windowsHelper.bundled = true;
     windowsHelper.sha256 = helperDigest;
   }
+  manifest.verification.signatureRequired = signatureRequired;
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   fs.writeFileSync(destination, `${JSON.stringify(manifest, null, 2)}\n`);
 }
@@ -129,10 +157,16 @@ async function prepareSandboxHelper({
   const destination = path.join(resourceRoot, "deepagent-command-runner.exe");
   const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
   const copied = copyIfChanged(executable, destination);
-  const targetCopied = copyIfChanged(executable, targetResource);
+  if (plan.release && !env.WINDOWS_CERTIFICATE) {
+    throw new Error("WINDOWS_CERTIFICATE is required for a release Windows sandbox helper");
+  }
+  if (env.WINDOWS_CERTIFICATE) signWindowsHelper(destination, env);
+  const targetCopied = copyIfChanged(destination, targetResource);
   const manifest = path.join(resourceRoot, "manifest.json");
   const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
-  writeRuntimeManifest(manifest, runtimeManifest, sha256(executable));
+  writeRuntimeManifest(manifest, runtimeManifest, sha256(destination), {
+    signatureRequired: plan.release,
+  });
   console.log(`[prepare-sandbox-helper] ${copied || targetCopied ? "prepared" : "unchanged"}: ${destination}`);
   return {
     ...plan,

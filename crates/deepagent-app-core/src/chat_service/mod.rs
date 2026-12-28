@@ -213,8 +213,6 @@ pub struct ChatService {
     /// to wrap local shell/git commands in the legacy executor when available.
     local_command_executor: Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>,
     runtime_broker: Option<Arc<crate::RuntimeBroker>>,
-    /// Typed reference to the sandboxie executor for per-run mode updates.
-    sandboxie_executor: Option<Arc<crate::sandboxie_service::SandboxieExecutor>>,
     /// Immutable backend set used to resolve one command executor per run.
     sandbox_backend_registry: Option<Arc<crate::sandbox_backend::SandboxBackendRegistry>>,
     /// Optional remote-context factory for remote (SSH) sessions. When set,
@@ -388,7 +386,6 @@ impl ChatService {
             runtime_broker: None,
             browser_tool: None,
             pet_tool: None,
-            sandboxie_executor: None,
             sandbox_backend_registry: None,
             remote_context_factory: None,
             remote_ops_factory: None,
@@ -846,7 +843,6 @@ impl ChatService {
             default_profile,
             project_trusted,
             &self.runtime_logs,
-            self.sandboxie_executor.as_ref(),
             default_backend,
             run_id,
         )?;
@@ -1411,15 +1407,6 @@ impl ChatService {
     /// Bind the shared runtime broker used by local built-in commands.
     pub fn with_runtime_broker(mut self, broker: Arc<crate::RuntimeBroker>) -> Self {
         self.runtime_broker = Some(broker);
-        self
-    }
-
-    /// Bind a typed Sandboxie executor for per-run mode updates.
-    pub fn with_sandboxie_executor(
-        mut self,
-        executor: Arc<crate::sandboxie_service::SandboxieExecutor>,
-    ) -> Self {
-        self.sandboxie_executor = Some(executor);
         self
     }
 
@@ -2349,7 +2336,6 @@ impl ChatService {
             skill_catalog_state: &self.skill_catalog_state,
             invoked_skills: &self.invoked_skills,
             session_memory_passes: &self.session_memory_passes,
-            sandboxie_executor: &self.sandboxie_executor,
             sandbox_backend_registry: &self.sandbox_backend_registry,
             local_command_executor: &self.local_command_executor,
             executor_factory: &self.executor_factory,

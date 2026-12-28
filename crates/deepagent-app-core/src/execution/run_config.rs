@@ -461,7 +461,7 @@ mod tests {
         assert_eq!(profile.sandbox_mode, SandboxMode::FullAccess);
         assert_eq!(
             profile.local_execution_mode,
-            LocalExecutionMode::SandboxiePreferred
+            LocalExecutionMode::PlatformPreferred
         );
         assert!(profile.network_always_ask);
     }
@@ -647,7 +647,7 @@ mod tests {
         assert_eq!(resolved.approval_policy, ApprovalPolicy::AlwaysAsk);
         assert_eq!(
             resolved.local_execution_mode,
-            LocalExecutionMode::SandboxiePreferred
+            LocalExecutionMode::PlatformPreferred
         );
         assert!(resolved.network_always_ask);
         let explicit = RunConfigOverlay::from_layers(vec![

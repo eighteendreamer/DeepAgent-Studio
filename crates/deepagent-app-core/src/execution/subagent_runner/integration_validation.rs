@@ -286,7 +286,7 @@ mod tests {
             assert_eq!(repo.head().unwrap().target(), Some(baseline));
         }
         runner.access = deepagent_builtins::FsAccess::Full;
-        runner.local_execution_mode = crate::settings::LocalExecutionMode::SandboxiePreferred;
+        runner.local_execution_mode = crate::settings::LocalExecutionMode::PlatformPreferred;
         assert!(runner
             .deliver_integration(queue.clone(), &row, Vec::new())
             .await

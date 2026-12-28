@@ -141,7 +141,6 @@ pub trait CodeBridge: Send + Sync {
 pub enum CodeIsolation {
     WindowsLpacV1,
     WindowsAppcontainerV1,
-    WindowsSandboxV1,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

@@ -133,117 +133,6 @@ async fn workflow_http_isolated_backend_without_a_broker_never_falls_back_to_hos
 }
 
 #[tokio::test]
-async fn workflow_http_legacy_sandboxie_without_a_broker_never_falls_back_to_host() {
-    use deepagent_app_core::{SandboxieExecutor, SandboxieService};
-    let (_root, db, chat, session) = workflow_fixture().await;
-    // Construct only: no status probe, Sandboxie initialization or OS process.
-    let executor = Arc::new(SandboxieExecutor::new(Arc::new(SandboxieService::new(
-        None,
-    ))));
-    let client = Arc::new(RecordingHttp::default());
-    let chat = chat
-        .with_local_command_executor(executor.clone())
-        .with_sandboxie_executor(executor)
-        .with_workflow_http_client(client.clone());
-    let responder = chat.clone();
-    let result = chat
-        .run_workflow(
-            request_workflow(),
-            "http-legacy-no-host-fallback".into(),
-            session,
-            |_| {},
-            move |approval| {
-                responder
-                    .resolve_approval(&approval.call_id, true, "fixture")
-                    .unwrap();
-            },
-        )
-        .await;
-    let run = RunStore::new(&db)
-        .get("http-legacy-no-host-fallback")
-        .unwrap()
-        .unwrap();
-    let requests = client.requests.lock().unwrap().len();
-    eprintln!(
-        "legacy Sandboxie: requests={requests}, terminal={:?}, result={result:?}",
-        run.terminal_kind
-    );
-    assert_eq!(
-        requests, 0,
-        "legacy isolation must not select the host HTTP broker"
-    );
-    assert!(result.is_err());
-    assert_eq!(run.terminal_kind.as_deref(), Some("failed"));
-}
-
-#[tokio::test]
-async fn workflow_http_direct_selection_overrides_unused_legacy_sandboxie() {
-    use deepagent_app_core::{settings::PermissionPreset, SandboxieExecutor, SandboxieService};
-    for (preset, backend, expected_approvals) in [
-        (PermissionPreset::Default, Some("direct"), 1),
-        (PermissionPreset::FullAccess, None, 0),
-    ] {
-        let (root, db, _original_chat, session) = workflow_fixture().await;
-        let settings = Arc::new(SettingsService::new(
-            db.clone(),
-            Arc::new(MockTransport::default()),
-            Arc::new(MemorySecretStore::new()),
-        ));
-        settings.set_active_permission_preset(preset).unwrap();
-        if let Some(backend) = backend {
-            let config = root.path().join(".deepagent");
-            std::fs::create_dir_all(&config).unwrap();
-            std::fs::write(
-                config.join("settings.json"),
-                json!({"sandbox_backend":backend}).to_string(),
-            )
-            .unwrap();
-        }
-        let executor = Arc::new(SandboxieExecutor::new(Arc::new(SandboxieService::new(
-            None,
-        ))));
-        let client = Arc::new(RecordingHttp::default());
-        let chat = ChatService::new(
-            db.clone(),
-            settings,
-            Arc::new(MockTransport::default()),
-            root.path(),
-        )
-        .with_local_command_executor(executor.clone())
-        .with_sandboxie_executor(executor)
-        .with_workflow_http_client(client.clone());
-        let responder = chat.clone();
-        let approvals = Arc::new(AtomicUsize::new(0));
-        let count = approvals.clone();
-        chat.run_workflow(
-            request_workflow(),
-            "http-legacy-direct".into(),
-            session,
-            |_| {},
-            move |approval| {
-                count.fetch_add(1, Ordering::SeqCst);
-                responder
-                    .resolve_approval(&approval.call_id, true, "fixture")
-                    .unwrap();
-            },
-        )
-        .await
-        .unwrap();
-        assert_eq!(client.requests.lock().unwrap().len(), 1);
-        assert_eq!(approvals.load(Ordering::SeqCst), expected_approvals);
-        assert_eq!(
-            RunStore::new(&db)
-                .get("http-legacy-direct")
-                .unwrap()
-                .unwrap()
-                .terminal_kind
-                .as_deref(),
-            Some("succeeded")
-        );
-    }
-}
-
-#[tokio::test]
 async fn workflow_http_backend_registry_never_turns_isolation_into_host_network() {
     use deepagent_app_core::{
         settings::PermissionPreset, SandboxBackend, SandboxBackendKind, SandboxBackendRegistry,
@@ -269,8 +158,8 @@ async fn workflow_http_backend_registry_never_turns_isolation_into_host_network(
     }
     for kind in [
         SandboxBackendKind::Direct,
-        SandboxBackendKind::Sandboxie,
-        SandboxBackendKind::WindowsSandbox,
+        SandboxBackendKind::WindowsMxc,
+        SandboxBackendKind::LinuxBubblewrap,
     ] {
         let (root, db, _original_chat, session) = workflow_fixture().await;
         let settings = Arc::new(SettingsService::new(

@@ -534,7 +534,7 @@ async fn audit_sandbox_override_does_not_route_to_default_direct_backend() {
                 calls: direct_calls.clone(),
             }) as Arc<dyn SandboxBackend>,
             Arc::new(RecordingBackend {
-                kind: SandboxBackendKind::WindowsSandbox,
+                kind: SandboxBackendKind::WindowsMxc,
                 calls: windows_calls.clone(),
             }) as Arc<dyn SandboxBackend>,
         ],

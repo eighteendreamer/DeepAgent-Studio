@@ -28,13 +28,13 @@ fn three_permission_modes_share_one_approval_source_after_restart() {
             PermissionPreset::Default,
             ApprovalPolicy::AlwaysAsk,
             SandboxMode::WorkspaceWrite,
-            LocalExecutionMode::SandboxiePreferred,
+            LocalExecutionMode::PlatformPreferred,
         ),
         (
             PermissionPreset::AutoReview,
             ApprovalPolicy::AutoReview,
             SandboxMode::WorkspaceWrite,
-            LocalExecutionMode::SandboxiePreferred,
+            LocalExecutionMode::PlatformPreferred,
         ),
         (
             PermissionPreset::FullAccess,
@@ -62,7 +62,7 @@ fn three_permission_modes_share_one_approval_source_after_restart() {
             .effective_permission_profile()
             .unwrap()
             .local_execution_mode,
-        LocalExecutionMode::SandboxiePreferred
+        LocalExecutionMode::PlatformPreferred
     );
     second
         .set_approval_policy(ApprovalPolicy::AutoReview)

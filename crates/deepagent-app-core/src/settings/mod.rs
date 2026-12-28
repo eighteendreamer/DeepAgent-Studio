@@ -175,7 +175,7 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalExecutionMode {
     /// Commands run inside the selected native sandbox backend.
-    SandboxiePreferred,
+    PlatformPreferred,
     /// Commands run directly on the system (no sandbox).
     Direct,
 }
@@ -202,7 +202,7 @@ impl EffectivePermissionProfile {
             {
                 LocalExecutionMode::Direct
             } else {
-                LocalExecutionMode::SandboxiePreferred
+                LocalExecutionMode::PlatformPreferred
             },
             network_always_ask: approval_policy == ApprovalPolicy::AlwaysAsk,
         }

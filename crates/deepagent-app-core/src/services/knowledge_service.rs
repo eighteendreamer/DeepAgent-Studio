@@ -2377,8 +2377,8 @@ mod tests {
         let svc = std::sync::Arc::new(service(tmp.path()));
         let saved = svc
             .save(draft(
-                "Sandboxie output relay pitfall",
-                "Sandboxie Start.exe does not relay sandboxed stdout; use the \
+                "Windows MXC output relay pitfall",
+                "Windows MXC helper must relay sandboxed stdout; use the \
                  workspace redirect readback fix. Do not revert this.",
                 "pitfall",
                 "project",
@@ -2387,7 +2387,7 @@ mod tests {
 
         let provider = KnowledgeMemoryProvider::new(svc.clone());
         let hits = provider
-            .fetch_relevant("sandboxie stdout output not showing", &[], &[])
+            .fetch_relevant("Windows MXC stdout output not showing", &[], &[])
             .await
             .unwrap();
         assert!(
@@ -2396,12 +2396,12 @@ mod tests {
         );
         assert!(hits
             .iter()
-            .any(|m| m.block.contains("Sandboxie") && m.block.contains("redirect")));
+            .any(|m| m.block.contains("Windows MXC") && m.block.contains("redirect")));
 
         // De-dup: excluding the surfaced id yields no repeat of it.
         let again = provider
             .fetch_relevant(
-                "sandboxie stdout output not showing",
+                "Windows MXC stdout output not showing",
                 std::slice::from_ref(&saved.id),
                 &[],
             )
