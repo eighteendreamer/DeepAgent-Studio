@@ -1219,7 +1219,11 @@ mod tests {
             .unwrap()
             .id()
             .to_string();
-        let chat = ChatService::new(db, settings.clone(), transport, workspace.path());
+        let chat =
+            ChatService::new(db, settings.clone(), transport, workspace.path())
+                .with_sandbox_backend_registry(
+                    crate::sandbox_backend::test_isolated_backend_registry(),
+                );
         let prepared = chat
             .run_assembler()
             .prepare_chat_run(

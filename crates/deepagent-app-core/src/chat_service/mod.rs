@@ -4683,7 +4683,10 @@ mod tests {
                 calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
             let chat = ChatService::new(db, settings.clone(), transport.clone(), dir.path())
-                .with_projects(projects);
+                .with_projects(projects)
+                .with_sandbox_backend_registry(
+                    crate::sandbox_backend::test_isolated_backend_registry(),
+                );
             for (stage, trusted, explicit, expected_write) in [
                 ("untrusted", false, false, false),
                 ("trusted-with-ceiling", true, false, false),
@@ -4790,12 +4793,12 @@ mod tests {
             arguments: serde_json::json!({"path":target,"content":"approved fixture"}).to_string(),
             calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         });
-        let chat = Arc::new(ChatService::new(
-            db,
-            settings.clone(),
-            transport.clone(),
-            dir.path(),
-        ));
+        let chat = Arc::new(
+            ChatService::new(db, settings.clone(), transport.clone(), dir.path())
+                .with_sandbox_backend_registry(
+                    crate::sandbox_backend::test_isolated_backend_registry(),
+                ),
+        );
         for (stage, trusted, approve, preference, expected_prompts, expected_write) in [
             ("untrusted-deny", false, false, "read_only", 1, false),
             ("trusted-restrict", true, true, "read_only", 0, false),

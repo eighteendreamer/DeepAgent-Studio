@@ -681,6 +681,44 @@ fn canonical_existing_dir(path: &Path, label: &str) -> Result<PathBuf> {
 }
 
 #[cfg(test)]
+pub(crate) fn test_isolated_backend_registry() -> Arc<SandboxBackendRegistry> {
+    #[derive(Debug, Clone, Copy)]
+    struct TestIsolatedBackend;
+
+    #[async_trait]
+    impl SandboxBackend for TestIsolatedBackend {
+        fn capabilities(&self) -> SandboxCapabilities {
+            SandboxCapabilities {
+                kind: SandboxBackendKind::LinuxBubblewrap,
+                available: true,
+                supports_one_shot: true,
+                supports_interactive_pty: false,
+                supports_network_toggle: true,
+                supports_readonly_mapping: true,
+                message: "test isolated sandbox backend".to_string(),
+            }
+        }
+
+        async fn execute(
+            &self,
+            _request: SandboxExecutionRequest,
+        ) -> Result<SandboxExecutionResult> {
+            Err(CoreError::other(
+                "test isolated sandbox backend must not execute commands",
+            ))
+        }
+    }
+
+    Arc::new(SandboxBackendRegistry::new(
+        SandboxBackendKind::LinuxBubblewrap,
+        vec![
+            Arc::new(TestIsolatedBackend) as Arc<dyn SandboxBackend>,
+            Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>,
+        ],
+    ))
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use deepagent_builtins::bash_tool::CommandShell;
