@@ -303,7 +303,7 @@ function MeasuredChatTimeline({
   return (
     <>
     {finding && <FindTurn turns={turns} onClose={() => setFinding(false)} onJump={jumpTo} />}
-    <div ref={rootRef} className="mx-auto w-full max-w-4xl" data-timeline-root>
+    <div ref={rootRef} className="chat-content-width mx-auto w-full" data-timeline-root>
       <div className={virtualized ? "relative w-full" : "flex w-full flex-col gap-8"} style={virtualized ? { height: layout.totalHeight } : undefined}>
         {visibleItems.map((item) => (
           <MeasuredTurn

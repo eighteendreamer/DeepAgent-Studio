@@ -4,6 +4,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Keep the main conversation column aligned across the timeline, composer and usage bar. */
+.chat-content-width {
+  width: 80%;
+  max-width: none;
+}
+
 /* Reserve a lane only while conversation navigation is visible; keep text centered. */
 [data-conversation-panel]:has([data-conversation-rail]) > [data-chat-scroll] {
   padding-inline: 3.5rem;
