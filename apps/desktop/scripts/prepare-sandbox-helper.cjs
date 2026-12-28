@@ -140,7 +140,14 @@ async function prepareSandboxHelper({
 } = {}) {
   host ||= rustHost(env);
   const plan = buildPlan(mode, env, host);
+  const resourceRoot = path.join(root, "apps/desktop/src-tauri/resources/sandbox");
+  const destination = path.join(resourceRoot, "deepagent-command-runner.exe");
+  const template = path.join(__dirname, "sandbox-manifest.template.json");
+  const manifest = path.join(resourceRoot, "manifest.json");
   if (!plan.target.includes("-windows-")) {
+    // The same resource tree can be reused for consecutive cross-target builds.
+    if (fs.existsSync(destination)) fs.unlinkSync(destination);
+    copyIfChanged(template, manifest);
     return { ...plan, skipped: true, reason: "non-Windows target" };
   }
 
@@ -153,20 +160,18 @@ async function prepareSandboxHelper({
   if (!stat.isFile() || stat.size === 0) throw new Error("sandbox helper executable is missing or empty");
 
   const profile = plan.release ? "release" : "debug";
-  const resourceRoot = path.join(root, "apps/desktop/src-tauri/resources/sandbox");
-  const destination = path.join(resourceRoot, "deepagent-command-runner.exe");
   const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
-  const copied = copyIfChanged(executable, destination);
   if (plan.release && !env.WINDOWS_CERTIFICATE) {
     throw new Error("WINDOWS_CERTIFICATE is required for a release Windows sandbox helper");
   }
+  const copied = copyIfChanged(executable, destination);
   if (env.WINDOWS_CERTIFICATE) signWindowsHelper(destination, env);
   const targetCopied = copyIfChanged(destination, targetResource);
-  const manifest = path.join(resourceRoot, "manifest.json");
   const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
-  writeRuntimeManifest(manifest, runtimeManifest, sha256(destination), {
+  writeRuntimeManifest(template, manifest, sha256(destination), {
     signatureRequired: plan.release,
   });
+  copyIfChanged(manifest, runtimeManifest);
   console.log(`[prepare-sandbox-helper] ${copied || targetCopied ? "prepared" : "unchanged"}: ${destination}`);
   return {
     ...plan,

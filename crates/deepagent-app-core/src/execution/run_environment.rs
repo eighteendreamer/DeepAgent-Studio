@@ -98,7 +98,9 @@ impl RunEnvironment {
                 ));
             }
         };
-        if sandbox_backend.is_none() && local_execution_mode != LocalExecutionMode::Direct {
+        if matches!(sandbox_backend, None | Some(SandboxBackendKind::Direct))
+            && local_execution_mode != LocalExecutionMode::Direct
+        {
             return Err(deepagent_core::error::CoreError::other(
                 "sandbox_unavailable: restricted execution requires a registered platform sandbox",
             ));
@@ -215,6 +217,34 @@ mod tests {
             isolated.sandbox_backend = Some(SandboxBackendKind::Direct);
             isolated.sandbox_mode = SandboxMode::ReadOnly;
             assert!(!isolated.allows_mcp_management(false));
+        }
+    }
+
+    #[test]
+    fn restricted_profiles_refuse_direct_even_when_explicit_or_registered() {
+        use crate::settings::PermissionPreset;
+        for preset in [PermissionPreset::Default, PermissionPreset::AutoReview] {
+            for value in [
+                serde_json::json!({}),
+                serde_json::json!({"sandbox_backend":"direct"}),
+                serde_json::json!({"sandbox_backend":"system"}),
+            ] {
+                let error = RunEnvironment::resolve(
+                    RunConfigOverlay {
+                        value,
+                        sources: vec![],
+                        layers: vec![],
+                        errors: vec![],
+                    },
+                    preset.to_effective_profile(),
+                    false,
+                    &None,
+                    Some(SandboxBackendKind::Direct),
+                    "restricted",
+                )
+                .unwrap_err();
+                assert!(error.to_string().contains("sandbox_unavailable"));
+            }
         }
     }
 

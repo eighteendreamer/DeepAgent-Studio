@@ -8,10 +8,12 @@
 
 use super::{
     sandbox_error, SandboxBackend, SandboxBackendKind, SandboxCapabilities,
-    SandboxExecutionRequest, SandboxExecutionResult, SandboxNetworkPolicy,
+    SandboxExecutionRequest, SandboxExecutionResult, SandboxNetworkPolicy, SandboxPolicy,
 };
 use async_trait::async_trait;
-use deepagent_builtins::bash_tool::{CapturedCommand, CommandExecutor, SystemExecutor};
+use deepagent_builtins::bash_tool::{
+    CapturedCommand, CommandExecutor, CommandShell, SystemExecutor,
+};
 use deepagent_core::error::Result;
 use deepagent_tools::ToolExecutionContext;
 #[cfg(windows)]
@@ -67,17 +69,20 @@ impl PlatformSandboxBackend {
     }
 
     fn available_path(&self) -> Result<&Path> {
-        self.executable.as_deref().ok_or_else(|| {
-            sandbox_error(
-                super::SandboxErrorCode::SandboxUnavailable,
-                self.reason
-                    .clone()
-                    .unwrap_or_else(|| "platform sandbox helper is unavailable".to_string()),
-            )
-        })
+        self.executable
+            .as_deref()
+            .filter(|_| self.reason.is_none())
+            .ok_or_else(|| {
+                sandbox_error(
+                    super::SandboxErrorCode::SandboxUnavailable,
+                    self.reason
+                        .clone()
+                        .unwrap_or_else(|| "platform sandbox helper is unavailable".to_string()),
+                )
+            })
     }
 
-    fn wrap_command(&self, request: &SandboxExecutionRequest, executable: &Path) -> Result<String> {
+    fn unix_args(&self, request: &SandboxPolicy, command: &str) -> Result<Vec<String>> {
         match self.kind {
             SandboxBackendKind::LinuxBubblewrap => {
                 if !cfg!(target_os = "linux") {
@@ -89,7 +94,6 @@ impl PlatformSandboxBackend {
                 let workspace = request.workspace_root.to_string_lossy();
                 let cwd = request.cwd.to_string_lossy();
                 let mut args = vec![
-                    quote_posix(executable.to_string_lossy().as_ref()),
                     "--die-with-parent".to_string(),
                     "--unshare-user".to_string(),
                     "--unshare-pid".to_string(),
@@ -106,8 +110,8 @@ impl PlatformSandboxBackend {
                 if request.sandbox_mode != crate::settings::SandboxMode::ReadOnly {
                     args.extend([
                         "--bind".to_string(),
-                        quote_posix(workspace.as_ref()),
-                        quote_posix(workspace.as_ref()),
+                        workspace.to_string(),
+                        workspace.to_string(),
                     ]);
                 }
                 if request.network == SandboxNetworkPolicy::Disabled {
@@ -115,13 +119,13 @@ impl PlatformSandboxBackend {
                 }
                 args.extend([
                     "--chdir".to_string(),
-                    quote_posix(cwd.as_ref()),
+                    cwd.to_string(),
                     "--".to_string(),
                     "/bin/sh".to_string(),
                     "-lc".to_string(),
-                    quote_posix(&request.command),
+                    command.to_owned(),
                 ]);
-                Ok(args.join(" "))
+                Ok(args)
             }
             SandboxBackendKind::MacosSeatbelt => {
                 if !cfg!(target_os = "macos") {
@@ -130,13 +134,13 @@ impl PlatformSandboxBackend {
                         "Seatbelt backend requires macOS",
                     ));
                 }
-                let policy = seatbelt_policy(request);
-                Ok(format!(
-                    "{} -p {} /bin/sh -lc {}",
-                    quote_posix(executable.to_string_lossy().as_ref()),
-                    quote_posix(&policy),
-                    quote_posix(&request.command)
-                ))
+                Ok(vec![
+                    "-p".into(),
+                    seatbelt_policy(request),
+                    "/bin/sh".into(),
+                    "-lc".into(),
+                    command.into(),
+                ])
             }
             SandboxBackendKind::WindowsMxc | SandboxBackendKind::WindowsRestrictedToken => {
                 Err(sandbox_error(
@@ -163,30 +167,14 @@ impl PlatformSandboxBackend {
                 format!("create MXC request file failed: {error}"),
             )
         })?;
-        let request_payload = WindowsMxcRequest {
-            command: request.command,
-            cwd: request.cwd.to_string_lossy().into_owned(),
-            workspace_root: request.workspace_root.to_string_lossy().into_owned(),
-            shell: request.shell.resolved_label().to_string(),
-            timeout_ms: request.timeout.as_millis().try_into().unwrap_or(u32::MAX),
-            environment: request.environment,
-            sandbox_mode: match request.sandbox_mode {
-                crate::settings::SandboxMode::ReadOnly => "read_only",
-                crate::settings::SandboxMode::WorkspaceWrite => "workspace_write",
-                crate::settings::SandboxMode::FullAccess => {
-                    return Err(sandbox_error(
-                        super::SandboxErrorCode::UnsupportedPolicy,
-                        "Windows MXC does not accept FullAccess requests",
-                    ));
-                }
-            }
-            .to_string(),
-            network: match request.network {
-                SandboxNetworkPolicy::Enabled => "enabled",
-                SandboxNetworkPolicy::Disabled => "disabled",
-            }
-            .to_string(),
-        };
+        let policy = request.policy(false)?;
+        let request_payload = WindowsMxcRequest::new(
+            &policy,
+            request.command,
+            request.shell,
+            request.environment,
+            Some(request.timeout.as_millis().try_into().unwrap_or(u32::MAX)),
+        )?;
         serde_json::to_writer(&mut request_file, &request_payload).map_err(|error| {
             sandbox_error(
                 super::SandboxErrorCode::LaunchFailed,
@@ -224,10 +212,85 @@ struct WindowsMxcRequest {
     cwd: String,
     workspace_root: String,
     shell: String,
-    timeout_ms: u32,
+    timeout_ms: Option<u32>,
     environment: Vec<(String, String)>,
     sandbox_mode: String,
     network: String,
+}
+
+#[cfg(windows)]
+impl WindowsMxcRequest {
+    fn new(
+        policy: &SandboxPolicy,
+        command: String,
+        shell: CommandShell,
+        mut environment: Vec<(String, String)>,
+        timeout_ms: Option<u32>,
+    ) -> Result<Self> {
+        let sandbox_mode = match policy.sandbox_mode {
+            crate::settings::SandboxMode::ReadOnly => "read_only",
+            crate::settings::SandboxMode::WorkspaceWrite => "workspace_write",
+            crate::settings::SandboxMode::FullAccess => {
+                return Err(sandbox_error(
+                    super::SandboxErrorCode::UnsupportedPolicy,
+                    "Windows MXC does not accept FullAccess requests",
+                ))
+            }
+        };
+        // Rust canonicalization returns verbatim drive paths. MXC and the
+        // PowerShell provider expect ordinary absolute DOS paths.
+        let dos_path = |path: &Path| -> Result<String> {
+            let path = path.to_str().ok_or_else(|| {
+                deepagent_core::error::CoreError::invalid("MXC requires Unicode paths")
+            })?;
+            let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+            if !matches!(Path::new(path).components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
+            {
+                return Err(sandbox_error(
+                    super::SandboxErrorCode::UnsupportedPolicy,
+                    "MXC requires a local drive path",
+                ));
+            }
+            Ok(path.to_owned())
+        };
+        if policy.interactive || !environment.is_empty() {
+            // Explicit MXC environments require these keys. Keep host secrets
+            // and the launcher envelope out of the workload.
+            environment.retain(|(key, _)| !key.eq_ignore_ascii_case("DEEPAGENT_MXC_SESSION"));
+            for key in [
+                "SystemRoot",
+                "LOCALAPPDATA",
+                "PATH",
+                "TEMP",
+                "TMP",
+                "PATHEXT",
+                "ComSpec",
+            ] {
+                if !environment
+                    .iter()
+                    .any(|(name, _)| name.eq_ignore_ascii_case(key))
+                {
+                    if let Ok(value) = std::env::var(key) {
+                        environment.push((key.into(), value));
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            command,
+            cwd: dos_path(&policy.cwd)?,
+            workspace_root: dos_path(&policy.workspace_root)?,
+            shell: shell.resolved_label().into(),
+            timeout_ms,
+            environment,
+            sandbox_mode: sandbox_mode.into(),
+            network: match policy.network {
+                SandboxNetworkPolicy::Enabled => "enabled",
+                SandboxNetworkPolicy::Disabled => "disabled",
+            }
+            .into(),
+        })
+    }
 }
 
 #[async_trait]
@@ -237,7 +300,9 @@ impl SandboxBackend for PlatformSandboxBackend {
             kind: self.kind,
             available: self.reason.is_none(),
             supports_one_shot: true,
-            supports_interactive_pty: false,
+            supports_interactive_pty: self.reason.is_none()
+                && self.kind == host_default_sandbox_backend()
+                && self.kind != SandboxBackendKind::Direct,
             supports_network_toggle: matches!(
                 self.kind,
                 SandboxBackendKind::WindowsMxc
@@ -252,6 +317,53 @@ impl SandboxBackend for PlatformSandboxBackend {
         }
     }
 
+    fn prepare_pty(
+        &self,
+        policy: &SandboxPolicy,
+        command: &str,
+        _shell: CommandShell,
+        environment: &std::collections::BTreeMap<String, String>,
+    ) -> Result<portable_pty::CommandBuilder> {
+        let executable = self.available_path()?;
+        if !policy.interactive || !self.capabilities().supports_interactive_pty {
+            return Err(sandbox_error(
+                super::SandboxErrorCode::UnsupportedPolicy,
+                "backend cannot open a terminal",
+            ));
+        }
+        let mut builder = portable_pty::CommandBuilder::new(executable);
+        #[cfg(windows)]
+        if self.kind == SandboxBackendKind::WindowsMxc {
+            let payload = WindowsMxcRequest::new(
+                policy,
+                command.into(),
+                _shell,
+                environment.clone().into_iter().collect(),
+                None,
+            )?;
+            builder.cwd(&payload.cwd);
+            builder.arg("--session");
+            builder.env(
+                "DEEPAGENT_MXC_SESSION",
+                serde_json::to_string(&payload)
+                    .map_err(|error| sandbox_error(super::SandboxErrorCode::LaunchFailed, error))?,
+            );
+            return Ok(builder);
+        }
+        builder.cwd(&policy.cwd);
+        builder.args(self.unix_args(policy, command)?);
+        builder.env_clear();
+        for key in ["PATH", "HOME", "LANG", "TERM", "TMPDIR"] {
+            if let Some(value) = std::env::var_os(key) {
+                builder.env(key, value);
+            }
+        }
+        for (key, value) in environment {
+            builder.env(key, value);
+        }
+        Ok(builder)
+    }
+
     async fn execute_captured(&self, request: SandboxExecutionRequest) -> Result<CapturedCommand> {
         #[cfg(windows)]
         if self.kind == SandboxBackendKind::WindowsMxc {
@@ -259,7 +371,12 @@ impl SandboxBackend for PlatformSandboxBackend {
         }
 
         let executable = self.available_path()?;
-        let wrapped = self.wrap_command(&request, executable)?;
+        let policy = request.policy(false)?;
+        let args = self.unix_args(&policy, &request.command)?;
+        let wrapped = std::iter::once(quote_posix(&executable.to_string_lossy()))
+            .chain(args.iter().map(|arg| quote_posix(arg)))
+            .collect::<Vec<_>>()
+            .join(" ");
         self.executor
             .run_captured(
                 &wrapped,
@@ -325,15 +442,11 @@ pub fn host_sandbox_backends(
                         .map(|dir| dir.join("resources/sandbox/deepagent-command-runner.exe"))
                 })
             });
-        let windows_backend = match helper.as_deref() {
-            Some(path) => match probe_windows_mxc(path) {
-                None => PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper),
-                Some(reason) => {
-                    PlatformSandboxBackend::unavailable(SandboxBackendKind::WindowsMxc, reason)
-                }
-            },
-            None => PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper),
-        };
+        let mut windows_backend =
+            PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper);
+        if let Ok(path) = windows_backend.available_path() {
+            windows_backend.reason = probe_windows_mxc(path);
+        }
         backends.push(std::sync::Arc::new(windows_backend));
         backends.push(std::sync::Arc::new(PlatformSandboxBackend::unavailable(
             SandboxBackendKind::WindowsRestrictedToken,
@@ -538,7 +651,7 @@ fn quote_windows_arg(value: &str) -> String {
     output
 }
 
-fn seatbelt_policy(request: &SandboxExecutionRequest) -> String {
+fn seatbelt_policy(request: &SandboxPolicy) -> String {
     let workspace = quote_sbpl_path(&request.workspace_root);
     let cwd = quote_sbpl_path(&request.cwd);
     let mut policy = format!(

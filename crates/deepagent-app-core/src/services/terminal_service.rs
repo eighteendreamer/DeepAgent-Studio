@@ -30,7 +30,10 @@ use tokio::sync::{mpsc, Mutex, RwLock};
 use crate::dto::TerminalResultDto;
 use crate::project_service::ProjectService;
 use crate::runtime_service::RuntimeBroker;
-use crate::settings::TerminalShell;
+use crate::sandbox_backend::{
+    SandboxBackend, SandboxBackendKind, SandboxNetworkPolicy, SandboxPolicy,
+};
+use crate::settings::{EffectivePermissionProfile, TerminalShell};
 use crate::terminal_lease::SqliteTerminalLeaseStore;
 use deepagent_persistence::Database;
 
@@ -103,15 +106,46 @@ pub struct TerminalService {
     next_pty_id: AtomicU64,
 }
 
-/// Direct host PTY implementation of the shared terminal-session contract.
+/// Local PTY owner. Model command sessions may bind an isolated launcher.
 pub struct DirectTerminalSessionBackend {
     service: Arc<TerminalService>,
     shell: TerminalShell,
     leases: Arc<TerminalLeaseRegistry>,
     backend_id: String,
+    command_sandbox: Option<CommandSandbox>,
+}
+
+#[derive(Clone)]
+struct CommandSandbox {
+    backend: Arc<dyn SandboxBackend>,
+    root: std::path::PathBuf,
+    profile: EffectivePermissionProfile,
 }
 
 impl DirectTerminalSessionBackend {
+    pub fn with_command_sandbox(
+        mut self,
+        backend: Arc<dyn SandboxBackend>,
+        root: &std::path::Path,
+        profile: EffectivePermissionProfile,
+    ) -> Result<Self> {
+        let caps = backend.capabilities();
+        if caps.kind == SandboxBackendKind::Direct
+            || !caps.available
+            || !caps.supports_interactive_pty
+        {
+            return Err(CoreError::invalid(
+                "selected sandbox cannot provide an isolated PTY",
+            ));
+        }
+        self.command_sandbox = Some(CommandSandbox {
+            backend,
+            root: root.into(),
+            profile,
+        });
+        Ok(self)
+    }
+
     async fn open_owned(
         &self,
         request: TerminalOpenRequest,
@@ -119,7 +153,7 @@ impl DirectTerminalSessionBackend {
     ) -> deepagent_terminal::TerminalResult<(TerminalSession, TerminalInputLease)> {
         if !matches!(request.target, deepagent_terminal::TerminalTarget::Local) {
             return Err(TerminalError::UnsupportedCapability {
-                backend: "direct".into(),
+                backend: self.backend_kind().into(),
                 capability: "ssh_target".into(),
             });
         }
@@ -128,6 +162,14 @@ impl DirectTerminalSessionBackend {
         let backend_id = self.backend_id.clone();
         let command = command.map(str::to_owned);
         let shell = self.shell;
+        let sandbox = self.command_sandbox.clone();
+        let backend_kind = self.backend_kind();
+        if sandbox.is_some() && command.is_none() {
+            return Err(TerminalError::UnsupportedCapability {
+                backend: backend_kind.into(),
+                capability: "unbound_shell".into(),
+            });
+        }
         tokio::task::spawn_blocking(move || {
             let session = TerminalSession {
                 session_id: if command.is_some() {
@@ -138,7 +180,7 @@ impl DirectTerminalSessionBackend {
                     service.allocate_pty_id()
                 },
                 run_id: request.run_id,
-                backend: "direct".into(),
+                backend: backend_kind.into(),
                 cols: request.cols,
                 rows: request.rows,
                 connection_generation: None,
@@ -155,12 +197,32 @@ impl DirectTerminalSessionBackend {
                     .as_ref()
                     .map(|r| r.build_process_environment(Some(std::path::Path::new(&request.cwd))))
                     .unwrap_or_default();
-                let builder = terminal_command_for_execution(
-                    shell,
-                    &request.cwd,
-                    &environment,
-                    command.as_deref(),
-                )?;
+                let builder = match sandbox {
+                    Some(sandbox) => {
+                        let policy = SandboxPolicy::from_profile(
+                            &sandbox.root,
+                            &request.cwd,
+                            sandbox.profile,
+                            SandboxNetworkPolicy::Disabled,
+                            true,
+                        )?;
+                        let shell =
+                            deepagent_builtins::bash_tool::CommandShell::parse(shell.label())
+                                .ok_or_else(|| CoreError::invalid("unsupported terminal shell"))?;
+                        sandbox.backend.prepare_pty(
+                            &policy,
+                            command.as_deref().expect("checked command"),
+                            shell,
+                            &environment,
+                        )?
+                    }
+                    None => terminal_command_for_execution(
+                        shell,
+                        &request.cwd,
+                        &environment,
+                        command.as_deref(),
+                    )?,
+                };
                 spawn_pty_command(builder, request.cols, request.rows, owner)
             })();
             match spawned {
@@ -203,6 +265,7 @@ impl DirectTerminalSessionBackend {
                     .unwrap_or_default(),
             ),
             backend_id: uuid::Uuid::new_v4().to_string(),
+            command_sandbox: None,
         }
     }
 
@@ -318,22 +381,22 @@ mod command_session_tests {
     fn command_sessions_never_bypass_an_isolated_or_remote_environment() {
         use crate::sandbox_backend::SandboxBackendKind;
         use crate::settings::LocalExecutionMode;
-        assert!(command_sessions_available(
+        assert!(host_process_tools_available(
             false,
             None,
             LocalExecutionMode::Direct
         ));
-        assert!(!command_sessions_available(
+        assert!(!host_process_tools_available(
             true,
             None,
             LocalExecutionMode::Direct
         ));
-        assert!(!command_sessions_available(
+        assert!(!host_process_tools_available(
             false,
             Some(SandboxBackendKind::LinuxBubblewrap),
             LocalExecutionMode::Direct
         ));
-        assert!(!command_sessions_available(
+        assert!(!host_process_tools_available(
             false,
             Some(SandboxBackendKind::WindowsMxc),
             LocalExecutionMode::Direct
@@ -708,7 +771,9 @@ impl TerminalService {
 #[async_trait::async_trait]
 impl TerminalSessionBackend for DirectTerminalSessionBackend {
     fn backend_kind(&self) -> &'static str {
-        "direct"
+        self.command_sandbox.as_ref().map_or("direct", |sandbox| {
+            sandbox.backend.capabilities().kind.label()
+        })
     }
 
     async fn lock(
@@ -850,6 +915,17 @@ impl TerminalSessionBackend for DirectTerminalSessionBackend {
         })
     }
 
+    async fn exit_code(
+        &self,
+        session: &TerminalSession,
+    ) -> deepagent_terminal::TerminalResult<Option<u32>> {
+        self.service
+            .with_pty_control(&session.session_id, self.owner(session)?, |state, _| {
+                state.exit_code()
+            })
+            .await
+    }
+
     async fn resize(
         &self,
         session: &TerminalSession,
@@ -959,15 +1035,18 @@ impl LocalPtyState {
             .map_err(pty_error)
     }
 
-    fn finish_exited_output(&self) -> deepagent_terminal::TerminalResult<()> {
-        if self
+    fn exit_code(&self) -> deepagent_terminal::TerminalResult<Option<u32>> {
+        Ok(self
             .child
             .lock()
             .map_err(pty_error)?
             .try_wait()
             .map_err(pty_error)?
-            .is_some()
-        {
+            .map(|status| status.exit_code()))
+    }
+
+    fn finish_exited_output(&self) -> deepagent_terminal::TerminalResult<()> {
+        if self.exit_code()?.is_some() {
             if let Some(master) = self.master.lock().map_err(pty_error)?.take() {
                 // portable-pty 0.8 ConPTY keeps its output pipe open until the
                 // pseudoconsole is closed, even after cmd.exe has exited.
@@ -1854,15 +1933,12 @@ mod tests {
 }
 
 /// Direct host PTYs must never replace a selected sandbox or SSH environment.
-pub(crate) fn command_sessions_available(
+pub(crate) fn host_process_tools_available(
     remote: bool,
     backend: Option<crate::sandbox_backend::SandboxBackendKind>,
     local_mode: crate::settings::LocalExecutionMode,
 ) -> bool {
     !remote
-        && match backend {
-            Some(crate::sandbox_backend::SandboxBackendKind::Direct) => true,
-            Some(_) => false,
-            None => local_mode == crate::settings::LocalExecutionMode::Direct,
-        }
+        && local_mode == crate::settings::LocalExecutionMode::Direct
+        && matches!(backend, None | Some(SandboxBackendKind::Direct))
 }

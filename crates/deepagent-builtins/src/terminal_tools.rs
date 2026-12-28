@@ -20,9 +20,9 @@ use crate::WorkspaceRoot;
 
 const MAX_SESSIONS: usize = 16;
 const MAX_OUTPUT: usize = 64 * 1024;
-// Below the backend's 30-minute input lease TTL. Invocation budgets govern
-// individual waits, not the lifetime of a successfully published command.
-const MAX_SESSION_LIFETIME: Duration = Duration::from_secs(15 * 60);
+// Renew well before the 30-minute durable lease expires, even when no
+// model call is polling the command. Never take over a lost lease.
+const LEASE_RENEW_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 /// A pending open may outlive its caller (native spawn is not abortable).
 /// The handoff owns cleanup even if a oneshot payload is never received.
@@ -162,11 +162,11 @@ fn number(args: &Value, key: &str, default: u64, min: u64, max: u64) -> Result<u
 impl Tool for TerminalTool {
     fn descriptor(&self) -> ToolDescriptor {
         let (name, description, properties, required, risk) = match self.operation {
-            Operation::Execute => ("exec_command", "Run one approved command in a leased PTY. Returns bounded output and a run-local session_id if still running. Use read_process for output, write_stdin for input and stop_process to close. Commands run under the selected backend; unsupported isolation is never bypassed.",
+            Operation::Execute => ("exec_command", "Use for long builds, tests and interactive commands. Run one approved command in a leased PTY under the selected backend. yield_time_ms limits this read only. If session_id is returned, continue with read_process or write_stdin instead of restarting the command. Use stop_process to close.",
                 json!({"command":{"type":"string","minLength":1},"workdir":{"type":"string"},"yield_time_ms":{"type":"integer","minimum":0,"maximum":30000},"max_output_bytes":{"type":"integer","minimum":128,"maximum":65536}}), vec!["command"], RiskLevel::Medium),
             Operation::Input => ("write_stdin", "Poll a run-local command session or send characters to its stdin. Empty chars only reads; input is arbitrary execution and requires the existing approval policy. Never use this for a different run's handle.",
                 json!({"session_id":{"type":"string"},"chars":{"type":"string","maxLength":65536},"yield_time_ms":{"type":"integer","minimum":0,"maximum":30000},"max_output_bytes":{"type":"integer","minimum":128,"maximum":65536}}), vec!["session_id"], RiskLevel::High),
-            Operation::Read => ("read_process", "Read bounded output from this run's command session, without sending input. Reports cursor, truncation and EOF. Use write_stdin only when input is needed.",
+            Operation::Read => ("read_process", "Read bounded output from this run's command session, without sending input. Reports cursor, truncation, EOF and the final exit code. Use write_stdin only when input is needed.",
                 json!({"session_id":{"type":"string"},"yield_time_ms":{"type":"integer","minimum":0,"maximum":30000},"max_output_bytes":{"type":"integer","minimum":128,"maximum":65536}}), vec!["session_id"], RiskLevel::Safe),
             Operation::Stop => ("stop_process", "Close a command session owned by this run and release its PTY/input lease. Cannot stop a user terminal or another run.",
                 json!({"session_id":{"type":"string"}}), vec!["session_id"], RiskLevel::Medium),
@@ -277,16 +277,28 @@ impl Tool for TerminalTool {
         }
         owned.cursor = start + length as u64;
         let eof = chunk.eof && length == chunk.data.len();
-        let result = json!({"session_id":if eof {None}else{Some(&id)},"output":String::from_utf8_lossy(&chunk.data[..length]),"cursor":owned.cursor,"truncated":chunk.truncated || length<chunk.data.len(),"eof":eof});
-        if eof {
+        let exit_code = if eof {
+            let status = self.handles.backend.exit_code(&owned.session).await;
             close(&self.handles.backend, &mut owned).await?;
             self.handles
                 .entries
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .remove(&id);
-        }
-        Ok(ToolOutput::success(result))
+            status.map_err(|e| CoreError::other(format!("terminal exit status failed: {e}")))?
+        } else {
+            None
+        };
+        let mut result = ToolOutput::success(json!({
+            "session_id": if eof { None } else { Some(&id) },
+            "output": String::from_utf8_lossy(&chunk.data[..length]),
+            "cursor": owned.cursor,
+            "truncated": chunk.truncated || length < chunk.data.len(),
+            "eof": eof,
+            "exit_code": exit_code,
+        }));
+        result.ok = !matches!(exit_code, Some(code) if code != 0);
+        Ok(result)
     }
 }
 
@@ -378,21 +390,35 @@ impl Handles {
         let cleanup_id = id.to_owned();
         let cancellation = context.clone();
         tokio::spawn(async move {
-            tokio::select! {
-                _=done.cancelled()=>return,
-                _=cancellation.cancelled()=>{},
-                _=tokio::time::sleep(MAX_SESSION_LIFETIME)=>{},
-            }
-            if let Some(entry) = weak.upgrade() {
-                if let Err(error) = close(&backend, &mut *entry.lock().await).await {
+            loop {
+                let renew = tokio::select! {
+                    biased;
+                    _ = done.cancelled() => return,
+                    _ = cancellation.cancelled() => false,
+                    _ = tokio::time::sleep(LEASE_RENEW_INTERVAL) => true,
+                };
+                let Some(entry) = weak.upgrade() else { return };
+                let mut owned = entry.lock().await;
+                if owned.closed {
+                    return;
+                }
+                if renew && !cancellation.is_cancelled() {
+                    match backend.renew(&owned.session, &owned.lease).await {
+                        Ok(()) => continue,
+                        Err(error) => tracing::warn!(%error, "terminal input lease renewal failed"),
+                    }
+                }
+                if let Err(error) = close(&backend, &mut owned).await {
                     tracing::warn!(%error,"terminal cancellation cleanup failed");
-                } else if let Some(handles) = handles.upgrade() {
+                }
+                if let Some(handles) = handles.upgrade() {
                     handles
                         .entries
                         .lock()
                         .unwrap_or_else(|e| e.into_inner())
                         .remove(&cleanup_id);
                 }
+                return;
             }
         });
     }

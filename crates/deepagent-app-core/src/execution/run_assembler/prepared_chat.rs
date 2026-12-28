@@ -356,9 +356,8 @@ impl RunAssembler<'_> {
             Arc::new(crate::goal_mode::GoalUpdateTool(run.clone()))
                 as Arc<dyn deepagent_tools::Tool>
         });
-        // The direct PTY backend is never a fallback for an isolated or remote
-        // execution environment. Other backends must opt in explicitly later.
-        let host_process_tools = crate::terminal_service::command_sessions_available(
+        // A sandbox PTY does not grant host process or language server access.
+        let host_process_tools = crate::terminal_service::host_process_tools_available(
             effective_env_mode == Some("remote"),
             environment.sandbox_backend,
             environment.local_execution_mode,
@@ -384,7 +383,23 @@ impl RunAssembler<'_> {
         } else {
             None
         };
-        let terminal_tools = if host_process_tools {
+        let terminal_sandbox = match environment.sandbox_backend {
+            Some(kind)
+                if kind != SandboxBackendKind::Direct && effective_env_mode != Some("remote") =>
+            {
+                let (_, backend) = self
+                    .sandbox_backend_registry
+                    .as_ref()
+                    .ok_or_else(|| CoreError::invalid("missing sandbox backend registry"))?
+                    .resolve(Some(kind))?;
+                backend
+                    .capabilities()
+                    .supports_interactive_pty
+                    .then_some(backend)
+            }
+            _ => None,
+        };
+        let terminal_tools = if host_process_tools || terminal_sandbox.is_some() {
             let projects = self
                 .projects
                 .clone()
@@ -404,6 +419,12 @@ impl RunAssembler<'_> {
                 self.settings.terminal_shell()?,
                 self.db.clone(),
             )?;
+            let backend = match terminal_sandbox {
+                Some(sandbox) => {
+                    backend.with_command_sandbox(sandbox, root, environment.profile)?
+                }
+                None => backend,
+            };
             deepagent_builtins::terminal_tools(
                 Arc::new(backend),
                 deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),

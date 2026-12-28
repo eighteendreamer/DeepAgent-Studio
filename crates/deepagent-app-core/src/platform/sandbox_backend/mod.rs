@@ -1,4 +1,4 @@
-//! Unified sandbox backend boundary for one-shot command execution.
+//! Unified sandbox backend boundary for captured commands and terminal sessions.
 //!
 //! Existing tools still consume [`deepagent_builtins::bash_tool::CommandExecutor`].
 //! This layer makes the sandbox choice explicit for Harness/CLI/server code and
@@ -365,6 +365,21 @@ pub struct SandboxCodeRequest {
 #[async_trait]
 pub trait SandboxBackend: Send + Sync {
     fn capabilities(&self) -> SandboxCapabilities;
+
+    /// Produce a launcher for the existing PTY owner. Never open a host shell
+    /// when an isolated backend cannot provide a command session.
+    fn prepare_pty(
+        &self,
+        _policy: &SandboxPolicy,
+        _command: &str,
+        _shell: CommandShell,
+        _environment: &std::collections::BTreeMap<String, String>,
+    ) -> Result<portable_pty::CommandBuilder> {
+        Err(sandbox_error(
+            SandboxErrorCode::UnsupportedPolicy,
+            "selected backend does not support command sessions",
+        ))
+    }
 
     async fn execute(&self, request: SandboxExecutionRequest) -> Result<SandboxExecutionResult>;
 
