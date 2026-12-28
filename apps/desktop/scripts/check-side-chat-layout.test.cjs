@@ -10,12 +10,10 @@ const styles = fs.readFileSync(path.join(root, "src/styles.css"), "utf8");
 
 test("side chat content has a bounded responsive measure", () => {
   assert.equal((sideChat.match(/side-chat-content-width/g) || []).length, 3);
-  assert.match(styles, /\.side-chat-content-width\s*\{[\s\S]*?width:\s*min\(80%,\s*752px\)/);
-  assert.match(styles, /@media \(max-width: 560px\)[\s\S]*?\.side-chat-content-width \{ width: 100%; \}/);
+  assert.match(styles, /\.side-chat-content-width\s*\{[\s\S]*?width:\s*min\(100%,\s*752px\)/);
 });
 
-test("narrow workbench overlays before the conversation is squeezed", () => {
-  assert.match(workbench, /CHAT_RESPONSIVE_BUFFER\s*=\s*80/);
-  assert.match(workbench, /overlayBelow=\{MIN_CHAT_WIDTH \+ sidebarMinWidth \+ \(activeTab\?\.type === "chat" \? CHAT_RESPONSIVE_BUFFER : 0\)\}/);
-  assert.match(workbench, /maxSize=\{activeTab\?\.type === "chat" \? CHAT_MAX_WIDTH : undefined\}/);
+test("workbench keeps the original drag boundary and responsive overlay", () => {
+  assert.match(workbench, /overlayBelow=\{MIN_CHAT_WIDTH \+ sidebarMinWidth\}/);
+  assert.doesNotMatch(workbench, /CHAT_MAX_WIDTH|CHAT_RESPONSIVE_BUFFER|maxSize=\{activeTab\?\.type === "chat"/);
 });

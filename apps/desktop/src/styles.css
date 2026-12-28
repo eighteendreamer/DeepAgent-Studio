@@ -10,15 +10,11 @@
   max-width: none;
 }
 
-/* Side chat follows the conversation measure and stops growing with a wide workbench pane. */
+/* Side chat follows the pane width and uses the conversation measure when space allows. */
 .side-chat-content-width {
-  width: min(80%, 752px);
+  width: min(100%, 752px);
   max-width: 100%;
   margin-inline: auto;
-}
-
-@media (max-width: 560px) {
-  .side-chat-content-width { width: 100%; }
 }
 
 /* Reserve a lane only while conversation navigation is visible; keep text centered. */
