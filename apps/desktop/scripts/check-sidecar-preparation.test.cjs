@@ -26,7 +26,10 @@ test("Tauri prepares the required CLI before both development and packaging", ()
   const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
   assert.deepEqual(config.bundle.externalBin, ["binaries/deepagent"]);
   assert.equal(pkg.scripts.tauri, "node scripts/prepare-sidecar.cjs tauri");
-  assert.equal(config.build.beforeDevCommand, "pnpm dev");
+  assert.equal(
+    config.build.beforeDevCommand,
+    "node scripts/prepare-sandbox-helper.cjs dev && pnpm dev",
+  );
   assert.match(config.build.beforeBuildCommand, /^node scripts\/prepare-sidecar\.cjs build && /);
 });
 
