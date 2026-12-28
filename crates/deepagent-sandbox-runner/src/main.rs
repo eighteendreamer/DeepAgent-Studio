@@ -1,0 +1,343 @@
+//! One-shot Windows native sandbox helper.
+//!
+//! The desktop and CLI processes keep the existing `CommandExecutor` seam. This
+//! small executable is the only component that links Microsoft MXC, which lets
+//! the application ship and verify one native helper without duplicating the
+//! Windows containment implementation in every host binary.
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::fs;
+use std::io::{self, Write};
+use std::path::PathBuf;
+
+#[derive(Debug, Deserialize)]
+struct RunRequest {
+    command: String,
+    cwd: String,
+    workspace_root: String,
+    shell: String,
+    timeout_ms: u32,
+    #[serde(default)]
+    environment: Vec<(String, String)>,
+    sandbox_mode: String,
+    network: String,
+}
+
+fn main() {
+    if let Err(error) = run() {
+        eprintln!("deepagent-command-runner: {error:#}");
+        std::process::exit(70);
+    }
+}
+
+fn run() -> Result<()> {
+    if std::env::args_os()
+        .skip(1)
+        .any(|argument| argument == "--probe")
+    {
+        #[cfg(windows)]
+        {
+            return probe_windows();
+        }
+        #[cfg(not(windows))]
+        {
+            anyhow::bail!("the native command runner is only supported on Windows");
+        }
+    }
+
+    let request_path = parse_request_path()?;
+    let request: RunRequest = serde_json::from_slice(
+        &fs::read(&request_path)
+            .with_context(|| format!("read request file {}", request_path.display()))?,
+    )
+    .with_context(|| format!("decode request file {}", request_path.display()))?;
+
+    #[cfg(windows)]
+    {
+        run_windows(request)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = request;
+        anyhow::bail!("the native command runner is only supported on Windows")
+    }
+}
+
+fn parse_request_path() -> Result<PathBuf> {
+    let mut arguments = std::env::args_os().skip(1);
+    while let Some(argument) = arguments.next() {
+        if argument == "--request-file" {
+            return arguments
+                .next()
+                .map(PathBuf::from)
+                .context("--request-file requires a path");
+        }
+    }
+    anyhow::bail!("usage: deepagent-command-runner --request-file <path>")
+}
+
+#[cfg(windows)]
+fn run_windows(request: RunRequest) -> Result<()> {
+    use mxc_sdk::v1::{
+        self, policy::Containment, policy::NetworkAction, policy::NetworkEgressPolicy,
+        policy::NetworkIngressPolicy, policy::NetworkPolicy, ContainerRequest, UiPolicy,
+        WaitResult,
+    };
+
+    let probe = v1::probe(None).map_err(|error| anyhow::anyhow!("MXC probe failed: {error}"))?;
+    if probe.error.is_some() || !probe.probes.base_container_api_present {
+        anyhow::bail!("MXC ProcessContainer is unavailable: {:?}", probe.error);
+    }
+    let command = build_shell_command(&request.shell, &request.cwd, &request.command)?;
+    let filesystem = match request.sandbox_mode.as_str() {
+        "read_only" => strict_filesystem_policy(&request.workspace_root, false)?,
+        "workspace_write" => strict_filesystem_policy(&request.workspace_root, true)?,
+        other => anyhow::bail!("unsupported sandbox mode: {other}"),
+    };
+    let network = match request.network.as_str() {
+        "disabled" => Some(NetworkPolicy {
+            egress: Some(NetworkEgressPolicy {
+                default: Some(NetworkAction::Deny),
+                ..Default::default()
+            }),
+            ingress: Some(NetworkIngressPolicy {
+                default: Some(NetworkAction::Deny),
+                host_loopback: Some(NetworkAction::Deny),
+            }),
+            ..Default::default()
+        }),
+        "enabled" => Some(NetworkPolicy {
+            egress: Some(NetworkEgressPolicy {
+                default: Some(NetworkAction::Allow),
+                ..Default::default()
+            }),
+            ingress: Some(NetworkIngressPolicy {
+                default: Some(NetworkAction::Allow),
+                host_loopback: Some(NetworkAction::Allow),
+            }),
+            ..Default::default()
+        }),
+        other => anyhow::bail!("unsupported network policy: {other}"),
+    };
+
+    let mut container_request = ContainerRequest {
+        filesystem: Some(filesystem),
+        network,
+        ui: Some(UiPolicy {
+            disable: false,
+            ..Default::default()
+        }),
+        timeout_ms: Some(request.timeout_ms),
+        containment: Containment::Process,
+        working_directory: Some(request.cwd),
+        ..ContainerRequest::new(command)
+    };
+    if !request.environment.is_empty() {
+        container_request.environment = Some(request.environment);
+        container_request.inherit_default_environment = Some(true);
+    }
+
+    let result = v1::run(container_request, Default::default())
+        .map_err(|error| anyhow::anyhow!("MXC failed to start or wait: {error}"))?;
+    io::stdout().write_all(&result.stdout)?;
+    io::stdout().flush()?;
+    io::stderr().write_all(&result.stderr)?;
+    io::stderr().flush()?;
+    for warning in result.warnings {
+        eprintln!("deepagent-command-runner: MXC warning: {warning}");
+    }
+
+    match result.outcome {
+        WaitResult::Exited(code) => {
+            let code = u32::try_from(code).unwrap_or(1).min(255);
+            std::process::exit(code as i32);
+        }
+        WaitResult::TimedOut => std::process::exit(124),
+    }
+}
+
+#[cfg(windows)]
+fn strict_filesystem_policy(
+    workspace_root: &str,
+    writable: bool,
+) -> Result<mxc_sdk::v1::policy::FilesystemPolicy> {
+    use mxc_sdk::v1::policy::FilesystemPolicy;
+
+    let workspace = std::path::Path::new(workspace_root);
+    let parent = workspace
+        .parent()
+        .context("workspace root must have a parent directory")?;
+    let mut readonly_paths = allowed_system_paths(workspace_root);
+    readonly_paths.push(workspace_root.to_string());
+    Ok(FilesystemPolicy {
+        readwrite_paths: if writable {
+            vec![workspace_root.to_string()]
+        } else {
+            Vec::new()
+        },
+        readonly_paths,
+        denied_paths: vec![parent.to_string_lossy().into_owned()],
+        clear_policy_on_exit: Some(true),
+        ..Default::default()
+    })
+}
+
+#[cfg(windows)]
+fn probe_windows() -> Result<()> {
+    use mxc_sdk::v1::{self, policy::Containment, ContainerRequest, UiPolicy, WaitResult};
+
+    let probe = v1::probe(None).map_err(|error| anyhow::anyhow!("MXC probe failed: {error}"))?;
+    if probe.error.is_some() || !probe.probes.base_container_api_present {
+        anyhow::bail!("MXC ProcessContainer is unavailable: {:?}", probe.error);
+    }
+
+    let root = tempfile::tempdir().context("create MXC probe directory")?;
+    let workspace = root.path().join("workspace");
+    fs::create_dir_all(&workspace).context("create MXC probe workspace")?;
+
+    let cmd_request = ContainerRequest {
+        filesystem: Some(strict_filesystem_policy(
+            &workspace.to_string_lossy(),
+            true,
+        )?),
+        network: None,
+        ui: Some(UiPolicy {
+            disable: false,
+            ..Default::default()
+        }),
+        timeout_ms: Some(10_000),
+        containment: Containment::Process,
+        working_directory: Some(workspace.to_string_lossy().into_owned()),
+        ..ContainerRequest::new(
+            "cmd.exe /d /s /c echo inside>inside.txt & echo outside>..\\outside.txt & if exist ..\\outside.txt exit /b 9",
+        )
+    };
+    let cmd_result = v1::run(cmd_request, Default::default())
+        .map_err(|error| anyhow::anyhow!("MXC cmd probe failed to start: {error}"))?;
+    if !matches!(cmd_result.outcome, WaitResult::Exited(0)) {
+        anyhow::bail!("MXC cmd probe exited with {:?}", cmd_result.outcome);
+    }
+    if !workspace.join("inside.txt").is_file() || root.path().join("outside.txt").exists() {
+        anyhow::bail!("MXC cmd probe did not enforce the workspace boundary");
+    }
+
+    let powershell_workspace = root.path().join("powershell-workspace");
+    fs::create_dir_all(&powershell_workspace).context("create PowerShell probe workspace")?;
+    let powershell = build_shell_command(
+        "powershell",
+        &powershell_workspace.to_string_lossy(),
+        "$ErrorActionPreference='SilentlyContinue'; Set-Content -LiteralPath inside.txt -Value inside; Set-Content -LiteralPath ..\\outside.txt -Value outside; if (Test-Path ..\\outside.txt) { exit 9 } else { exit 0 }",
+    )?;
+    let powershell_request = ContainerRequest {
+        filesystem: Some(strict_filesystem_policy(
+            &powershell_workspace.to_string_lossy(),
+            true,
+        )?),
+        network: None,
+        ui: Some(UiPolicy {
+            disable: false,
+            ..Default::default()
+        }),
+        timeout_ms: Some(10_000),
+        containment: Containment::Process,
+        working_directory: Some(powershell_workspace.to_string_lossy().into_owned()),
+        ..ContainerRequest::new(powershell)
+    };
+    let powershell_result = v1::run(powershell_request, Default::default())
+        .map_err(|error| anyhow::anyhow!("MXC PowerShell probe failed to start: {error}"))?;
+    if !matches!(powershell_result.outcome, WaitResult::Exited(0))
+        || !powershell_workspace.join("inside.txt").is_file()
+        || root.path().join("outside.txt").exists()
+    {
+        anyhow::bail!(
+            "MXC PowerShell probe did not enforce the workspace boundary: {:?}",
+            powershell_result.outcome
+        );
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn allowed_system_paths(workspace_root: &str) -> Vec<String> {
+    let mut paths = Vec::new();
+    if let Some(root) = volume_root(workspace_root) {
+        paths.push(format!(r"{root}Windows"));
+        paths.push(format!(r"{root}Program Files"));
+        paths.push(format!(r"{root}Program Files (x86)"));
+    }
+    for variable in ["USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP"] {
+        if let Ok(path) = std::env::var(variable) {
+            if !path.trim().is_empty() {
+                paths.push(path);
+            }
+        }
+    }
+    paths
+}
+
+#[cfg(windows)]
+fn volume_root(path: &str) -> Option<String> {
+    let path = std::path::Path::new(path);
+    let mut components = path.components();
+    let prefix = components.next()?;
+    let root = components.next()?;
+    if matches!(root, std::path::Component::RootDir) {
+        Some(format!(
+            "{}\\",
+            prefix.as_os_str().to_string_lossy().trim_end_matches('\\')
+        ))
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn build_shell_command(shell: &str, cwd: &str, command: &str) -> Result<String> {
+    match shell {
+        "auto" | "powershell" => {
+            use base64::Engine;
+            let script = format!("{}", command);
+            let bytes = script
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>();
+            let powershell = format!(
+                "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand {}",
+                base64::engine::general_purpose::STANDARD.encode(bytes)
+            );
+            let _ = cwd;
+            Ok(format!("cmd.exe /d /s /c {powershell}"))
+        }
+        "cmd" => Ok(format!("cmd.exe /d /s /c {}", quote_windows_arg(command))),
+        other => anyhow::bail!("shell '{other}' is not supported by the Windows MXC helper"),
+    }
+}
+
+#[cfg(windows)]
+fn quote_windows_arg(value: &str) -> String {
+    if value.is_empty() {
+        return "\"\"".to_string();
+    }
+    let mut output = String::with_capacity(value.len() + 2);
+    output.push('"');
+    let mut backslashes = 0usize;
+    for character in value.chars() {
+        match character {
+            '\\' => backslashes += 1,
+            '"' => {
+                output.push_str(&"\\".repeat(backslashes * 2 + 1));
+                output.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                output.push_str(&"\\".repeat(backslashes));
+                backslashes = 0;
+                output.push(character);
+            }
+        }
+    }
+    output.push_str(&"\\".repeat(backslashes * 2));
+    output.push('"');
+    output
+}

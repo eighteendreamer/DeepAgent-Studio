@@ -14,6 +14,10 @@ use async_trait::async_trait;
 use deepagent_builtins::bash_tool::{CapturedCommand, CommandExecutor, SystemExecutor};
 use deepagent_core::error::Result;
 use deepagent_tools::ToolExecutionContext;
+#[cfg(windows)]
+use serde::Serialize;
+#[cfg(windows)]
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
@@ -125,7 +129,7 @@ impl PlatformSandboxBackend {
             SandboxBackendKind::WindowsMxc | SandboxBackendKind::WindowsRestrictedToken => {
                 Err(sandbox_error(
                     super::SandboxErrorCode::SandboxUnavailable,
-                    "Windows native helper execution is not available in this build",
+                    "Windows native helper execution must use the MXC request path",
                 ))
             }
             _ => Err(sandbox_error(
@@ -134,6 +138,84 @@ impl PlatformSandboxBackend {
             )),
         }
     }
+
+    #[cfg(windows)]
+    async fn execute_windows_mxc(
+        &self,
+        request: SandboxExecutionRequest,
+    ) -> Result<CapturedCommand> {
+        let executable = self.available_path()?;
+        let mut request_file = tempfile::NamedTempFile::new().map_err(|error| {
+            sandbox_error(
+                super::SandboxErrorCode::LaunchFailed,
+                format!("create MXC request file failed: {error}"),
+            )
+        })?;
+        let request_payload = WindowsMxcRequest {
+            command: request.command,
+            cwd: request.cwd.to_string_lossy().into_owned(),
+            workspace_root: request.workspace_root.to_string_lossy().into_owned(),
+            shell: request.shell.resolved_label().to_string(),
+            timeout_ms: request.timeout.as_millis().try_into().unwrap_or(u32::MAX),
+            environment: request.environment,
+            sandbox_mode: match request.sandbox_mode {
+                crate::settings::SandboxMode::ReadOnly => "read_only",
+                crate::settings::SandboxMode::WorkspaceWrite => "workspace_write",
+                crate::settings::SandboxMode::FullAccess => {
+                    return Err(sandbox_error(
+                        super::SandboxErrorCode::UnsupportedPolicy,
+                        "Windows MXC does not accept FullAccess requests",
+                    ));
+                }
+            }
+            .to_string(),
+            network: match request.network {
+                SandboxNetworkPolicy::Enabled => "enabled",
+                SandboxNetworkPolicy::Disabled => "disabled",
+            }
+            .to_string(),
+        };
+        serde_json::to_writer(&mut request_file, &request_payload).map_err(|error| {
+            sandbox_error(
+                super::SandboxErrorCode::LaunchFailed,
+                format!("write MXC request file failed: {error}"),
+            )
+        })?;
+        request_file.flush().map_err(|error| {
+            sandbox_error(
+                super::SandboxErrorCode::LaunchFailed,
+                format!("flush MXC request file failed: {error}"),
+            )
+        })?;
+
+        let command = format!(
+            "{} --request-file {}",
+            quote_windows_arg(executable.to_string_lossy().as_ref()),
+            quote_windows_arg(request_file.path().to_string_lossy().as_ref())
+        );
+        self.executor
+            .run_captured(
+                &command,
+                &request_payload.cwd,
+                deepagent_builtins::bash_tool::CommandShell::Cmd,
+                ToolExecutionContext::new(request.cancel).with_timeout(request.timeout),
+                &[],
+            )
+            .await
+    }
+}
+
+#[cfg(windows)]
+#[derive(Debug, Serialize)]
+struct WindowsMxcRequest {
+    command: String,
+    cwd: String,
+    workspace_root: String,
+    shell: String,
+    timeout_ms: u32,
+    environment: Vec<(String, String)>,
+    sandbox_mode: String,
+    network: String,
 }
 
 #[async_trait]
@@ -146,7 +228,9 @@ impl SandboxBackend for PlatformSandboxBackend {
             supports_interactive_pty: false,
             supports_network_toggle: matches!(
                 self.kind,
-                SandboxBackendKind::LinuxBubblewrap | SandboxBackendKind::MacosSeatbelt
+                SandboxBackendKind::WindowsMxc
+                    | SandboxBackendKind::LinuxBubblewrap
+                    | SandboxBackendKind::MacosSeatbelt
             ),
             supports_readonly_mapping: true,
             message: self
@@ -157,6 +241,11 @@ impl SandboxBackend for PlatformSandboxBackend {
     }
 
     async fn execute_captured(&self, request: SandboxExecutionRequest) -> Result<CapturedCommand> {
+        #[cfg(windows)]
+        if self.kind == SandboxBackendKind::WindowsMxc {
+            return self.execute_windows_mxc(request).await;
+        }
+
         let executable = self.available_path()?;
         let wrapped = self.wrap_command(&request, executable)?;
         self.executor
@@ -224,10 +313,16 @@ pub fn host_sandbox_backends(
                         .map(|dir| dir.join("resources/sandbox/deepagent-command-runner.exe"))
                 })
             });
-        backends.push(std::sync::Arc::new(PlatformSandboxBackend::new(
-            SandboxBackendKind::WindowsMxc,
-            helper,
-        )));
+        let windows_backend = match helper.as_deref() {
+            Some(path) => match probe_windows_mxc(path) {
+                None => PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper),
+                Some(reason) => {
+                    PlatformSandboxBackend::unavailable(SandboxBackendKind::WindowsMxc, reason)
+                }
+            },
+            None => PlatformSandboxBackend::new(SandboxBackendKind::WindowsMxc, helper),
+        };
+        backends.push(std::sync::Arc::new(windows_backend));
         backends.push(std::sync::Arc::new(PlatformSandboxBackend::unavailable(
             SandboxBackendKind::WindowsRestrictedToken,
             format!(
@@ -237,6 +332,25 @@ pub fn host_sandbox_backends(
         )));
     }
     backends
+}
+
+#[cfg(windows)]
+fn probe_windows_mxc(helper: &Path) -> Option<String> {
+    match std::process::Command::new(helper).arg("--probe").output() {
+        Ok(output) if output.status.success() => None,
+        Ok(output) => {
+            let mut details = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            if details.is_empty() {
+                details = format!("probe exited with {}", output.status);
+            }
+            Some(format!(
+                "Windows MXC strict isolation probe failed: {details}"
+            ))
+        }
+        Err(error) => Some(format!(
+            "Windows MXC strict isolation probe could not start: {error}"
+        )),
+    }
 }
 
 pub fn host_default_sandbox_backend() -> SandboxBackendKind {
@@ -270,6 +384,34 @@ fn find_on_path(name: &str) -> Option<PathBuf> {
 
 fn quote_posix(value: &str) -> String {
     format!("'{}'", value.replace('\'', "'\"'\"'"))
+}
+
+#[cfg(windows)]
+fn quote_windows_arg(value: &str) -> String {
+    if value.is_empty() {
+        return "\"\"".to_string();
+    }
+    let mut output = String::with_capacity(value.len() + 2);
+    output.push('"');
+    let mut backslashes = 0usize;
+    for character in value.chars() {
+        match character {
+            '\\' => backslashes += 1,
+            '"' => {
+                output.push_str(&"\\".repeat(backslashes * 2 + 1));
+                output.push('"');
+                backslashes = 0;
+            }
+            _ => {
+                output.push_str(&"\\".repeat(backslashes));
+                backslashes = 0;
+                output.push(character);
+            }
+        }
+    }
+    output.push_str(&"\\".repeat(backslashes * 2));
+    output.push('"');
+    output
 }
 
 fn seatbelt_policy(request: &SandboxExecutionRequest) -> String {

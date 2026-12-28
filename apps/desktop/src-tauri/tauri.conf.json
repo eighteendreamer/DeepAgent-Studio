@@ -3,9 +3,9 @@
   "version": "1.0.0-dev.1",
   "identifier": "com.deepagent.studio",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/prepare-sandbox-helper.cjs dev && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/prepare-sidecar.cjs build && node scripts/prepare-installer-options.cjs && pnpm build",
+    "beforeBuildCommand": "node scripts/prepare-sidecar.cjs build && node scripts/prepare-installer-options.cjs && node scripts/prepare-sandbox-helper.cjs build && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {

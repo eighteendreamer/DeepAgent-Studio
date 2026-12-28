@@ -10,7 +10,7 @@
         "id": "deepagent-command-runner",
         "architectures": ["x64", "arm64"],
         "required": true,
-        "bundled": false,
+        "bundled": true,
         "sha256": null
       }
     ],

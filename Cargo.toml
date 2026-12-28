@@ -42,6 +42,7 @@ members = [
     "crates/deepagent-mobile-runtime",
     "crates/deepagent-mobile-android",
     "crates/deepagent-mobile-ios",
+    "crates/deepagent-sandbox-runner",
     "apps/cli",
     "apps/installer/src-tauri",
 ]
@@ -199,6 +200,11 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 
 # SDK clients must also work before the host initializes a global TLS provider.
 reqwest-sdk = { package = "reqwest", version = "=0.13.5", default-features = false, features = ["stream", "rustls"] }
+
+# Microsoft MXC native process containment. The sandbox runner pins the
+# upstream revision so the helper protocol and its Windows PSEC implementation
+# are reproducible with each application release.
+mxc-sdk = { git = "https://github.com/microsoft/mxc.git", rev = "5a1dae7e58940f4af9c1ae0372a42ae38f5f5b86" }
 
 # Audio capture for the recording panel (office-agent): cpal for cross-platform
 # microphone input, hound for writing 16kHz mono PCM WAV. Pure Rust.
