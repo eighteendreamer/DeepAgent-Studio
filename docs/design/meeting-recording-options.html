@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会议记录 UI 方案</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f5f7fa;
+      --surface: #fff;
+      --surface-soft: #f8fafc;
+      --text: #171a1f;
+      --muted: #737b87;
+      --line: #e5e9ef;
+      --blue: #318ff5;
+      --blue-soft: #eaf4ff;
+      --green: #159469;
+      --amber: #ba7415;
+      --shadow: 0 18px 50px rgba(24, 39, 75, .08);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font: 14px/1.5 Inter, "Segoe UI", "Microsoft YaHei", sans-serif;
+    }
+    button { font: inherit; }
+    .page { max-width: 1180px; margin: 0 auto; padding: 42px 24px 64px; }
+    .page-head { display: flex; align-items: end; justify-content: space-between; gap: 24px; margin-bottom: 28px; }
+    h1 { margin: 0 0 6px; font-size: 28px; letter-spacing: -.04em; }
+    .intro { margin: 0; color: var(--muted); }
+    .recommend { padding: 9px 13px; border-radius: 999px; background: #e8f7f1; color: var(--green); font-weight: 650; white-space: nowrap; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 18px; }
+    .tab { border: 1px solid var(--line); background: var(--surface); color: var(--muted); border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+    .tab[aria-selected="true"] { border-color: #b8d9ff; background: var(--blue-soft); color: #1974d2; font-weight: 650; }
+    .preview { display: none; }
+    .preview.active { display: block; animation: show .2s ease-out; }
+    @keyframes show { from { opacity: .3; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+    .window { overflow: hidden; min-height: 620px; border: 1px solid #e1e6ed; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
+    .window-bar { display: flex; align-items: center; justify-content: space-between; height: 54px; padding: 0 20px; border-bottom: 1px solid var(--line); }
+    .window-title { display: flex; align-items: center; gap: 9px; font-weight: 650; }
+    .mic { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 9px; background: var(--blue-soft); color: var(--blue); }
+    .window-actions { display: flex; gap: 10px; color: #8b94a1; }
+    .window-actions span { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; }
+    .content { padding: 52px clamp(28px, 7vw, 86px) 70px; }
+    .eyebrow { color: var(--muted); font-size: 13px; font-weight: 600; }
+    .timer { margin: 8px 0 22px; font-size: clamp(56px, 8vw, 82px); font-weight: 750; letter-spacing: -.08em; line-height: 1; }
+    .primary { border: 0; border-radius: 12px; padding: 13px 22px; background: var(--blue); color: #fff; font-weight: 650; cursor: pointer; box-shadow: 0 8px 18px rgba(49, 143, 245, .2); }
+    .primary:hover { filter: brightness(.97); }
+    .record-main { display: grid; place-items: center; text-align: center; padding-bottom: 52px; }
+    .status-card { border: 1px solid var(--line); border-radius: 16px; background: var(--surface-soft); padding: 18px 20px; }
+    .status-card h2 { margin: 0 0 4px; font-size: 15px; }
+    .status-card p { margin: 0 0 15px; color: var(--muted); font-size: 13px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 11px 0; border-top: 1px solid var(--line); }
+    .status-row:first-of-type { border-top: 0; }
+    .status-name { display: flex; align-items: center; gap: 8px; }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
+    .dot.warn { background: #e6a128; }
+    .status { color: var(--muted); font-size: 12px; }
+    .download { border: 0; border-radius: 8px; padding: 7px 11px; background: var(--blue); color: #fff; font-size: 12px; cursor: pointer; }
+    .hint { margin-top: 18px; color: var(--muted); font-size: 12px; text-align: center; }
+    .split { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(280px, .92fr); gap: 18px; padding: 28px; }
+    .split .record-panel, .split .setup-panel { border: 1px solid var(--line); border-radius: 18px; padding: 28px; }
+    .split .record-panel { display: flex; min-height: 470px; flex-direction: column; align-items: center; justify-content: center; text-align: center; background: linear-gradient(145deg, #fff, #f7fbff); }
+    .split .setup-panel { background: var(--surface-soft); }
+    .split h2, .steps h2 { margin: 0 0 5px; font-size: 17px; }
+    .split .timer { margin: 14px 0 24px; font-size: 64px; }
+    .setup-title { margin-bottom: 18px; }
+    .setup-item { padding: 15px 0; border-top: 1px solid var(--line); }
+    .setup-item:first-of-type { border-top: 0; }
+    .setup-item strong { display: block; margin-bottom: 4px; }
+    .setup-item p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+    .steps { max-width: 760px; margin: 0 auto; }
+    .step { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: 14px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+    .step:last-child { border-bottom: 0; }
+    .step-number { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-weight: 700; }
+    .step h3 { margin: 0 0 3px; font-size: 15px; }
+    .step p { margin: 0; color: var(--muted); font-size: 13px; }
+    .step .download { background: transparent; color: var(--blue); border: 1px solid #b8d9ff; }
+    .step .download:hover { background: var(--blue-soft); }
+    .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 18px; }
+    .note { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--surface); }
+    .note strong { display: block; margin-bottom: 3px; font-size: 13px; }
+    .note span { color: var(--muted); font-size: 12px; }
+    @media (max-width: 720px) {
+      .page { padding: 24px 14px 40px; }
+      .page-head { display: block; }
+      .recommend { display: inline-block; margin-top: 14px; }
+      .content { padding: 38px 20px 48px; }
+      .split { grid-template-columns: 1fr; padding: 14px; }
+      .split .record-panel { min-height: 330px; }
+      .notes { grid-template-columns: 1fr; }
+      .step { grid-template-columns: 30px 1fr; }
+      .step .download { grid-column: 2; justify-self: start; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="page-head">
+      <div>
+        <h1>会议记录 UI 方案</h1>
+        <p class="intro">三套简洁布局，重点优化录音入口和转写资源状态。</p>
+      </div>
+      <div class="recommend">推荐方案一</div>
+    </header>
+
+    <div class="tabs" role="tablist" aria-label="会议记录布局方案">
+      <button class="tab" role="tab" aria-selected="true" aria-controls="option-a" data-option="option-a">方案一 · 录音主控台</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="option-b" data-option="option-b">方案二 · 左右双栏</button>
+      <button class="tab" role="tab" aria-selected="false" aria-controls="option-c" data-option="option-c">方案三 · 三步流程</button>
+    </div>
+
+    <section class="preview active" id="option-a" role="tabpanel">
+      <div class="window">
+        <div class="window-bar"><div class="window-title"><span class="mic">♩</span>会议记录</div><div class="window-actions"><span>＋</span><span>◫</span><span>—</span></div></div>
+        <div class="content">
+          <div class="record-main"><div class="eyebrow">准备录音</div><div class="timer">00:00:00</div><button class="primary">♩　开始录音</button></div>
+          <div class="status-card">
+            <h2>转写准备</h2><p>录音完成后，可以转写文字并生成会议纪要。</p>
+            <div class="status-row"><span class="status-name"><i class="dot"></i>Whisper 转写引擎</span><span class="status">已就绪</span></div>
+            <div class="status-row"><span class="status-name"><i class="dot warn"></i>语音模型</span><button class="download">下载模型</button></div>
+          </div>
+          <div class="hint">资源只需准备一次，之后会自动复用。</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="preview" id="option-b" role="tabpanel" hidden>
+      <div class="window">
+        <div class="window-bar"><div class="window-title"><span class="mic">♩</span>会议记录</div><div class="window-actions"><span>＋</span><span>◫</span><span>—</span></div></div>
+        <div class="split">
+          <div class="record-panel"><div class="eyebrow">准备录音</div><div class="timer">00:00:00</div><button class="primary">♩　开始录音</button><div class="hint">录音完成后可开始转写</div></div>
+          <div class="setup-panel"><div class="setup-title"><h2>转写准备</h2><span class="status">完成资源准备后即可使用</span></div><div class="setup-item"><strong>Whisper 转写引擎</strong><p>本地运行，隐私数据不离开设备。</p><span class="status">● 已就绪</span></div><div class="setup-item"><strong>语音模型</strong><p>用于将录音转换为文字。</p><button class="download">下载模型</button></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="preview" id="option-c" role="tabpanel" hidden>
+      <div class="window">
+        <div class="window-bar"><div class="window-title"><span class="mic">♩</span>会议记录</div><div class="window-actions"><span>＋</span><span>◫</span><span>—</span></div></div>
+        <div class="content"><div class="steps"><div class="eyebrow">从录音到纪要</div><h2>准备好后，三步完成会议记录</h2><div class="step"><span class="step-number">1</span><div><h3>录音</h3><p>使用麦克风记录本次会议内容。</p></div><button class="primary">开始录音</button></div><div class="step"><span class="step-number">2</span><div><h3>转写</h3><p>将录音转换为可编辑的文字记录。</p></div><button class="download">下载模型</button></div><div class="step"><span class="step-number">3</span><div><h3>生成会议纪要</h3><p>从转写内容中提取重点和待办事项。</p></div><span class="status">录音后可用</span></div></div></div>
+      </div>
+    </section>
+
+    <div class="notes"><div class="note"><strong>方案一</strong><span>保留单列结构，改动成本最低。</span></div><div class="note"><strong>方案二</strong><span>桌面端信息密度更高。</span></div><div class="note"><strong>方案三</strong><span>新用户最容易理解。</span></div></div>
+  </main>
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const panels = document.querySelectorAll('.preview');
+    tabs.forEach(tab => tab.addEventListener('click', () => {
+      tabs.forEach(item => item.setAttribute('aria-selected', String(item === tab)));
+      panels.forEach(panel => {
+        const active = panel.id === tab.dataset.option;
+        panel.classList.toggle('active', active);
+        panel.hidden = !active;
+      });
+    }));
+  </script>
+</body>
+</html>
