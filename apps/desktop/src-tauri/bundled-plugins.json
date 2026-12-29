@@ -68,7 +68,7 @@
       "version": "0.1.0",
       "license": "MIT",
       "licenseFile": "LICENSE-CUA",
-      "contentHash": "sha256:c8aa40ccc970359a803a446ad5bf8a1c2da487a3c116d46c1f267fd3e0758e17",
+      "contentHash": "sha256:89cafa72f134124a6ac63db0fb27c2c945a38ad5395b03c4ff508191dc72aab8",
       "upstream": "https://github.com/trycua/cua",
       "notes": [
         "MITNC-1.0 host wrapper; fixed MIT Cua Driver 0.69.0 is downloaded on demand, not bundled.",

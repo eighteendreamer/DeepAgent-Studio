@@ -199,3 +199,23 @@ test("permanent desktop authorization is ready, has no expiry date and can be re
   await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(c => c[0] === "revoke"), ["revoke", "desktop"]);
 });
+
+test("foreground collaboration requires explicit selection and fresh approval", async () => {
+  const ui = await mount();
+  const delivery = () => ui.nodes().find(n => n.type === "Select" && n.props.value !== "observe").props;
+  assert.equal(ui.nodes().find(n => n.props.id === "computer-delivery").props.disabled, true);
+  ui.setStatus({ capabilities: { foreground_input: true } });
+  await new Promise(setImmediate); ui.render();
+  assert.equal(delivery().value, "background");
+  delivery().onValueChange("foreground"); ui.render();
+  assert.ok(ui.nodes().some(n => n.props.children === "settings.computer.foregroundInfo"));
+  assert.ok(!ui.calls.some(c => c[0] === "authorize"));
+  ui.button("settings.computer.authorize").onClick(); await new Promise(setImmediate); ui.render();
+  assert.deepEqual(ui.calls.find(c => c[0] === "authorize").slice(1), ["", true, undefined, "all_applications_foreground"]);
+  ui.nodes().find(n => n.type === "ApprovalDialog").props.onReject();
+  await new Promise(setImmediate); ui.render();
+  assert.equal(ui.nodes().some(n => n.props.role === "alert"), false);
+  ui.setStatus({ capabilities: { foreground_input: false } });
+  await new Promise(setImmediate); ui.render();
+  assert.equal(delivery().value, "background");
+});

@@ -1891,6 +1891,8 @@
       "repair": "Repair driver",
       "installing": "Preparing driver…",
       "cancelDownload": "Cancel download",
+      "foreground": "Background input and foreground collaboration",
+      "foregroundInfo": "Background input is the default. Foreground actions show an agent cursor and may switch windows, move the system pointer and use the keyboard. During foreground collaboration press Ctrl+Alt+Shift+F10 to stop and revoke all access.",
       "backgroundInfo": "Background input keeps your foreground window. Unsupported targets return an error; control never escalates to foreground automatically. This does not create a copy of your desktop.",
       "application": "Desktop automation",
       "allApplications": "All applications",

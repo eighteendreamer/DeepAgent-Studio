@@ -1,7 +1,9 @@
 //! Scoped OS identities and window metadata. Cua owns UIA, capture and input.
 use super::*;
 mod browser;
+mod emergency;
 pub(super) use browser::{validate_browser_application, BrowserProcess};
+pub(super) use emergency::EmergencyStop;
 
 #[cfg(windows)]
 mod security;

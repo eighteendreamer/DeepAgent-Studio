@@ -158,3 +158,93 @@ async fn pixel_scenario(dpi: &str) {
     }
     call(&*tool, json!({"action":"end"})).await;
 }
+
+/// Sample only the owned Driver's layered click-through window, without capturing
+/// any desktop pixels or interacting with unrelated applications.
+fn visible_cursor(pid: u32) -> bool {
+    use windows_sys::Win32::{
+        Foundation::{BOOL, HWND, LPARAM},
+        UI::WindowsAndMessaging::*,
+    };
+    unsafe extern "system" fn visit(window: HWND, context: LPARAM) -> BOOL {
+        let state = &mut *(context as *mut (u32, bool));
+        let mut owner = 0;
+        GetWindowThreadProcessId(window, &mut owner);
+        if owner == state.0 && IsWindowVisible(window) != 0 {
+            let flags = GetWindowLongW(window, GWL_EXSTYLE) as u32;
+            let overlay = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+            if flags & overlay == overlay {
+                state.1 = true;
+                return 0;
+            }
+        }
+        1
+    }
+    let mut state = (pid, false);
+    unsafe { EnumWindows(Some(visit), &mut state as *mut _ as LPARAM) };
+    state.1
+}
+
+#[tokio::test]
+#[ignore = "Interactive Windows: real foreground click on an owned synthetic button"]
+async fn foreground_click_uses_fresh_capture_and_visible_driver_cursor() {
+    let native = NativeFixture::launch_with_dpi("aware");
+    let host = native.host().await;
+    host.service
+        .authorize_with_foreground(
+            native.executable.display().to_string(),
+            true,
+            true,
+            &CountingGate::allow(),
+        )
+        .await
+        .unwrap();
+    let tool = host
+        .service
+        .tool_for_run(
+            "foreground",
+            "pixels",
+            ApprovalPolicy::FullAccess,
+            true,
+            true,
+        )
+        .unwrap();
+    let before = native.state().await;
+    let pid = native.child.id();
+    let window = before["windows"][0]["hwnd"].as_u64().unwrap();
+    let state = call(
+        &*tool,
+        json!({"action":"observe","pid":pid,"window_id":window,"screenshot":true}),
+    )
+    .await;
+    let meta = structured(&state);
+    let geometry = &before["windows"][0]["physical"];
+    let point = |axis: &str, dimension: &str| {
+        (geometry["button"][axis].as_f64().unwrap() - geometry["bounds"][axis].as_f64().unwrap())
+            * meta[format!("screenshot_{dimension}")].as_f64().unwrap()
+            / geometry["bounds"][dimension].as_f64().unwrap()
+    };
+    let owned = processes::owned(&host.root.path().join("runtimes"));
+    let driver = owned
+        .iter()
+        .find(|p| p.name == "cua-driver.exe")
+        .unwrap()
+        .pid;
+    let args = json!({"action":"click","pid":pid,"window_id":window,"delivery_mode":"foreground",
+        "state_id":state.value["state_id"],"capture_id":meta["capture_id"],"x":point("x","width"),"y":point("y","height")});
+    let mut cursor = false;
+    let action = call(&*tool, args);
+    tokio::pin!(action);
+    let receipt = loop {
+        tokio::select! {
+            result = &mut action => break result,
+            _ = tokio::time::sleep(Duration::from_millis(20)) => cursor |= visible_cursor(driver),
+        }
+    };
+    assert_eq!(receipt.value["post_action"]["observed"], true);
+    let after = native.until(|s| s["windows"][0]["clicks"] == 1).await;
+    assert_eq!(after["windows"][1]["clicks"], 0);
+    call(&*tool, json!({"action":"end"})).await;
+    retired(&host, &owned);
+    assert!(cursor, "expected the Driver's visible click-through cursor");
+}

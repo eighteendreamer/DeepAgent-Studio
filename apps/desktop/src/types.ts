@@ -658,6 +658,7 @@ export interface McpConnectionStatus {
 }
 
 export interface ComputerGrant {
+  foreground?: boolean;
   all_applications?: boolean;
   provider: string;
   provider_version: string;
@@ -670,6 +671,13 @@ export interface ComputerGrant {
 }
 
 export interface ComputerControlStatus {
+  capabilities?: {
+    platform: string;
+    supported: boolean;
+    background_input: boolean;
+    foreground_input: boolean;
+    virtual_cursor: boolean;
+  };
   supported: boolean;
   plugin_enabled: boolean;
   policy_allowed: boolean;

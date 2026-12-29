@@ -47,7 +47,13 @@ pub(super) fn prepare(
             tools.extend_from_slice(INPUT);
         }
         json!({"allow":{"tools":OBSERVE,"rules": if identity.control {
-            INPUT.iter().map(|name| background_rule(name)).collect::<Vec<_>>()
+            INPUT.iter().map(|name| {
+                if identity.foreground {
+                    json!({"tool":name,"constraints":{"delivery_mode":{"allowed":["background","foreground"]}}})
+                } else {
+                    background_rule(name)
+                }
+            }).collect::<Vec<_>>()
         } else { Vec::new() }}})
     };
     let manifest = json!({"version":3,"expires_after":format!("{ttl}s"),"idle_timeout":format!("{idle_timeout}s"),
@@ -60,7 +66,7 @@ pub(super) fn prepare(
     std::fs::write(&policy_path, serde_json::to_vec(&policy)?)
         .map_err(|e| CoreError::other(format!("computer policy: {e}")))?;
     let config = serde_json::from_value(json!({
-        "command":binary,"args":["mcp"],"cwd":files.path(),"response_limit_bytes":16*1024*1024,
+        "command":binary,"args":["mcp","--cursor-reduced-motion","auto"],"cwd":files.path(),"response_limit_bytes":16*1024*1024,
         "env":{
             "CUA_DRIVER_RS_HOME":files.path().join("state"),
             "CUA_DRIVER_BROWSER_PROFILE_ROOT":files.path().join("profiles"),

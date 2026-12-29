@@ -16,10 +16,12 @@ use std::{
     time::Duration,
 };
 
+mod capabilities;
 mod execution;
 mod grants;
 mod native;
 pub mod resource;
+pub use capabilities::ComputerCapabilities;
 use execution::{ComputerTool, RunLease};
 use grants::ResourceGrant;
 pub use grants::{BrowserGrant, BrowserProfile};
@@ -37,6 +39,10 @@ pub struct ComputerGrant {
     pub all_applications: bool,
     pub sha256: String,
     pub control: bool,
+    /// Allows an explicitly requested foreground action. Background delivery
+    /// remains the default for every authorization.
+    #[serde(default)]
+    pub foreground: bool,
     // Require an explicit null for a permanent grant. A missing field in an
     // older or incomplete record does not grant additional authority.
     #[serde(deserialize_with = "Deserialize::deserialize")]
@@ -47,6 +53,7 @@ pub struct ComputerGrant {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComputerStatus {
     pub supported: bool,
+    pub capabilities: ComputerCapabilities,
     pub plugin_enabled: bool,
     pub policy_allowed: bool,
     pub driver_verified: bool,
@@ -80,6 +87,8 @@ pub struct ComputerControlService {
     state: Mutex<State>,
     // One host hardware scheduler. Run/input ownership stays in the Kernel.
     serial: tokio::sync::Mutex<()>,
+    #[cfg(windows)]
+    emergency: Mutex<Weak<native::EmergencyStop>>,
     authorization: tokio::sync::Mutex<()>,
     changes: tokio::sync::watch::Sender<u64>,
 }
@@ -136,6 +145,8 @@ impl ComputerControlService {
             state_root,
             state: Mutex::new(State::default()),
             serial: tokio::sync::Mutex::new(()),
+            #[cfg(windows)]
+            emergency: Mutex::new(Weak::new()),
             authorization: tokio::sync::Mutex::new(()),
             changes: tokio::sync::watch::channel(0).0,
         });
@@ -187,8 +198,10 @@ impl ComputerControlService {
 
     pub fn status(&self) -> ComputerStatus {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        let capabilities = capabilities::current(state.driver.is_some());
         ComputerStatus {
-            supported: cfg!(all(windows, target_arch = "x86_64")),
+            supported: capabilities.supported,
+            capabilities,
             plugin_enabled: state.plugin_enabled,
             policy_allowed: state.policy_allowed,
             driver_verified: state.driver.is_some(),
@@ -267,7 +280,22 @@ impl ComputerControlService {
         control: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ComputerStatus> {
-        self.authorize_resource(executable, control, None, false, gate)
+        self.authorize_resource(executable, control, false, None, false, gate)
+            .await?;
+        self.refresh().await
+    }
+
+    /// Authorize a desktop application with an optional foreground
+    /// collaboration capability. Existing callers keep the background-only
+    /// behavior through [`Self::authorize`].
+    pub async fn authorize_with_foreground(
+        self: &Arc<Self>,
+        executable: String,
+        control: bool,
+        foreground: bool,
+        gate: &dyn ApprovalGate,
+    ) -> Result<ComputerStatus> {
+        self.authorize_resource(executable, control, foreground, None, false, gate)
             .await?;
         self.refresh().await
     }
@@ -277,7 +305,16 @@ impl ComputerControlService {
         control: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ComputerStatus> {
-        self.authorize_resource(String::new(), control, None, true, gate)
+        self.authorize_resource(String::new(), control, false, None, true, gate)
+            .await?;
+        self.refresh().await
+    }
+
+    pub async fn authorize_foreground_all_applications(
+        self: &Arc<Self>,
+        gate: &dyn ApprovalGate,
+    ) -> Result<ComputerStatus> {
+        self.authorize_resource(String::new(), true, true, None, true, gate)
             .await?;
         self.refresh().await
     }
@@ -291,7 +328,7 @@ impl ComputerControlService {
     ) -> Result<BrowserGrant> {
         let origins = grants::exact_origins(origins)?;
         match self
-            .authorize_resource(executable, control, Some(origins), false, gate)
+            .authorize_resource(executable, control, false, Some(origins), false, gate)
             .await?
         {
             ResourceGrant::Browser(grant) => {
@@ -308,18 +345,24 @@ impl ComputerControlService {
         self: &Arc<Self>,
         executable: String,
         control: bool,
+        foreground: bool,
         origins: Option<Vec<String>>,
         all_applications: bool,
         gate: &dyn ApprovalGate,
     ) -> Result<ResourceGrant> {
         let _authorization = self.authorization.lock().await;
+        if foreground && (!control || origins.is_some()) {
+            return Err(CoreError::invalid(
+                "foreground input requires desktop control",
+            ));
+        }
         let control = if origins.is_none() { true } else { control };
         let generation = self
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .generation;
-        if !cfg!(all(windows, target_arch = "x86_64")) {
+        if !capabilities::SUPPORTED {
             return Err(CoreError::invalid("computer control requires Windows x64"));
         }
         let service = self.clone();
@@ -369,6 +412,7 @@ impl ComputerControlService {
                     .unwrap_or_default(),
                 all_applications,
                 control,
+                foreground,
                 expires_at: if origins.is_some() {
                     Some(now_ms() + 8 * 60 * 60 * 1000)
                 } else {
@@ -394,7 +438,7 @@ impl ComputerControlService {
             _ = plugin_changes.changed() => false,
             result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
                 call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
-                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles, foreground input and desktop fallback are excluded." } else if grant.identity().all_applications { "Authorize all local application windows until revoked, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application until revoked. Background input only; window contents may be sent to the configured model." }.into(),
+                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles and desktop foreground input are excluded." } else if grant.identity().foreground { "Authorize foreground and background control for the listed scope until revoked. The selected window can take focus and receive real pointer and keyboard input. Press Ctrl+Alt+Shift+F10 to stop all control and revoke access during foreground collaboration. Window contents may be sent to the configured model." } else if grant.identity().all_applications { "Authorize all local application windows until revoked, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application until revoked. Background input only; window contents may be sent to the configured model." }.into(),
                 arguments: grant.arguments()?,
             })) => result.is_ok_and(|decision| decision.is_allowed())
         };
@@ -580,7 +624,7 @@ impl ComputerControlService {
         images: bool,
         browser: bool,
     ) -> Option<Arc<dyn Tool>> {
-        if !local || !policy.is_automatic() || !cfg!(all(windows, target_arch = "x86_64")) {
+        if !local || !policy.is_automatic() || !capabilities::SUPPORTED {
             return None;
         }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -603,7 +647,7 @@ impl ComputerControlService {
             return None;
         }
         if let Some(grant) = scope.browser() {
-            if grant.application.all_applications {
+            if grant.application.all_applications || grant.application.foreground {
                 return None;
             }
             if grants::exact_origins(grant.origins.clone()).ok().as_ref() != Some(&grant.origins) {

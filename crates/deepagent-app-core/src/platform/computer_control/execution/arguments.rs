@@ -4,10 +4,21 @@ use super::*;
 // Fixed Driver 0.69.0: platform-windows/src/tools/scroll.rs input schema.
 const MAX_SCROLL_AMOUNT: u64 = 50;
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Delivery {
+    #[default]
+    Background,
+    Foreground,
+}
+
+#[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ComputerCall {
     pub action: String,
+    #[serde(default)]
+    pub delivery_mode: Delivery,
+    pub state_id: Option<String>,
     pub pid: Option<u32>,
     pub window_id: Option<u64>,
     pub element_token: Option<String>,
@@ -22,7 +33,38 @@ pub(super) struct ComputerCall {
 }
 
 impl ComputerCall {
-    pub(super) fn validate(&self, images: bool) -> Result<()> {
+    pub(super) fn validate(&mut self, images: bool, grant: &ComputerGrant) -> Result<()> {
+        if self.delivery_mode == Delivery::Foreground
+            && (!self.mutates() || !grant.control || !grant.foreground)
+        {
+            return Err(CoreError::invalid("foreground delivery requires explicit desktop collaboration authorization and an input action"));
+        }
+        // Some providers fill every optional schema field with a placeholder.
+        // Discovery never selects a PID. Only the host decides its scope.
+        if self.action == "windows" {
+            *self = Self {
+                action: "windows".into(),
+                ..Default::default()
+            };
+            return Ok(());
+        }
+        self.element_token = self.element_token.take().filter(|s| !s.is_empty());
+        self.capture_id = self.capture_id.take().filter(|s| !s.is_empty());
+        if self.element_token.is_some()
+            && self.capture_id.is_none()
+            && self.x == Some(0.)
+            && self.y == Some(0.)
+        {
+            self.x = None;
+            self.y = None;
+        }
+        if self.delivery_mode == Delivery::Foreground
+            && self.state_id.as_deref().is_none_or(str::is_empty)
+        {
+            return Err(CoreError::invalid(
+                "foreground delivery requires state_id from a fresh observe",
+            ));
+        }
         if self.action == "end" {
             return Ok(());
         }
@@ -90,8 +132,20 @@ impl ComputerCall {
         if properties.contains_key("session") {
             args["session"] = session.into();
         }
-        if self.mutates() && properties.contains_key("delivery_mode") {
-            args["delivery_mode"] = "background".into();
+        if self.mutates() {
+            if self.delivery_mode == Delivery::Foreground
+                && !properties
+                    .get("delivery_mode")
+                    .and_then(|schema| schema["enum"].as_array())
+                    .is_some_and(|modes| modes.iter().any(|mode| mode == "foreground"))
+            {
+                return Err(CoreError::invalid(
+                    "Driver does not advertise foreground delivery for this action",
+                ));
+            }
+            if properties.contains_key("delivery_mode") {
+                args["delivery_mode"] = json!(self.delivery_mode);
+            }
         }
         match self.action.as_str() {
             "observe" => {
@@ -184,8 +238,8 @@ impl ComputerCall {
         Ok(args)
     }
 
-    pub(super) fn schema(control: bool, images: bool) -> serde_json::Value {
-        let actions = if control {
+    pub(super) fn schema(grant: &ComputerGrant, images: bool) -> serde_json::Value {
+        let actions = if grant.control {
             vec![
                 "windows", "observe", "click", "type", "key", "scroll", "end",
             ]
@@ -197,6 +251,10 @@ impl ComputerCall {
             "element_token":{"type":"string"},"capture_id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},
             "text":{"type":"string","maxLength":16000},"key":{"type":"string"},"direction":{"type":"string","enum":["up","down","left","right"]},
             "amount":{"type":"integer","minimum":1,"maximum":MAX_SCROLL_AMOUNT}}});
+        if grant.control && grant.foreground {
+            schema["properties"]["delivery_mode"] = json!({"type":"string","enum":["background","foreground"],"default":"background","description":"Input only. Foreground can activate a window and use real keyboard/pointer input. Requires a fresh state_id."});
+            schema["properties"]["state_id"] = json!({"type":"string","description":"Copy state_id from the latest explicit observe for foreground input."});
+        }
         if images {
             schema["properties"]["screenshot"] = json!({"type":"boolean","default":false});
         }

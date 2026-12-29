@@ -140,3 +140,64 @@ async fn human_mouse_activity_does_not_redirect_background_element_input() {
     );
     println!("P2 coexistence verified: {writes} background writes; {human_changes} changed cursor/foreground samples; target never activated");
 }
+
+#[tokio::test]
+#[ignore = "Interactive Windows: verified Driver, foreground input to an owned WPF editor only"]
+async fn foreground_collaboration_after_wpf_refusal_is_explicit_and_verified_by_fixture() {
+    let native = NativeFixture::launch_wpf();
+    let host = native.host().await;
+    host.service
+        .authorize_foreground_all_applications(&CountingGate::allow())
+        .await
+        .unwrap();
+    let tool = host
+        .service
+        .tool_for_run("foreground", "wpf", ApprovalPolicy::FullAccess, true, false)
+        .unwrap();
+    let pid = native.child.id();
+    let window = native.state().await["windows"][0]["hwnd"].as_u64().unwrap();
+    let discovered = call(&*tool, json!({"action":"windows","pid":1,"window_id":1,"amount":1,"direction":"down","element_token":"","capture_id":"","x":0,"y":0,"text":"","key":"","screenshot":false})).await;
+    assert!(discovered.value["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["pid"] == pid && row["window_id"] == window));
+    observe(&*tool, pid, window).await;
+    let denied = tool
+        .invoke(json!({"action":"type","text":"BLOCKED","pid":pid,"window_id":window}))
+        .await
+        .unwrap();
+    assert!(!denied.ok);
+    assert_eq!(
+        denied.value["post_action"]["escalation"],
+        "observe_before_foreground"
+    );
+    assert_eq!(native.state().await["windows"][0]["text"], "wpf-seed");
+    let fresh = observe(&*tool, pid, window).await;
+    let editor = token(&fresh, "Synthetic WPF editor");
+    let sent = call(
+        &*tool,
+        json!({"action":"type","text":"测试42","pid":pid,"window_id":window,
+        "delivery_mode":"foreground","state_id":fresh.value["state_id"],"element_token":editor}),
+    )
+    .await;
+    assert_eq!(sent.value["post_action"]["delivery_mode"], "foreground");
+    assert_eq!(sent.value["post_action"]["observed"], true);
+    assert_eq!(sent.value["post_action"]["retry_safe"], false);
+    let after = native
+        .until(|s| s["windows"][0]["text"].as_str().unwrap().contains("测试42"))
+        .await;
+    assert_eq!(
+        after["windows"][0]["text"]
+            .as_str()
+            .unwrap()
+            .matches("测试42")
+            .count(),
+        1
+    );
+    assert!(after["windows"][0]["activations"].as_u64().unwrap() > 0);
+    let processes = processes::owned(&host.root.path().join("runtimes"));
+    host.service.revoke().await.unwrap();
+    retired(&host, &processes);
+    assert!(tool.validate_input(json!({"action":"windows"})).is_err());
+}

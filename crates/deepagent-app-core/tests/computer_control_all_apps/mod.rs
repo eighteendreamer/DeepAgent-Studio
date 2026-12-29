@@ -62,9 +62,11 @@ async fn existing_application_grants_never_silently_become_global() {
     let expires_at = 1_800_000_000_000_i64;
     legacy["expires_at"] = json!(expires_at);
     legacy.as_object_mut().unwrap().remove("all_applications");
+    legacy.as_object_mut().unwrap().remove("foreground");
     let restored: deepagent_app_core::computer_control::ComputerGrant =
         serde_json::from_value(legacy.clone()).unwrap();
     assert!(!restored.all_applications);
+    assert!(!restored.foreground);
     assert_eq!(restored.executable, grant.executable);
     assert!(
         restored.control,
@@ -119,4 +121,39 @@ async fn only_active_legacy_desktop_grants_migrate_to_permanent() {
         legacy.expires_at,
         "expired desktop permissions must never be restored"
     );
+}
+
+#[tokio::test]
+async fn foreground_requires_independent_approval_and_can_be_downgraded() {
+    let f = Fixture::new(None);
+    let grant = f.permit(true).await.unwrap().grant.unwrap();
+    assert!(!grant.foreground);
+    let deny = CountingGate {
+        calls: AtomicUsize::new(0),
+        approved: false,
+    };
+    assert!(f
+        .service
+        .authorize_foreground_all_applications(&deny)
+        .await
+        .is_err());
+    assert_eq!(deny.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(f.settings.computer_grant().unwrap(), Some(grant));
+    let approved = f
+        .service
+        .authorize_foreground_all_applications(&CountingGate::allow())
+        .await
+        .unwrap()
+        .grant
+        .unwrap();
+    assert!(approved.foreground && approved.all_applications && approved.control);
+    assert_eq!(f.settings.computer_grant().unwrap(), Some(approved));
+    let legacy = f
+        .service
+        .authorize_all_applications(true, &CountingGate::allow())
+        .await
+        .unwrap()
+        .grant
+        .unwrap();
+    assert!(!legacy.foreground);
 }

@@ -49,6 +49,7 @@ fn fixture_with_permissions(
         executable: root.path().join("never-open.exe").display().to_string(),
         sha256: "0".repeat(64),
         control: true,
+        foreground: false,
         expires_at: Some(now_ms() + 60_000),
         revision: "test-revision".into(),
     };
@@ -352,7 +353,13 @@ async fn end_closes_its_lease_without_reporting_an_interruption() {
 
 #[tokio::test]
 async fn input_without_observing_the_exact_window_never_dispatches() {
-    for observed in [None, Some((1, 3))] {
+    for observed in [
+        None,
+        Some(Observation {
+            target: (1, 3),
+            ..Default::default()
+        }),
+    ] {
         let (root, _host, tool) = fixture();
         *tool.0.observed_window.lock().unwrap() = observed;
         let error = tool
@@ -387,4 +394,131 @@ async fn scroll_amount_matches_reviewed_driver_contract_without_starting_a_proce
 fn visual_window_identity_rejects_missing_or_wrong_owner() {
     assert!(native::validate_visual_window(std::process::id(), 0).is_err());
     assert!(native::validate_visual_window(0, u64::MAX).is_err());
+}
+
+#[tokio::test]
+async fn discovery_ignores_model_filled_target_placeholders() {
+    let (_root, _host, tool) = fixture();
+    let call = tool
+        .0
+        .parse(json!({"action":"windows","pid":1,"window_id":1,
+        "amount":1,"direction":"down","text":"","element_token":"","key":"",
+        "capture_id":"","x":0,"y":0,"screenshot":false}))
+        .unwrap();
+    let ControlCall::Desktop(call) = call else {
+        panic!()
+    };
+    assert_eq!(call.pid, None);
+    assert_eq!(call.window_id, None);
+}
+
+#[tokio::test]
+async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
+    let (root, _host, tool) = fixture();
+    let input = json!({"action":"click","pid":11,"window_id":22,"x":12,"y":8,"capture_id":"frame","delivery_mode":"foreground","state_id":"latest"});
+    assert!(tool.validate_input(input.clone()).is_err());
+    assert!(tool.descriptor().parameters["properties"]
+        .get("delivery_mode")
+        .is_none());
+    let mut grant = tool.0.grant.identity().clone();
+    for foreground in [false, true] {
+        grant.foreground = foreground;
+        let (files, _) = configuration::prepare(
+            root.path(),
+            &ResourceGrant::Desktop(grant.clone()),
+            &tool.0.binary,
+            "s",
+            "r",
+        )
+        .unwrap();
+        let policy: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(files.path().join("policy.yaml")).unwrap())
+                .unwrap();
+        for rule in policy["allow"]["rules"].as_array().unwrap() {
+            assert_eq!(
+                rule["constraints"]["delivery_mode"]["allowed"]
+                    .as_array()
+                    .unwrap()
+                    .contains(&json!("foreground")),
+                foreground
+            );
+        }
+    }
+    let mut call: ComputerCall = serde_json::from_value(input).unwrap();
+    call.validate(true, &grant).unwrap();
+    let mut schema = json!({"properties":{"pid":{},"window_id":{},"capture_id":{},"x":{},"y":{}}});
+    assert!(call.arguments(&schema, "s").is_err());
+    schema["properties"]["delivery_mode"] = json!({"enum":["background","foreground"]});
+    let args = call.arguments(&schema, "s").unwrap();
+    assert_eq!(args["delivery_mode"], "foreground");
+    assert!(args.get("state_id").is_none());
+    let mut state = Observation {
+        target: (11, 22),
+        id: "latest".into(),
+        capture: Some(("frame".into(), 20, 20)),
+        at: now_ms(),
+    };
+    state.admit(&call).unwrap();
+    call.x = Some(20.);
+    assert!(state.admit(&call).is_err());
+    call.x = Some(12.);
+    state.at -= 61_000;
+    assert!(state.admit(&call).is_err());
+    state.at = now_ms();
+    call.capture_id = Some("other".into());
+    assert!(state.admit(&call).is_err());
+    call.capture_id = Some("frame".into());
+    call.state_id = Some("old".into());
+    assert!(state.admit(&call).is_err());
+}
+
+#[test]
+fn uncertain_input_is_never_reported_as_confirmed_or_retried() {
+    for effect in [
+        "refused",
+        "partial",
+        "unverifiable",
+        "unknown",
+        "suspected_noop",
+    ] {
+        let mut output = ToolOutput::success(
+            json!({"structuredContent":{"code":"background_unavailable","effect":effect}}),
+        );
+        backend::receipt(&mut output, Delivery::Background, true, None);
+        let post = &output.value["post_action"];
+        assert_eq!(post["verified"], false);
+        assert_eq!(post["retry_safe"], false);
+        assert_eq!(post["observed"], false);
+        assert_eq!(post["escalation"].is_string(), effect == "refused");
+    }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+#[ignore = "Registers Ctrl+Alt+Shift+F10 briefly; posts only to the test's own message queue"]
+async fn hotkey_cancels_live_leases_and_revokes_grants() {
+    let (_root, host, tool) = fixture();
+    host.state
+        .lock()
+        .unwrap()
+        .runs
+        .push(Arc::downgrade(&tool.0));
+    let guard = native::EmergencyStop::arm(&host).unwrap();
+    assert!(Arc::ptr_eq(
+        &guard,
+        &native::EmergencyStop::arm(&host).unwrap()
+    ));
+    guard.simulate_hotkey();
+    tokio::time::timeout(Duration::from_secs(3), async {
+        while !host.status().stopped || host.status().grant.is_some() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(tool.0.cancel.is_cancelled());
+    assert!(tool.validate_input(json!({"action":"windows"})).is_err());
+    drop(guard);
+    // Shutdown must release the registration for a new explicit authorization.
+    drop(native::EmergencyStop::arm(&host).unwrap());
 }

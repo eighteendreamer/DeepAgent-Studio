@@ -2063,7 +2063,7 @@ export async function computerStatus(refresh = false): Promise<import("./types")
     driver_version: "0.69.0", grant: null, browser_grant: null, stopped: false, active_runs: [], error: null };
 }
 
-export async function computerAuthorize(executable: string, control: boolean, origins?: string[], scope?: "all_applications"): Promise<import("./types").ComputerControlStatus> {
+export async function computerAuthorize(executable: string, control: boolean, origins?: string[], scope?: "all_applications" | "all_applications_foreground"): Promise<import("./types").ComputerControlStatus> {
   const invoke = getInvoke();
   if (!invoke) throw new Error("desktop app required");
   return invoke("computer_authorize", { executable, control, origins: origins ?? null, scope: scope ?? null });

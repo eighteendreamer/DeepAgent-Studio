@@ -9,6 +9,9 @@ use deepagent_tools::{
 use tokio::sync::{watch, Mutex as AsyncMutex};
 
 mod arguments;
+mod backend;
+use arguments::Delivery;
+use backend::{DesktopBackend, DriverBackend, Observation};
 mod browser;
 mod configuration;
 #[cfg(test)]
@@ -62,7 +65,8 @@ pub(super) struct RunLease {
     binary: PathBuf,
     images: bool,
     started: std::sync::atomic::AtomicBool,
-    observed_window: Mutex<Option<(u32, u64)>>,
+    observed_window: Mutex<Option<Observation>>,
+    emergency: Mutex<Option<Arc<native::EmergencyStop>>>,
     browser: AsyncMutex<Option<OwnedBrowser>>,
     pub(super) cancel: deepagent_runtime::CancellationTree,
     settings: watch::Receiver<u64>,
@@ -79,8 +83,8 @@ impl RunLease {
             call.validate(grant)?;
             Ok(ControlCall::Browser(call))
         } else {
-            let call: ComputerCall = serde_json::from_value(arguments)?;
-            call.validate(self.images)?;
+            let mut call: ComputerCall = serde_json::from_value(arguments)?;
+            call.validate(self.images, self.grant.identity())?;
             Ok(ControlCall::Desktop(call))
         }
     }
@@ -138,6 +142,7 @@ impl RunLease {
             images,
             started: std::sync::atomic::AtomicBool::new(false),
             observed_window: Mutex::new(None),
+            emergency: Mutex::new(None),
             browser: AsyncMutex::new(None),
             server_name: format!("managed_computer__{}", deepagent_core::id::EventId::new()),
             cancel: Default::default(),
@@ -353,6 +358,10 @@ impl RunLease {
         self.cancel.cancel();
         let _closing = self.closing.lock().await;
         self.mcp.close_managed_server(&self.name()).await?;
+        self.emergency
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         self.browser.lock().await.take();
         if let Some(instance) = self.instance.lock().await.take() {
             instance.close().await?;
@@ -377,22 +386,37 @@ impl RunLease {
                 "application is authorized for observation only",
             ));
         }
+        let observed = self
+            .observed_window
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         if call.mutates() {
-            let observed = self
-                .observed_window
-                .lock()
-                .unwrap_or_else(|p| p.into_inner())
-                .take();
-            if observed != call.pid.zip(call.window_id) {
+            let Some(ref observed) = observed else {
                 return Err(CoreError::invalid(
                     "observe this exact window before every input action",
                 ));
+            };
+            if let Err(error) = observed.admit(&call) {
+                if call.delivery_mode == Delivery::Foreground {
+                    // No dispatch took place. Let the agent refresh stale evidence.
+                    return Ok(ToolOutput::failure(error.to_string()));
+                }
+                return Err(error);
             }
         }
-        let visual_window = ((call.action == "observe" && call.screenshot == Some(true))
-            || (call.action == "click" && call.element_token.is_none()))
-        .then_some(call.window_id)
-        .flatten();
+        if call.delivery_mode == Delivery::Foreground {
+            let pid = call.pid.expect("validated foreground pid");
+            if pid == std::process::id() {
+                return Err(CoreError::invalid(
+                    "foreground input cannot target the control host",
+                ));
+            }
+            tokio::task::spawn_blocking(move || native::process_path(pid))
+                .await
+                .map_err(|e| CoreError::other(format!("foreground identity: {e}")))??;
+        }
+        let visual_window = call.window_id;
         let pids = self.check_identity(call.pid, visual_window).await?;
         self.current()?;
         if call.action == "windows" && self.grant.identity().all_applications {
@@ -404,14 +428,6 @@ impl RunLease {
             return Ok(ToolOutput::success(json!({"windows":windows})));
         }
         let registry = self.registry_for_application(call.pid).await?;
-        let name = call.remote_name()?;
-        let remote = registry
-            .all_tools()
-            .into_iter()
-            .find(|tool| tool.local_name == name)
-            .ok_or_else(|| {
-                CoreError::invalid("required computer tool unavailable in the bounded runtime")
-            })?;
         if call.action == "windows" {
             // Discover handles through the host's qualified application identity
             // boundary. Driver's PID-only discovery loses UWP frames, while its
@@ -426,20 +442,63 @@ impl RunLease {
             // Return only authorized structured records, never a frontmost-app warning.
             return Ok(ToolOutput::success(json!({"windows":windows})));
         }
-        let args = call.arguments(&remote.input_schema, &self.session)?;
-        let store = Arc::new(crate::mcp_image_store::McpAttachmentStore(
-            crate::AttachmentService::new(
-                crate::data_root::UserPaths::under(host.settings.computer_data_root()).attachments,
-            ),
-        ));
-        let tool = McpToolAdapter::new(remote, registry).with_image_store(store);
-        let output = tool.invoke_with_context(args, context).await?;
-        if call.action == "observe" {
+        let backend = DriverBackend::new(registry, &host, &self.session);
+        if call.delivery_mode == Delivery::Foreground {
+            let stop = native::EmergencyStop::arm(&host)?;
+            *self.emergency.lock().unwrap_or_else(|p| p.into_inner()) = Some(stop);
+            self.current()?;
+        }
+        let mut output = backend.dispatch(&call, context.clone()).await?;
+        self.current()?;
+        if call.action == "observe" && output.ok {
+            let state = Observation::new(&call, &output)?;
+            output.value["state_id"] = json!(state.id);
+            if !output.content.is_empty() {
+                output.content.insert(
+                    0,
+                    deepagent_core::tool_content::ToolResultPart::Text {
+                        text: json!({"state_id":state.id}).to_string(),
+                    },
+                );
+            }
             *self
                 .observed_window
                 .lock()
-                .unwrap_or_else(|p| p.into_inner()) =
-                output.ok.then_some(call.pid.zip(call.window_id)).flatten();
+                .unwrap_or_else(|p| p.into_inner()) = Some(state);
+        } else if call.mutates() {
+            // A second read is evidence, never permission to replay the input.
+            // Keep the original receipt even if the target closed after dispatch.
+            let read = ComputerCall {
+                action: "observe".into(),
+                pid: call.pid,
+                window_id: call.window_id,
+                ..Default::default()
+            };
+            let after = match self.check_identity(call.pid, call.window_id).await {
+                Ok(_) => {
+                    self.current()?;
+                    match backend.dispatch(&read, context).await {
+                        Ok(value) if value.ok && Observation::new(&read, &value).is_ok() => {
+                            Some(value)
+                        }
+                        _ => {
+                            tracing::warn!(run = %self.run, "computer post-action observation unavailable");
+                            None
+                        }
+                    }
+                }
+                Err(_) => {
+                    tracing::warn!(run = %self.run, "computer target unavailable after dispatch");
+                    None
+                }
+            };
+            self.current()?;
+            backend::receipt(
+                &mut output,
+                call.delivery_mode,
+                self.grant.identity().foreground,
+                after.as_ref(),
+            );
         }
         Ok(output)
     }
@@ -518,8 +577,13 @@ impl Tool for ComputerTool {
         } else {
             "Use text observation and accessibility element references. The selected protocol cannot return tool screenshots."
         };
-        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh references and verify after every action. {observation} Background input only; software/OS restrictions or background_unavailable require stopping, never a foreground retry. The user must open the application. Use end when finished."),
-            parameters: ComputerCall::schema(self.0.grant.identity().control, self.0.images), risk: RiskLevel::Medium, required_permissions: permissions }
+        let delivery = if self.0.grant.identity().foreground {
+            "Default background. Only after a confirmed background refusal or verified no-op, observe again, then request delivery_mode=foreground and copy state_id. Foreground click/scroll coordinates also require the latest screenshot capture_id. This can activate the window and use the real pointer/keyboard. Never replay uncertain input."
+        } else {
+            "Background only. On background_unavailable explain that foreground collaboration requires separate authorization in Computer Control settings."
+        };
+        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh references and verify after every action. {observation} {delivery} Check post_action for evidence. Each input consumes the observation. Only already-open windows are available. Use end when finished."),
+            parameters: ComputerCall::schema(self.0.grant.identity(), self.0.images), risk: if self.0.grant.identity().foreground { RiskLevel::High } else { RiskLevel::Medium }, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {
         self.0.current()?;

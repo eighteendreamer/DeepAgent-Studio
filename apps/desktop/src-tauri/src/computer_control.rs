@@ -32,6 +32,15 @@ pub(super) async fn computer_authorize(
         }),
     );
     match scope.as_deref() {
+        Some("all_applications_foreground")
+            if origins.is_none() && executable.is_empty() && control =>
+        {
+            return state
+                .computer_control
+                .authorize_foreground_all_applications(&gate)
+                .await
+                .map_err(|e| e.to_string());
+        }
         Some("all_applications") if origins.is_none() && executable.is_empty() => {
             return state
                 .computer_control

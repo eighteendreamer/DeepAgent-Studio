@@ -1891,6 +1891,8 @@
       "repair": "修复驱动",
       "installing": "正在准备驱动…",
       "cancelDownload": "取消下载",
+      "foreground": "后台输入与前台协作",
+      "foregroundInfo": "默认使用后台输入。前台操作会显示虚拟光标，可能切换窗口、移动系统鼠标并使用键盘。前台协作期间按 Ctrl+Alt+Shift+F10 可停止并撤销全部授权。",
       "backgroundInfo": "默认后台输入，不切换你的前台窗口。不支持后台操作时会返回错误，不会自动抢占鼠标。后台控制不会复制出一份独立桌面。",
       "application": "桌面自动化",
       "allApplications": "所有应用",
