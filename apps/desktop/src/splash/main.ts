@@ -32,7 +32,10 @@ function startWhenMaximized() {
   }
   const timeout = window.setTimeout(() => {
     window.removeEventListener("resize", checkSize);
-    reportFinished();
+    // A slow maximize report must not complete the native gate with an empty
+    // white splash. Draw at the current size and let the normal animation
+    // signal release the main window.
+    start();
   }, 1800);
   window.addEventListener("resize", checkSize);
   checkSize();
