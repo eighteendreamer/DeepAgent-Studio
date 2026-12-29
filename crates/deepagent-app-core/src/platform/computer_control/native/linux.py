@@ -101,7 +101,7 @@ def background(node, req):
         if offset < 0 or not node.get_state_set().contains(Atspi.StateType.EDITABLE):
             return refused()
         text = req["text"]
-        node.insert_text(offset, text, len(text))
+        node.insert_text(offset, text, len(text.encode("utf-8")))
     else:
         return refused()
     # A transport acknowledgment is not proof of an application-level effect.
