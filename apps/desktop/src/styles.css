@@ -12,6 +12,38 @@
   max-width: none;
 }
 
+/* The conversation pane can become narrower when the right workbench opens. */
+.conversation-panel { container: conversation / inline-size; }
+.turn-metrics-container { container: turn-metrics / inline-size; }
+.session-usage-bar { container: session-usage / inline-size; }
+
+@container conversation (max-width: 840px) {
+  .conversation-panel .chat-content-width { width: 100%; }
+}
+
+@container conversation (max-width: 520px) {
+  .conversation-panel:has(> [data-session-usage-bar]) .composer-shell { bottom: 54px; }
+}
+
+@container turn-metrics (max-width: 680px) {
+  .turn-footer { align-items: flex-start; }
+  .turn-footer-metrics {
+    order: 0;
+    flex-basis: 100%;
+    justify-content: flex-start;
+  }
+  .turn-footer-actions { margin-inline-start: auto; }
+}
+
+@container session-usage (max-width: 520px) {
+  .session-usage-bar { min-height: 48px; }
+  .session-usage-items { justify-content: flex-start; gap-inline: 12px; }
+}
+
+@container session-usage (max-width: 360px) {
+  .session-usage-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap-inline: 8px; }
+}
+
 /* Side chat follows the pane width and uses the conversation measure when space allows. */
 .side-chat-content-width {
   width: min(100%, 752px);

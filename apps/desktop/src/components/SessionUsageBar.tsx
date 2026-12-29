@@ -114,32 +114,32 @@ export function SessionUsageBar({ sessionId }: Props) {
   const cacheRate = input > 0 ? (100 * hit / input).toFixed(1) : null;
 
   return (
-    <div className="absolute bottom-1 left-0 right-0 flex items-center justify-center px-6 text-xs text-text-secondary tabular-nums" style={{ height: '24px' }}>
-      <div className="chat-content-width flex items-center justify-evenly gap-4 w-full">
+    <div className="session-usage-bar absolute bottom-1 left-0 right-0 flex min-h-6 items-center justify-center px-6 text-xs text-text-secondary tabular-nums" data-session-usage-bar>
+      <div className="session-usage-items chat-content-width flex w-full flex-wrap items-center justify-evenly gap-x-4 gap-y-1">
         {summary && (
           <>
-            <span className="text-text-tertiary">
+            <span className="whitespace-nowrap text-text-tertiary">
               <ArrowUp size={11} className="mr-0.5 inline" />
               累计输入 {formatTokens(input)}
             </span>
-            <span className="text-text-tertiary">
+            <span className="whitespace-nowrap text-text-tertiary">
               <ArrowDown size={11} className="mr-0.5 inline" />
               累计输出 {formatTokens(output)}
             </span>
             {cacheRate !== null && (
-              <span className="font-medium text-green-600">
+              <span className="whitespace-nowrap font-medium text-green-600">
                 <Zap size={11} className="mr-0.5 inline" />
                 缓存命中 {cacheRate}%
               </span>
             )}
-            <span>
+            <span className="whitespace-nowrap">
               <Coins size={11} className="mr-0.5 inline" />
               累计消耗 {cost == null ? "未定价" : `${summary?.unpricedRequests ? "≥" : "≈"}${formatUsd(cost)}`}
             </span>
           </>
         )}
         {balance && balance.infos.length > 0 && (
-          <span className="text-text-tertiary">
+          <span className="whitespace-nowrap text-text-tertiary">
             <Wallet size={11} className="mr-0.5 inline" />
             余额 {formatBalanceAmount(balance.infos[0].currency, balance.infos[0].total_balance, balance.infos[0].unlimited)}
           </span>

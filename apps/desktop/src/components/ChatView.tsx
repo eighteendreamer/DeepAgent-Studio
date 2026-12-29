@@ -1265,7 +1265,7 @@ export function ChatView({
           </>}
         </header>
           <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-            <div className="flex-1 flex flex-col relative min-w-0 min-h-0" data-conversation-panel>
+            <div className="conversation-panel flex-1 flex flex-col relative min-w-0 min-h-0" data-conversation-panel>
 
 
         <div
@@ -1351,7 +1351,7 @@ export function ChatView({
 
         <SessionUsageBar sessionId={sessionId ?? null} />
 
-        <div className="absolute bottom-[30px] left-0 w-full px-6 flex justify-center">
+        <div className="composer-shell absolute bottom-[30px] left-0 w-full px-6 flex justify-center">
           <div ref={composerFrameRef} className={`chat-content-width w-full relative${decisionVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
