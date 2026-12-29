@@ -31,20 +31,19 @@
 //!
 //! ## Safety invariants
 //!
-//! - **Bounded download.** `download_skill_to_temp` enumerates the skill
-//!   subtree via the GitHub trees API, sums the declared blob sizes, and
-//!   short-circuits with the [`MAX_PACKAGE_BYTES`] cap **before** any blob
-//!   bytes hit the wire. Streaming reads enforce metadata and per-file
-//!   limits even without a `Content-Length` header.
+//! - **Bounded download.** GitHub API listings provide sizes up front. On
+//!   API quota exhaustion, a shallow blobless Git fetch provides object IDs
+//!   without sizes. In that case each file streams against the remaining
+//!   [`MAX_PACKAGE_BYTES`] budget, even without a `Content-Length` header.
 //! - **One revision.** Resolve the branch once, walk immutable directory
 //!   trees, and download raw files at that commit. Each blob must match
-//!   the size and Git object SHA from the selected tree before being saved.
+//!   its Git object SHA and any declared size before being saved.
 //! - **No path escape.** Every tree entry written to disk is validated
 //!   component-by-component (`..`, absolute paths, Windows drive letters,
 //!   symlink mode, submodule mode); the running tempdir is dropped on
 //!   `Err`.
-//! - **Subtree-only.** Walk ancestors non-recursively, then recurse only
-//!   into the requested skill directory. Downloads use bounded concurrency.
+//! - **Subtree-only.** Even when Git fetches repository-wide tree metadata,
+//!   only files in the selected directory are downloaded and written.
 //! - **Channel recovery.** Transport, body-read and content-validation
 //!   failures try the remaining [`DEFAULT_GITHUB_MIRRORS`] and one bounded
 //!   retry. A direct 401/404/422 terminates as a resource error. Successful

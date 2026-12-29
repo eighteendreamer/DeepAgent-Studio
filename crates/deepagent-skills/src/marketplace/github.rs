@@ -16,10 +16,34 @@ use serde::Deserialize;
 use sha1::{Digest, Sha1};
 
 use super::{
-    build_download_candidates, check_size_cap, GitTreeResponse, GithubLocator, SkillsMpClient,
-    TempSkillDir, DEFAULT_GITHUB_MIRRORS, DOWNLOAD_TIMEOUT, GITHUB_API_BASE, MAX_PACKAGE_BYTES,
-    RAW_GITHUB_BASE, REQUEST_TIMEOUT, SKILL_FILE,
+    build_download_candidates, check_size_cap, GitTreeEntry, GitTreeResponse, GithubLocator,
+    SkillsMpClient, TempSkillDir, DEFAULT_GITHUB_MIRRORS, DOWNLOAD_TIMEOUT, GITHUB_API_BASE,
+    MAX_PACKAGE_BYTES, RAW_GITHUB_BASE, REQUEST_TIMEOUT, SKILL_FILE,
 };
+
+#[path = "git_metadata.rs"]
+mod git_metadata;
+
+#[derive(Debug)]
+enum FetchError {
+    ApiQuota,
+    Other(CoreError),
+}
+
+impl From<CoreError> for FetchError {
+    fn from(error: CoreError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<FetchError> for CoreError {
+    fn from(error: FetchError) -> Self {
+        match error {
+            FetchError::ApiQuota => CoreError::other("GitHub API rate limit exhausted"),
+            FetchError::Other(error) => error,
+        }
+    }
+}
 
 const METADATA_LIMIT: u64 = 8 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY: usize = 4;
@@ -163,7 +187,7 @@ impl SkillsMpClient {
         timeout: Duration,
         limit: u64,
         decode: impl Fn(Vec<u8>) -> Result<T>,
-    ) -> Result<T> {
+    ) -> Result<T, FetchError> {
         let mirrors: Vec<_> = self.github.mirrors.iter().map(String::as_str).collect();
         let candidates = build_download_candidates(url.as_str(), &mirrors);
         self.github_get_candidates(&candidates, label, timeout, limit, decode)
@@ -177,7 +201,7 @@ impl SkillsMpClient {
         timeout: Duration,
         limit: u64,
         decode: impl Fn(Vec<u8>) -> Result<T>,
-    ) -> Result<T> {
+    ) -> Result<T, FetchError> {
         let direct = candidates
             .first()
             .ok_or_else(|| CoreError::invalid("no GitHub channel"))?;
@@ -193,21 +217,26 @@ impl SkillsMpClient {
                     let status = response.status();
                     // A direct 404/401/422 describes the resource, rather than a broken mirror.
                     if channel == 0 && matches!(status.as_u16(), 401 | 404 | 422) {
-                        return Err(CoreError::other(format!("{label} {url}: HTTP {status}")));
+                        return Err(
+                            CoreError::other(format!("{label} {url}: HTTP {status}")).into()
+                        );
                     }
                     if status.is_success() {
                         read_bounded(response, limit).await.and_then(&decode)
                     } else {
-                        let reason = if response
-                            .headers()
-                            .get("x-ratelimit-remaining")
-                            .is_some_and(|remaining| remaining == "0")
+                        if channel == 0
+                            && direct.starts_with(&self.github.api_base)
+                            && (status.as_u16() == 429
+                                || (status.as_u16() == 403
+                                    && response
+                                        .headers()
+                                        .get("x-ratelimit-remaining")
+                                        .is_some_and(|v| v == "0")))
                         {
-                            " (GitHub API rate limit exhausted)"
-                        } else {
-                            ""
-                        };
-                        Err(CoreError::other(format!("HTTP {status}{reason}")))
+                            tracing::warn!(%status, %label, "GitHub API rate limit exhausted");
+                            return Err(FetchError::ApiQuota);
+                        }
+                        Err(CoreError::other(format!("HTTP {status}")))
                     }
                 }
                 Err(error) => Err(CoreError::other(describe_http_error(&error))),
@@ -226,10 +255,7 @@ impl SkillsMpClient {
                 }
             }
         }
-        Err(CoreError::other(format!(
-            "{label} failed: {}",
-            failures.join("; ")
-        )))
+        Err(CoreError::other(format!("{label} failed: {}", failures.join("; "))).into())
     }
 
     /// Fetch a preview through the same bounded, mirror-aware transport as installation.
@@ -250,9 +276,10 @@ impl SkillsMpClient {
             },
         )
         .await
+        .map_err(Into::into)
     }
 
-    async fn github_snapshot(&self, loc: &GithubLocator) -> Result<CommitSnapshot> {
+    async fn github_snapshot(&self, loc: &GithubLocator) -> Result<CommitSnapshot, FetchError> {
         // The list endpoint avoids the potentially large file diffs on GET /commits/{ref}.
         let mut url = github_url(
             &self.github.api_base,
@@ -284,7 +311,7 @@ impl SkillsMpClient {
         loc: &GithubLocator,
         sha: &str,
         recursive: bool,
-    ) -> Result<GitTreeResponse> {
+    ) -> Result<GitTreeResponse, FetchError> {
         let mut url = github_url(
             &self.github.api_base,
             &["repos", &loc.owner, &loc.repo, "git", "trees", sha],
@@ -312,14 +339,12 @@ impl SkillsMpClient {
         .await
     }
 
-    /// Download only the selected skill tree, pinned to one commit and verified per blob.
-    pub async fn download_skill_to_temp(&self, loc: &GithubLocator) -> Result<TempSkillDir> {
+    async fn api_subtree(
+        &self,
+        loc: &GithubLocator,
+        mut sha: String,
+    ) -> Result<Vec<GitTreeEntry>, FetchError> {
         let path = loc.path.trim_matches('/');
-        if !path.is_empty() {
-            validate_path(path)?;
-        }
-        let snapshot = self.github_snapshot(loc).await?;
-        let mut sha = snapshot.commit.tree.sha;
         for segment in path.split('/').filter(|part| !part.is_empty()) {
             let parent = self.github_tree(loc, &sha, false).await?;
             let entry = parent
@@ -332,14 +357,63 @@ impl SkillsMpClient {
             if entry.kind != "tree" || entry.mode != "040000" || !valid_sha(&entry.sha) {
                 return Err(CoreError::invalid(format!(
                     "skill path is not a regular directory: {segment:?}"
-                )));
+                ))
+                .into());
             }
             sha = entry.sha;
         }
         let tree = self.github_tree(loc, &sha, true).await?;
+        if tree
+            .tree
+            .iter()
+            .any(|entry| entry.kind == "blob" && entry.size.is_none())
+        {
+            return Err(CoreError::invalid("skill blob has no size").into());
+        }
+        Ok(tree.tree)
+    }
+
+    /// Download only the selected skill tree, pinned to one commit and verified per blob.
+    pub async fn download_skill_to_temp(&self, loc: &GithubLocator) -> Result<TempSkillDir> {
+        self.download_with_fallback(loc, |reference| git_metadata::fetch(loc, reference))
+            .await
+    }
+
+    async fn download_with_fallback<F, Fut>(
+        &self,
+        loc: &GithubLocator,
+        fallback: F,
+    ) -> Result<TempSkillDir>
+    where
+        F: FnOnce(String) -> Fut,
+        Fut: std::future::Future<Output = Result<(String, Vec<GitTreeEntry>)>>,
+    {
+        let path = loc.path.trim_matches('/');
+        if !path.is_empty() {
+            validate_path(path)?;
+        }
+        // Once resolved, keep the exact commit even if quota runs out mid-walk.
+        let mut reference = loc.branch.clone();
+        let selected = match self.github_snapshot(loc).await {
+            Ok(snapshot) => {
+                reference = snapshot.sha;
+                self.api_subtree(loc, snapshot.commit.tree.sha).await
+            }
+            Err(error) => Err(error),
+        };
+        let (commit, entries) = match selected {
+            Ok(entries) => (reference, entries),
+            Err(FetchError::ApiQuota) => fallback(reference).await.map_err(|error| {
+                tracing::warn!(%error, "Git metadata fallback failed");
+                CoreError::other(format!(
+                    "GitHub API 请求额度已用完，无法通过 Git 获取技能目录。{error} 请稍后重试。"
+                ))
+            })?,
+            Err(FetchError::Other(error)) => return Err(error),
+        };
         let mut total = 0u64;
         let mut seen = HashSet::new();
-        for entry in &tree.tree {
+        for entry in &entries {
             validate_path(&entry.path)?;
             let key = if cfg!(windows) {
                 entry.path.to_lowercase()
@@ -354,9 +428,7 @@ impl SkillsMpClient {
             match (entry.kind.as_str(), entry.mode.as_str()) {
                 ("tree", "040000") => {}
                 ("blob", "100644" | "100755") => {
-                    let size = entry
-                        .size
-                        .ok_or_else(|| CoreError::invalid("skill blob has no size"))?;
+                    let size = entry.size.unwrap_or_default();
                     total = total
                         .checked_add(size)
                         .ok_or_else(|| CoreError::invalid("skill size overflow"))?;
@@ -369,8 +441,7 @@ impl SkillsMpClient {
                 }
             }
         }
-        if !tree
-            .tree
+        if !entries
             .iter()
             .any(|entry| entry.path == SKILL_FILE && entry.kind == "blob")
         {
@@ -381,11 +452,19 @@ impl SkillsMpClient {
         let tmp = tempfile::TempDir::new()
             .map_err(|error| CoreError::other(format!("create skill tempdir: {error}")))?;
         let root = tmp.path();
-        let commit = snapshot.sha.as_str();
+        let commit = commit.as_str();
+        // ls-tree has no blob sizes. Stream those files one at a time against
+        // the remaining package budget; API-sized downloads stay concurrent.
+        let concurrency = if entries.iter().any(|e| e.kind == "blob" && e.size.is_none()) {
+            1
+        } else {
+            DOWNLOAD_CONCURRENCY
+        };
+        let downloaded = std::sync::atomic::AtomicU64::new(0);
+        let used = &downloaded;
         // Own each entry in its download future so the stream remains Send
         // across the desktop command's task boundary.
-        let blobs: Vec<_> = tree
-            .tree
+        let blobs: Vec<_> = entries
             .into_iter()
             .filter(|entry| entry.kind == "blob")
             .collect();
@@ -400,9 +479,11 @@ impl SkillsMpClient {
                         &url,
                         "fetch skill file",
                         DOWNLOAD_TIMEOUT,
-                        entry.size.unwrap_or(MAX_PACKAGE_BYTES),
+                        entry.size.unwrap_or_else(|| {
+                            MAX_PACKAGE_BYTES - used.load(std::sync::atomic::Ordering::Relaxed)
+                        }),
                         |bytes| {
-                            if Some(bytes.len() as u64) != entry.size
+                            if entry.size.is_some_and(|size| size != bytes.len() as u64)
                                 || git_blob_sha(&bytes) != entry.sha
                             {
                                 return Err(CoreError::invalid(format!(
@@ -414,6 +495,7 @@ impl SkillsMpClient {
                         },
                     )
                     .await?;
+                used.fetch_add(bytes.len() as u64, std::sync::atomic::Ordering::Relaxed);
                 let target = root.join(&entry.path);
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|error| {
@@ -424,10 +506,10 @@ impl SkillsMpClient {
                     CoreError::other(format!("write skill file {}: {error}", entry.path))
                 })
             })
-            .buffer_unordered(DOWNLOAD_CONCURRENCY)
+            .buffer_unordered(concurrency)
             .try_collect::<Vec<_>>()
             .await?;
-        tracing::info!(commit = %snapshot.sha, path, files_bytes = total, "skill directory downloaded and verified");
+        tracing::info!(%commit, path, files_bytes = downloaded.into_inner(), "skill directory downloaded and verified");
         Ok(TempSkillDir {
             root: tmp.path().to_path_buf(),
             _tmp: tmp,
@@ -443,6 +525,7 @@ impl SkillsMpClient {
     ) -> Result<Vec<u8>> {
         self.github_get_candidates(candidates, label, timeout, MAX_PACKAGE_BYTES, Ok)
             .await
+            .map_err(Into::into)
     }
 }
 
