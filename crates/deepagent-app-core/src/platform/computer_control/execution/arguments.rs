@@ -68,6 +68,14 @@ impl ComputerCall {
             self.executable = Some(executable.to_string());
             return Ok(());
         }
+        if self.action == "bring_to_front"
+            && (grant.provider != Platform::Windows.provider()
+                || self.delivery_mode != Delivery::Foreground)
+        {
+            return Err(CoreError::invalid(
+                "bring_to_front requires the Windows Driver and explicit foreground delivery",
+            ));
+        }
         self.element_token = self.element_token.take().filter(|s| !s.is_empty());
         self.capture_id = self.capture_id.take().filter(|s| !s.is_empty());
         if self.element_token.is_some()
@@ -116,7 +124,7 @@ impl ComputerCall {
     pub(super) fn mutates(&self) -> bool {
         matches!(
             self.action.as_str(),
-            "click" | "type" | "key" | "scroll" | "launch" | "restore"
+            "click" | "type" | "key" | "scroll" | "launch" | "restore" | "bring_to_front"
         )
     }
     pub(super) fn remote_name(&self) -> Result<&'static str> {
@@ -129,6 +137,7 @@ impl ComputerCall {
             "scroll" => Ok("scroll"),
             "launch" => Ok("launch_application"),
             "restore" => Ok("restore_window"),
+            "bring_to_front" => Ok("bring_to_front"),
             _ => Err(CoreError::invalid("unsupported computer action")),
         }
     }
@@ -158,7 +167,9 @@ impl ComputerCall {
         if properties.contains_key("session") {
             args["session"] = session.into();
         }
-        if self.mutates() {
+        // Activation is itself a foreground operation. The Driver accepts
+        // only the exact identity and session, not an input delivery mode.
+        if self.mutates() && self.action != "bring_to_front" {
             if self.delivery_mode == Delivery::Foreground
                 && !properties
                     .get("delivery_mode")
@@ -239,6 +250,7 @@ impl ComputerCall {
                     .into();
                 args["amount"] = self.amount.unwrap_or(3).into();
             }
+            "bring_to_front" => {}
             _ => return Err(CoreError::invalid("unsupported computer action")),
         }
         if matches!(self.action.as_str(), "type" | "key") {
@@ -265,13 +277,16 @@ impl ComputerCall {
     }
 
     pub(super) fn schema(grant: &ComputerGrant, images: bool) -> serde_json::Value {
-        let actions = if grant.control {
+        let mut actions = if grant.control {
             vec![
                 "windows", "observe", "click", "type", "key", "scroll", "launch", "restore", "end",
             ]
         } else {
             vec!["windows", "observe", "end"]
         };
+        if grant.control && grant.foreground && grant.provider == Platform::Windows.provider() {
+            actions.push("bring_to_front");
+        }
         let mut schema = json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":actions},"pid":{"type":"integer","minimum":1},"window_id":{"type":"integer","minimum":1},
             "executable":{"type":"string","description":"Application executable path or platform application name for launch. Arguments and shell commands are not accepted."},

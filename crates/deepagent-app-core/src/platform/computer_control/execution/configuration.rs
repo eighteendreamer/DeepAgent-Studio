@@ -43,10 +43,16 @@ pub(super) fn prepare(
         resources["browser"] = json!({"profiles":[{"kind":"isolated"}], "origins":origins});
         json!({"allow":{"rules":tools.iter().map(|name| background_rule(name)).collect::<Vec<_>>()}})
     } else {
+        // These operations have no delivery_mode in the Driver contract.
+        // Never add them to a background-only manifest, even as optional rules.
+        if identity.control && identity.foreground {
+            tools.extend(["bring_to_front", "set_agent_cursor_motion"]);
+        }
+        let direct = tools.clone();
         if identity.control {
             tools.extend_from_slice(INPUT);
         }
-        json!({"allow":{"tools":OBSERVE,"rules": if identity.control {
+        json!({"allow":{"tools":direct,"rules": if identity.control {
             INPUT.iter().map(|name| {
                 if identity.foreground {
                     json!({"tool":name,"constraints":{"delivery_mode":{"allowed":["background","foreground"]}}})

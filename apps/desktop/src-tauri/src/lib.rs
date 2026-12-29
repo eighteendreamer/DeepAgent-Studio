@@ -9556,7 +9556,7 @@ pub fn run() {
             let deferred_tasks = StartupDeferrals::new(move || {
                 deferred_timeline.mark("post_frame_tasks_scheduled");
 
-                {
+                let plugin_resources = {
                     let timeline = deferred_timeline.clone();
                     let runtime = deferred_runtime.clone();
                     let plugins = deferred_plugins.clone();
@@ -9566,8 +9566,8 @@ pub fn run() {
                             eprintln!("plugin runtime resource warmup failed: {error}");
                         }
                         timeline.mark("plugin_resource_warmup_done");
-                    });
-                }
+                    })
+                };
 
                 {
                     let timeline = deferred_timeline.clone();
@@ -9588,6 +9588,11 @@ pub fn run() {
                     let emitter = deferred_app.clone();
                     let mut changes = computer.subscribe_changes();
                     deferred_runtime_handle.spawn(async move {
+                        // The Cua driver is declared by the plugin. Looking it up
+                        // before registration caches a missing driver until refresh.
+                        if let Err(error) = plugin_resources.await {
+                            eprintln!("plugin resource warmup task failed: {error}");
+                        }
                         timeline.mark("computer_control_refresh_start");
                         if let Err(error) = computer.refresh().await {
                             eprintln!("computer provider startup verification failed: {error}");

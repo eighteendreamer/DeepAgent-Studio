@@ -29,6 +29,32 @@ impl<'a> DriverBackend<'a> {
             session,
         }
     }
+
+    #[cfg(windows)]
+    pub(super) async fn configure_cursor(&self, context: ToolExecutionContext) -> Result<()> {
+        // Host-owned feedback only. The session label is identical to the one
+        // attached to every click/key. Keep the OS reduced-motion preference.
+        let remote = self
+            .registry
+            .all_tools()
+            .into_iter()
+            .find(|tool| tool.local_name == "set_agent_cursor_motion")
+            .ok_or_else(|| CoreError::invalid("Driver cursor motion unavailable"))?;
+        let args = json!({
+            "session": self.session, "style": "adaptive", "timing": "deliberate",
+            "idle_hide_ms": 0, "dwell_after_click_ms": 300,
+            "effects": {"ripple":"on", "squish":"on", "glow":"on"}
+        });
+        let output = McpToolAdapter::new(remote, self.registry.clone())
+            .invoke_with_context(args, context)
+            .await?;
+        if !output.ok {
+            return Err(CoreError::invalid(
+                "Driver rejected foreground cursor settings",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]

@@ -434,6 +434,20 @@ async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
         let policy: serde_json::Value =
             serde_json::from_slice(&std::fs::read(files.path().join("policy.yaml")).unwrap())
                 .unwrap();
+        let manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(files.path().join("manifest.json")).unwrap())
+                .unwrap();
+        for allowed in [&policy, &manifest] {
+            for name in ["bring_to_front", "set_agent_cursor_motion"] {
+                assert_eq!(
+                    allowed["allow"]["tools"]
+                        .as_array()
+                        .unwrap()
+                        .contains(&json!(name)),
+                    foreground
+                );
+            }
+        }
         for rule in policy["allow"]["rules"].as_array().unwrap() {
             assert_eq!(
                 rule["constraints"]["delivery_mode"]["allowed"]
@@ -471,6 +485,53 @@ async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
     call.capture_id = Some("frame".into());
     call.state_id = Some("old".into());
     assert!(state.admit(&call).is_err());
+}
+
+#[tokio::test]
+async fn persistent_focus_requires_fresh_foreground_authority_and_an_exact_driver_target() {
+    let (_root, _host, tool) = fixture();
+    let mut grant = tool.0.grant.identity().clone();
+    let input = json!({"action":"bring_to_front","delivery_mode":"foreground",
+        "state_id":"fresh","pid":11,"window_id":22});
+    let validate = |args, grant: &ComputerGrant| {
+        let mut call: ComputerCall = serde_json::from_value(args).unwrap();
+        call.validate(true, grant).map(|()| call)
+    };
+    let exposes = |grant: &ComputerGrant| {
+        ComputerCall::schema(grant, true)["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("bring_to_front"))
+    };
+    assert!(!exposes(&grant));
+    assert!(validate(input.clone(), &grant).is_err());
+    grant.foreground = true;
+    assert!(exposes(&grant));
+    for field in ["pid", "window_id", "delivery_mode", "state_id"] {
+        let mut bad = input.clone();
+        bad.as_object_mut().unwrap().remove(field);
+        assert!(validate(bad, &grant).is_err(), "{field}");
+    }
+    let call = validate(input.clone(), &grant).unwrap();
+    let schema = json!({"properties":{"pid":{},"window_id":{},"session":{}}});
+    assert_eq!(
+        call.arguments(&schema, "s").unwrap(),
+        json!({"pid":11,"window_id":22,"session":"s"})
+    );
+    let mut state = Observation {
+        target: (11, 22),
+        id: "fresh".into(),
+        at: now_ms(),
+        ..Default::default()
+    };
+    state.admit(&call).unwrap();
+    state.at -= 61_000;
+    assert!(state.admit(&call).is_err());
+    for platform in [Platform::Mac, Platform::X11, Platform::Wayland] {
+        grant.provider = platform.provider().into();
+        assert!(!exposes(&grant));
+        assert!(validate(input.clone(), &grant).is_err());
+    }
 }
 
 #[tokio::test]

@@ -137,6 +137,11 @@ mod security;
 mod windows;
 
 #[cfg(windows)]
+mod foreground;
+#[cfg(windows)]
+pub(super) use foreground::ForegroundSession;
+
+#[cfg(windows)]
 pub(super) use windows::authorized_windows;
 
 #[cfg(not(windows))]

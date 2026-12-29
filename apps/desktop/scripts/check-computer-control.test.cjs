@@ -6,6 +6,17 @@ const test = require("node:test");
 const ts = require("typescript");
 const filename = path.resolve(__dirname, "../src/components/settings/ComputerSettings.tsx");
 
+test("desktop startup registers plugin resources before checking the computer driver", () => {
+  const shell = fs.readFileSync(path.resolve(__dirname, "../src-tauri/src/lib.rs"), "utf8");
+  const startup = shell.slice(shell.indexOf("let deferred_tasks = StartupDeferrals::new"),
+    shell.indexOf("app.manage(deferred_tasks)"));
+  const warmup = startup.match(/let (\w+) = \{[^}]*?spawn_blocking\(move \|\| \{[^}]*?runtime\.sync_plugin_resources/);
+  assert.ok(warmup, "plugin resource registration must expose its completion");
+  const wait = startup.indexOf(warmup[1] + ".await");
+  assert.ok(wait > warmup.index && wait < startup.indexOf("computer.refresh().await"),
+    "the first driver lookup must wait for the resource catalog");
+});
+
 test("computer resource installation uses the backend's stable registry identity", () => {
   const component = fs.readFileSync(filename, "utf8");
   const resource = fs.readFileSync(path.resolve(__dirname,

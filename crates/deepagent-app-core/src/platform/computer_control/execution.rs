@@ -69,6 +69,8 @@ pub(super) struct RunLease {
     observed_window: Mutex<Option<Observation>>,
     system_job: Arc<AsyncMutex<()>>,
     emergency: Mutex<Option<Arc<native::EmergencyStop>>>,
+    #[cfg(windows)]
+    foreground: Mutex<Option<native::ForegroundSession>>,
     browser: AsyncMutex<Option<OwnedBrowser>>,
     pub(super) cancel: deepagent_runtime::CancellationTree,
     settings: watch::Receiver<u64>,
@@ -149,6 +151,8 @@ impl RunLease {
             observed_window: Mutex::new(None),
             system_job: Default::default(),
             emergency: Mutex::new(None),
+            #[cfg(windows)]
+            foreground: Mutex::new(None),
             browser: AsyncMutex::new(None),
             server_name: format!("managed_computer__{}", deepagent_core::id::EventId::new()),
             cancel: Default::default(),
@@ -371,15 +375,25 @@ impl RunLease {
         Ok(registry)
     }
 
-    pub(super) async fn close(&self) -> Result<()> {
+    pub(super) async fn close(&self) -> Result<Option<&'static str>> {
         self.cancel.cancel();
         let _closing = self.closing.lock().await;
         let _job = self.system_job.lock().await;
-        self.mcp.close_managed_server(&self.name()).await?;
+        let closed = self.mcp.close_managed_server(&self.name()).await;
+        #[cfg(windows)]
+        let focus_return = self
+            .foreground
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take()
+            .map(|mut session| session.finish());
+        #[cfg(not(windows))]
+        let focus_return = None;
         self.emergency
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .take();
+        closed?;
         self.browser.lock().await.take();
         if let Some(instance) = self.instance.lock().await.take() {
             instance.close().await?;
@@ -390,7 +404,7 @@ impl RunLease {
         if let Some(host) = self.host.upgrade() {
             host.changed();
         }
-        Ok(())
+        Ok(focus_return)
     }
 
     async fn execute(
@@ -403,6 +417,30 @@ impl RunLease {
             return Err(CoreError::invalid(
                 "application is authorized for observation only",
             ));
+        }
+        #[cfg(windows)]
+        {
+            let active = self.foreground.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(focus) = active.as_ref() {
+                if matches!(
+                    call.action.as_str(),
+                    "launch" | "restore" | "bring_to_front"
+                ) {
+                    return Err(CoreError::invalid(
+                        "end the current foreground collaboration first",
+                    ));
+                }
+                if call.action != "windows" {
+                    focus.check(
+                        call.pid.unwrap_or_default(),
+                        call.window_id.unwrap_or_default(),
+                    )?;
+                }
+            } else if call.mutates() && host.foreground.try_lock().is_err() {
+                return Ok(ToolOutput::failure(
+                    "another run owns foreground collaboration",
+                ));
+            }
         }
         if call.action == "launch" {
             let executable = call
@@ -500,8 +538,50 @@ impl RunLease {
             let stop = native::EmergencyStop::arm(&host)?;
             *self.emergency.lock().unwrap_or_else(|p| p.into_inner()) = Some(stop);
             self.current()?;
+            #[cfg(windows)]
+            if call.action == "bring_to_front" {
+                let pid = call.pid.expect("validated foreground pid");
+                let id = call.window_id.expect("validated foreground window");
+                backend.configure_cursor(context.clone()).await?;
+                self.current()?;
+                let session = native::ForegroundSession::begin(&host, pid, id)?;
+                *self.foreground.lock().unwrap_or_else(|p| p.into_inner()) = Some(session);
+                let activated = backend.dispatch(&call, context).await?;
+                self.current()?;
+                if !activated.ok || activated.value["structuredContent"]["landed_on_target"] != true
+                {
+                    return Err(CoreError::invalid(
+                        "foreground activation refused; no input sent",
+                    ));
+                }
+                self.check_focus(&call)?;
+                return Ok(ToolOutput::success(json!({"structuredContent":{
+                    "pid":pid, "window_id":id, "landed_on_target":true,
+                    "next":"observe this window again before foreground input; end when done"
+                }})));
+            }
+        }
+        #[cfg(windows)]
+        if call.mutates() {
+            self.check_focus(&call)?;
         }
         self.dispatch(&backend, call, context).await
+    }
+
+    #[cfg(windows)]
+    fn check_focus(&self, call: &ComputerCall) -> Result<()> {
+        if let Some(focus) = self
+            .foreground
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .as_ref()
+        {
+            focus.check(
+                call.pid.unwrap_or_default(),
+                call.window_id.unwrap_or_default(),
+            )?;
+        }
+        Ok(())
     }
 
     async fn dispatch(
@@ -581,9 +661,17 @@ impl Drop for RunLease {
     fn drop(&mut self) {
         self.cancel.cancel();
         let instance = self.instance.get_mut().take();
+        #[cfg(windows)]
+        let foreground = self
+            .foreground
+            .get_mut()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
         let mcp = self.mcp.clone();
         let name = self.name();
         self.runtime.spawn(async move {
+            #[cfg(windows)]
+            let _foreground = foreground;
             let result = async {
                 mcp.close_managed_server(&name).await?;
                 if let Some(instance) = instance {
@@ -652,7 +740,7 @@ impl Tool for ComputerTool {
             "Use text observation and accessibility element references. The selected protocol cannot return tool screenshots."
         };
         let delivery = if self.0.grant.identity().foreground {
-            "Default background. Only after a confirmed background refusal or verified no-op, observe again, then request delivery_mode=foreground and copy state_id. Foreground click/scroll coordinates also require the latest screenshot capture_id. This can activate the window and use the real pointer/keyboard. Never replay uncertain input."
+            "Default background. For explicitly requested visible/continuous control, observe then call bring_to_front once with delivery_mode=foreground, pid, window_id and the fresh state_id. No background attempt is needed for this request. Re-observe before each foreground input, explicitly pass delivery_mode=foreground and the new state_id each time. Stay on this window until end. Otherwise use foreground only after a confirmed background refusal or verified no-op. Foreground coordinates require the latest screenshot capture_id. Real pointer/keyboard may move. Stop on focus loss. Never replay uncertain input."
         } else {
             "Background only. On background_unavailable explain that foreground collaboration requires separate authorization in Computer Control settings."
         };
@@ -701,8 +789,11 @@ impl Tool for ComputerTool {
         // Ending deliberately cancels this lease. Complete cleanup outside the
         // interruption race so our own stop signal cannot replace its result.
         if call.ends() {
-            self.0.close().await?;
-            return Ok(ToolOutput::success(json!({"stopped":true})));
+            let mut receipt = json!({"stopped":true});
+            if let Some(status) = self.0.close().await? {
+                receipt["focus_return"] = status.into();
+            }
+            return Ok(ToolOutput::success(receipt));
         }
         let mut settings = self.0.settings.clone();
         let mut plugins = self.0.plugins.clone();

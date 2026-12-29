@@ -91,6 +91,8 @@ pub struct ComputerControlService {
     // One host hardware scheduler. Run/input ownership stays in the Kernel.
     serial: tokio::sync::Mutex<()>,
     #[cfg(windows)]
+    foreground: Arc<tokio::sync::Mutex<()>>,
+    #[cfg(windows)]
     emergency: Mutex<Weak<native::EmergencyStop>>,
     authorization: tokio::sync::Mutex<()>,
     changes: tokio::sync::watch::Sender<u64>,
@@ -148,6 +150,8 @@ impl ComputerControlService {
             state_root,
             state: Mutex::new(State::default()),
             serial: tokio::sync::Mutex::new(()),
+            #[cfg(windows)]
+            foreground: Default::default(),
             #[cfg(windows)]
             emergency: Mutex::new(Weak::new()),
             authorization: tokio::sync::Mutex::new(()),

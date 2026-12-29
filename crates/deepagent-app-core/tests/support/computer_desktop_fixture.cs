@@ -157,6 +157,7 @@ static class Program
                     var parts = command.Split(':');
                     int index = Int32.Parse(parts[1]);
                     if (parts[0] == "minimize") windows[index].WindowState = FormWindowState.Minimized;
+                    else if (parts[0] == "activate") windows[index].Activate();
                     else if (parts[0] == "restore") windows[index].WindowState = FormWindowState.Normal;
                     else if (parts[0] == "close") windows[index].Close();
                     else if (parts[0] == "cover") {

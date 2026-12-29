@@ -212,6 +212,15 @@ async fn foreground_click_uses_fresh_capture_and_visible_driver_cursor() {
     let before = native.state().await;
     let pid = native.child.id();
     let window = before["windows"][0]["hwnd"].as_u64().unwrap();
+    let initial = observe(&*tool, pid, window).await;
+    let focus = call(
+        &*tool,
+        json!({"action":"bring_to_front","pid":pid,"window_id":window,
+        "delivery_mode":"foreground","state_id":initial.value["state_id"]}),
+    )
+    .await;
+    assert_eq!(structured(&focus)["landed_on_target"], true);
+    native.until(|s| s["foreground"] == window).await;
     let state = call(
         &*tool,
         json!({"action":"observe","pid":pid,"window_id":window,"screenshot":true}),
@@ -244,7 +253,70 @@ async fn foreground_click_uses_fresh_capture_and_visible_driver_cursor() {
     assert_eq!(receipt.value["post_action"]["observed"], true);
     let after = native.until(|s| s["windows"][0]["clicks"] == 1).await;
     assert_eq!(after["windows"][1]["clicks"], 0);
-    call(&*tool, json!({"action":"end"})).await;
+    assert_eq!(after["foreground"], window);
+    observe(&*tool, pid, window).await;
+    assert_eq!(native.state().await["foreground"], window);
+    let end = call(&*tool, json!({"action":"end"})).await;
+    assert_eq!(end.value["stopped"], true);
+    assert!(end.value["focus_return"].is_string());
     retired(&host, &owned);
+    if end.value["focus_return"] == "restored" && before["foreground"] != 0 {
+        native
+            .until(|s| s["foreground"] == before["foreground"])
+            .await;
+    }
     assert!(cursor, "expected the Driver's visible click-through cursor");
+}
+
+#[tokio::test]
+#[ignore = "Interactive Windows: a user switch must interrupt the owned foreground session"]
+async fn focus_loss_stops_collaboration_before_another_input() {
+    let native = NativeFixture::launch_with_dpi("aware");
+    let host = native.host().await;
+    host.service
+        .authorize_with_foreground(
+            native.executable.display().to_string(),
+            true,
+            true,
+            &CountingGate::allow(),
+        )
+        .await
+        .unwrap();
+    let tool = host
+        .service
+        .tool_for_run(
+            "foreground",
+            "takeover",
+            ApprovalPolicy::FullAccess,
+            true,
+            false,
+        )
+        .unwrap();
+    let pid = native.child.id();
+    let window = native.state().await["windows"][0]["hwnd"].as_u64().unwrap();
+    let initial = observe(&*tool, pid, window).await;
+    call(
+        &*tool,
+        json!({"action":"bring_to_front","pid":pid,"window_id":window,
+        "delivery_mode":"foreground","state_id":initial.value["state_id"]}),
+    )
+    .await;
+    let fresh = observe(&*tool, pid, window).await;
+    let owned = processes::owned(&host.root.path().join("runtimes"));
+    native.command("activate:1").await;
+    let other = native
+        .until(|s| s["foreground"] == s["windows"][1]["hwnd"])
+        .await;
+    let error = tool
+        .invoke(json!({"action":"type","pid":pid,"window_id":window,
+        "delivery_mode":"foreground","state_id":fresh.value["state_id"],"text":"never sent"}))
+        .await
+        .err()
+        .expect("focus loss must stop the lease");
+    assert!(error.to_string().contains("focus changed"));
+    let after = native.state().await;
+    assert_eq!(after["foreground"], other["foreground"]);
+    assert_eq!(after["windows"][0]["text"], other["windows"][0]["text"]);
+    assert_eq!(after["windows"][1]["text"], other["windows"][1]["text"]);
+    retired(&host, &owned);
 }

@@ -29,6 +29,7 @@ export function ComputerSettings() {
   const [refreshing, setRefreshing] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [progress, setProgress] = useState<RuntimeProgress | null>(null);
+  const [foreground, setForeground] = useState(false);
   const [browserPath, setBrowserPath] = useState("");
   const [origins, setOrigins] = useState("");
   const [browserAccess, setBrowserAccess] = useState("observe");
@@ -92,6 +93,8 @@ export function ComputerSettings() {
     catch (cause) { declinedApproval.current = false; setError(String(cause)); }
   }
   const desktopGrant = status?.grant;
+  const canForeground = !!status?.capabilities?.foreground_input;
+  const requestForeground = canForeground && foreground;
   const now = Date.now();
   const desktopAuthorized = desktopGrant && (desktopGrant.expires_at === null || desktopGrant.expires_at > now);
   const browserAuthorized = status?.browser_grant && status.browser_grant.expires_at > now;
@@ -120,16 +123,28 @@ export function ComputerSettings() {
     </Section>
     <Section title={text("application")}>
       <div className="flex flex-wrap items-end gap-3">
-        <p className="min-w-0 flex-1 self-center text-sm font-medium">{text("allApplications")}</p>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <Label htmlFor="computer-delivery">{text("allApplications")}</Label>
+          <Select value={requestForeground ? "foreground" : "background"} onValueChange={value => setForeground(value === "foreground")}>
+            <SelectTrigger id="computer-delivery" aria-label={text("application")} className="h-10 w-full" disabled={busy || !canForeground}>
+              <SelectValue placeholder={requestForeground ? text("foreground") : text("observeAndControl")} />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="background">{text("observeAndControl")}</SelectItem>
+              <SelectItem value="foreground">{text("foreground")}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
         <Button className="h-10" disabled={busy || !status?.plugin_enabled || !status.driver_verified || !status.policy_allowed}
-          onClick={() => void act(() => computerAuthorize("", true, undefined, "all_applications"))}>
+          onClick={() => void act(() => computerAuthorize("", true, undefined, requestForeground ? "all_applications_foreground" : "all_applications"))}>
           <ShieldCheck className="h-4 w-4" />{text("authorize")}
         </Button>
       </div>
+      {(requestForeground || desktopGrant?.foreground) && <p className="mt-2 text-sm text-text-secondary">{text("foregroundInfo")}</p>}
       {desktopGrant && <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border-theme pt-3 text-sm">
         <div className="min-w-0 space-y-1">
           <p className={desktopGrant.all_applications ? "font-medium" : "break-all font-mono"}>{desktopGrant.all_applications ? text("allApplications") : desktopGrant.executable}</p>
-          <p className="text-text-secondary">{desktopGrant.control ? text("observeAndControl") : text("observe")} · {desktopGrant.expires_at === null
+          <p className="text-text-secondary">{desktopGrant.foreground ? text("foreground") : desktopGrant.control ? text("observeAndControl") : text("observe")} · {desktopGrant.expires_at === null
             ? text("untilRevoked") : desktopGrant.expires_at > now ? text("legacyAuthorization") : text("legacyAuthorizationExpired")}</p>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("desktop"))}>{text("revoke")}</Button>
