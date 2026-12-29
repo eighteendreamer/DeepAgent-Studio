@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { ListChecks, LoaderCircle, Mic, Pause, Play, Square } from "lucide-react";
+import { ChevronDown, Download, ListChecks, LoaderCircle, Mic, Pause, Play, Square } from "lucide-react";
 import type { RecordingSession, TranscriptSegment } from "../../types";
 import {
   audioPauseRecording,
@@ -22,6 +22,12 @@ import type { PluginDefinition } from "./pluginTypes";
 import { recordingFailure } from "./recordingFailure";
 import { Button } from "../shadcn/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../shadcn/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../shadcn/dropdown-menu";
 
 const OPEN_RESOURCES_EVENT = "deepagent:open-resources";
 
@@ -136,7 +142,8 @@ export function RecordingPlugin() {
   const failure = error ? recordingFailure(error) : null;
 
   return (
-    <div className="w-full h-full overflow-y-auto bg-white">
+    <div className="flex h-full w-full flex-col overflow-hidden bg-white">
+      <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-8 py-10">
         {!isDone ? (
           <div className={`flex flex-1 flex-col items-center justify-center ${isActive ? "justify-start pt-16" : ""}`}>
@@ -159,13 +166,14 @@ export function RecordingPlugin() {
         ) : (
           <div className="flex flex-col gap-6">
             <div className="flex items-center justify-between"><div><div className="text-lg font-semibold">录音转写</div><div className="text-xs text-text-secondary">{formatDuration(elapsedMs)}</div></div><Button variant="outline" onClick={start} disabled={busy}><Mic className="mr-2 h-4 w-4" />新建录音</Button></div>
-            {transcribing ? <div className="flex items-center gap-2 text-sm text-text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" />正在整理转写</div> : <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">转写文本</div><button type="button" className="text-sm text-primary" onClick={sendTranscript}>发送到对话</button></div><div className="max-h-96 overflow-y-auto">{(segments ?? []).map((segment, i) => <div key={i} className="mb-3 text-sm"><div className="mb-1 text-xs text-text-secondary"><span className="mr-3 font-mono">{formatDuration(segment.start_ms)}</span>{speakerLabel(segment, i)}</div>{segment.text}</div>)}</div><div className="mt-4 flex flex-wrap gap-2">{["json", "txt", "md", "srt", "vtt"].map(format => <Button key={format} variant="outline" size="sm" onClick={() => void exportTranscript(format)}>导出 {format.toUpperCase()}</Button>)}</div></div>}
-            <Button onClick={runMinutes} disabled={busy || generatingMinutes || !segments?.length}><ListChecks className="mr-2 h-4 w-4" />{generatingMinutes ? "正在生成会议纪要" : "生成会议纪要"}</Button>
+            {transcribing ? <div className="flex items-center gap-2 text-sm text-text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" />正在整理转写</div> : <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">转写文本</div><div className="flex items-center gap-3"><button type="button" className="text-sm text-primary" onClick={sendTranscript}>发送到对话</button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Download className="h-4 w-4" />导出<ChevronDown className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-36">{["json", "txt", "md", "srt", "vtt"].map(format => <DropdownMenuItem key={format} onSelect={() => void exportTranscript(format)}>导出 {format.toUpperCase()}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div></div><div className="max-h-96 overflow-y-auto">{(segments ?? []).map((segment, i) => <div key={i} className="mb-3 text-sm"><div className="mb-1 text-xs text-text-secondary"><span className="mr-3 font-mono">{formatDuration(segment.start_ms)}</span>{speakerLabel(segment, i)}</div>{segment.text}</div>)}</div></div>}
             {minutes && <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">会议纪要</div><Button variant="outline" size="sm" onClick={exportWord}>导出 Word</Button></div><pre className="whitespace-pre-wrap text-sm font-sans">{minutes}</pre></div>}
           </div>
         )}
         {failure && <div role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600"><p>{failure.message}</p>{failure.permissionDenied && <Collapsible className="mt-2"><CollapsibleTrigger>错误详情</CollapsibleTrigger><CollapsibleContent className="break-all pt-2">{failure.detail}</CollapsibleContent></Collapsible>}</div>}
       </div>
+      </div>
+      {isDone && <div className="shrink-0 border-t border-border-theme bg-white/95 px-8 py-3 backdrop-blur-sm"><div className="mx-auto w-full max-w-2xl"><Button className="w-full" onClick={runMinutes} disabled={busy || generatingMinutes || !segments?.length}><ListChecks className="h-4 w-4" />{generatingMinutes ? "正在生成会议纪要" : minutes ? "重新生成会议纪要" : "生成会议纪要"}</Button></div></div>}
     </div>
   );
 }
