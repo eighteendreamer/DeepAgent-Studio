@@ -133,7 +133,6 @@ export function SideChatPlugin() {
 
 export const sideChatPluginDefinition: PluginDefinition = {
   type: "chat",
-  icon: ["far", "comment-dots"],
   titleKey: "chat",
   descKey: "chatDesc",
   fallbackTitle: "Side Chat",

@@ -1,5 +1,5 @@
+import { Download, LoaderCircle } from "lucide-react";
 import { HoverInfo } from "./ui/HoverInfo";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -65,10 +65,7 @@ export function DesktopUpdateController() {
           style={{ width: `${downloadPercent}%` }}
         />
       )}
-      <FontAwesomeIcon
-        icon={["fas", downloading ? "circle-notch" : "download"]}
-        className={`relative z-10 text-[11px] ${downloading ? "animate-spin" : ""}`}
-      />
+      {downloading ? <LoaderCircle className="relative z-10 size-4 animate-spin" /> : <Download className="relative z-10 size-4" />}
       <span className="relative z-10">
         {downloading
           ? typeof downloadPercent === "number" && downloadPercent > 0

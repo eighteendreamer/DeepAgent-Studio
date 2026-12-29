@@ -13,6 +13,7 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   const surface = {}, editor = {}, mirror = {};
   let complete, rejected = true, sequence = 0;
   const context = {
+    appearancePreview: true,
     queueEdit: undefined, includeWeb: false, setWebRequested(value) { context.includeWeb = value; },
     composerPreferences: { ready: true, preferences: { follow_up_behavior: 'queue' } },
     followUpLock: { current: false }, pendingFollowUp: { current: null },
@@ -30,6 +31,10 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
     onFollowUp: async (...args) => { ids.push(args.at(-1)); if (rejected) return new Promise((resolve, reject) => { complete = () => reject(Error('disk full')); }); return true; },
   };
   const fn = vm.runInNewContext(ts.transpileModule(initializer, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, context);
+  await fn();
+  assert.deepEqual(ids, [], 'an appearance preview cannot enqueue a draft');
+  assert.deepEqual(clears, []);
+  context.appearancePreview = false;
   const first = fn(); await fn(); assert.equal(ids.length, 1);
   assert.deepEqual(sends, [], 'a pending queue write does not clone the editor');
   complete(); await first; assert.equal(clears.length, 0);

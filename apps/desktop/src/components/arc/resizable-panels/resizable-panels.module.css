@@ -24,15 +24,15 @@
 .panel[data-free] .content, .panel[data-collapsed] .content { min-width: var(--panel-slide, var(--panel-min)); max-width: none; }
 
 /* The divider is a one pixel line with a 13px grab area, and a grip that forms while it is hovered, focused, or dragged. */
-.handle { position: relative; z-index: 2; flex: 0 0 1px; background: var(--border); cursor: col-resize; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--duration-fast) var(--ease-standard); }
+.handle { position: relative; z-index: 2; flex: 0 0 1px; background: var(--panel-divider-color, var(--border)); cursor: col-resize; touch-action: none; outline: none; -webkit-tap-highlight-color: transparent; transition: background-color var(--duration-fast) var(--ease-standard); }
 .handle::before { position: absolute; inset: 0 -6px; content: ""; }
 .handle[data-collapsed] { display: none; }
 .grip { position: absolute; top: 50%; left: 50%; width: 4px; height: 32px; border-radius: var(--radius-pill); background: var(--border-strong); opacity: 0; pointer-events: none; transform: translate(-50%, -50%) scaleY(.6); transition: opacity var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), transform var(--duration-spring) var(--ease-spring); }
 @media (hover: hover) and (pointer: fine) {
-  .handle:not([data-collapsed]):hover { background: var(--border-strong); }
+  .handle:not([data-collapsed]):hover { background: var(--panel-divider-color, var(--border-strong)); }
   .handle:not([data-collapsed]):hover .grip { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
 }
-.handle[data-active] { background: var(--border-strong); }
+.handle[data-active] { background: var(--panel-divider-color, var(--border-strong)); }
 .handle[data-active] .grip { background: var(--foreground); opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
 .handle:focus-visible:not([data-collapsed]) .grip { opacity: 1; transform: translate(-50%, -50%) scaleY(1); }
 

@@ -1,5 +1,21 @@
 export async function writeClipboardText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return; }
+  copyTextViaSelection(text);
+}
+
+export function copySelection(): void {
+  if (!document.execCommand("copy")) throw new Error("剪贴板写入失败");
+}
+
+export async function copyMessageText(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    copyTextViaSelection(text);
+  }
+}
+
+export function copyTextViaSelection(text: string): void {
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.style.position = "fixed";
@@ -7,7 +23,7 @@ export async function writeClipboardText(text: string): Promise<void> {
   document.body.appendChild(textarea);
   try {
     textarea.select();
-    if (!document.execCommand("copy")) throw new Error("剪贴板写入失败");
+    copySelection();
   } finally { textarea.remove(); }
 }
 

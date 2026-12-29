@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, type RefObject } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
 import { cn } from "./utils";
 import { SpringPopupContext, SpringSurface, usePopupMotionRoot } from "../ui/SpringSurface";
@@ -24,18 +24,23 @@ export function PopoverContent({
   sideOffset = 8,
   anchor,
   motionTone = "menu",
+  liquidFrom,
+  reveal = side === "right" || side === "left" ? "menu" : undefined,
   ...props
-}: PopoverPrimitive.Popup.Props & { motionTone?: "menu" | "compact" } &
+}: PopoverPrimitive.Popup.Props & {
+  motionTone?: "menu" | "compact"; reveal?: "menu"; liquidFrom?: RefObject<HTMLElement | null>;
+} &
   Pick<PopoverPrimitive.Positioner.Props, "align" | "side" | "sideOffset" | "anchor">) {
   const motion = useContext(SpringPopupContext);
   return (
     <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner anchor={anchor} align={align} side={side} sideOffset={sideOffset} className="z-[90]">
+      <PopoverPrimitive.Positioner anchor={anchor} align={align} side={side} sideOffset={sideOffset} className="z-[220]">
         <PopoverPrimitive.Popup
-          render={motion ? <SpringSurface motionTone={motionTone} /> : undefined}
+          render={motion ? <SpringSurface motionTone={motionTone} reveal={liquidFrom ? "liquid" : reveal} anchor={liquidFrom} /> : undefined}
           data-slot="popover-content"
           data-app-surface="popover"
           className={cn(
+            !motion && "ui-popup",
             "origin-[var(--transform-origin)] rounded-2xl border border-border-theme bg-elevated-bg text-text-base shadow-[0_12px_40px_rgb(0,0,0,0.10)] outline-none",
             className,
           )}

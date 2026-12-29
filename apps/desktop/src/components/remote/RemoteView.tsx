@@ -197,7 +197,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
   };
 
   const tabButtonClassName = (active: boolean) =>
-    `flex h-[26px] shrink-0 items-center gap-1.5 rounded-md px-2.5 text-[12px] transition-colors ${
+    `flex h-[30px] shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-colors ${
       active
         ? "bg-bg-base text-text-base shadow-sm"
         : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
@@ -205,14 +205,16 @@ export function RemoteView({ connection }: RemoteViewProps) {
 
   return (
     <ResizablePanels label="远程工作台与 AI 对话" className="remote-workbench-split" overlayBelow={760}>
-      <ResizablePanel id="remote-workspace" label="远程工作台" defaultSize={68} minSize={360}>
+      <ResizablePanel id="remote-workspace" label="远程工作台" defaultSize={68.5} minSize={360}>
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
           <div
-            className="flex h-[34px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme bg-elevated-bg px-1.5"
+            className="flex h-[55px] shrink-0 items-center gap-2.5 overflow-x-auto border-b border-border-theme px-3 [&_svg]:size-4 [&_svg]:stroke-[1.8]"
             data-custom-contextmenu="1"
           >
-            <Button variant="ghost" size="sm" onClick={() => { setFilesOpened(true); setActiveKey("files"); }}>{t("remote.files.title")}</Button>
-            <Button size="sm" variant={isTerminalTab(activeKey) ? "secondary" : "ghost"} onClick={() => setActiveKey("terminal-1")}><Terminal className="h-3.5 w-3.5" />{t("remote.tabTerminal")}</Button>
+            <div className="flex shrink-0 gap-[3px] rounded-[14px] bg-ui-tint-strong p-1">
+              <Button variant="ghost" size="sm" aria-pressed={activeKey === "files"} className={tabButtonClassName(activeKey === "files")} onClick={() => { setFilesOpened(true); setActiveKey("files"); }}>{t("remote.files.title")}</Button>
+              <Button variant="ghost" size="sm" aria-pressed={isTerminalTab(activeKey)} className={tabButtonClassName(isTerminalTab(activeKey))} onClick={() => setActiveKey("terminal-1")}><Terminal />{t("remote.tabTerminal")}</Button>
+            </div>
             {fileTabs.map((tab) => (
               <ContextMenu key={tab.id}>
                 <ContextMenuTrigger asChild>
@@ -246,7 +248,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
               </ContextMenu>
             ))}
             <HoverInfo content={chatOpen ? "收起 AI 对话" : "展开 AI 对话"}>
-              <Button variant="ghost" size="icon" className="ml-auto size-7 shrink-0" aria-label="切换 AI 对话" aria-expanded={chatOpen}
+              <Button variant="ghost" size="icon" className="ml-auto size-8 shrink-0 rounded-xl" aria-label="切换 AI 对话" aria-expanded={chatOpen}
                 aria-controls="remote-assistant" onClick={() => setChatOpen((open) => !open)}>
                 <PanelRightOpen className="size-4" />
               </Button>
@@ -313,7 +315,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
           {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
         </div>
       </ResizablePanel>
-      <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={32} minSize={320} overlaySize={420}
+      <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={31.5} minSize={320} overlaySize={420}
         collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
         <RemoteChatPanel key={connection.id} connectionId={connection.id} connected terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>

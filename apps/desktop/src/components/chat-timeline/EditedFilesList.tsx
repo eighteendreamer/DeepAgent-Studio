@@ -22,9 +22,9 @@ function Counts({
 }) {
   if (!available) return <span className="text-[11px] text-text-secondary">行数未统计</span>;
   return (
-    <span className="inline-flex gap-1.5 font-mono text-[11px]">
-      <span className="theme-diff-added text-green-600 dark:text-green-400">+{added}</span>
-      <span className="theme-diff-removed text-red-600 dark:text-red-400">-{deleted}</span>
+    <span className="inline-flex gap-1.5 font-mono text-[11px] leading-4">
+      <span className="theme-diff-added text-[#2b7745] dark:text-green-400">+{added}</span>
+      <span className="theme-diff-removed text-[#a43433] dark:text-red-400">-{deleted}</span>
     </span>
   );
 }
@@ -46,40 +46,40 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
   const rows = foldable && !expanded ? files.slice(0, COLLAPSED_ROWS) : files;
 
   return (
-    <div className="mt-3 flex flex-col overflow-hidden rounded-lg border border-[var(--theme-border)]">
+    <div className="mt-2 flex flex-col overflow-hidden rounded-2xl border border-[var(--theme-border)]">
       {/* Header */}
-      <div className="flex min-h-[52px] items-center gap-2.5 bg-[var(--theme-elevated,var(--theme-bg))] px-3 py-2">
-        <span className="grid h-9 w-9 flex-none place-items-center rounded-[8px] border border-[var(--theme-border)] bg-[var(--theme-bg)]">
+      <div className="flex min-h-14 items-center gap-2.5 bg-[var(--theme-elevated,var(--theme-bg))] px-3 py-2">
+        <span className="grid size-[34px] flex-none place-items-center rounded-[10px] border border-[var(--theme-border)] bg-[var(--theme-bg)]">
           <FileCode size={18} className="text-[var(--theme-text-secondary)]" />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] font-medium leading-5 text-[var(--theme-fg)]">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="truncate text-[13px] font-medium leading-[18px] text-[var(--theme-fg)]">
             已编辑 {files.length} 个文件
           </span>
-          <span className="text-[10px] leading-4 text-[var(--theme-text-secondary)]">
+          <span className="flex text-[11px] leading-4 text-[var(--theme-text-secondary)]">
             <Counts added={totalAdded} deleted={totalDeleted} available={files.every(file => file.statsAvailable !== false)} />
           </span>
         </span>
         <div className="flex shrink-0 items-center gap-1.5">
-          {(onUndoChanges || undone) && <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs"
+          {(onUndoChanges || undone) && <Button variant="ghost" size="sm" className="h-8 gap-1.5 rounded-[10px] px-2 text-[13px]"
             disabled={undoing || undone} onClick={onUndoChanges}>
-            {undone ? "已撤销" : "撤销"}{undoing ? <LoaderCircle size={13} className="animate-spin" /> : <Undo2 size={13} />}
+            {undone ? "已撤销" : "撤销"}{undoing ? <LoaderCircle size={14} className="animate-spin" /> : <Undo2 size={14} />}
           </Button>}
-          {onOpenChanges && <Button variant="outline" size="sm" className="h-7 rounded-full px-2.5 text-xs" onClick={onOpenChanges}>查看更改</Button>}
+          {onOpenChanges && <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-sm shadow-none" onClick={onOpenChanges}>查看更改</Button>}
         </div>
       </div>
 
       {/* One file follows the same summary/list structure as many files. */}
-      <ul className="m-0 list-none border-t border-[var(--theme-border)] p-0">
+      <ul className="m-0 list-none border-t border-[var(--theme-border)] px-0 pt-0 pb-[5px]">
         {rows.map((file) => (
           <li key={file.path}>
             <HoverInfo content={file.path}>
-              <div className="flex w-full items-center justify-between gap-2.5 px-3 py-[7px] text-left text-[12px] leading-[18px] text-text-secondary hover:bg-hover-bg">
+              <div className="flex w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs leading-4 text-text-secondary hover:bg-hover-bg">
                 <span className="flex min-w-0 flex-1">
                   <span className="truncate">{file.path.slice(0, -basename(file.path).length)}</span>
                   <span className="max-w-full shrink-0 truncate text-text-base">{basename(file.path)}</span>
                 </span>
-                <span className="flex-none">
+                <span className="flex flex-none">
                   <Counts added={file.lines_added} deleted={file.lines_removed} available={file.statsAvailable !== false} />
                 </span>
               </div>

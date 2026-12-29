@@ -81,7 +81,7 @@ const PICKER_ICONS: Record<string, LucideIcon> = {
 
 export function PickerIcon({
   name,
-  size = 14,
+  size = 16,
   strokeWidth = 1.8,
   className,
   style,

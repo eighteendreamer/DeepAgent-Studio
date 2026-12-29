@@ -125,7 +125,7 @@ export function TransferChannel({ transfer }: { transfer: Transfer }) {
           <ellipse cx="210" cy="130" rx="200" ry="20" fill="url(#feedback-mouth)" stroke="#5c94ff" strokeOpacity=".7" strokeWidth="1.5" />
         </svg>
       </div>
-      <div role="status" className={`${styles.notice} bg-elevated-bg text-text-base`} data-waiting={waiting}>
+      <div role="status" className={`${styles.notice} ui-overlay bg-elevated-bg text-text-base`} data-waiting={waiting}>
         <LoaderCircle size={15} className="motion-safe:animate-spin" />
         {t("feedback.sending")}
       </div>

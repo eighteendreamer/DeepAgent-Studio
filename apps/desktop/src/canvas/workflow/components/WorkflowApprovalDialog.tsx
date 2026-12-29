@@ -12,14 +12,14 @@ export function WorkflowApprovalDialog() {
   const request = view?.requests[0] ?? null;
   return (
     <Dialog open={Boolean(request)}>
-      <DialogContent className="max-w-xl" zIndexClass="z-[1200]" closeOnBackdrop={false} closeOnEscape={false}>
-        <DialogHeader>
+      <DialogContent className="wf-approval max-w-xl rounded-[24px] border border-[var(--wf-border)] bg-[var(--wf-panel)] text-white" backdropClassName="bg-black/[0.47]" zIndexClass="z-[11000]" closeOnBackdrop={false} closeOnEscape={false}>
+        <DialogHeader className="pt-6 pb-[18px]">
           <div>
             <DialogTitle>工作流工具审批</DialogTitle>
-            <DialogDescription>批准仅作用于下方请求及所选作用域；拒绝不授权本次工具执行，取消会通知内核停止工作流。</DialogDescription>
+            <DialogDescription className="mt-1.5 leading-[18px]">批准仅作用于下方请求及所选作用域；拒绝不授权本次工具执行，取消会通知内核停止工作流。</DialogDescription>
           </div>
         </DialogHeader>
-        <div className="space-y-3 overflow-y-auto px-6 pb-2">
+        <div className="space-y-3 overflow-y-auto px-6 pb-[18px]">
         <ApprovalDialog
           request={request}
           queueCount={view?.requests.length}
@@ -30,7 +30,7 @@ export function WorkflowApprovalDialog() {
         {view?.submitting && <p role="status" className="text-sm text-text-secondary">正在提交审批回答…</p>}
         {view?.error && <p role="alert" className="text-sm text-red-600">{view.error}</p>}
         </div>
-        <DialogFooter>
+        <DialogFooter className="mx-6 border-t border-[var(--wf-border)] px-0 pt-[18px] pb-6">
           <Button variant="outline" onClick={() => { void cancelWorkflow(); }}>取消工作流</Button>
         </DialogFooter>
       </DialogContent>

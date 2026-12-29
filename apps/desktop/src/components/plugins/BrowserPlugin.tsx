@@ -238,14 +238,14 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
   }
 
   return (
-    <div className="w-full h-full flex flex-col bg-elevated-bg">
-      <div className={capture ? "hidden" : "flex items-center gap-2 px-2 py-2 border-b border-border-theme flex-shrink-0"}>
-        <div className="flex items-center text-text-secondary">
+    <div className="flex h-full w-full flex-col gap-3 bg-bg-base px-4 py-3 [&_button_svg]:stroke-[1.8]">
+      <div className={capture ? "hidden" : "flex h-10 shrink-0 items-center gap-1"}>
+        <div className="flex items-center gap-1 text-text-secondary">
           {(["back", "forward"] as const).map(action => {
             const Icon = action === "back" ? ArrowLeft : ArrowRight;
             const label = t(`settings.browser.${action}`);
             return <HoverInfo key={action} content={label}><button type="button" aria-label={label}
-              disabled={!tabId || !history[action]} className="rounded-md p-1.5 hover:bg-ui-tint disabled:opacity-35"
+              disabled={!tabId || !history[action]} className="ui-icon-button flex size-8 disabled:opacity-35"
               onClick={() => void invoke("browser_tab_history", { id: tabId, action }).catch(error => setNativeError(String(error)))}>
               <Icon className="h-4 w-4" aria-hidden="true" />
             </button></HoverInfo>;
@@ -253,7 +253,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
           <HoverInfo content={t("settings.browser.reload")}><button
             type="button"
             disabled={!url} aria-label={t("settings.browser.reload")}
-            className="rounded-md p-1.5 hover:bg-ui-tint disabled:opacity-35"
+            className="ui-icon-button flex size-8 disabled:opacity-35"
 
             onClick={() => navigate(true)}
           >
@@ -281,14 +281,14 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
             onKeyDown={event => { if (event.key === "Escape") event.currentTarget.blur(); }}
             onChange={(event) => setDraftUrl(event.target.value)}
             onBlur={() => { editingRef.current = false; setEditing(false); }}
-            className="w-full min-w-0 rounded-lg border border-border-theme bg-ui-tint px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-text-secondary"
+            className="h-10 w-full min-w-0 rounded-xl border border-border-theme bg-transparent px-3 py-1.5 text-[13px] text-text-base outline-none focus:border-text-secondary"
             placeholder={t("settings.browser.url")}
             spellCheck={false}
             aria-label={t("settings.browser.address")}
           />
         </form>
         {tabId&&sessionId&&url&&canCapture&&<HoverInfo content={t("settings.browser.annotate")}>
-          <button aria-label={t("settings.browser.annotate")} className="p-1.5 text-text-secondary" onClick={()=>void annotate()}><SquarePen size={16}/></button>
+          <button aria-label={t("settings.browser.annotate")} className="ui-icon-button flex size-8 text-text-secondary" onClick={()=>void annotate()}><SquarePen size={16}/></button>
         </HoverInfo>}
       </div>
       {nativeError && <div role="alert" className="break-all px-3 py-2 text-xs text-destructive">{nativeError}</div>}
@@ -297,7 +297,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
         capture={capture} tabId={tabId} sessionId={sessionId} selectionOnly={selectionOnly}
         onClose={() => setCapture(null)} onError={setNativeError}
       />}
-      <div ref={contentRef} className={capture?"hidden":"relative flex-1 overflow-hidden bg-elevated-bg"}>
+      <div ref={contentRef} className={capture?"hidden":"relative flex-1 overflow-hidden rounded-[20px] bg-elevated-bg"}>
         {!url ? (
           <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
             <Globe className="mb-3 h-8 w-8 text-text-secondary" aria-hidden="true" />
@@ -313,7 +313,6 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
 
 export const browserPluginDefinition: PluginDefinition = {
   type: "browser",
-  icon: ["fas", "globe"],
   titleKey: "browser",
   descKey: "browserDesc",
   fallbackTitle: "Browser",

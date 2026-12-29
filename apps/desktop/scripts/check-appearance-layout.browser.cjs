@@ -16,6 +16,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     import React from 'react';
     import { createRoot } from 'react-dom/client';
     import '/src/styles.css';
+    import '/src/components/settings/SettingsSurface.css';
     import '/src/i18n.ts';
     import '/src/icons.ts';
     import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
@@ -37,8 +38,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       sessionStorage.fixture = location.search;
     }
     createRoot(document.getElementById('root')).render(React.createElement(ThemeProvider,null,
-      React.createElement('div',{'data-settings-flat':true,style:{height:'100vh',overflowY:'auto'}},
-        React.createElement('main',{className:'settings-section',style:{width:'min(780px,100%)',margin:'0 auto',padding:24}},React.createElement(AppearanceSettings),
+      React.createElement('div',{className:'settings-viewport',style:{height:'100vh',overflowY:'auto'}},
+        React.createElement('main',{className:'settings-section','data-settings-category':'appearance',style:{width:'min(780px,100%)',margin:'0 auto',padding:24}},React.createElement(AppearanceSettings),
           <div hidden id="messages">
             <MarkdownText text={sensitive} streaming />
             <UserInlineContent content={sensitive} skills={[]} mentions={[]} />
@@ -69,8 +70,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     async function inspect() {
       return page.evaluate(() => {
         const group = document.querySelector('[data-appearance-group]');
-        const cards = [...group.querySelectorAll('[data-appearance-card]')];
-        const background = cards[0], theme = cards[1];
+        const background = group.querySelector('[data-background-thumbnail]')?.closest('section');
+        const theme = group.querySelector('[data-appearance-part="frame"]');
         if (!background || !theme) throw new Error('appearance cards are missing');
         const b = background.getBoundingClientRect(), t = theme.getBoundingClientRect();
         const style = el => { const css = getComputedStyle(el); return { border: parseFloat(css.borderTopWidth), radius: css.borderTopLeftRadius, bottomRadius: css.borderBottomLeftRadius, fill: css.backgroundColor, shadow: css.boxShadow }; };
@@ -100,9 +101,9 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
         console.log(JSON.stringify({ theme, strength, gap: measured.gap, border: measured.background.border, radius: measured.background.radius }));
         assert.ok(Math.abs(measured.gap-baseline.gap)<1 && measured.gap>=20, 'wallpaper strength must preserve independent card spacing');
         assert.equal(measured.background.border, 0, 'settings should use flat sections without card borders');
-        assert.equal(measured.theme.border, 0, 'settings should use flat sections without card borders');
+        assert.equal(measured.theme.border, 1, 'the theme preview keeps its card border');
         assert.equal(measured.background.radius, '0px', 'settings should use flat sections without card corners');
-        assert.equal(measured.theme.radius, '0px', 'settings should use flat sections without card corners');
+        assert.equal(measured.theme.radius, '24px', 'the desktop theme preview keeps its card corners');
         assert.equal(measured.active, strength>0);
       }
     }
@@ -112,12 +113,14 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const field = name => advanced.getByRole('spinbutton', { name, exact: true });
     const themeState = () => page.evaluate(() => JSON.parse(localStorage.getItem('deepagent:theme:v2')));
     for (const mode of ['浅色', '深色', '系统']) {
-      assert.equal(await button(mode, page.locator('[data-appearance-card]').nth(1)).count(), 1, 'only one theme selector for ' + mode);
+      assert.equal(await button(mode, page.locator('[data-appearance-part="frame"]')).count(), 1, 'only one theme selector for ' + mode);
     }
     const titles = ['界面字号','代码字体大小','减少动态效果','分别设置浅色和深色模式','界面字体样式','内容字体','代码字体','半透明侧边栏','对比度','Streamer Mode','差异标记','使用指针光标','拼写检查'];
     assert.deepEqual(await advanced.locator('[data-appearance-row] > span:first-child').allTextContents(), titles);
     for (const name of titles) assert.equal(await page.getByText(name, { exact:true }).count(), 1, name);
-    assert.equal(await page.locator('[data-appearance-group] p:not([role="alert"]), [data-appearance-row] > span:first-child > *').count(), 0);
+    const strengthHint = require('../src/locales/zh.json').settings.appearance.wallpaper.strengthHint;
+    assert.deepEqual(await page.locator('[data-appearance-group] p:not([role="alert"])').allTextContents(), [strengthHint]);
+    assert.equal(await page.locator('[data-appearance-row] > span:first-child > *').count(), 0);
     const header = button('高级');
     await header.click();
     assert.equal(await field('界面字号').isVisible(), false);
@@ -130,7 +133,9 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
         const style = getComputedStyle(advanced);
         const bounds = [...document.querySelectorAll('[data-appearance-row], [data-appearance-heading], [data-background-thumbnail]')].map(el => {
           const {left, right} = el.getBoundingClientRect();
-          return [left, right, el.scrollWidth - el.clientWidth];
+          const card = el.closest('.preference-card');
+          const inset = card ? parseFloat(getComputedStyle(card).paddingLeft) + parseFloat(getComputedStyle(card).borderLeftWidth) : 0;
+          return [left - inset, right + inset, el.scrollWidth - el.clientWidth];
         });
         return {bounds, card: [style.borderWidth, style.borderRadius, style.backgroundColor, style.boxShadow]};
       });
@@ -151,12 +156,13 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
         const track = el.firstElementChild.getBoundingClientRect(), thumb = el.firstElementChild.firstElementChild.getBoundingClientRect();
         return [track.width,track.height,thumb.width,thumb.left-track.left,track.right-thumb.right];
       });
-      assert.deepEqual(thumb, before ? [42,24,18,3,21] : [42,24,18,21,3], name);
+      assert.deepEqual(thumb, before ? [40,20,22,2,16] : [40,20,22,16,2], name);
     }
     const messages = page.locator('#messages');
     assert.equal((await messages.textContent()).split('••••••').length - 1, 12);
+    const defaultContrast = (await themeState()).workingPalettes.light.contrast;
     await advanced.getByRole('slider', {name:'对比度'}).press('ArrowRight');
-    assert.equal((await themeState()).workingPalettes.light.contrast,46);
+    assert.equal((await themeState()).workingPalettes.light.contrast, defaultContrast + 1);
     await field('界面字号').fill('');
     await field('界面字号').press('Tab');
     assert.equal(await field('界面字号').inputValue(),'14');
@@ -198,7 +204,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     assert.equal(await button('颜色',advanced).getAttribute('aria-pressed'),'true');
     assert.match(await messages.textContent(), /test@example.org/);
     assert.equal(await messages.locator('.diff-sign').evaluate(el => getComputedStyle(el).visibility),'hidden');
-    assert.equal(reset.workingPalettes.light.contrast,45);
+    assert.equal(reset.workingPalettes.light.contrast, defaultContrast);
     await page.setViewportSize({width: 1100, height: 1330});
     await page.locator('[data-appearance-heading]').first().evaluate(el => el.scrollIntoView());
     await page.screenshot({path:path.join(out,'appearance.png')});

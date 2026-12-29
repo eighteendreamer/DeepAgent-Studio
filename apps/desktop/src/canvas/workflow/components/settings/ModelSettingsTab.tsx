@@ -29,6 +29,7 @@ import {
   Check,
   ChevronDown,
 } from "lucide-react";
+import { CanvasDialogHeader } from "../CanvasFields";
 import { Button } from "../../../../components/shadcn/button";
 import { Checkbox } from "../../../../components/shadcn/checkbox";
 import {
@@ -450,23 +451,23 @@ const ModelListRow = memo(function ModelListRow({ model, providerId, providerNam
   const scenarios = (
     <div className={global ? "flex min-w-0 flex-wrap gap-1 pr-2" : "mt-1 flex min-w-0 items-center gap-1 overflow-hidden"}>
       {labels.length ? labels.map(label => (
-        <span key={label} className="shrink-0 rounded bg-[#339CFF]/10 px-1.5 py-0.5 text-[9px] text-[#7CC2FF]">{label}</span>
-      )) : <span className="text-[9px] text-white/25">未设置场景</span>}
+        <span key={label} className="shrink-0 rounded-full bg-[var(--wf-accent-soft)] px-2.5 py-1 text-xs text-[var(--wf-accent-text)]">{label}</span>
+      )) : <span className="text-xs text-[var(--wf-muted)]">未设置场景</span>}
     </div>
   );
   return (
     <div className={global
-      ? "grid grid-cols-[minmax(170px,1.15fr)_140px_minmax(150px,1.5fr)_minmax(170px,1.5fr)_100px] items-center border-b border-white/[0.04] px-3 py-2.5 hover:bg-white/[0.025] transition-colors"
-      : "group flex items-center justify-between gap-3 border-b border-white/[0.04] px-3 py-2 hover:bg-white/[0.03] transition-colors"}>
+      ? "wf-model-columns items-center border-b border-white/[0.04] px-3 py-2.5 hover:bg-white/[0.025] transition-colors"
+      : "wf-model-row group flex items-center justify-between gap-3 border-b border-white/[0.04] px-3.5 py-2.5 hover:bg-white/[0.03] transition-colors"}>
       <div className={`flex min-w-0 items-center gap-2.5 ${global ? "pr-2" : "flex-1"}`}>
-        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#339CFF]/10 text-[#339CFF]"><Cpu size={13} /></div>
+        <div className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[var(--wf-accent-soft)] text-[var(--wf-accent-text)]"><Cpu size={16} /></div>
         <div className="min-w-0 flex-1">
           <div className={global ? "truncate text-[12px] font-medium text-white/90" : "flex items-center gap-2"}>
-            <span className="truncate text-[12px] font-medium text-white/90">{model.name}</span>
-            {!global && <span className="rounded bg-white/[0.05] px-1.5 py-0.2 text-[9.5px] text-white/50 font-mono">{model.id}</span>}
+            <span className="truncate text-[13px] font-medium text-white">{model.name}</span>
+            {!global && <span data-duplicate={model.name === model.id || undefined} className="wf-model-id truncate text-xs text-[var(--wf-muted)]">{model.id}</span>}
           </div>
           {global ? <div className="truncate text-[10px] text-white/40 font-mono">{model.id}</div> : <>
-            <div className="truncate text-[10px] text-white/40 mt-0.2">{model.description || "通用模型服务"}</div>
+            <div className="mt-1 truncate text-xs text-[var(--wf-muted)]">{model.description || "通用模型服务"}</div>
             {scenarios}
           </>}
         </div>
@@ -482,14 +483,14 @@ const ModelListRow = memo(function ModelListRow({ model, providerId, providerNam
         <HoverInfo content="设置模型使用场景">
           <Button variant="ghost" size="sm" aria-label="设置模型使用场景" onClick={() => onConfigure(providerId, model.id, model.name, model.scenarios)}
             className={global
-              ? "h-auto rounded-md p-1 text-white/40 hover:bg-[#339CFF]/10 hover:text-[#9DD4FF]"
-              : "h-auto gap-1 rounded-md border border-white/[0.08] bg-white/[0.02] px-1.5 py-1 text-[10px] font-normal text-white/55 hover:border-[#339CFF]/40 hover:bg-[#339CFF]/10 hover:text-[#9DD4FF]"}>
-            <Settings2 size={global ? 13 : 11} />{!global && "设置"}
+              ? "size-8 rounded-[10px] p-0 text-[var(--wf-muted)] hover:bg-white/10 hover:text-white"
+              : "h-8 gap-1 rounded-full border border-white/[0.08] bg-transparent px-3 text-[13px] font-normal text-white hover:bg-white/[0.07]"}>
+            <Settings2 size={16} strokeWidth={1.8} />{!global && "设置"}
           </Button>
         </HoverInfo>
         {!global && onRemove && <HoverInfo content="删除模型">
           <Button variant="ghost" size="sm" aria-label="删除模型" onClick={() => onRemove(providerId, model.id)}
-            className="h-auto rounded p-1 text-white/30 opacity-0 transition-all hover:bg-transparent hover:text-red-400 group-hover:opacity-100 focus-visible:opacity-100"><Trash2 size={12} /></Button>
+            className="order-first size-8 rounded-[10px] p-0 text-[var(--wf-muted)] opacity-0 hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100 focus-visible:opacity-100"><Trash2 size={16} /></Button>
         </HoverInfo>}
         <ToggleSwitch checked={model.enabled} onChange={() => onToggle(providerId, model.id)} size="sm" aria-label={`启用模型 ${model.name}`} />
       </div>
@@ -803,18 +804,18 @@ export function ModelSettingsTab() {
   };
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[#0d0d0d] text-white select-none">
+    <div className="wf-model-settings flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--wf-panel)] text-white select-none">
       {/* 顶部全局模式切换区 (固定在右上角) */}
-      <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-6 py-3 bg-white/[0.015]">
+      <div className="flex min-h-[66px] shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-6 py-3 max-[640px]:flex-col max-[640px]:items-start max-[640px]:px-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#339CFF]/15 text-[#339CFF]">
-            <Server size={14} />
+          <div className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-[var(--wf-accent-soft)] text-[var(--wf-accent-text)]">
+            <Server size={16} />
           </div>
           <div>
-            <div className="text-[13px] font-semibold text-white/90">
+            <div className="text-[15px] font-semibold">
               {mode === "providers" ? "AI 服务商配置" : "全量模型资产管理"}
             </div>
-            <div className="text-[11px] text-white/40">
+            <div className="text-xs text-[var(--wf-muted)]">
               {mode === "providers"
                 ? "配置服务商连接凭据与可用模型列表"
                 : "全景查看并统一控制所有已启用的模型服务"}
@@ -823,83 +824,83 @@ export function ModelSettingsTab() {
         </div>
 
         {/* 顶部右侧：模式切换控制器 */}
-        <div className="flex items-center rounded-lg p-0.5 border border-white/[0.08] bg-white/[0.03]">
+        <div className="flex shrink-0 items-center rounded-[14px] p-1 gap-0.5 bg-[var(--wf-control)]">
           <button
             type="button"
             onClick={() => setMode("providers")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-medium transition-all ${
+            className={`flex items-center gap-1.5 px-3 h-[30px] rounded-[10px] text-[13px] font-medium transition-colors ${
               mode === "providers"
-                ? "bg-white/10 text-white shadow-sm font-semibold"
+                ? "bg-[var(--wf-panel)] text-white shadow-sm font-semibold"
                 : "text-white/50 hover:text-white/80"
             }`}
           >
-            <Server size={12} />
+            <Server size={16} />
             AI 服务商
           </button>
           <button
             type="button"
             onClick={() => setMode("models")}
-            className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-[11px] font-medium transition-all ${
+            className={`flex items-center gap-1.5 px-3 h-[30px] rounded-[10px] text-[13px] font-medium transition-colors ${
               mode === "models"
-                ? "bg-white/10 text-white shadow-sm font-semibold"
+                ? "bg-[var(--wf-panel)] text-white shadow-sm font-semibold"
                 : "text-white/50 hover:text-white/80"
             }`}
           >
-            <Cpu size={12} />
+            <Cpu size={16} />
             模型管理
           </button>
         </div>
       </div>
 
       {/* 主体双栏内容 */}
-      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+      <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden max-[640px]:flex-col">
         {mode === "providers" ? (
           <>
             {/* ============================================================= */}
             {/* 左侧：供应商列表 */}
             {/* ============================================================= */}
-            <aside className="flex h-full w-[240px] shrink-0 flex-col border-r border-white/[0.08] bg-white/[0.012]">
+            <aside className="flex h-full w-[240px] shrink-0 flex-col max-[640px]:h-[30%] max-[640px]:min-h-[116px] max-[640px]:w-full border-r border-white/[0.08] bg-[var(--wf-nav)]">
               {/* 搜索与添加 */}
-              <div className="p-3 border-b border-white/[0.08] space-y-2 shrink-0">
+              <div className="mx-2.5 pt-3 pb-3.5 border-b border-white/[0.08] shrink-0">
                 <div className="flex items-center gap-1.5">
                   <div className="relative flex-1">
                     <Search
-                      size={13}
-                      className="pointer-events-none absolute left-2.5 top-2 text-white/35"
+                      size={16}
+                      className="pointer-events-none absolute left-2.5 top-[9px] text-white/50"
                     />
                     <Input
                       value={providerSearch}
                       onChange={(e) => setProviderSearch(e.target.value)}
                       placeholder="搜索供应商..."
-                      className="h-7 rounded-lg pl-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 placeholder:text-white/30 focus:border-white/30"
+                      className="h-[34px] rounded-xl pl-8 text-xs bg-[var(--wf-panel)] border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
                     />
                   </div>
                   <HoverInfo content="添加 AI 服务商"><button
                     type="button"
                     onClick={() => handleOpenAddProviderDialog()}
 
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#339CFF] text-white hover:bg-[#2563EB] transition-colors shadow-sm"
+                    aria-label="添加 AI 服务商"
+                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0485f7] text-white hover:bg-[#2563EB] transition-colors shadow-sm"
                   >
-                    <Plus size={14} strokeWidth={2.2} />
+                    <Plus size={16} strokeWidth={1.8} />
                   </button></HoverInfo>
                 </div>
 
               </div>
 
               {/* 供应商列表 */}
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-2 space-y-1">
+              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3.5 space-y-1">
                 {filteredProviders.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center py-12 text-center text-white/40">
+                  <div className="flex flex-col items-center justify-center py-12 text-center text-[var(--wf-muted)] max-[640px]:py-2">
                     <Server size={20} className="mb-2 opacity-30" />
-                    <div className="text-[11px]">未找到匹配供应商</div>
-                    <div
-                      role="button"
-                      tabIndex={0}
+                    <div className="text-xs">未找到匹配供应商</div>
+                    <button
+                      type="button"
                       onClick={() => handleOpenAddProviderDialog()}
-                      className="text-[10px] text-white/40 hover:text-[#339CFF] mt-1 cursor-pointer transition-colors"
+                      className="text-xs text-[var(--wf-muted)] hover:text-[#61a8fb] mt-1 cursor-pointer transition-colors"
                     >
                       点击右上角 [+] 开始配置
-                    </div>
+                    </button>
                   </div>
                 ) : (
                   filteredProviders.map((p) => {
@@ -909,22 +910,22 @@ export function ModelSettingsTab() {
                     const isMasterEnabled = p.enabled !== false;
 
                     return (
-                      <div
+                      <button
                         key={p.id}
-                        role="button"
-                        tabIndex={0}
+                        type="button"
+                        aria-pressed={active}
                         onClick={() => setSelectedProviderId(p.id)}
-                        className={`group relative flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-all border ${
+                        className={`group relative flex w-full cursor-pointer items-center gap-2.5 rounded-[14px] min-h-[62px] px-3 py-2.5 text-left transition-colors ${
                           active
-                            ? "border-[#339CFF]/50 bg-[#339CFF]/10 text-white shadow-sm"
-                            : "border-transparent hover:border-white/[0.06] hover:bg-white/[0.03] text-white/70"
+                            ? "bg-[var(--wf-control)] text-white"
+                            : "hover:bg-white/[0.05] text-white/70"
                         } ${!isMasterEnabled ? "opacity-50" : ""}`}
                       >
                         <ProviderLogo logo={p.logo} name={p.name} size="sm" />
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
-                            <span className="truncate text-[12px] font-medium text-white/90">
+                            <span className="truncate text-sm font-medium text-white/90">
                               {p.name}
                             </span>
                             <span
@@ -938,13 +939,13 @@ export function ModelSettingsTab() {
                             />
                           </div>
 
-                          <div className="flex items-center gap-1 text-[10px] text-white/40 mt-0.5">
+                          <div className="flex items-center gap-1 text-xs text-[var(--wf-muted)] mt-0.5">
                             <span className="truncate uppercase">{p.protocol}</span>
                             <span>·</span>
                             <span>{enabledCount} 启用</span>
                           </div>
                         </div>
-                      </div>
+                      </button>
                     );
                   })
                 )}
@@ -954,29 +955,29 @@ export function ModelSettingsTab() {
             {/* ============================================================= */}
             {/* 右侧：服务商详情与模型列表 (整体不上下滚动，仅模型列表内滚动) */}
             {/* ============================================================= */}
-            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+            <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
               {selectedProvider ? (
-                <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-6 pt-4 pb-3">
+                <div className="wf-provider-detail flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 py-[22px]">
                   {/* 1. 顶部 Header (轻量化无卡片包裹，透明底+底部分割线) */}
-                  <div className="shrink-0 pb-3 border-b border-white/[0.06] flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <HoverInfo content="点击更换服务商 Logo"><div
-                        role="button"
-                        tabIndex={0}
+                  <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
+                    <div className="flex items-center gap-3 min-w-0 flex-auto">
+                      <HoverInfo content="点击更换服务商 Logo"><button
+                        type="button"
+                        aria-label="更换服务商 Logo"
                         onClick={() => setChangeLogoDialogOpen(true)}
 
-                        className="group relative cursor-pointer"
+                        className="group relative shrink-0 rounded-xl"
                       >
                         <ProviderLogo
                           logo={selectedProvider.logo}
                           name={selectedProvider.name}
                           size="md"
-                          className="transition-transform group-hover:scale-105"
+                          className="transition-opacity duration-100 group-hover:opacity-80"
                         />
                         <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/60 opacity-0 transition-opacity group-hover:opacity-100">
-                          <Pencil size={12} className="text-white" />
+                          <Pencil size={16} className="text-white" />
                         </div>
-                      </div></HoverInfo>
+                      </button></HoverInfo>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <Input
@@ -984,14 +985,15 @@ export function ModelSettingsTab() {
                             onChange={(e) =>
                               updateProvider(selectedProvider.id, { name: e.target.value })
                             }
+                            aria-label="供应商名称"
                             placeholder="供应商名称"
-                            className="h-7 w-auto max-w-[260px] rounded-md border-transparent hover:border-white/[0.12] focus:border-[#339CFF] bg-transparent text-[14px] font-semibold text-white/95 px-1.5 -ml-1.5"
+                            className="h-[26px] min-w-0 w-auto max-w-[260px] rounded-md border-transparent hover:border-white/[0.12] focus:border-[var(--wf-accent)] bg-transparent text-base font-semibold text-white px-1.5 -ml-1.5 [field-sizing:content] shadow-none"
                           />
-                          <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-white/50 font-mono uppercase">
+                          <span className="shrink-0 rounded-full bg-white/[0.04] px-2.5 py-1 text-xs uppercase">
                             {selectedProvider.protocol}
                           </span>
                         </div>
-                        <div className="text-[11px] text-white/40 px-0.5 flex items-center gap-2 mt-0.5">
+                        <div className="text-xs text-[var(--wf-muted)] flex flex-wrap items-center gap-2 mt-0.5">
                           <span>{(selectedProvider.models ?? []).length} 个模型资产</span>
                           <span>·</span>
                           <span>{selectedProvider.enabled !== false ? "服务商启用中" : "已停用"}</span>
@@ -1000,7 +1002,7 @@ export function ModelSettingsTab() {
                     </div>
 
                     {/* 右侧动作 */}
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                       {/* 连通性测试状态展示 */}
                       {pingStatus[selectedProvider.id] && (
                         <div
@@ -1032,39 +1034,39 @@ export function ModelSettingsTab() {
                           pingStatus[selectedProvider.id]?.testing
                         }
                         onClick={() => handleTestConnection(selectedProvider)}
-                        className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 hover:bg-white/[0.07] px-2.5"
+                        className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                       >
-                        <Activity size={12} className="mr-1.5 text-[#339CFF]" />
+                        <Activity size={16} className="text-[var(--wf-muted)]" />
                         测试连通性
                       </Button>
 
                       <HoverInfo content="删除该供应商"><button
-                        type="button"
+                        type="button" aria-label="删除该供应商"
                         onClick={() => setDeleteConfirmProvider(selectedProvider)}
 
-                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-red-500/20 bg-red-500/10 text-red-400 hover:bg-red-500/20 transition-colors"
+                        className="grid size-8 place-items-center rounded-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20"
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={16} />
                       </button></HoverInfo>
 
-                      <div className="flex items-center gap-2 pl-2 border-l border-white/[0.08]">
+                      <div className="flex items-center">
                         <ToggleSwitch
                           checked={selectedProvider.enabled !== false}
                           onChange={() => toggleProviderEnabled(selectedProvider.id)}
-                          size="sm"
+                          size="sm" aria-label="启用服务商"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* 2. 凭证配置区 (轻量化无卡片包裹，透明底+底部分割线) */}
-                  <div className="shrink-0 py-3 border-b border-white/[0.06] space-y-2.5">
-                    <div className="grid grid-cols-1 md:grid-cols-[1fr_1.2fr_140px] gap-3 items-end">
+                  <div className="shrink-0 border-b border-white/[0.06] py-3.5">
+                    <div className="wf-credentials grid items-end gap-2.5">
                       {/* API Key：明文只进不出，界面回显掩码 */}
-                      <div className="space-y-1">
+                      <div className="min-w-0 space-y-1">
                         <div className="flex items-center justify-between">
-                          <Label className="text-[11px] text-white/50">APIKey</Label>
-                          <span className="text-[10px] text-white/35">
+                          <Label className="block text-[13px] leading-5 text-white">APIKey</Label>
+                          <span className="text-xs text-[var(--wf-muted)]">
                             {selectedProvider.apiKeySet
                               ? `已保存 ${selectedProvider.apiKeyMasked ?? ""}`
                               : "未配置"}
@@ -1083,7 +1085,7 @@ export function ModelSettingsTab() {
                                 ? "输入新密钥以覆盖"
                                 : "请输入 APIKey (sk-...)"
                             }
-                            className="h-8 rounded-lg pr-8 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus:border-white/30"
+                            className="h-10 rounded-xl pr-8 text-sm bg-transparent border-white/[0.08] text-white focus:border-white/30"
                           />
                           <div className="absolute right-1 flex items-center gap-0.5">
                             <HoverInfo content={showApiKey[selectedProvider.id] ? "隐藏输入内容" : "显示输入内容"}><button
@@ -1094,13 +1096,13 @@ export function ModelSettingsTab() {
                                   [selectedProvider.id]: !state[selectedProvider.id],
                                 }))
                               }
-                              className="p-1 text-white/40 hover:text-white/80 transition-colors"
+                              className="ui-icon-button grid size-8 place-items-center text-[var(--wf-muted)] hover:text-white/80"
 
                             >
                               {showApiKey[selectedProvider.id] ? (
-                                <EyeOff size={12} />
+                                <EyeOff size={16} />
                               ) : (
-                                <Eye size={12} />
+                                <Eye size={16} />
                               )}
                             </button></HoverInfo>
                           </div>
@@ -1108,38 +1110,38 @@ export function ModelSettingsTab() {
                       </div>
 
                       {/* API 代理地址 */}
-                      <div className="space-y-1">
-                        <Label className="text-[11px] text-white/50">API 代理地址 (Base URL)</Label>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="block text-[13px] leading-5 text-white">API 代理地址 (Base URL)</Label>
                         <Input
                           value={selectedProvider.baseUrl}
                           onChange={(e) =>
                             updateProvider(selectedProvider.id, { baseUrl: e.target.value })
                           }
                           placeholder="如 https://api.deepseek.com/v1"
-                          className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 focus:border-white/30"
+                          className="h-10 rounded-xl text-sm bg-transparent border-white/[0.08] text-white focus:border-white/30"
                         />
                       </div>
 
                       {/* 协议类型 */}
-                      <div className="space-y-1">
-                        <Label className="text-[11px] text-white/50">协议</Label>
+                      <div className="min-w-0 space-y-1">
+                        <Label className="block text-[13px] leading-5 text-white">协议</Label>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <button
                               type="button"
-                              className="flex h-8 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[11.5px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
+                              className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-transparent px-3 text-sm text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
                             >
                               <span>
                                 {PROTOCOLS.find((p) => p.value === selectedProvider.protocol)?.label ||
                                   selectedProvider.protocol}
                               </span>
-                              <ChevronDown size={13} className="text-white/40 shrink-0" />
+                              <ChevronDown size={16} className="text-[var(--wf-muted)] shrink-0" />
                             </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent
                             align="start"
                             sideOffset={4}
-                            className="!z-[20000] min-w-[130px] rounded-xl border border-white/10 !bg-[#1c1d21] p-1 text-white shadow-2xl"
+                            className="!z-[20000] min-w-[130px] rounded-xl border border-white/10 !bg-[var(--wf-control)] p-1 text-white shadow-2xl"
                           >
                             {PROTOCOLS.map((p) => {
                               const active = selectedProvider.protocol === p.value;
@@ -1154,12 +1156,12 @@ export function ModelSettingsTab() {
                                   className={cn(
                                     "flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] cursor-pointer outline-none transition-colors",
                                     active
-                                      ? "bg-[#339CFF]/15 text-[#339CFF] font-medium"
+                                      ? "bg-[#0485f7]/15 text-[#61a8fb] font-medium"
                                       : "text-white/80 hover:bg-white/[0.08] hover:text-white focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white",
                                   )}
                                 >
                                   <span>{p.label}</span>
-                                  {active && <Check size={12} className="text-[#339CFF] shrink-0" />}
+                                  {active && <Check size={16} className="text-[#61a8fb] shrink-0" />}
                                 </DropdownMenuItem>
                               );
                             })}
@@ -1170,26 +1172,26 @@ export function ModelSettingsTab() {
                   </div>
 
                   {/* 3. 模型列表区 (填满剩余高度，仅内部模型列表滚动) */}
-                  <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-3">
+                  <div className="wf-model-list flex min-h-0 min-w-0 flex-1 flex-col pt-3.5">
                     {/* 工具栏 (固定在顶部) */}
-                    <div className="shrink-0 space-y-2 pb-2">
+                    <div className="shrink-0 space-y-3.5 pb-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="text-[13px] font-semibold text-white/90 flex items-center gap-2">
-                          <ListChecks size={14} className="text-[#339CFF]" />
+                        <div className="text-sm font-semibold text-white/90 flex items-center gap-2">
+                          <ListChecks size={16} className="text-[#61a8fb]" />
                           模型列表
-                          <span className="rounded-full bg-white/[0.08] px-2 py-0.2 text-[10px] text-white/60">
+                          <span className="rounded-full bg-white/[0.08] px-2 py-1 text-xs text-white/60">
                             {currentModels.length}
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
                             disabled={!currentModels.length}
                             onClick={() => handleBatchToggleModels(selectedProvider.id, true)}
-                            className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 hover:bg-white/[0.07] px-2.5"
+                            className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                           >
                             全部启用
                           </Button>
@@ -1199,7 +1201,7 @@ export function ModelSettingsTab() {
                             size="sm"
                             disabled={!currentModels.length}
                             onClick={() => handleBatchToggleModels(selectedProvider.id, false)}
-                            className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 hover:bg-white/[0.07] px-2.5"
+                            className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                           >
                             全部禁用
                           </Button>
@@ -1209,12 +1211,12 @@ export function ModelSettingsTab() {
                             size="sm"
                             disabled={discoveringProviderId === selectedProvider.id}
                             onClick={() => handleDiscoverModels(selectedProvider)}
-                            className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 hover:bg-white/[0.07] px-2.5"
+                            className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                           >
                             <RefreshCw
-                              size={11}
+                              size={16}
                               className={cn(
-                                "mr-1 text-[#339CFF]",
+                                "text-[var(--wf-muted)]",
                                 discoveringProviderId === selectedProvider.id && "animate-spin",
                               )}
                             />
@@ -1227,9 +1229,9 @@ export function ModelSettingsTab() {
                               setAddModelTargetProviderId(selectedProvider.id);
                               setAddModelDialogOpen(true);
                             }}
-                            className="h-7 rounded-lg bg-[#339CFF] px-2.5 text-[11px] font-medium text-white hover:bg-[#2563EB]"
+                            className="h-8 rounded-full bg-[var(--wf-accent)] gap-1 px-3 text-[13px] font-medium text-white hover:opacity-90"
                           >
-                            <Plus size={12} className="mr-1" />
+                            <Plus size={16} />
                             添加模型
                           </Button>
                         </div>
@@ -1238,14 +1240,14 @@ export function ModelSettingsTab() {
                       {/* 搜索框 */}
                       <div className="relative">
                         <Search
-                          size={13}
+                          size={16}
                           className="pointer-events-none absolute left-3 top-2 text-white/35"
                         />
                         <Input
                           value={modelSearch}
                           onChange={(e) => setModelSearch(e.target.value)}
                           placeholder="搜索该供应商下的模型名称或 ID..."
-                          className="h-7 rounded-lg pl-9 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 placeholder:text-white/30"
+                          className="h-[34px] rounded-xl pl-9 text-xs bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
                         />
                       </div>
                     </div>
@@ -1254,16 +1256,16 @@ export function ModelSettingsTab() {
                       key={`${listScope}:${listFilter}`}
                       label="供应商模型列表"
                       items={currentModels} itemKey={modelKey} renderItem={renderProviderModel}
-                      estimatedHeight={68} position={listPosition}
-                      className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-lg border border-white/[0.06] bg-white/[0.01]"
+                      estimatedHeight={88} position={listPosition}
+                      className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.06] bg-white/[0.01]"
                       empty={
                         <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                           <Cpu size={22} className="mb-2 text-white/20" />
                           <div className="text-[12px] font-medium text-white/70">暂无模型配置</div>
-                          <div className="text-[10px] text-white/40 mt-1">还没有模型，点击上方按钮从服务商拉取真实模型清单</div>
+                          <div className="text-[10px] text-[var(--wf-muted)] mt-1">还没有模型，点击上方按钮从服务商拉取真实模型清单</div>
                           <Button type="button" size="sm" onClick={() => handleDiscoverModels(selectedProvider)}
-                            className="mt-3 h-7 rounded-lg bg-white/[0.08] text-[11px] text-white hover:bg-white/[0.14]">
-                            <RefreshCw size={11} className="mr-1.5 text-[#339CFF]" />拉取该服务商的模型清单
+                            className="mt-3 h-8 rounded-full bg-white/[0.08] text-xs text-white hover:bg-white/[0.14]">
+                            <RefreshCw size={11} className="mr-1.5 text-[#61a8fb]" />拉取该服务商的模型清单
                           </Button>
                         </div>
                       }
@@ -1271,17 +1273,17 @@ export function ModelSettingsTab() {
                   </div>
                 </div>
               ) : (
-                <div className="flex h-full flex-col items-center justify-center py-24 text-center">
+                <div className="flex min-h-full flex-col items-center justify-center py-6 text-center">
                   <Server size={30} className="mb-3 text-white/20" />
                   <div className="text-[13px] font-medium text-white/70">
-                    请在左侧选择或添加一个供应商
+                    请<span className="max-[640px]:hidden">在左侧</span>选择或添加一个供应商
                   </div>
                   <Button
                     type="button"
                     onClick={() => handleOpenAddProviderDialog()}
-                    className="mt-3.5 h-7 rounded-lg bg-[#339CFF] px-3.5 text-[11px] text-white hover:bg-[#2563EB]"
+                    className="mt-3.5 h-8 rounded-full bg-[#0485f7] px-3.5 text-xs text-white hover:bg-[#2563EB]"
                   >
-                    <Plus size={13} className="mr-1" />
+                    <Plus size={16} />
                     添加服务商
                   </Button>
                 </div>
@@ -1292,7 +1294,7 @@ export function ModelSettingsTab() {
           /* ============================================================= */
           /* 模式二：全局模型管理 (整体不滚动，仅表格内滚动) */
           /* ============================================================= */
-          <main className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-6 pt-4 pb-3">
+          <main className="wf-model-assets flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-6 py-[22px]">
             {/* 顶部操作与指标区 (fixed) */}
             <div className="shrink-0 space-y-3 pb-3 border-b border-white/[0.06]">
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1300,7 +1302,7 @@ export function ModelSettingsTab() {
                   <h2 className="text-[15px] font-semibold text-white/95">
                     模型资产全景管理
                   </h2>
-                  <div className="text-[11px] text-white/40">
+                  <div className="text-xs text-[var(--wf-muted)]">
                     集中查看所有供应商提供的模型，统一控制启用状态与节点可用性。
                   </div>
                 </div>
@@ -1316,9 +1318,9 @@ export function ModelSettingsTab() {
                         updateProviderModels(p.id, updated);
                       });
                     }}
-                    className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 hover:bg-white/[0.07] px-2.5"
+                    className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                   >
-                    <RotateCcw size={11} className="mr-1" />
+                    <RotateCcw size={16} />
                     全部恢复启用
                   </Button>
                   <Button
@@ -1331,62 +1333,62 @@ export function ModelSettingsTab() {
                       }
                     }}
                     disabled={providers.length === 0}
-                    className="h-7 rounded-lg bg-[#339CFF] px-2.5 text-[11px] font-medium text-white hover:bg-[#2563EB]"
+                    className="h-8 rounded-full bg-[var(--wf-accent)] gap-1 px-3 text-[13px] font-medium text-white hover:opacity-90"
                   >
-                    <Plus size={12} className="mr-1" />
+                    <Plus size={16} />
                     添加模型
                   </Button>
                 </div>
               </div>
 
               {/* 4 个轻量化指标卡片 */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5">
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-3 py-2">
-                  <div className="text-[10px] text-white/40">模型总数</div>
-                  <div className="mt-0.5 text-[18px] font-bold text-[#339CFF]">
+              <div className="wf-model-metrics grid grid-cols-2 md:grid-cols-4 gap-2.5">
+                <div className="rounded-2xl bg-[var(--wf-card)] p-3">
+                  <div className="text-xs text-[var(--wf-muted)]">模型总数</div>
+                  <div className="my-1 text-xl font-semibold text-[#61a8fb]">
                     {allModelsWithProvider.length}
                   </div>
-                  <div className="text-[9px] text-white/30">跨所有服务商</div>
+                  <div className="text-xs text-[var(--wf-muted)]">跨所有服务商</div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-3 py-2">
-                  <div className="text-[10px] text-white/40">当前已启用</div>
-                  <div className="mt-0.5 text-[18px] font-bold text-emerald-400">
+                <div className="rounded-2xl bg-[var(--wf-card)] p-3">
+                  <div className="text-xs text-[var(--wf-muted)]">当前已启用</div>
+                  <div className="my-1 text-xl font-semibold text-emerald-400">
                     {totalEnabledModels}
                   </div>
-                  <div className="text-[9px] text-white/30">可直接在节点选用</div>
+                  <div className="text-xs text-[var(--wf-muted)]">可直接在节点选用</div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-3 py-2">
-                  <div className="text-[10px] text-white/40">来源服务商</div>
-                  <div className="mt-0.5 text-[18px] font-bold text-purple-400">
+                <div className="rounded-2xl bg-[var(--wf-card)] p-3">
+                  <div className="text-xs text-[var(--wf-muted)]">来源服务商</div>
+                  <div className="my-1 text-xl font-semibold text-purple-400">
                     {providers.length}
                   </div>
-                  <div className="text-[9px] text-white/30">已配置服务通道</div>
+                  <div className="text-xs text-[var(--wf-muted)]">已配置服务通道</div>
                 </div>
 
-                <div className="rounded-xl border border-white/[0.06] bg-white/[0.015] px-3 py-2">
-                  <div className="text-[10px] text-white/40">过滤结果</div>
-                  <div className="mt-0.5 text-[18px] font-bold text-amber-400">
+                <div className="rounded-2xl bg-[var(--wf-card)] p-3">
+                  <div className="text-xs text-[var(--wf-muted)]">过滤结果</div>
+                  <div className="my-1 text-xl font-semibold text-amber-400">
                     {filteredGlobalModels.length}
                   </div>
-                  <div className="text-[9px] text-white/30">当前筛选匹配数</div>
+                  <div className="text-xs text-[var(--wf-muted)]">当前筛选匹配数</div>
                 </div>
               </div>
 
               {/* 筛选与搜索工具栏 */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2 flex-1 min-w-[240px] max-w-[500px]">
+                <div className="wf-model-filters flex min-w-0 flex-1 items-center gap-2">
                   <div className="relative flex-1">
                     <Search
-                      size={13}
+                      size={16}
                       className="pointer-events-none absolute left-3 top-2 text-white/35"
                     />
                     <Input
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
                       placeholder="按模型名称、ID 或服务商筛选..."
-                      className="h-7 rounded-lg pl-9 text-[11px] bg-white/[0.03] border-white/[0.08] text-white/90 placeholder:text-white/30"
+                      className="h-[34px] rounded-xl pl-9 text-xs bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
                     />
                   </div>
 
@@ -1394,15 +1396,15 @@ export function ModelSettingsTab() {
                     value={globalProviderFilter}
                     onValueChange={(v) => setGlobalProviderFilter(v)}
                   >
-                    <SelectTrigger className="h-7 w-[140px] rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 shrink-0">
+                    <SelectTrigger className="h-[34px] w-[140px] rounded-xl border-white/[0.08] bg-white/[0.03] text-xs text-white/80 shrink-0">
                       <SelectValue placeholder="全部服务商" />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#1a1a1a] border-white/10 text-white">
-                      <SelectItem value="all" className="text-[11px]">
+                    <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
+                      <SelectItem value="all" className="text-xs">
                         全部服务商 ({providers.length})
                       </SelectItem>
                       {providers.map((p) => (
-                        <SelectItem key={p.id} value={p.id} className="text-[11px]">
+                        <SelectItem key={p.id} value={p.id} className="text-xs">
                           <div className="flex items-center gap-1.5">
                             <ProviderLogo logo={p.logo} name={p.name} size="xs" />
                             <span>{p.name}</span>
@@ -1416,15 +1418,15 @@ export function ModelSettingsTab() {
                     value={globalScenarioFilter}
                     onValueChange={(v) => setGlobalScenarioFilter(v as ModelScenario | "all")}
                   >
-                    <SelectTrigger className="h-7 w-[132px] rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/80 shrink-0">
+                    <SelectTrigger className="h-[34px] w-[132px] rounded-lg border-white/[0.08] bg-white/[0.03] text-xs text-white/80 shrink-0">
                       <SelectValue placeholder="全部场景" />
                     </SelectTrigger>
-                    <SelectContent className="bg-[#1a1a1a] border-white/10 text-white">
-                      <SelectItem value="all" className="text-[11px]">
+                    <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
+                      <SelectItem value="all" className="text-xs">
                         全部使用场景
                       </SelectItem>
                       {MODEL_SCENARIO_OPTIONS.map((option) => (
-                        <SelectItem key={option.value} value={option.value} className="text-[11px]">
+                        <SelectItem key={option.value} value={option.value} className="text-xs">
                           {option.label}
                         </SelectItem>
                       ))}
@@ -1443,7 +1445,7 @@ export function ModelSettingsTab() {
                         updateProviderModels(p.id, updated);
                       });
                     }}
-                    className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[10px] text-white/80 hover:bg-white/[0.07] px-2"
+                    className="h-8 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white hover:bg-white/[0.07] px-3 shadow-none"
                   >
                     全部启用
                   </Button>
@@ -1457,7 +1459,7 @@ export function ModelSettingsTab() {
                         updateProviderModels(p.id, updated);
                       });
                     }}
-                    className="h-7 rounded-lg border-white/[0.08] bg-white/[0.03] text-[10px] text-white/80 hover:bg-white/[0.07] px-2"
+                    className="h-8 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white hover:bg-white/[0.07] px-3 shadow-none"
                   >
                     全部禁用
                   </Button>
@@ -1466,9 +1468,9 @@ export function ModelSettingsTab() {
             </div>
 
             {/* 全局模型列表 (表头固定，列表内滚动) */}
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pt-2.5">
+            <div className="flex min-h-[180px] min-w-0 flex-1 flex-col pt-2.5">
               {/* 表头 */}
-              <div className="shrink-0 grid grid-cols-[minmax(170px,1.15fr)_140px_minmax(150px,1.5fr)_minmax(170px,1.5fr)_100px] items-center border-b border-white/[0.06] px-3 py-2 text-[10px] font-semibold text-white/40 uppercase tracking-wider">
+              <div className="wf-model-heading shrink-0 wf-model-columns items-center border-b border-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--wf-muted)]">
                 <span>模型名称</span>
                 <span>来源服务商</span>
                 <span>模型描述 / 能力</span>
@@ -1483,7 +1485,7 @@ export function ModelSettingsTab() {
                 estimatedHeight={60} position={listPosition}
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"
                 empty={
-                  <div className="py-16 text-center text-white/40">
+                  <div className="py-16 text-center text-[var(--wf-muted)]">
                     <CircleAlert size={22} className="mx-auto mb-2 opacity-30" />
                     <div className="text-[12px]">暂无匹配的模型资产</div>
                   </div>
@@ -1499,32 +1501,24 @@ export function ModelSettingsTab() {
       {/* ============================================================= */}
       <Dialog open={addModelDialogOpen} onOpenChange={setAddModelDialogOpen}>
         <DialogContent
+          backdropClassName="bg-black/60"
           zIndexClass="z-[11000]"
-          className="w-[min(460px,calc(100vw-32px))] rounded-xl border border-white/10 bg-[#16171a] p-0 text-white shadow-2xl"
+          className="wf-model-dialog w-[min(460px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
-          <DialogTitle className="sr-only">添加模型资产</DialogTitle>
-          <div className="border-b border-white/[0.08] px-5 py-3.5">
-            <div className="text-[14px] font-semibold text-white/95">
-              添加模型资产
-            </div>
-            <div className="text-[11px] text-white/40 mt-0.5">
-              为所选服务商注册一个可用的大模型 ID。
-            </div>
-          </div>
-
-          <div className="space-y-3.5 p-5">
-            <div className="space-y-1">
-              <Label className="text-[11px] text-white/60">目标服务商</Label>
+          <CanvasDialogHeader title="添加模型资产" description="为所选服务商注册一个可用的大模型 ID。" />
+          <div className="min-h-0 overflow-y-auto space-y-3.5 p-5">
+            <div className="space-y-1.5">
+              <Label className="block text-[13px] leading-[18px] text-white">目标服务商</Label>
               <Select
                 value={addModelTargetProviderId ?? ""}
                 onValueChange={(v) => setAddModelTargetProviderId(v)}
               >
-                <SelectTrigger className="h-8 rounded-lg border-white/[0.08] bg-white/[0.03] text-[11px] text-white/90">
+                <SelectTrigger className="border border-white/[0.08] bg-transparent text-sm text-white">
                   <SelectValue placeholder="选择服务商" />
                 </SelectTrigger>
-                <SelectContent className="bg-[#1c1d21] border-white/10 text-white">
+                <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
                   {providers.map((p) => (
-                    <SelectItem key={p.id} value={p.id} className="text-[11px]">
+                    <SelectItem key={p.id} value={p.id} className="text-xs">
                       {p.name} ({p.protocol.toUpperCase()})
                     </SelectItem>
                   ))}
@@ -1532,50 +1526,50 @@ export function ModelSettingsTab() {
               </Select>
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-[11px] text-white/60">模型 ID (API 调用名) *</Label>
+            <div className="space-y-1.5">
+              <Label className="block text-[13px] leading-[18px] text-white">模型 ID (API 调用名) *</Label>
               <Input
                 value={newModelForm.id}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, id: e.target.value })
                 }
                 placeholder="如 deepseek-chat, gpt-4o"
-                className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white font-mono placeholder:text-white/30"
+                className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-[11px] text-white/60">显示名称 (别名)</Label>
+            <div className="space-y-1.5">
+              <Label className="block text-[13px] leading-[18px] text-white">显示名称 (别名)</Label>
               <Input
                 value={newModelForm.name}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, name: e.target.value })
                 }
                 placeholder="如 DeepSeek V3 官方版 (选填)"
-                className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white placeholder:text-white/30"
+                className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
 
-            <div className="space-y-1">
-              <Label className="text-[11px] text-white/60">能力或特性描述</Label>
+            <div className="space-y-1.5">
+              <Label className="block text-[13px] leading-[18px] text-white">能力或特性描述</Label>
               <Input
                 value={newModelForm.description}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, description: e.target.value })
                 }
                 placeholder="如 128K 上下文、支持代码生成"
-                className="h-8 rounded-lg text-[11px] bg-white/[0.03] border-white/[0.08] text-white placeholder:text-white/30"
+                className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-white/[0.08] px-5 py-3 bg-white/[0.015]">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setAddModelDialogOpen(false)}
-              className="h-7 rounded-lg border-white/[0.08] bg-transparent text-white/70 hover:bg-white/[0.05]"
+              className="rounded-full text-white hover:bg-white/[0.05]"
             >
               取消
             </Button>
@@ -1584,7 +1578,7 @@ export function ModelSettingsTab() {
               size="sm"
               disabled={!newModelForm.id.trim() || !addModelTargetProviderId}
               onClick={handleConfirmAddModel}
-              className="h-7 rounded-lg bg-[#339CFF] px-3 text-[11px] text-white hover:bg-[#2563EB]"
+              className="rounded-full bg-[var(--wf-accent)] text-white"
             >
               确定添加
             </Button>
@@ -1602,22 +1596,16 @@ export function ModelSettingsTab() {
         }}
       >
         <DialogContent
+          backdropClassName="bg-black/60"
           zIndexClass="z-[11000]"
-          className="w-[min(430px,calc(100vw-32px))] rounded-xl border border-white/10 bg-[#16171a] p-0 text-white shadow-2xl"
+          className="wf-model-dialog w-[min(440px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
-          <DialogTitle className="sr-only">设置模型使用场景</DialogTitle>
-          <div className="border-b border-white/[0.08] px-5 py-3.5">
-            <div className="text-[14px] font-semibold text-white/95">设置模型使用场景</div>
-            <div className="mt-0.5 truncate text-[11px] text-white/40">
-              {scenarioDialogTarget?.modelName ?? "选择模型"}
-            </div>
-          </div>
-
-          <div className="space-y-2 p-5">
-            <div className="text-[11px] text-white/50">
+          <CanvasDialogHeader title="设置模型使用场景" description={scenarioDialogTarget?.modelName ?? "选择模型"} />
+          <div className="min-h-0 overflow-y-auto space-y-[9px] p-5">
+            <div className="text-xs text-white/50">
               选择该模型可被画布节点调用的能力，可同时选择多个场景。
             </div>
-            <div className="grid grid-cols-1 gap-2">
+            <div className="grid grid-cols-1 gap-[9px]">
               {MODEL_SCENARIO_OPTIONS.map((option) => {
                 const checked = draftScenarios.includes(option.value);
                 return (
@@ -1625,14 +1613,14 @@ export function ModelSettingsTab() {
                     key={option.value}
                     htmlFor={`model-scenario-${option.value}`}
                     className={cn(
-                      "flex cursor-pointer items-center justify-between rounded-lg border px-3 py-2.5 text-left text-[12px] transition-colors",
+                      "flex h-10 cursor-pointer items-center justify-between rounded-xl border px-3 text-left text-[13px] transition-colors",
                       checked
-                        ? "border-[#339CFF]/45 bg-[#339CFF]/10 text-[#B9E1FF]"
-                        : "border-white/[0.08] bg-white/[0.02] text-white/65 hover:border-white/[0.16] hover:bg-white/[0.05]",
+                        ? "border-[#0485f7]/45 bg-[#0485f7]/10 text-[#B9E1FF]"
+                        : "border-white/[0.08] bg-transparent text-white hover:border-white/[0.16] hover:bg-white/[0.05]",
                     )}
                   >
                     <span>{option.label}</span>
-                    <Checkbox
+                    <Checkbox className="rounded-[5px] border-white/20 bg-[var(--wf-panel)] text-white data-[state=checked]:border-[var(--wf-accent)] data-[state=checked]:bg-[var(--wf-accent)]"
                       id={`model-scenario-${option.value}`}
                       checked={checked}
                       onCheckedChange={() => toggleDraftScenario(option.value)}
@@ -1643,13 +1631,13 @@ export function ModelSettingsTab() {
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-white/[0.08] bg-white/[0.015] px-5 py-3">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setScenarioDialogTarget(null)}
-              className="h-7 rounded-lg border-white/[0.08] bg-transparent text-[11px] text-white/70 hover:bg-white/[0.05]"
+              className="rounded-full text-white hover:bg-white/[0.05]"
             >
               取消
             </Button>
@@ -1657,7 +1645,7 @@ export function ModelSettingsTab() {
               type="button"
               size="sm"
               onClick={handleSaveScenarios}
-              className="h-7 rounded-lg bg-[#339CFF] px-3 text-[11px] text-white hover:bg-[#2563EB]"
+              className="rounded-full bg-[var(--wf-accent)] text-white"
             >
               保存
             </Button>
@@ -1675,29 +1663,30 @@ export function ModelSettingsTab() {
         }}
       >
         <DialogContent
+          backdropClassName="bg-black/60"
           zIndexClass="z-[11000]"
-          className="w-[min(380px,calc(100vw-32px))] rounded-xl border border-red-500/20 bg-[#171415] p-0 text-white shadow-2xl"
+          className="wf-model-dialog w-[min(400px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
           <DialogTitle className="sr-only">确认删除服务商</DialogTitle>
-          <div className="p-5 text-center space-y-2.5">
+          <div className="min-h-0 overflow-y-auto p-5 text-center space-y-3.5">
             <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
               <Trash2 size={18} />
             </div>
-            <div className="text-[14px] font-semibold text-white/95">
+            <div className="text-[14px] leading-[22px] font-semibold text-white">
               确认删除服务商「{deleteConfirmProvider?.name}」？
             </div>
-            <div className="text-[11px] text-white/50 leading-relaxed max-w-xs mx-auto">
+            <div className="text-xs text-[var(--wf-muted)] max-w-xs mx-auto">
               删除后，该服务商下的所有模型配置将被移除。
             </div>
           </div>
 
-          <div className="flex justify-end gap-2 border-t border-white/[0.08] px-5 py-3 bg-white/[0.015]">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setDeleteConfirmProvider(null)}
-              className="h-7 rounded-lg border-white/[0.08] bg-transparent text-white/70 hover:bg-white/[0.05]"
+              className="rounded-full text-white hover:bg-white/[0.05]"
             >
               取消
             </Button>
@@ -1710,7 +1699,7 @@ export function ModelSettingsTab() {
                   setDeleteConfirmProvider(null);
                 }
               }}
-              className="h-7 rounded-lg bg-red-600 px-3 text-[11px] text-white hover:bg-red-700"
+              className="rounded-full bg-[#db3b3e] text-white"
             >
               确认删除
             </Button>
@@ -1719,37 +1708,26 @@ export function ModelSettingsTab() {
       </Dialog>
 
       {/* ============================================================= */}
-      {/* 弹窗：添加 AI 服务商 */}
-      {/* ============================================================= */}
-      {/* ============================================================= */}
       {/* 弹窗：添加 AI 供应商 */}
       {/* ============================================================= */}
       <Dialog open={addProviderDialogOpen} onOpenChange={setAddProviderDialogOpen}>
         <DialogContent
+          backdropClassName="bg-black/60"
           zIndexClass="z-[11000]"
-          className="w-[min(430px,calc(100vw-32px))] rounded-xl border border-white/10 bg-[#16171a] p-0 text-white shadow-2xl overflow-hidden flex flex-col"
+          className="wf-model-dialog w-[min(450px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl overflow-hidden flex flex-col"
         >
-          <DialogTitle className="sr-only">添加供应商</DialogTitle>
-
-          {/* Header */}
-          <div className="shrink-0 border-b border-white/[0.08] px-5 py-3 flex items-center justify-between">
-            <div className="text-[14px] font-semibold text-white/95">
-              添加供应商
-            </div>
-          </div>
-
-          {/* Form Content */}
-          <div className="p-5 space-y-4">
+          <CanvasDialogHeader title="添加供应商" />
+          <div className="min-h-0 overflow-y-auto p-5 space-y-3.5">
             {/* 1. 居中 Logo 预览与上传 */}
-            <div className="flex flex-col items-center justify-center pt-1 pb-1">
+            <div className="flex flex-col items-center justify-center">
               <div className="relative group">
-                <HoverInfo content={providerForm.logo ? "点击更换 Logo" : "点击上传 Logo (可选)"}><div
+                <HoverInfo content={providerForm.logo ? "点击更换 Logo" : "点击上传 Logo (可选)"}><button type="button" aria-label="上传服务商图标"
                   onClick={() => fileInputRef.current?.click()}
 
-                  className={`flex h-20 w-20 cursor-pointer items-center justify-center rounded-xl border-2 border-dashed transition-all overflow-hidden ${
+                  className={`flex h-20 w-20 cursor-pointer items-center justify-center rounded-2xl border border-dashed transition-colors overflow-hidden ${
                     providerForm.logo
                       ? "border-white/30 bg-black/40"
-                      : "border-white/15 bg-white/[0.02] hover:border-[#339CFF]/60 hover:bg-[#339CFF]/5 text-white/35 hover:text-[#339CFF]"
+                      : "border-white/15 bg-white/[0.02] hover:border-[#0485f7]/60 hover:bg-[#0485f7]/5 text-white/35 hover:text-[#61a8fb]"
                   }`}
                 >
                   {providerForm.logo ? (
@@ -1761,10 +1739,10 @@ export function ModelSettingsTab() {
                   ) : (
                     <div className="flex flex-col items-center justify-center gap-1">
                       <ImagePlus size={22} strokeWidth={1.8} />
-                      <span className="text-[10.5px] font-medium tracking-wide">Logo</span>
+                      <span className="text-xs font-medium">Logo</span>
                     </div>
                   )}
-                </div></HoverInfo>
+                </button></HoverInfo>
 
                 {providerForm.logo && (
                   <HoverInfo content="清除 Logo"><button
@@ -1774,9 +1752,10 @@ export function ModelSettingsTab() {
                       setProviderForm((prev) => ({ ...prev, logo: "" }));
                     }}
 
-                    className="absolute -right-1.5 -top-1.5 flex h-4.5 w-4.5 items-center justify-center rounded-full bg-red-500 text-white shadow hover:bg-red-600 transition-colors"
+                    aria-label="清除 Logo"
+                    className="absolute -right-2 -top-2 flex size-7 items-center justify-center rounded-lg bg-red-500 text-white shadow hover:bg-red-600 transition-colors"
                   >
-                    <X size={10} strokeWidth={2.5} />
+                    <X size={16} strokeWidth={1.8} />
                   </button></HoverInfo>
                 )}
               </div>
@@ -1799,9 +1778,9 @@ export function ModelSettingsTab() {
             </div>
 
             {/* 2. 两列并排：供应商名称 + 协议下拉框 */}
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 gap-3 max-[430px]:grid-cols-1">
               <div className="space-y-1.5">
-                <Label className="text-[11.5px] font-medium text-white/80">
+                <Label className="block text-[13px] leading-[18px] text-white">
                   供应商名称 <span className="text-red-400">*</span>
                 </Label>
                 <Input
@@ -1810,31 +1789,31 @@ export function ModelSettingsTab() {
                     setProviderForm({ ...providerForm, name: e.target.value })
                   }
                   placeholder="如：DeepSeek 官方"
-                  className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white placeholder:text-white/30 focus:border-white/30"
+                  className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label className="text-[11.5px] font-medium text-white/80">
+                <Label className="block text-[13px] leading-[18px] text-white">
                   协议下拉框 <span className="text-red-400">*</span>
                 </Label>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <button
                       type="button"
-                      className="flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-[12px] text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
+                      className="flex h-10 w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] px-3 text-sm text-white/90 hover:bg-white/[0.06] transition-colors focus:outline-none focus-visible:border-white/30"
                     >
                       <span>
                         {PROTOCOLS.find((p) => p.value === providerForm.protocol)?.label ||
                           providerForm.protocol}
                       </span>
-                      <ChevronDown size={14} className="text-white/40 shrink-0" />
+                      <ChevronDown size={16} className="text-[var(--wf-muted)] shrink-0" />
                     </button>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent
                     align="start"
                     sideOffset={4}
-                    className="!z-[20000] min-w-[160px] rounded-xl border border-white/10 !bg-[#1c1d21] p-1 text-white shadow-2xl"
+                    className="!z-[20000] min-w-[160px] rounded-xl border border-white/10 !bg-[var(--wf-control)] p-1 text-white shadow-2xl"
                   >
                     {PROTOCOLS.map((p) => {
                       const active = providerForm.protocol === p.value;
@@ -1847,12 +1826,12 @@ export function ModelSettingsTab() {
                           className={cn(
                             "flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[11.5px] cursor-pointer outline-none transition-colors",
                             active
-                              ? "bg-[#339CFF]/15 text-[#339CFF] font-medium"
+                              ? "bg-[#0485f7]/15 text-[#61a8fb] font-medium"
                               : "text-white/80 hover:bg-white/[0.08] hover:text-white focus:bg-white/[0.08] focus:text-white data-[highlighted]:bg-white/[0.08] data-[highlighted]:text-white",
                           )}
                         >
                           <span>{p.label}</span>
-                          {active && <Check size={12} className="text-[#339CFF] shrink-0" />}
+                          {active && <Check size={16} className="text-[#61a8fb] shrink-0" />}
                         </DropdownMenuItem>
                       );
                     })}
@@ -1863,7 +1842,7 @@ export function ModelSettingsTab() {
 
             {/* 3. API 代理地址 (整行) */}
             <div className="space-y-1.5">
-              <Label className="text-[11.5px] font-medium text-white/80">
+              <Label className="block text-[13px] leading-[18px] text-white">
                 API 代理地址 <span className="text-red-400">*</span>
               </Label>
               <Input
@@ -1872,19 +1851,19 @@ export function ModelSettingsTab() {
                   setProviderForm({ ...providerForm, baseUrl: e.target.value })
                 }
                 placeholder="如：https://api.deepseek.com/v1"
-                className="h-9 rounded-lg text-[12px] bg-white/[0.03] border-white/[0.08] text-white font-mono placeholder:text-white/30 focus:border-white/30"
+                className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
               />
             </div>
           </div>
 
           {/* Footer */}
-          <div className="shrink-0 flex justify-end gap-2.5 border-t border-white/[0.08] px-5 py-3 bg-white/[0.015]">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setAddProviderDialogOpen(false)}
-              className="h-8 rounded-lg border-white/[0.08] bg-transparent px-3.5 text-[12px] text-white/70 hover:bg-white/[0.05]"
+              className="rounded-full text-white hover:bg-white/[0.05]"
             >
               取消
             </Button>
@@ -1893,7 +1872,7 @@ export function ModelSettingsTab() {
               size="sm"
               disabled={!providerForm.name.trim() || !providerForm.baseUrl.trim()}
               onClick={handleConfirmAddProvider}
-              className="h-8 rounded-lg bg-[#339CFF] px-4 text-[12px] text-white hover:bg-[#2563EB] disabled:opacity-40"
+              className="rounded-full bg-[var(--wf-accent)] text-white disabled:opacity-40"
             >
               确定添加
             </Button>
@@ -1906,32 +1885,27 @@ export function ModelSettingsTab() {
       {/* ============================================================= */}
       <Dialog open={changeLogoDialogOpen} onOpenChange={setChangeLogoDialogOpen}>
         <DialogContent
+          backdropClassName="bg-black/60"
           zIndexClass="z-[11000]"
-          className="w-[min(360px,calc(100vw-32px))] rounded-xl border border-white/10 bg-[#16171a] p-0 text-white shadow-2xl overflow-hidden"
+          className="wf-model-dialog w-[min(380px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl overflow-hidden"
         >
-          <DialogTitle className="sr-only">更换服务商 Logo</DialogTitle>
-          <div className="border-b border-white/[0.08] px-4 py-2.5 flex items-center justify-between">
-            <div className="text-[13px] font-semibold text-white/95">
-              更换「{selectedProvider?.name}」Logo
-            </div>
-          </div>
-
-          <div className="p-4 flex items-center gap-3">
-            <HoverInfo content="点击上传本地图片"><div
+          <CanvasDialogHeader title={"更换「" + (selectedProvider?.name ?? "") + "」Logo"} />
+          <div className="min-h-0 overflow-y-auto p-5 flex items-center gap-3">
+            <HoverInfo content="点击上传本地图片"><button type="button" aria-label="上传本地图片"
               onClick={() => changeLogoFileInputRef.current?.click()}
 
-              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/20 bg-white/[0.03] transition-all hover:border-[#339CFF]/60 hover:bg-[#339CFF]/10 overflow-hidden shrink-0"
+              className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/20 bg-white/[0.03] transition-all hover:border-[#0485f7]/60 hover:bg-[#0485f7]/10 overflow-hidden shrink-0"
             >
               <ProviderLogo
                 logo={selectedProvider?.logo}
                 name={selectedProvider?.name}
                 size="lg"
               />
-            </div></HoverInfo>
+            </button></HoverInfo>
 
-            <div className="min-w-0 flex-1 space-y-1">
-              <div className="text-[11px] text-white/80">点击左侧图标上传本地图片</div>
-              <div className="text-[10px] text-white/35">支持 PNG, JPG, SVG, WebP 格式</div>
+            <div className="min-w-0 flex-1 min-h-[60px] space-y-1">
+              <div className="text-xs text-white/80">点击左侧图标上传本地图片</div>
+              <div className="text-xs text-[var(--wf-muted)]">支持 PNG, JPG, SVG, WebP 格式</div>
               {selectedProvider?.logo && (
                 <button
                   type="button"
@@ -1941,7 +1915,7 @@ export function ModelSettingsTab() {
                       setChangeLogoDialogOpen(false);
                     }
                   }}
-                  className="text-[10.5px] text-red-400 hover:underline transition-colors block pt-0.5"
+                  className="text-xs text-red-400 hover:underline transition-colors block pt-0.5"
                 >
                   恢复系统默认 Logo
                 </button>
@@ -1966,13 +1940,13 @@ export function ModelSettingsTab() {
             />
           </div>
 
-          <div className="flex justify-end border-t border-white/[0.08] px-4 py-2.5 bg-white/[0.015]">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-white/[0.08] px-5 py-3">
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               onClick={() => setChangeLogoDialogOpen(false)}
-              className="h-7 rounded-lg border-white/[0.08] bg-transparent text-[11px] text-white/70 hover:bg-white/[0.05]"
+              className="min-w-[54px] rounded-full text-white hover:bg-white/[0.05]"
             >
               完成
             </Button>

@@ -54,7 +54,11 @@ export interface ThemeBackgroundImage {
   contrastSample?: WallpaperContrastSample;
 }
 
+export const composerGardens = ["meadow", "sakura", "lotus", "wheat", "maple", "plum"] as const;
+export type ComposerGardenId = (typeof composerGardens)[number] | "off";
+
 export interface ThemePreferences {
+  composerGarden: ComposerGardenId;
   separateThemeModes: boolean;
   uiFont: FontId<"ui">;
   uiFontStyle: ThemeFontStyle;

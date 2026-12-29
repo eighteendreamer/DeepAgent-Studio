@@ -2,8 +2,8 @@
   height: 100%;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-gutter: stable;
-  padding: 36px clamp(20px, 5%, 40px) 0;
+  scrollbar-gutter: stable both-edges;
+  padding: clamp(24px, 5.2vh, 44px) clamp(16px, 4vw, 40px) 0;
 }
 
 /* UI Arc button, textarea and dropdown-menu styles adapted for the existing
@@ -13,23 +13,27 @@
 }
 
 .button, .icon {
-  height: 28px;
-  border-radius: var(--radius-control);
-  font-size: var(--text-sm);
+  height: 32px;
+  border-radius: 999px;
+  font-size: 14px;
   padding: 0 var(--space-3);
   touch-action: manipulation;
   user-select: none;
   white-space: nowrap;
 }
 
-.icon { width: 28px; padding: 0; }
+.icon { width: 32px; height: 32px; border-radius: 10px; padding: 0; }
 :is(.button, .icon)[aria-haspopup] { transform: none !important; }
 :is(.button, .icon)[data-state="open"] { background: color-mix(in srgb, var(--foreground) 10%, transparent); }
 
 .script {
-  height: 130px;
+  height: 72px;
+  min-height: 72px;
+  background-color: var(--theme-ui-tint, color-mix(in srgb, var(--theme-fg) 4%, transparent));
+  border-color: transparent;
+  color: var(--theme-fg);
   padding: var(--space-3);
-  border-radius: var(--radius-control);
+  border-radius: 14px;
   font-family: ui-monospace, Consolas, monospace;
   line-height: 1.5;
   box-shadow: 0 0 0 6px transparent;
@@ -37,12 +41,10 @@
 }
 
 .script[rows] { margin-top: var(--space-2); height: 96px; }
-.script:focus-visible { border-color: var(--foreground); box-shadow: 0 0 0 3px var(--surface-muted); }
+.script:focus-visible { border-color: var(--theme-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--theme-accent) 12%, transparent); }
 .menu { min-width: 122px; padding: var(--space-1); }
 .menu [role="menuitemradio"] { min-height: 30px; gap: var(--space-3); font-size: var(--text-sm); }
 @media (hover: hover) and (pointer: fine) {
-  .script:hover:not(:disabled) { border-color: var(--foreground); }
+  .script:hover:not(:disabled) { border-color: var(--theme-border); }
 }
-@media (prefers-reduced-motion: reduce) {
-  .script, .button, .icon { transition: none; }
-}
+html[data-reduce-motion="true"] .script { transition: none; }

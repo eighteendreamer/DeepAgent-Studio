@@ -1,6 +1,9 @@
 :root {
   --ui-menu-border: color-mix(in srgb, var(--theme-border, #dfe2e7) 75%, transparent);
-  --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 8%);
+  --studio-menu-shadow:
+    0 2px 8px rgb(0 0 0 / 6%),
+    0 -6px 12px rgb(0 0 0 / 3%),
+    0 14px 28px rgb(0 0 0 / 8%);
 }
 .dark {
   --ui-menu-border: color-mix(in srgb, var(--theme-fg) 15%, var(--theme-elevated));
@@ -11,9 +14,22 @@
   corner-shape: round;
   border-radius: var(--ui-menu-radius, 16px);
   border-width: 0;
-  outline: 1px solid var(--ui-menu-border);
+  outline: var(--ui-menu-outline, 1px solid var(--ui-menu-border));
   outline-offset: -1px;
   max-width: min(var(--available-width, 100vw), 100vw - 24px);
+}
+/* Figma Light/overlay. Keep the border space for positioning, and leave
+   separators and keyboard focus indicators inside the surface alone. */
+:root:not(.dark) body:not(:has(.studio-canvas)) :is(
+  .ui-menu-surface, .ui-overlay, .floating-menu-panel,
+  [data-app-surface="popover"], [data-app-surface="dialog"], [data-app-surface="sheet"]
+):not(:where(.dark *, [data-theme="dark" i] *)) {
+  --ui-menu-outline: none;
+  --ui-menu-lift: none;
+  border-color: transparent;
+
+  /* Embedded panels (e.g. the Git picker) share the outer shell's shadow. */
+  &:not(.shadow-none) { box-shadow: var(--studio-menu-shadow); }
 }
 .ui-menu-surface[data-spring-tone="hint"] {
   border-radius: var(--ui-icon-radius, 10px);
@@ -25,3 +41,70 @@
   pointer-events: none;
 }
 .spring-surface[data-opening-pointer] [role^="menuitem"] { pointer-events: none; }
+
+/* Hide the first layout pass, then let the card's Web Animation take over. */
+.spring-surface[data-liquid-motion="opening"] { opacity: 0; }
+.liquid-menu-pull {
+  position: fixed;
+  z-index: 20002;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 12%)) drop-shadow(0 0 1px var(--ui-menu-border));
+}
+:root:not(.dark) body:not(:has(.studio-canvas)) .liquid-menu-pull {
+  filter: none;
+}
+
+/* Native CSS popups use the same timing and end poses as animatePanel. */
+:root {
+  --ui-popup-timing: 100ms ease-out;
+  --ui-popup-scale: .98;
+  --ui-popup-in: ui-popup-in var(--ui-popup-timing);
+  --ui-popup-out: ui-popup-out var(--ui-popup-timing) both;
+}
+@keyframes ui-popup-in { from { opacity: 0; scale: var(--ui-popup-scale); } }
+@keyframes ui-popup-out { to { opacity: 0; scale: var(--ui-popup-scale); } }
+
+/* Placement engines update their origin after collision detection. Keep
+   placement separate from the animation so a flip never replays it. */
+:is(.spring-surface, .popup-page, .floating-menu-panel, .popover-menu) {
+  --popup-origin: center top;
+  transform-origin: var(--radix-popper-transform-origin, var(--transform-origin, var(--popup-origin)));
+}
+.popover-menu { --popup-origin: right top; }
+.floating-menu-panel[data-composer-suggest] { --popup-origin: center bottom; }
+:is(.spring-surface, .popup-page)[data-side="top"] { --popup-origin: center bottom; }
+:is(.spring-surface, .popup-page)[data-side="right"] { --popup-origin: left 18px; }
+:is(.spring-surface, .popup-page)[data-side="left"] { --popup-origin: right 18px; }
+:is(.popover-menu, .floating-menu-panel):not(.spring-surface) { animation: var(--ui-popup-in); }
+:is(.popover-menu, .floating-menu-panel):not(.spring-surface)[data-state="closed"] {
+  animation: var(--ui-popup-out);
+  pointer-events: none;
+}
+.spring-surface, .spring-surface .floating-menu-panel {
+  animation: none !important;
+  transition: none;
+}
+
+/* Base UI retains these nodes while CSS transitions run. */
+.ui-popup, .ui-popup-shade { transition: opacity var(--ui-popup-timing); }
+.ui-popup {
+  transform-origin: var(--transform-origin, center);
+  transition-property: opacity, scale;
+}
+:is(.ui-popup, .ui-popup-shade):is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.ui-popup:is([data-starting-style], [data-ending-style]) { scale: var(--ui-popup-scale); }
+:root[data-reduce-motion="true"] {
+  --ui-popup-timing: 0ms linear;
+  --ui-popup-in: none;
+  --ui-popup-out: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) {
+    --ui-popup-timing: 0ms linear;
+    --ui-popup-in: none;
+    --ui-popup-out: none;
+  }
+}
+
+.notification-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
+.notification-trigger > svg { transition: transform var(--ui-popup-timing); }

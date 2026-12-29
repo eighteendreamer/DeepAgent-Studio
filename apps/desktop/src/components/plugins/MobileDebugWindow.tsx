@@ -157,7 +157,7 @@ export function MobileDebugWindow() {
               onSelectElement={setSelectedElement}
             />
             {pickerEnabled && (
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-elevated-bg border border-border-theme px-3 py-1.5 text-[11px] text-text-base shadow-lg">
+              <div className="ui-overlay absolute bottom-4 left-1/2 -translate-x-1/2 rounded-md bg-elevated-bg border border-border-theme px-3 py-1.5 text-[11px] text-text-base shadow-lg">
                 点击预览中的控件可选择元素
               </div>
             )}
@@ -490,7 +490,7 @@ function NetworkPanel(props: {
             title={`${drawerItem.method} ${drawerItem.path}`}
             description={drawerItem.url}
             closeLabel="关闭请求详情"
-            className="!w-[var(--request-drawer-width)] !shadow-lg"
+            className="!w-[var(--request-drawer-width)] dark:!shadow-lg"
             onInteractOutside={event => {
               if (event.target instanceof Element && event.target.closest('[aria-haspopup="dialog"], [data-slot="resizable-handle"]')) event.preventDefault();
             }}

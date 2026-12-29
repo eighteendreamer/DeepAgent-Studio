@@ -2,18 +2,18 @@
   --usage-line: color-mix(in srgb, var(--theme-border) 75%, transparent);
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: 20px;
   container: usage / inline-size;
   font-size: 12px;
   color: var(--theme-fg);
   font-variant-numeric: tabular-nums;
 }
 .usage-title-line { display: flex; align-items: center; gap: 12px; }
-.usage-heading h1 { font-size: 24px; font-weight: 600; letter-spacing: -.6px; }
-.usage-heading p { margin-top: 8px; color: var(--theme-text-secondary); font-size: 13px; }
-.usage-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.usage-periods { display: flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--theme-hover); }
-.usage-periods > button { height: 29px; padding: 0 12px; color: var(--theme-text-secondary); background: transparent; }
+.usage-heading h1 { font-size: 28px; line-height: 36px; font-weight: 700; letter-spacing: -.02em; }
+.usage-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.usage-periods { display: flex; gap: 2px; padding: 4px; border-radius: 14px; flex-wrap: wrap; background: var(--theme-hover); }
+.usage-periods > button, .usage-dropdown { transition: color 100ms ease-out, background-color 100ms ease-out; }
+.usage-periods > button { height: 30px; border-radius: 10px; padding: 0 13px; font-size: 13px; color: var(--theme-text-secondary); background: transparent; }
 .usage-periods > button:hover { color: var(--theme-fg); background: color-mix(in srgb, var(--theme-fg) 4%, transparent); }
 .usage-periods > button[aria-pressed="true"] {
   color: var(--theme-fg);
@@ -21,14 +21,14 @@
   box-shadow: 0 1px 3px #00000012;
 }
 .usage-dropdown {
-  height: 33px;
+  height: 40px; border-radius: 12px; font-size: 14px;
   gap: 9px;
   padding: 0 10px;
   border: 1px solid var(--usage-line);
   color: var(--theme-fg);
   background: var(--theme-bg);
-  border-radius: 8px;
 }
+.usage-toolbar .usage-dropdown { margin-left: auto; width: min(164px, 100%); }
 .usage-dropdown:hover, .usage-dropdown[data-popup-open] { background: var(--theme-hover); color: var(--theme-fg); }
 .usage-dropdown > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .usage-dropdown-menu {
@@ -38,28 +38,22 @@
 }
 .usage-dropdown-item > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .usage-dropdown > svg { color: var(--theme-text-secondary); }
-.usage-date-line { margin-top: 12px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--theme-text-secondary); font-size: 11px; }
+.usage-date-line { margin-top: 0; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; color: var(--theme-text-secondary); font-size: 11px; }
 .usage-date-line > span + span { padding-left: 12px; border-left: 1px solid var(--usage-line); opacity: .8; }
-.usage-panel { min-width: 0; border: 1px solid var(--usage-line); border-radius: 12px; padding: 20px; }
+.usage-panel { min-width: 0; background: var(--theme-elevated); border: 1px solid var(--theme-border); border-radius: 24px; padding: 20px; box-shadow: 0 1px 2px rgb(0 0 0 / 4%); }
 .usage-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
-.usage-panel-heading h2 { font-size: 13px; font-weight: 600; }
+.usage-panel-heading h2 { font-size: 17px; line-height: 24px; font-weight: 700; }
 .usage-panel-heading p { font-size: 11px; color: var(--theme-text-secondary); margin-top: 6px; }
 .usage-muted { color: var(--theme-text-secondary); font-size: 10px; }
-.usage-calendar { padding: 25px; }
-.usage-calendar-intro { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; }
-.usage-calendar-total p { color: var(--theme-text-secondary); font-size: 11px; margin-bottom: 10px; }
-.usage-calendar-total > div, .usage-day-total { display: flex; align-items: baseline; gap: 7px; }
-.usage-calendar-total strong { font-size: 39px; line-height: 1.2; font-weight: 550; letter-spacing: -1.7px; }
-.usage-calendar-total span, .usage-day-total > span { color: var(--theme-text-secondary); font-size: 11px; }
-.usage-calendar-stats { display: flex; gap: 32px; padding-bottom: 4px; }
-.usage-calendar-stats dt { color: var(--theme-text-secondary); font-size: 11px; }
-.usage-calendar-stats dd { margin-top: 7px; font-size: 23px; font-weight: 500; line-height: 1.25; }
-.usage-calendar-stats small { color: var(--theme-text-secondary); font-size: 10px; font-weight: 400; margin-left: 4px; }
-.usage-calendar-activity { border-top: 1px solid var(--usage-line); margin-top: 24px; padding-top: 22px; }
-.usage-calendar-summary { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px 18px; border-top: 1px solid var(--usage-line); padding-top: 15px; margin-top: 17px; color: var(--theme-text-secondary); font-size: 10px; }
-.usage-calendar-summary strong { font-weight: 550; color: var(--theme-fg); }
-.usage-calendar-lower { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 20px; }
-.usage-day-panel { background: color-mix(in srgb, var(--theme-fg) 3%, var(--theme-bg)); border-color: transparent; padding: 21px; }
+.usage-calendar { padding: 22px; }
+.usage-calendar-intro { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; padding: 24px; gap: 18px; }
+.usage-calendar-stats { display: contents; }
+.usage-calendar-total p, .usage-calendar-stats dt { display: flex; align-items: center; gap: 6px; color: var(--theme-text-secondary); font-size: 13px; line-height: 18px; margin-bottom: 8px; }
+.usage-calendar-total strong, .usage-calendar-stats dd { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.025em; overflow-wrap: anywhere; }
+.usage-calendar-stats small { margin-left: 4px; font-size: inherit; }
+.usage-calendar-lower { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.usage-day-total { display: flex; align-items: baseline; gap: 7px; }
+.usage-day-total > span { color: var(--theme-text-secondary); font-size: 12px; }
 .usage-day-date { font-size: 11px; font-weight: 400; color: var(--theme-text-secondary); }
 .usage-day-total { margin-top: 9px; margin-bottom: 22px; }
 .usage-day-total strong { font-size: 28px; font-weight: 500; letter-spacing: -1px; }
@@ -155,21 +149,21 @@ html.theme-custom-background .usage-model-table thead th {
   flex-direction: column;
   gap: 3px;
   padding: 10px 12px;
-  min-width: 180px;
+  width: min(180px, 100%);
+  margin-left: max(-90px, -50%);
   border: 1px solid var(--theme-border);
   border-radius: 8px;
   color: var(--theme-fg);
   background: var(--theme-elevated);
   box-shadow: 0 4px 16px #00000016;
-  transform: translate(-50%, -100%);
+  transform: translateY(-100%);
   pointer-events: none;
 }
 .activity-heatmap-tooltip strong { font-size: 12px; font-weight: 600; }
 .activity-heatmap-tooltip > span { font-size: 10px; color: var(--theme-text-secondary); }
 @keyframes usage-cell-reveal { from { transform: translateY(3px) scale(.75); } to { transform: none; } }
 @container usage (max-width: 740px) {
-  .usage-calendar-intro { flex-wrap: wrap; }
-  .usage-calendar-stats { gap: 28px; }
+  .usage-calendar-intro { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .usage-calendar-lower { grid-template-columns: 210px minmax(0, 1fr); gap: 16px; }
 }
 @container usage (max-width: 480px) {
@@ -178,13 +172,14 @@ html.theme-custom-background .usage-model-table thead th {
   .usage-panel { padding: 16px; }
   .usage-panel-heading { align-items: flex-start; }
   .usage-panel-heading p { max-width: 220px; line-height: 1.6; }
-  .usage-calendar-total strong { font-size: 33px; }
-  .usage-calendar-stats { width: 100%; justify-content: space-between; gap: 16px; }
-  .usage-calendar-stats dd { font-size: 21px; }
+  .usage-calendar-intro { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .usage-calendar-stats dd, .usage-calendar-total strong { font-size: 20px; }
   .usage-calendar-lower { grid-template-columns: minmax(0, 1fr); }
   .activity-heatmap-footer { align-items: flex-start; flex-direction: column; }
+  .activity-heatmap-tooltip { left: 50% !important; }
 }
+html[data-reduce-motion="true"] .activity-heatmap-cell.reveal { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  .activity-heatmap-cell.reveal { animation: none; }
-  .activity-heatmap-cell, .activity-heatmap-swatch { transition: none; }
+  html:not([data-reduce-motion]) .activity-heatmap-cell.reveal { animation: none; }
+  html:not([data-reduce-motion]) :is(.activity-heatmap-cell, .activity-heatmap-swatch) { transition: none; }
 }

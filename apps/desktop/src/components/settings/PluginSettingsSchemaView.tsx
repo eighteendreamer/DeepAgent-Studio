@@ -79,24 +79,31 @@ export function PluginSettingsSchemaView({
   const description = typeof schema.description === "string" ? schema.description : undefined;
 
   return (
-    <div className="mx-auto w-full max-w-[700px] space-y-7">
+    <div className="mx-auto w-full max-w-[700px] space-y-6">
       <header className="space-y-1">
-        <h1 className="text-2xl font-semibold text-text-base">{title}</h1>
+        <h1 className="text-2xl font-bold text-text-base">{title}</h1>
         {description && <p className="text-[13px] text-text-secondary">{description}</p>}
       </header>
       {loading ? (
         <p className="text-[13px] text-text-secondary">正在读取插件设置…</p>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {fields.map(([name, field]) => {
             const label = field.title ?? name;
             const value = values[name];
             const options = field.enum;
             return (
-              <div key={name} className="space-y-2">
-                <div className="flex items-start justify-between gap-4">
+              <div key={name} className="space-y-1.5">
+                <div className={field.type === "boolean" ? "flex min-h-7 items-center justify-between gap-2" : undefined}>
                   <div className="space-y-1">
-                    <Label htmlFor={`plugin-setting-${name}`}>{label}</Label>
+                    <Label
+                      htmlFor={`plugin-setting-${name}`}
+                      className={field.type === "boolean"
+                        ? "block text-sm leading-5 text-text-base"
+                        : "block text-[13px] leading-[18px] text-text-base"}
+                    >
+                      {label}
+                    </Label>
                     {field.description && <p className="text-[12px] text-text-tertiary">{field.description}</p>}
                   </div>
                   {field.type === "boolean" && (
@@ -112,7 +119,7 @@ export function PluginSettingsSchemaView({
                     value={JSON.stringify(value)}
                     onValueChange={(next) => update(name, JSON.parse(next) as unknown)}
                   >
-                    <SelectTrigger id={`plugin-setting-${name}`}><SelectValue /></SelectTrigger>
+                    <SelectTrigger className="border border-border-theme bg-bg-base text-sm focus-visible:border-text-secondary" id={`plugin-setting-${name}`}><SelectValue /></SelectTrigger>
                     <SelectContent>
                       {options.map((option) => (
                         <SelectItem key={JSON.stringify(option)} value={JSON.stringify(option)}>
@@ -123,6 +130,7 @@ export function PluginSettingsSchemaView({
                   </Select>
                 ) : field.type === "string" ? (
                   <Input
+                    className="rounded-xl text-sm shadow-none"
                     id={`plugin-setting-${name}`}
                     value={typeof value === "string" ? value : ""}
                     minLength={field.minLength}
@@ -131,6 +139,7 @@ export function PluginSettingsSchemaView({
                   />
                 ) : (field.type === "number" || field.type === "integer") ? (
                   <Input
+                    className="rounded-xl text-sm shadow-none"
                     id={`plugin-setting-${name}`}
                     type="number"
                     value={typeof value === "number" ? value : ""}
@@ -143,7 +152,7 @@ export function PluginSettingsSchemaView({
               </div>
             );
           })}
-          <div className="flex items-center gap-3 border-t border-border-theme pt-4">
+          <div className="flex flex-wrap items-center gap-3 border-t border-border-theme pt-6">
             <Button onClick={() => void save()} disabled={saving || loading}>
               {saving ? "保存中…" : "保存设置"}
             </Button>

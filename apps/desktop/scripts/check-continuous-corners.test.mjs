@@ -19,8 +19,10 @@ function declaration(root, selector, property) {
   return value;
 }
 
-test("the approved 24px / 60% policy calibrates the native diagonal inset", () => {
-  assert.deepEqual(CONTINUOUS_CORNERS, { radius: 24, smoothing: 0.6 });
+test("WebView2 keeps the authored Studio radius on every surface", () => {
+  assert.deepEqual(CONTINUOUS_CORNERS, { radius: 24, smoothing: 0 });
+  assert.equal(CORNER_RADIUS_SCALE, 1);
+  assert.ok(Math.abs(CORNER_CURVATURE - 1) < 1e-10);
   const nativeInset = 24 * CORNER_RADIUS_SCALE * (1 - 2 ** (-1 / 2 ** CORNER_CURVATURE));
   assert.ok(Math.abs(nativeInset - 24 * (1 - Math.SQRT1_2)) < 1e-10);
 });
@@ -44,7 +46,7 @@ test("authored surfaces, nested radii and per-corner overrides share one policy"
   assert.equal(defaults.nodes.find(node => node.prop === "--continuous-corner-scale").value, "1");
 });
 
-test("circles, capsules and the jelly thumb keep their proportional contours", async () => {
+test("circles, capsules and proportional radii keep their proportional contours", async () => {
   const root = await transform(`
     .circle {border-radius:50%}
     .pill {border-radius:9999px !important}
@@ -82,8 +84,8 @@ test("actual Tailwind named, arbitrary and directional utilities are converted",
 });
 
 test("inline/canvas radii use the CSS scale and keep circle handles round", () => {
-  assert.ok(Math.abs(continuousRadius(24, true) - 38.4) < 1e-10);
-  assert.deepEqual(continuousCornerStyle(8, true), { borderRadius: 12.8 });
+  assert.ok(Math.abs(continuousRadius(24, true) - 24) < 1e-10);
+  assert.deepEqual(continuousCornerStyle(8, true), { borderRadius: 8 });
   assert.deepEqual(continuousCornerStyle("50%", true), { borderRadius: "50%", cornerShape: "round" });
   assert.deepEqual(continuousCornerStyle(9999, true), { borderRadius: 9999, cornerShape: "round" });
 });

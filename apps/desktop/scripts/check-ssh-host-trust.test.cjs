@@ -422,7 +422,7 @@ function trustManagerDriver(api = {}, file = 'components/remote/SshHostTrustMana
   const slots = [];
   let cursor = 0;
   let effects = [];
-  const names = ['Dialog', 'DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription', 'DialogFooter'];
+  const names = ['DialogCloseIcon', 'AlertTriangle', 'ChevronRight', 'Info', 'RefreshCw', 'ShieldCheck', 'X', 'Dialog', 'DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription', 'DialogFooter'];
   const context = Object.fromEntries(names.map(name => [name, 'div']));
   const fn = production(file, name, {
     ...context, React, Button: 'button', Checkbox: 'fixture-checkbox', Label: 'label',

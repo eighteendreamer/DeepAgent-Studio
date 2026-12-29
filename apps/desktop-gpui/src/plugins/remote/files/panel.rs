@@ -430,7 +430,7 @@ impl FilePanel {
             self.load(e.path.clone(), None, w, cx);
         }
     }
-    pub fn copy(&self, path: bool, cx: &mut Context<Self>) {
+    pub fn copy(&self, path: bool, w: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.error.is_some() {
             return;
         }
@@ -440,9 +440,12 @@ impl FilePanel {
                 .iter()
                 .find(|e| self.selected.contains(&e.path))
         }) {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                if path { &e.path } else { &e.name }.to_owned(),
-            ));
+            let (text, label) = if path {
+                (&e.path, "路径已复制")
+            } else {
+                (&e.name, "文件名已复制")
+            };
+            crate::feedback::copy_with_notice(text, label, w, cx);
         }
     }
     pub fn open_terminal(&self, cx: &mut Context<Self>) {

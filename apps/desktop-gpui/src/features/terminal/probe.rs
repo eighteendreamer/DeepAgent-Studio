@@ -90,7 +90,7 @@ fn hex(bytes: &[u8]) -> String {
     s
 }
 impl Render for TerminalProbe {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = self.terminal.read(cx);
         let status = format!(
             "输入: {}    查询回复: {}",
@@ -169,7 +169,10 @@ impl Render for TerminalProbe {
             .when_some(error, |d, e| {
                 d.child(div().text_color(cx.theme().danger).child(e))
             });
-        crate::performance::frame("terminal-probe", content)
+        crate::performance::frame(
+            "terminal-probe",
+            content.children(crate::feedback::copy_notification(window, cx)),
+        )
     }
 }
 pub fn open(cx: &mut App) {

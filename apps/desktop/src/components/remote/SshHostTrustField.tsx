@@ -61,7 +61,7 @@ export function SshHostTrustField({ id, host, port, value, onChange, policy = "s
     <div className="space-y-1.5" data-ssh-host-trust={policy}>
       <div className="flex flex-wrap items-center justify-between gap-x-2">
         <Label htmlFor={id}>{t("settings.connections.knownHostsPath")}</Label>
-        <Button type="button" variant="ghost" size="sm" className="-mr-1 h-6 px-1 py-0"
+        <Button type="button" variant="ghost" size="sm" className="h-6 px-1 py-0"
           onClick={inspect} disabled={!validEndpoint || inspection.pending} aria-controls={`${id}-inspection`}>
           {t(inspection.pending ? "settings.connections.checking" : "settings.connections.inspectTrust")}
         </Button>

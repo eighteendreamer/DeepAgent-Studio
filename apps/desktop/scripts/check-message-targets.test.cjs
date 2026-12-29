@@ -131,7 +131,7 @@ test('markdown file links and inline filenames use the same click handler; code 
   assert.deepEqual(opened, ['pelican-cycling.html', 'D:\\code\\a.html']);
   assert.equal(prevented, 1);
   const hint = handlers.a({ href: 'D:/code/Composer.tsx:1247', children: '自定义名称' });
-  assert.equal(hint.props.content.props.children, 'D:/code/Composer.tsx:1247');
+  assert.equal(hint.props.content, 'D:/code/Composer.tsx:1247');
   const named = hint.props.children;
   assert.equal(named.props['aria-label'], undefined);
   assert.equal(named.props.children.props.children[1], '自定义名称');
@@ -152,6 +152,7 @@ test('markdown file links and inline filenames use the same click handler; code 
   assert.equal(localImage.type, 'button');
   assert.equal(localImage.props.src, undefined);
   const protocolRelative = handlers.a({ href: '//example.org/docs', children: 'docs' });
+  assert.equal(protocolRelative.props.content, 'https://example.org/docs');
   assert.equal(protocolRelative.props.children.props.href, 'https://example.org/docs');
   assert.equal(handlers.img({ src: '//example.org/example.png', alt: '图' }).props.src, 'https://example.org/example.png');
   assert.equal(handlers.a({href: 'javascript:invalid', children: 'label'}).props.onClick, undefined);

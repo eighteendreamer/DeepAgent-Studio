@@ -24,7 +24,8 @@ function host() {
         useEffect: effect => effects.push(effect),
       };
       if (name === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-      return { FontAwesomeIcon: 'icon' };
+      if (name === 'lucide-react') return require(name);
+      return {};
     },
   }, { filename });
   return { message: module.exports.message, notices,

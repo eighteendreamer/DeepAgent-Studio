@@ -413,14 +413,17 @@ async fn file_workspace_browses_both_endpoints_selects_copies_and_persists(
             .unwrap()
     });
     context_action(cx, h, &right, index, "copy-name").await;
-    cx.update(|cx| {
+    cx.update_window(h, |_, w, cx| {
+        assert!(crate::feedback::copy_notification(w, cx).is_some());
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
             Some("中文.txt")
         );
-    });
+    })
+    .unwrap();
     context_action(cx, h, &right, index, "copy-path").await;
     cx.update_window(h, |_, w, cx| {
+        assert!(crate::feedback::copy_notification(w, cx).is_some());
         assert_eq!(
             cx.read_from_clipboard().unwrap().text().as_deref(),
             Some("/home/fixture/中文.txt")
@@ -569,6 +572,59 @@ async fn file_workspace_browses_both_endpoints_selects_copies_and_persists(
         saved.values().any(|v| v.favorites == vec!["/home/fixture"])
     })
     .await;
+}
+
+#[gpui_kit::test]
+fn recovery_copy_keeps_size_and_restarts_only_its_own_timer(cx: &mut TestAppContext) {
+    use gpui_kit::{div, Context, IntoElement, ParentElement, Render, Styled};
+    struct Recovery;
+    impl Render for Recovery {
+        fn render(&mut self, w: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .child(super::editor_view::copy_button("a", "a.txt", w, cx))
+                .child(super::editor_view::copy_button("b", "b.txt", w, cx))
+        }
+    }
+    let h = cx.update(|cx| {
+        gpui_kit::init(cx);
+        crate::theme::init(cx);
+        cx.set_reduce_motion(true);
+        gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Recovery))
+            .unwrap()
+            .0
+    });
+    let bounds = cx
+        .update_window(h, |_, w, cx| {
+            w.render_frame(cx);
+            let before = w.find("editor-copy-a").bounds();
+            w.click("editor-copy-a", cx);
+            before
+        })
+        .unwrap();
+    for (elapsed, expected, repeat) in [
+        (1000, "路径已复制", true),
+        (1000, "路径已复制", false),
+        (850, "复制恢复路径", false),
+    ] {
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(elapsed));
+        cx.run_until_parked();
+        cx.update_window(h, |_, w, cx| {
+            w.render_frame(cx);
+            assert_eq!(
+                cx.read_from_clipboard().unwrap().text().as_deref(),
+                Some("a.txt")
+            );
+            assert_eq!(w.find("editor-copy-a").bounds(), bounds);
+            assert_eq!(w.find("editor-copy-a").label(), Some(expected));
+            assert_eq!(w.find("editor-copy-b").label(), Some("复制恢复路径"));
+            if repeat {
+                w.click("editor-copy-a", cx);
+            }
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

@@ -34,7 +34,7 @@ async function main() {
       const errors = [];
       page.on("pageerror", error => errors.push(error.message));
       await page.goto(base + "/target/markdown-hover/fixture.html");
-      const source = page.getByRole("button", {name: "源文件", exact: true});
+      const source = page.getByRole("button", {name: file, exact: true}).filter({hasText: "源文件"});
       const docs = page.getByRole("link", {name: "项目文档", exact: true});
       const copy = page.getByRole("button", {name: "复制代码", exact: true});
       await source.waitFor();
@@ -57,6 +57,8 @@ async function main() {
       }
       assert.deepEqual(await page.evaluate(() => window.links), [file, url]);
       assert.equal(await page.evaluate(() => window.copied), "const demo = 1;");
+      await copy.locator('[data-copy-state="copied"]').waitFor();
+      assert.ok(await copy.evaluate(el => el === document.activeElement));
       assert.deepEqual(errors, []);
       await page.close();
       console.log(colorScheme, "Markdown hover, link actions, focus order and copy passed");

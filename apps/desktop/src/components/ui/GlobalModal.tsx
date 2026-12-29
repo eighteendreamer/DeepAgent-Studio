@@ -4,6 +4,7 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   type HTMLAttributes,
   type MouseEvent,
   type MutableRefObject,
@@ -14,7 +15,9 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../shadcn/utils";
 import {
-  playModalOriginOpen,
+  modalOriginFromElement,
+  playDialog,
+  type ModalPose,
   type ModalTriggerOrigin,
 } from "./modalFromOriginMotion";
 import { Panel } from "./Panel";
@@ -27,8 +30,9 @@ export interface GlobalModalProps {
   open: boolean;
   onClose: () => void;
   children: ReactNode;
-  /** 触发按钮中心；方案 A 从该点 scale 展开/收回 */
+  /** Retained for callers that pass the original trigger. */
   origin?: ModalTriggerOrigin | null;
+  motionTrigger?: { current: HTMLElement | null };
   className?: string;
   panelClassName?: string;
   panelProps?: Omit<HTMLAttributes<HTMLDivElement>, "children" | "className">;
@@ -47,6 +51,7 @@ export function GlobalModal({
   onClose,
   children,
   origin = null,
+  motionTrigger,
   className,
   panelClassName,
   panelProps,
@@ -59,22 +64,39 @@ export function GlobalModal({
   const visible = useContext(SurfaceVisibility);
   const backdropRef = useRef<HTMLDivElement>(null);
   const panelElementRef = useRef<HTMLDivElement | null>(null);
-  const tlRef = useRef<ReturnType<typeof playModalOriginOpen> | null>(null);
+  const [retained, setRetained] = useState(false);
+  const pose = useRef<ModalPose | null>(null);
 
   useLayoutEffect(() => {
-    if (!open || !visible) return;
-
     const backdrop = backdropRef.current;
     const panel = panelElementRef.current;
+    if (!visible) {
+      setRetained(false);
+      pose.current = null;
+      return;
+    }
     if (!backdrop || !panel) return;
+    const trigger = motionTrigger?.current;
 
-    tlRef.current?.kill();
-    tlRef.current = playModalOriginOpen(backdrop, panel, origin);
-
+    // Release interaction immediately. Only an inert shell paints the exit.
+    const root = trigger?.closest<HTMLElement>(".app-workspace, #root");
+    const lockRoot = open && root && !root.inert;
+    if (open) {
+      setRetained(true);
+      if (lockRoot) root.inert = true;
+      if (trigger && !panel.contains(document.activeElement)) {
+        panel.querySelector<HTMLElement>("textarea:enabled,button:enabled")?.focus({ preventScroll: true });
+      }
+    } else if (document.activeElement === document.body || panel.contains(document.activeElement)) {
+      trigger?.focus({ preventScroll: true });
+    }
+    const point = trigger ? modalOriginFromElement(trigger) : origin;
+    const stop = playDialog(backdrop, panel, point, open, pose.current, () => setRetained(false));
     return () => {
-      tlRef.current?.kill();
+      if (lockRoot) root.inert = false;
+      pose.current = stop?.() ?? null;
     };
-  }, [open, origin, visible]);
+  }, [open, origin, visible, motionTrigger]);
 
   useEffect(() => {
     if (open && !visible) onClose();
@@ -83,24 +105,24 @@ export function GlobalModal({
   useEffect(() => {
     if (!open || !visible || !closeOnEscape) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
+      // Nested dialogs are portalled into the same body. Dismiss only the top layer.
+      const layers = document.querySelectorAll("[data-modal-layer]");
+      if (layers[layers.length - 1] !== backdropRef.current?.parentElement) return;
+      event.preventDefault();
+      onClose();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [onClose, closeOnEscape, open, visible]);
 
-  useEffect(
-    () => () => {
-      tlRef.current?.kill();
-    },
-    [],
-  );
 
-  if (!open || !visible || typeof document === "undefined") return null;
+  if ((!open && !retained) || !visible || typeof document === "undefined") return null;
 
   const handleShellMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (!closeOnBackdrop) return;
     if (event.target === event.currentTarget || event.target === backdropRef.current) {
+      if (motionTrigger) event.preventDefault();
       onClose();
     }
   };
@@ -118,18 +140,21 @@ export function GlobalModal({
 
   return createPortal(
     <div
+      data-modal-layer={open ? "" : undefined}
+      inert={!open || undefined}
+      aria-hidden={!open || undefined}
       className={cn("app-modal-layer flex items-center justify-center px-4", zIndexClass, className)}
       onMouseDown={handleShellMouseDown}
     >
       <div
         ref={backdropRef}
-        className={cn("absolute inset-0 bg-black/20", backdropClassName)}
+        className={cn("absolute inset-0 bg-[#10121c]/[0.32]", backdropClassName)}
         aria-hidden="true"
       />
       <Panel
         ref={setPanelRef}
         menu={false}
-        data-app-surface="dialog"
+        data-app-surface={open ? "dialog" : undefined}
         {...restPanelProps}
         className={cn(
           "relative flex max-h-[88vh] w-full max-w-[620px] flex-col overflow-hidden",

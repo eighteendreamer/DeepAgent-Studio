@@ -153,6 +153,14 @@ async function run() {
         const css = selector => getComputedStyle(document.querySelector(selector));
         const root = css('html');
         const chrome = css('#root > .bg-sidebar-bg');
+        // A Tailwind alpha token can serialize as color(srgb ...) instead of rgb(...).
+        const rgb = color => {
+          const ctx = document.createElement('canvas').getContext('2d');
+          ctx.fillStyle = color;
+          ctx.fillRect(0,0,1,1);
+          const bytes = ctx.getImageData(0,0,1,1).data;
+          return 'rgb(' + Array.from(bytes.slice(0,3)).join(', ') + ')';
+        };
         const code = css('[data-fixture-syntax] code');
         const diffMatches = (variant, color) => {
           const scratch = document.createElement('span');
@@ -163,15 +171,15 @@ async function run() {
           return css(`[data-slot="code-block-line"][data-variant="${variant}"]`).backgroundColor === expected;
         };
         const familyLoads = dark ? await Promise.all([
-          document.fonts.load('400 14px "DeepAgent Geist"'),
-          document.fonts.load('400 14px "DeepAgent Geist Mono"'),
+          document.fonts.load('400 14px "DeepAgent Inter"'),
+          document.fonts.load('400 14px "DeepAgent Source Han Sans CN"','中文'),
         ]) : [];
         return {
           mode: dark ? 'dark' : 'light',
           translucent: document.documentElement.classList.contains('theme-translucent-sidebar'),
           chrome: chrome.backgroundColor,
           main: css('.app-main-surface').backgroundColor,
-          foreground: css('.app-main-surface').color,
+          foreground: rgb(css('.app-main-surface').color),
           accent: root.getPropertyValue('--theme-accent').trim(),
           uiFont: chrome.fontFamily,
           codeFont: code.fontFamily,
@@ -181,15 +189,15 @@ async function run() {
           diffRemoved: diffMatches('removed', dark ? '#F13342' : '#BA2623'),
         };
       }, dark);
-      assert.equal(visual.translucent, !dark);
-      assert.equal(visual.main, dark ? 'rgb(0, 0, 0)' : 'rgb(255, 255, 255)');
-      assert.equal(visual.foreground, dark ? 'rgb(237, 237, 237)' : 'rgb(26, 28, 31)');
-      assert.equal(visual.accent, dark ? '#006EFE' : '#339CFF');
+      assert.equal(visual.translucent, false);
+      assert.equal(visual.main, dark ? 'rgb(24, 24, 27)' : 'rgb(255, 255, 255)');
+      assert.equal(visual.foreground, dark ? 'rgb(252, 252, 252)' : 'rgb(24, 24, 27)');
+      assert.equal(visual.accent, '#0485F7');
       assert.ok(visual.diffAdded && visual.diffRemoved, JSON.stringify(visual));
       if (dark) {
-        assert.equal(visual.chrome, 'rgb(18, 18, 18)');
-        assert.match(visual.uiFont, /DeepAgent Geist/);
-        assert.match(visual.codeFont, /DeepAgent Geist Mono/);
+        assert.equal(visual.chrome, 'rgb(24, 24, 27)');
+        assert.match(visual.uiFont, /DeepAgent Inter/);
+        assert.match(visual.codeFont, /monospace/);
         assert.equal(visual.syntax, 'rgb(255, 81, 141)');
         assert.equal(visual.fontsLoaded, true);
       }
@@ -197,7 +205,9 @@ async function run() {
       await page.screenshot({path:path.join(output,'codex-'+mode+'.png')});
       await page.locator('[data-fixture-view="settings"]').click();
       await page.locator('[data-cat="appearance"]').click();
-      await page.locator(`input[type="text"][value="${visual.accent}"]`).waitFor();
+      const accent = page.getByRole('button', { name: '强调色', exact: true });
+      await accent.waitFor();
+      assert.ok((await accent.innerText()).includes(visual.accent));
       if (dark) {
         const sidebar = await page.locator('.app-sidebar-region aside').evaluate(node => getComputedStyle(node).backgroundColor);
         assert.equal(sidebar, visual.chrome);

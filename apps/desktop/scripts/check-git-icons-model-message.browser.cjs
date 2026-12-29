@@ -29,6 +29,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     export async function saveHarnessModel(){} export async function setHarnessModelActive(){}
     export async function getHarnessModelSelection(){return null}
     export async function listActiveHarnessModels(){return []}
+    export async function searchHarnessModelCatalog(){return []}
     export async function selectHarnessModel(){}
     export async function fetchSelectedHarnessBalance(){return null}
   `;
@@ -53,7 +54,9 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.goto(url);
     await page.getByText('已保存模型', { exact: true }).waitFor();
     await page.getByRole('button', { name: '拉取模型', exact: true }).click();
-    await page.locator('#message-root [role="alert"]').getByText(/拉取模型失败.*合成网络失败/).waitFor();
+    const alert = page.locator('#message-root [role="alert"]');
+    await alert.getByText(/拉取模型失败.*合成网络失败/).waitFor();
+    assert.equal(await alert.locator('svg.lucide-circle-alert').count(), 1);
     assert.equal(await page.locator('main [role="alert"]').count(), 0);
     assert.equal(await page.getByText('已保存模型', { exact: true }).count(), 1);
     await page.screenshot({ path: path.join(out, 'model-fetch-message.png') });

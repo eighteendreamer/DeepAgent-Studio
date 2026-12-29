@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MessageSquare } from "lucide-react";
+import "./SessionSearch.css";
 import { useTranslation } from "react-i18next";
 import { searchSessions } from "../api";
 import { CHAT_SHORTCUT_IDS } from "../keyboardShortcutDefaults";
@@ -21,6 +23,8 @@ interface Props {
 export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSession }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const list = useRef<HTMLDivElement>(null);
   const [report, setReport] = useState<SessionSearchReport | null>(null);
   const [reportQuery, setReportQuery] = useState("");
   const [searchError, setSearchError] = useState(false);
@@ -124,7 +128,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
   }])), isOpen, "modal");
 
   useEffect(() => {
-    if (!isOpen) { setQuery(""); setAuditQuery(null); }
+    if (!isOpen) { setActive(0); setQuery(""); setAuditQuery(null); }
   }, [isOpen]);
 
   const handleSelect = (id: string) => {
@@ -132,14 +136,29 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
     onClose();
   };
 
+  const selected = Math.min(active, Math.max(0, results.length - 1));
+  useEffect(() => {
+    list.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
   if (!isOpen) return null;
 
   return (
     <CommandPalette open={isOpen} onClose={onClose} query={query} onQueryChange={next => {
-      setQuery(next); setAuditQuery(null);
+      setQuery(next); setAuditQuery(null); setActive(0);
     }}
+      onKeyDown={event => {
+        if (!results.length || event.nativeEvent.isComposing) return;
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          setActive((selected + (event.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
+        } else if (event.key === "Enter") {
+          event.preventDefault();
+          handleSelect(results[selected].session.id);
+        }
+      }}
       placeholder={t("searchModal.searchChats")} footer={
-        <div className="flex items-center justify-between text-[11px] text-text-secondary">
+        <div className="flex items-center gap-5 text-[13px] leading-[18px] text-text-secondary">
           <span>↑↓ 选择</span>
           {query.trim() && <HoverInfo content="主动检查当前可见范围的历史文件；日常搜索只校验命中记录。">
             <Button variant="ghost" size="sm" className="h-6 px-1.5" disabled={loading}
@@ -173,16 +192,21 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
               )}
             </div>
           )}
-          <div className="px-2 py-2 text-[11px] font-medium uppercase tracking-wide text-text-secondary">{t("searchModal.recentChats")}</div>
-          <div className="flex flex-col gap-1">
+          <div className="mb-5 text-[13px] leading-[18px] text-text-secondary">{t("searchModal.recentChats")}</div>
+          <div ref={list} data-session-results role="listbox" aria-label={t("searchModal.searchChats")} className="flex flex-col gap-1">
             {results.map((result, i) => (
               <ListItem
                 key={`${result.session.id}:${result.sequence ?? "title"}`}
-                className="px-2 py-2 rounded-lg cursor-pointer group"
+                role="option"
+                aria-selected={selected === i}
+                selected={selected === i}
+                onPointerMove={() => setActive(i)}
+                className="group min-h-11 cursor-pointer gap-2.5 rounded-xl px-2.5 py-2"
                 onClick={() => handleSelect(result.session.id)}
               >
+                <MessageSquare size={16} strokeWidth={1.8} aria-hidden className="shrink-0 text-text-secondary" />
                 <div className="min-w-0 pr-3 flex-1">
-                  <div className="text-[13px] text-text-base truncate">
+                  <div className="text-sm text-text-base truncate">
                     {result.session.title}
                   </div>
                   {result.snippet && (
@@ -196,7 +220,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
                     {result.session.project}
                   </span>
                   {label(CHAT_SHORTCUT_IDS[i]) && (
-                    <span className="text-[10px] text-gray-400 bg-gray-50 border border-gray-200 rounded px-1.5 py-0.5 font-sans min-w-[38px] text-center group-hover:bg-white transition-colors">
+                    <span className="min-w-[38px] rounded-md bg-ui-tint px-[7px] py-[3px] text-center font-sans text-xs leading-4 text-text-secondary">
                       {label(CHAT_SHORTCUT_IDS[i])}
                     </span>
                   )}

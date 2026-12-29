@@ -366,7 +366,7 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
             (target instanceof Element && target.closest(".app-titlebar"))) event.preventDefault();
       }}
     >
-      <motion.div ref={sheetRef} className={[styles.sheet, className].filter(Boolean).join(" ")} style={style} data-expanded={expanded ? "" : undefined} onKeyDown={sheetKey}>
+      <motion.div ref={sheetRef} className={["ui-overlay", styles.sheet, className].filter(Boolean).join(" ")} style={style} data-expanded={expanded ? "" : undefined} onKeyDown={sheetKey}>
         <div className={styles.header} onPointerDown={headerDown} onPointerMove={headerMove} onPointerUp={headerUp} onPointerCancel={headerUp}>
           <button type="button" className={styles.grabber} data-grabber="" aria-label={expanded ? "收起面板" : "展开面板"} aria-expanded={expanded} onClick={grabberClick} onKeyDown={grabberKey}>
             <span className={styles.grabberBar} aria-hidden="true" />

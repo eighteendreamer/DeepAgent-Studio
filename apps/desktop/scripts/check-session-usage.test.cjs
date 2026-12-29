@@ -210,7 +210,7 @@ test("detailed context usage stays close to its toolbar trigger", () => {
   const indicator = read("components/ContextCapacityIndicator.tsx");
   assert.match(
     indicator,
-    /if \(snapshot\) return 6;/,
+    /<PopoverContent\b[^>]*\bsideOffset=\{6\}[^>]*aria-label="上下文用量"/,
     "a detailed snapshot must not add the whole composer height to its popover offset",
   );
 });
@@ -281,6 +281,11 @@ test("workflow persisted usage reaches the production mapper and rendered footer
   const { renderToStaticMarkup } = require("react-dom/server");
   const format = loadUsageComponent("components/chat-timeline/format.ts");
   const { TurnFooter } = loadUsageComponent("components/chat-timeline/TurnFooter.tsx", {
+    "../../clipboard": loadUsageComponent("clipboard.ts"),
+    "../ui/CopyFeedback": loadUsageComponent("components/ui/CopyFeedback.tsx", {
+      "./copyFeedback.css": {},
+      "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
+    }),
     "../shadcn/dropdown-menu": {}, // No feedback menu on this synthetic turn.
     "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
     "../ui/HoverInfo": { HoverInfo: ({ children }) => children },
@@ -326,10 +331,12 @@ function renderContextHint(props) {
   const { renderToStaticMarkup } = require("react-dom/server");
   const passthrough = ({ children }) => children;
   const { ContextCapacityIndicator } = loadUsageComponent("components/ContextCapacityIndicator.tsx", {
+    "./shadcn/collapsible": { Collapsible: passthrough, CollapsibleTrigger: passthrough, CollapsibleContent: passthrough },
+    "./ui/HoverInfo": { HoverInfo: passthrough, HoverInfoGroup: passthrough },
     "./shadcn/hover-card": { HoverCard: passthrough, HoverCardContent: passthrough, HoverCardTrigger: () => null },
+    "./shadcn/popover": { Popover: passthrough, PopoverContent: passthrough, PopoverTrigger: () => null },
     "./shadcn/button": { Button: "button" },
     "./chat-timeline/format": { formatTokens: String },
-    "./ui/motion": { MOTION: {} },
   });
   return renderToStaticMarkup(React.createElement(ContextCapacityIndicator, props));
 }

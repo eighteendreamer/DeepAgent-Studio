@@ -1,15 +1,4 @@
 import { useId, useState, type ReactNode } from "react";
-import {
-  Check,
-  ChevronDown,
-  Copy,
-  Monitor,
-  Moon,
-  Palette,
-  Save,
-  Sun,
-  Upload,
-} from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "../../hooks/useTheme";
 import { useThemeContext } from "../../theme/ThemeProvider";
@@ -20,50 +9,20 @@ import { Slider } from "../shadcn/slider";
 import { Switch } from "../shadcn/arc/switch";
 import { ColorPicker } from "../shadcn/arc/color-picker";
 import { useThemeSweep } from "../liquid-glass/use-theme-sweep";
+import { SegmentedControl } from "./SegmentedControl";
 import { ThemePresetMenu } from "./ThemePresetMenu";
+import { GardenPicker, GardenPreview } from "../composer-garden/GardenPicker";
+import type { SettingsCategoryProps } from "./settingsCategories";
 import { processModes, setProcessViewMode, useProcessViewMode } from "../chat-timeline/processViewMode";
+
+import { Button } from "../shadcn/button";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
+import { ChevronDown, ChevronLeft, ChevronRight, MessageSquare, TriangleAlert } from "lucide-react";
+
 import { useInteractionPreferences } from "./appearancePreferences";
 import { defaultInteractions, setInteractionPreferences } from "./interactionPreferences";
 import type { ThemeFontStyle } from "../../theme/themeTypes";
 import { FONT_SIZE_LIMITS } from "../../theme/themeStorage";
-
-function SegmentedControl<T extends string>({
-  options,
-  value,
-  onChange,
-  indicatorLayoutId,
-}: {
-  options: { label: ReactNode; value: T }[];
-  value: T;
-  onChange: (value: T, control: HTMLButtonElement) => void;
-  indicatorLayoutId?: string;
-}) {
-  return (
-    <div
-      className="inline-flex items-center gap-0.5"
-      data-sweep-keep={indicatorLayoutId ? "" : undefined}
-    >
-      {options.map(option => {
-        const selected = value === option.value;
-        return (
-          <button
-            type="button"
-            key={option.value}
-            aria-pressed={selected}
-            onClick={event => onChange(option.value, event.currentTarget)}
-            className={`relative inline-flex h-7 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-medium transition-colors ${
-              selected
-                ? "bg-ui-tint text-text-base"
-                : "text-text-secondary hover:text-text-base"
-            }`}
-          >
-            {option.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 function FontSelect<K extends FontKind>({
   kind,
@@ -155,15 +114,16 @@ function AppearanceRow({ title, children }: {
   children: ReactNode;
 }) {
   return (
-    <div data-appearance-row className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2">
+    <div data-appearance-row className="flex min-h-[50px] flex-wrap items-center justify-between gap-x-3.5 gap-y-2 py-2">
       <span className="text-sm font-medium text-text-base">{title}</span>
       <div className="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2">{children}</div>
     </div>
   );
 }
 
-export function AppearanceThemeSection() {
-  const { t } = useTranslation();
+export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryProps, "contextUsage">) {
+  const { t, i18n } = useTranslation();
+  const zh = i18n.language.startsWith("zh");
   const processMode = useProcessViewMode();
   const { config, activeIsDark, updateThemeDetails } = useTheme();
   const {
@@ -180,7 +140,8 @@ export function AppearanceThemeSection() {
   } = useThemeContext();
   const selectTheme = useThemeSweep(config.mode, setMode);
 
-  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+  const [previewPage, setPreviewPage] = useState(0);
+  const copy = useCopyFeedback();
   const interaction = useInteractionPreferences();
   const [expanded, setExpanded] = useState(true);
   const advancedId = useId();
@@ -188,24 +149,26 @@ export function AppearanceThemeSection() {
 
   const isEditingDark = activeIsDark;
   const activeDetails = isEditingDark ? config.dark : config.light;
+
   const fgBgRatio = contrastRatio(activePalette.foreground, activePalette.background);
   const contrastLow = fgBgRatio < 4.5;
 
   const handleSavePreset = () => {
     const name = window.prompt(t("settings.appearance.savePresetPrompt", "输入方案名称"));
-    if (name && name.trim()) saveWorkingPalette(activeVariant, name.trim());
+    if (name && name.trim()) {
+      saveWorkingPalette(activeVariant, name.trim());
+    }
   };
 
-  const handleCopyTheme = async () => {
+  const handleCopyTheme = () => copy.run(async () => {
     const share = exportTheme(activeVariant);
     try {
       await navigator.clipboard.writeText(share);
-      setCopyFeedback(t("settings.appearance.copied", "已复制"));
-    } catch {
+    } catch (error) {
       window.prompt(t("settings.appearance.copyManual", "复制以下文本："), share);
+      throw error;
     }
-    window.setTimeout(() => setCopyFeedback(null), 1500);
-  };
+  });
 
   const handleImportTheme = () => {
     const value = window.prompt(t("settings.appearance.importPrompt", "粘贴主题分享字符串"));
@@ -216,81 +179,147 @@ export function AppearanceThemeSection() {
       return;
     }
     if (result.variant && result.variant !== activeVariant) {
-      window.alert(t(
-        "settings.appearance.importVariantMismatch",
-        "该主题属于另一种明暗模式，已保存到自定义方案列表。",
-      ));
+      window.alert(
+        t(
+          "settings.appearance.importVariantMismatch",
+          "该主题属于另一种明暗模式，已保存到自定义方案列表。",
+        ),
+      );
     }
   };
 
   return (
-    <div className="space-y-5">
-      <section data-appearance-part data-appearance-card>
-        <div data-appearance-heading className="flex flex-wrap items-center justify-between gap-3 border-b border-border-theme py-4">
-          <h2 className="text-base font-semibold text-text-base">{t("settings.appearance.visualStyle")}</h2>
-          <SegmentedControl
-            options={[
-              { label: <><Sun className="size-3.5" aria-hidden="true" />{t("settings.appearance.light")}</>, value: "light" },
-              { label: <><Moon className="size-3.5" aria-hidden="true" />{t("settings.appearance.dark")}</>, value: "dark" },
-              { label: <><Monitor className="size-3.5" aria-hidden="true" />{t("settings.appearance.system")}</>, value: "system" },
-            ]}
-            value={config.mode}
-            onChange={selectTheme}
-            indicatorLayoutId="appearance-theme-mode"
+    <>
+      {/* Section: 主题 */}
+      <div data-appearance-part className="mb-5">
+        <div data-appearance-part="frame" data-appearance-card className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
+
+          {/* Header & Preview */}
+          <div className="p-5 pb-3">
+            <div className="flex flex-wrap gap-3 items-center justify-between mb-3">
+              <div>
+                <div className="preference-heading">{t("settings.appearance.theme")}</div>
+                <div className="sr-only">{t("settings.appearance.themeDesc")}</div>
+              </div>
+              <GardenPicker value={prefs.composerGarden} dark={activeIsDark} onChange={composerGarden => {
+                updatePreferences({ composerGarden });
+                setPreviewPage(0);
+              }} />
+              <SegmentedControl label={t("settings.appearance.theme")}
+                options={[
+                  {label: t("settings.appearance.light"), value: 'light'},
+                  {label: t("settings.appearance.dark"), value: 'dark'},
+                  {label: t("settings.appearance.system"), value: 'system'},
+                ]}
+                value={config.mode}
+                onChange={selectTheme}
+                indicatorLayoutId="appearance-theme-mode"
+              />
+            </div>
+
+            {/* Theme Preview Box */}
+            <div className="theme-preview" style={{ color: activeDetails.fg, backgroundColor: activeDetails.bg }}>
+              <div className="theme-preview-sidebar" aria-hidden>
+                <strong><img src="/logo.png" className="size-[18px]" alt="" />DeepAgent</strong>
+                <span className="bg-hover-bg"><MessageSquare size={14} />{zh ? "添加主题切换" : "Add theme switch"}</span>
+                <span className="text-text-secondary">{zh ? "检查构建结果" : "Check build"}</span>
+              </div>
+              {previewPage === 0 ? (
+                <GardenPreview contextUsage={contextUsage} />
+              ) : (
+                <div className="theme-preview-editor">
+                  <div className="flex gap-4 whitespace-pre font-mono text-[13px] leading-6" style={{ color: activeDetails.fg }}>
+                    <div className="select-none text-text-secondary" aria-hidden>1<br/>2<br/>3<br/>4</div>
+                    <code>{'const theme = {'}<br/><span style={{ color: activeDetails.accent }}>{`  accent: "${activeDetails.accent}",`}</span><br/>{`  contrast: ${activeDetails.contrast}`}<br/>{'}'}</code>
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="mt-2 flex h-8 items-center justify-between">
+              <Button variant="ghost" size="icon" aria-label="上一张主题预览"
+                onClick={() => setPreviewPage(previous => 1 - previous)}><ChevronLeft size={16} /></Button>
+              <div className="flex gap-1.5">
+                {[0, 1].map(index => <span key={index} className={`size-1.5 rounded-full ${previewPage === index ? "bg-[var(--theme-accent)]" : "bg-text-secondary opacity-30"}`} />)}
+              </div>
+              <Button variant="ghost" size="icon" aria-label="下一张主题预览"
+                onClick={() => setPreviewPage(previous => 1 - previous)}><ChevronRight size={16} /></Button>
+            </div>
+          </div>
+
+          <div data-appearance-part className="px-5 pb-5">
+            <div data-appearance-part>
+              <div data-appearance-part className="flex flex-wrap items-center gap-3 pb-3">
+                <div className="text-[14px] font-medium text-text-base flex items-center">
+                  {isEditingDark ? t("settings.appearance.darkTheme") : t("settings.appearance.lightTheme")}
+                </div>
+                <ThemePresetMenu variant={activeVariant} />
+                <div className="ml-auto flex flex-wrap items-center gap-3">
+                  {isCustom && (
+                    <button
+                      onClick={handleSavePreset}
+                      className="preference-action"
+                    >
+                      {t("settings.appearance.saveAsPreset", "保存为方案")}
+                    </button>
+                  )}
+                  <button
+                    onClick={handleImportTheme}
+                    className="preference-action"
+                  >
+                    {t("settings.appearance.import")}
+                  </button>
+                  <button
+                    onClick={handleCopyTheme}
+                    aria-label={t("settings.appearance.copyTheme")}
+                    className="preference-action"
+                  >
+                    <CopyIndicator feedback={copy} label={t("settings.appearance.copyTheme")} />
+                  </button>
+                </div>
+              </div>
+
+              {contrastLow && (
+                <div className="px-4 py-2 border-b border-border-theme bg-yellow-50 text-yellow-800 text-[12px] flex items-center">
+                  <TriangleAlert className="mr-2 inline-block size-4 shrink-0" />
+                  {t(
+                    "settings.appearance.lowContrastWarning",
+                    "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
+                    { ratio: fgBgRatio.toFixed(2) },
+                  )}
+                </div>
+              )}
+
+              <div className="theme-preview-colors">
+                <ColorPicker key={`${activeVariant}-accent`} label={t("settings.appearance.accentColor")} value={activeDetails.accent}
+                  background={activeDetails.bg} onValueChange={accent => updateThemeDetails(isEditingDark, { accent })} />
+                <ColorPicker key={`${activeVariant}-bg`} label={t("settings.appearance.background")} value={activeDetails.bg}
+                  background={activeDetails.fg} against="foreground" onValueChange={bg => updateThemeDetails(isEditingDark, { bg })} />
+                <ColorPicker key={`${activeVariant}-fg`} label={t("settings.appearance.foreground")} value={activeDetails.fg}
+                  background={activeDetails.bg} onValueChange={fg => updateThemeDetails(isEditingDark, { fg })} />
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* 其他 UI 选项 */}
+      <h2 className="preference-heading mb-3">字体与显示</h2>
+      <div data-appearance-part data-appearance-card className="preference-card">
+        <div className="flex items-center justify-between gap-3 py-3.5">
+          <div className="text-sm font-medium text-text-base">{t("settings.appearance.uiFont")}</div>
+          <FontSelect kind="ui" label={t("settings.appearance.uiFont")} value={activeDetails.uiFont}
+            onChange={uiFont => updateThemeDetails(isEditingDark, { uiFont })} />
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          <div className="text-[14px] font-medium text-text-base">{t("settings.appearance.reasoning.title")}</div>
+          <SegmentedControl label={t("settings.appearance.reasoning.title")}
+            options={processModes.map(value => ({ value, label: t(`settings.appearance.reasoning.${value}`) }))}
+            value={processMode}
+            onChange={setProcessViewMode}
           />
         </div>
-        <div className="divide-y divide-border-theme">
-          <AppearanceRow title={t("settings.appearance.theme")}>
-            <div className="flex items-center gap-1.5">
-              {isCustom && (
-                <button type="button" onClick={handleSavePreset} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={t("settings.appearance.saveAsPreset", "保存为方案")}>
-                  <Save className="size-4" aria-hidden="true" />
-                </button>
-              )}
-              <button type="button" onClick={handleImportTheme} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={t("settings.appearance.import", "导入")}>
-                <Upload className="size-4" aria-hidden="true" />
-              </button>
-              <button type="button" onClick={() => void handleCopyTheme()} className="rounded-lg p-2 text-text-secondary hover:bg-ui-tint hover:text-text-base" aria-label={copyFeedback ?? t("settings.appearance.copyTheme", "复制主题")}>
-                {copyFeedback ? <Check className="size-4 text-emerald-500" aria-hidden="true" /> : <Copy className="size-4" aria-hidden="true" />}
-              </button>
-              <ThemePresetMenu variant={activeVariant} />
-            </div>
-          </AppearanceRow>
-          {contrastLow && (
-            <div className="flex items-center gap-2 bg-amber-50 px-5 py-3 text-xs text-amber-800 dark:bg-amber-950/20 dark:text-amber-200" role="alert">
-              <Palette className="size-4 shrink-0" aria-hidden="true" />
-              {t(
-                "settings.appearance.lowContrastWarning",
-                "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
-                { ratio: fgBgRatio.toFixed(2) },
-              )}
-            </div>
-          )}
-          <AppearanceRow title={t("settings.appearance.accentColor")}>
-            <ColorPicker key={`${activeVariant}-accent`} label={t("settings.appearance.accentColor")} value={activeDetails.accent}
-              background={activeDetails.bg} onValueChange={accent => updateThemeDetails(isEditingDark, { accent })} />
-          </AppearanceRow>
-          <AppearanceRow title={t("settings.appearance.background")}>
-            <ColorPicker key={`${activeVariant}-bg`} label={t("settings.appearance.background")} value={activeDetails.bg}
-              background={activeDetails.bg} onValueChange={bg => updateThemeDetails(isEditingDark, { bg })} />
-          </AppearanceRow>
-          <AppearanceRow title={t("settings.appearance.foreground")}>
-            <ColorPicker key={`${activeVariant}-fg`} label={t("settings.appearance.foreground")} value={activeDetails.fg}
-              background={activeDetails.bg} onValueChange={fg => updateThemeDetails(isEditingDark, { fg })} />
-          </AppearanceRow>
-          <AppearanceRow title={t("settings.appearance.uiFont")}>
-            <FontSelect kind="ui" label={t("settings.appearance.uiFont")} value={activeDetails.uiFont}
-              onChange={uiFont => updateThemeDetails(isEditingDark, { uiFont })} />
-          </AppearanceRow>
-          <AppearanceRow title={t("settings.appearance.reasoning.title")}>
-            <SegmentedControl
-              options={processModes.map(value => ({ value, label: t(`settings.appearance.reasoning.${value}`) }))}
-              value={processMode}
-              onChange={setProcessViewMode}
-            />
-          </AppearanceRow>
-        </div>
-      </section>
+      </div>
 
       <section data-appearance-advanced data-appearance-part>
         <div data-appearance-heading className="flex items-center justify-between gap-2 py-3 text-text-secondary">
@@ -307,8 +336,8 @@ export function AppearanceThemeSection() {
             {t("settings.appearance.reset")}
           </button>
         </div>
-        <div id={advancedId} hidden={!expanded} className="space-y-3">
-          <div className="divide-y divide-border-theme border-t border-border-theme">
+        <div id={advancedId} hidden={!expanded} className="preference-card">
+          <div className="divide-y divide-border-theme">
             {(["uiFontSize", "codeFontSize"] as const).map(key => (
               <AppearanceRow key={key} title={t(`settings.appearance.${key}`)}>
                 <FontSizeField label={t(`settings.appearance.${key}`)} value={prefs[key]} limits={FONT_SIZE_LIMITS[key]}
@@ -318,7 +347,7 @@ export function AppearanceThemeSection() {
           </div>
           <div className="divide-y divide-border-theme">
             <AppearanceRow title={t("settings.appearance.reduceMotion")}>
-              <SegmentedControl options={[
+              <SegmentedControl label={t("settings.appearance.reduceMotion")} options={[
                 { label: t("settings.appearance.system"), value: "system" },
                 { label: t("settings.appearance.on"), value: "on" },
                 { label: t("settings.appearance.off"), value: "off" },
@@ -365,7 +394,7 @@ export function AppearanceThemeSection() {
                 onCheckedChange={streamerMode => setInteractionPreferences({ streamerMode })} />
             </AppearanceRow>
             <AppearanceRow title={t("settings.appearance.diffMarkers")}>
-              <SegmentedControl options={[{ label: t("settings.appearance.color"), value: "color" }, { label: "+/-", value: "symbols" }]}
+              <SegmentedControl label={t("settings.appearance.diffMarkers")} options={[{ label: t("settings.appearance.color"), value: "color" }, { label: "+/-", value: "symbols" }]}
                 value={interaction.diffMarker} onChange={diffMarker => setInteractionPreferences({ diffMarker })} />
             </AppearanceRow>
             {(["usePointerCursor", "spellCheck"] as const).map(key => {
@@ -380,6 +409,6 @@ export function AppearanceThemeSection() {
           </div>
         </div>
       </section>
-    </div>
+    </>
   );
 }

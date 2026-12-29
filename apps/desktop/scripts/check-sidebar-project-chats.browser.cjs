@@ -7,6 +7,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
 (async () => {
   const root = path.resolve(__dirname, '..');
   const out = path.join(root, 'target/sidebar-project-chats');
+  const largeCount = 200;
   fs.mkdirSync(out, { recursive: true });
   fs.writeFileSync(path.join(out, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"><link rel="icon" href="data:,"></head><body><div id="root"></div><script type="module" src="./fixture.jsx"></script></body></html>');
   fs.writeFileSync(path.join(out, 'fixture.jsx'), `
@@ -15,7 +16,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     import '/src/styles.css'; import '/src/i18n.ts'; import '/src/icons.ts';
     import { ThemeProvider } from '/src/theme/ThemeProvider.tsx';
     import { Sidebar } from '/src/components/Sidebar.tsx';
-    const counts = { Alpha: 8, Beta: 6, Five: 5, Empty: 0, Large: 80 };
+    const counts = { Alpha: 8, Beta: 6, Five: 5, Empty: 0, Large: ${largeCount} };
     const projects = Object.entries(counts).map(([name, session_count]) => ({name, path:'/fixture/'+name, session_count, pinned:name==='Beta', updated_at:1}));
     const sessions = Object.entries(counts).flatMap(([project, count]) => Array.from({length:count}, (_,i) => ({id:project+'-'+i, project, title:project+' chat '+i, mode:'agent', created_at:i+1, updated_at:i+1, ended:true, pinned:i===0})));
     sessions.push({id:'recent',title:'Recent chat',created_at:1,updated_at:1,ended:true,pinned:false,mode:'agent'});
@@ -39,9 +40,26 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const page=await browser.newPage({viewport:{width:800,height:800},reducedMotion:'reduce'});
     page.setDefaultTimeout(10000);
     const errors=[]; page.on('pageerror',e=>errors.push(e.message));
-    await page.goto('http://127.0.0.1:16528/target/sidebar-project-chats/index.html');
+    await page.goto('http://127.0.0.1:16528/target/sidebar-project-chats/index.html', {timeout:40000, waitUntil:'domcontentloaded'});
     const group=name=>page.locator('.sidebar-project-row').filter({has:page.locator('.sidebar-project-title',{hasText:new RegExp('^'+name+'$')})}).locator('..');
     const rows=name=>group(name).locator('[data-session-id]');
+    for (const [id, pinned] of [['Beta-0', true], ['recent', false]]) {
+      const row = page.locator(`[data-session-id="${id}"]`).first();
+      await row.hover();
+      const icons = await row.locator('.sidebar-action-button > svg').evaluateAll(nodes => nodes.map(svg => {
+        const box = svg.getBoundingClientRect();
+        const button = svg.parentElement;
+        const plate = getComputedStyle(button, '::before');
+        return {
+          name: svg.classList.contains('lucide-pin') ? 'pin' : svg.classList.contains('lucide-archive') ? 'archive' : 'other',
+          size: [box.width, box.height], stroke: getComputedStyle(svg.querySelector('path')).strokeWidth,
+          hit: [button.offsetWidth, button.offsetHeight], plate: [plate.width, plate.height, plate.borderRadius],
+          filled: getComputedStyle(svg).fill !== 'none',
+        };
+      }));
+      const style = {size:[16,16], stroke:'1.2px', hit:[28,28], plate:['28px','28px','6px']};
+      assert.deepEqual(icons, [{...style, name:'pin', filled:pinned}, {...style, name:'archive', filled:false}], id);
+    }
     await rows('Alpha').first().waitFor({timeout:30000});
     assert.equal(await rows('Alpha').count(),5,'project must initially show only five chats');
     assert.equal(await rows('Beta').count(),5,'pinned projects also start collapsed to five chats');
@@ -65,8 +83,20 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await group('Alpha').locator('.sidebar-project-title').click();
     assert.equal(await rows('Alpha').count(),5);
     assert.equal(await page.locator('[data-session-id="recent"]').count(),1);
+    const rowStyle = async locator => {
+      await locator.hover();
+      return locator.evaluate(async el => {
+        await Promise.all(el.getAnimations().map(animation => animation.finished));
+        const { x, width, height } = el.getBoundingClientRect();
+        const { borderRadius, backgroundColor } = getComputedStyle(el);
+        return { x, width, height, borderRadius, backgroundColor };
+      });
+    };
+    const recent = await rowStyle(page.locator('[data-session-id="recent"]'));
+    assert.equal(recent.width, 320 - 2 * 12, 'the scrollbar stays inside the right inset');
+    assert.deepEqual(await rowStyle(page.locator('.sidebar-create-button')), recent, 'match the recent chat hover in a scrolling list');
     await group('Large').getByRole('button',{name:'展开显示',exact:true}).click();
-    assert.ok(await rows('Large').count()<80,'large expanded lists keep virtualization');
+    assert.ok(await rows('Large').count()<largeCount,'large expanded lists keep virtualization');
     await group('Large').getByRole('button',{name:'收起',exact:true}).scrollIntoViewIfNeeded();
     await group('Large').locator('[data-session-id="Large-1"]').waitFor();
     await group('Large').getByRole('button',{name:'收起',exact:true}).click();
@@ -85,7 +115,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await trigger.click();
       await menu.waitFor();
       await page.waitForTimeout(450);
-      const box = await menu.locator('[data-spring-shell]').boundingBox();
+      const box = await menu.boundingBox();
       const gap = side === 'bottom' ? box.y - (anchor.y + anchor.height) : anchor.y - (box.y + box.height);
       assert.ok(gap >= 4 && gap <= 14, `menu should clear its button, gap=${gap}`);
       assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) <= 8, 'right edge follows button');

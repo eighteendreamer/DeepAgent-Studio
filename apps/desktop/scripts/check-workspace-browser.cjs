@@ -724,7 +724,22 @@ server.listen(0,'127.0.0.1',async()=>{
   await returnToChat();
   await runPolicyCase('screenshot_off','Fixture screenshot disabled.');
   await openSettings();
-  await settings.getByRole('button',{name:/^浏览历史记录$|^Browsing history$/}).click();
+  const historyButton = settings.getByRole('button',{name:/^浏览历史记录$|^Browsing history$/});
+  const actionSpacing = await historyButton.evaluate(button => {
+    const row = button.closest('footer');
+    const actions = [...row.querySelectorAll('button')];
+    const first = actions[0].getBoundingClientRect();
+    const last = actions.at(-1).getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
+    return {
+      top: Math.round(first.top - bounds.top),
+      bottom: Math.round(bounds.bottom - last.bottom),
+      aligned: actions.every(action => action.offsetHeight === 32),
+      fits: row.scrollWidth <= row.clientWidth,
+    };
+  });
+  assert.deepEqual(actionSpacing, { top:12, bottom:12, aligned:true, fits:true });
+  await historyButton.click();
   await dialog.getByRole('textbox').fill('fixture-start');
   await dialog.getByRole('button',{name:origin+'/fixture-start',exact:true}).first().click();
   await editor.waitFor();

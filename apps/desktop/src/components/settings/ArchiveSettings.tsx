@@ -1,4 +1,4 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { MessageSquare, Trash2 } from "lucide-react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { useTranslation } from "react-i18next";
@@ -90,13 +90,16 @@ export function ArchiveSettings() {
       .catch(() => message.error(t("settings.archive.actionFailed")));
   };
 
+  const project = archives[0]?.project;
+  const groupName = project && archives.every(chat => chat.project === project) ? project : t("settings.archive.title");
+
   return (
       <div ref={attach} className="pb-20 relative">
-        <div className="mb-10 max-w-[700px] flex items-end justify-between">
+        <div className="preference-heading-row mb-5">
           <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.archive.title")}</h1>
           {archives.some((archive) => archive.deleted_at === null) && (
             <Button variant="destructive" size="sm"
-              className="px-3 py-1.5 bg-red-100 hover:bg-red-200 text-red-600 rounded-full text-[12px] font-medium transition-colors"
+              className="preference-action" data-tone="danger"
               onClick={handleDeleteAll}
             >
               {t("settings.archive.deleteAll")}
@@ -104,18 +107,19 @@ export function ArchiveSettings() {
           )}
         </div>
 
-        <div className="max-w-[700px]">
+        {archives.length > 0 && <h2 className="preference-heading mb-3 truncate">{groupName} · {archives.length}</h2>}
+        <div className="preference-card">
           {archives.length > 0 ? (
-            <VirtualList items={archives} itemKey={archiveKey} estimatedHeight={96} itemHeight={96}
+            <VirtualList items={archives} itemKey={archiveKey} estimatedHeight={73} itemHeight={73}
               position={position.current} scrollContainer={scrollContainer} label={t("settings.archive.title")} empty={null}
               renderItem={(chat) => (
-                <div className="h-24 pb-3">
-                <div data-archive-id={chat.session_id} className="h-full min-w-0 gap-3 border border-border-theme rounded-xl p-4 flex items-center justify-between bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-                  <div className="min-w-0">
-                    <div className="truncate text-[14px] font-medium text-text-base mb-0.5">
+                <div data-archive-id={chat.session_id} className="flex h-[73px] min-w-0 items-center gap-3.5 border-b border-border-theme">
+                  <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-hover-bg text-text-secondary"><MessageSquare size={18} aria-hidden /></span>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] leading-[22px] font-medium text-text-base mb-1">
                       {chat.title || t("settings.archive.untitled")}
                     </div>
-                    <div className="truncate text-[12px] text-text-secondary">
+                    <div className="truncate text-[13px] leading-[18px] text-text-secondary">
                       {formatArchiveDate(chat.deleted_at ?? chat.archived_at)} • {chat.project || t("settings.archive.unknownProject")}
                     </div>
                   </div>
@@ -125,21 +129,20 @@ export function ArchiveSettings() {
                         className="text-gray-400 hover:text-red-500 transition-colors"
                         onClick={() => handleDelete(chat.session_id)}
                       >
-                        <FontAwesomeIcon icon={["far", "trash-can"]} className="text-[14px]" />
+                        <Trash2 size={16} aria-hidden />
                       </Button>
                     )}
                     <Button variant="ghost" size="sm"
-                      className="px-4 py-1.5 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors"
+                      className="preference-action"
                       onClick={() => handleUnarchive(chat.session_id)}
                     >
                       {t("settings.archive.unarchive")}
                     </Button>
                   </div>
                 </div>
-                </div>
               )} />
           ) : (
-            <div className="border border-border-theme rounded-xl p-4 bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] flex justify-start items-center h-[60px]">
+            <div className="flex justify-start items-center h-[60px]">
               <span className="text-[13px] text-text-secondary">{t("settings.archive.noArchivedChats")}</span>
             </div>
           )}

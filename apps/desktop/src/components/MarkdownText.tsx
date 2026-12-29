@@ -64,7 +64,7 @@ function StreamingMarkdown({ text, tone, className = "", onOpenUrl }: MarkdownTe
   const chunks = split(text);
   return <div className={markdownBodyClass(tone, className)} data-streaming-markdown>
     {chunks.map(chunk => chunk.fence
-      ? <CodeSurface key={chunk.start} language={chunk.fence.language}>
+      ? <CodeSurface key={chunk.start} language={chunk.fence.language} content={chunk.fence.content}>
           <pre className="m-0 whitespace-pre bg-transparent p-0 font-mono text-text-base"><code>{chunk.fence.content}</code></pre>
         </CodeSurface>
       : <MarkdownBlock key={chunk.start} text={chunk.text} onOpenUrl={onOpenUrl} fragment />)}

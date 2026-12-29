@@ -43,7 +43,10 @@ function drawTurn(turn, processing = true, expanded = true, options = {}) {
       useTurnDisclosure: () => ({ snapshot: { open: expanded }, setOpen() {}, setDetail() {} }),
       ProcessDetailsContext: { Provider: ({ children }) => children },
     },
-    "./MessageBubble": { AssistantMessageBubble: "answer", UserMessageBubble: "user", UserMessageReadOnlyBubble: "user" },
+    "./MessageBubble": {
+      AssistantMessageBubble: "answer", UserMessageBubble: "user", UserMessageReadOnlyBubble: "user",
+      proposedPlan: () => null,
+    },
     "./ProcessSectionRow": { ProcessSectionRow: ({ section }) => section.blocks.map(block => ({ type: "process", props: { block } })) },
     "./FileGenerationRow": { FileGenerationRow: "draft" },
     "./CollapseBlurPanel": { CollapseBlurPanel: ({ open, children }) => ({ type: "panel", props: { hidden: !open, children } }) },

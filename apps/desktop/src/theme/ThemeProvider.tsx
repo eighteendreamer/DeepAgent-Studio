@@ -328,8 +328,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const resetAdvanced = useCallback(() => {
     const current = stateRef.current;
     const defaults = defaultV2State();
-    const { backgroundImage, backgroundStrength, uiFont } = current.preferences;
-    let next = { ...current, preferences: { ...defaults.preferences, backgroundImage, backgroundStrength, uiFont } };
+    const { backgroundImage, backgroundStrength, uiFont, composerGarden } = current.preferences;
+    let next = { ...current, preferences: { ...defaults.preferences, backgroundImage, backgroundStrength, uiFont, composerGarden } };
     for (const variant of ["light", "dark"] as const) {
       const { contrast, opaqueWindows, codeFont } = defaults.workingPalettes[variant];
       next = editPalette(next, variant, { contrast, opaqueWindows, codeFont });
@@ -494,6 +494,12 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   };
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+// Standalone composers outside the desktop theme provider retain the usage ring.
+export function useComposerGarden() {
+  const theme = useContext(ThemeContext);
+  return { garden: theme?.state.preferences.composerGarden ?? "off", dark: theme?.activeIsDark ?? false };
 }
 
 export function useThemeContext(): ThemeContextValue {

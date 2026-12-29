@@ -1,4 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
+import { SpringSurface } from "../ui/SpringSurface";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover } from "radix-ui";
@@ -55,9 +56,12 @@ function RunHistory({task,runId,onRun}: RunProps) {
   return <>
     <Button variant="ghost" className="w-full justify-start" onClick={()=>onRun(null)}>任务对话</Button>
     {files===null ? <small>无法查询输出文件</small> : files.map(path=>
-      <Button key={path} variant="ghost" className="w-full justify-start" title={"复制路径 · "+path}
-        onClick={()=>void writeClipboardText(path).then(()=>message.success("已复制路径")).catch(()=>message.error("复制失败"))}>
-        <FileText/><span className="truncate">{outputLabels[path.split(".").pop() ?? ""] ?? "输出文件"}</span></Button>)}
+      <HoverInfo key={path} content={"复制路径 · "+path}>
+        <Button variant="ghost" className="w-full justify-start" aria-label={"复制路径 · "+path}
+          onClick={()=>void writeClipboardText(path).then(()=>message.success("已复制路径")).catch(()=>message.error("复制失败"))}>
+          <FileText/><span className="truncate">{outputLabels[path.split(".").pop() ?? ""] ?? "输出文件"}</span>
+        </Button>
+      </HoverInfo>)}
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
       aria-current={runId===run.runId} onClick={()=>onRun(run)}>
       <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?"手动运行":"定时运行"}</small></span>
@@ -78,6 +82,9 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   titleItems: DropdownItem[]; edit: () => void;
 }) {
   const [panel, setPanel] = useState<"info" | "history" | null>(null);
+  const [presentPanel, setPresentPanel] = useState<typeof panel>(null);
+  const infoButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const [plugins, setPlugins] = useState<Awaited<ReturnType<typeof listPlugins>>>();
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -137,8 +144,11 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
       <div className="au-row">{title}<Menu disabled={saving} label="" ariaLabel={"添加" + title} icon={<Plus/>} items={items}/></div>
       {!rows.length && <Menu disabled={saving} label={empty} align="start" className="au-hint" items={items}/>}
       {rows.map((name,index) => <div className="au-row" key={index}><HoverInfo content={name}><span className="truncate">{name.split(/[\\/]/).pop() || name}</span></HoverInfo>
-        <Button disabled={saving} variant="ghost" title={"移除" + name} onClick={() => configure(field==="outputs" ?
-          {outputs:requested.filter((_,i)=>i!==index)} : {sources:bound.filter((_,i)=>i!==index)})}><X/></Button></div>)}
+        <HoverInfo content={"移除" + name}>
+          <Button disabled={saving} variant="ghost" className="ui-icon-button" aria-label={"移除" + name} onClick={() => configure(field==="outputs" ?
+            {outputs:requested.filter((_,i)=>i!==index)} : {sources:bound.filter((_,i)=>i!==index)})}><X/></Button>
+        </HoverInfo>
+      </div>)}
     </section>;
   }
   const intro: ChatMessage[] = [{
@@ -152,32 +162,42 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   }];
   const questions = [intro[0], ...messages.filter(row => row.role === "user")];
   function popup(id: "info" | "history", label: string, icon: ReactNode, content: ReactNode) {
-    return <Popover.Root open={panel === id} onOpenChange={open =>
-      setPanel(current => open ? id : current === id ? null : current)}>
-      <Popover.Trigger asChild>
-        <Button variant="ghost" title={label} aria-label={label}>{icon}</Button>
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Content className="au-panel" aria-label={label} align="end" sideOffset={6} collisionPadding={10}>
-          <div className="au-row au-panel-heading">{label}
-            <Popover.Close asChild><Button variant="ghost" title="关闭菜单" aria-label="关闭菜单"><X/></Button></Popover.Close>
-          </div>
-          {content}
+    const trigger = id === "info" ? infoButton : historyButton;
+    return <Popover.Root open={panel === id} onOpenChange={open => {
+      if (open) setPresentPanel(id);
+      setPanel(current => open ? id : current === id ? null : current);
+    }}>
+      <HoverInfo content={label} suspended={panel === id}>
+        <Popover.Trigger asChild ref={trigger}>
+          <Button variant="ghost" className="ui-icon-button" aria-label={label}>{icon}</Button>
+        </Popover.Trigger>
+      </HoverInfo>
+      <Popover.Portal forceMount={presentPanel === id || undefined}>
+        <Popover.Content asChild className="au-panel" data-panel={id} aria-label={label} align="end" sideOffset={6} collisionPadding={10}>
+          <SpringSurface reveal="liquid" anchor={trigger}
+            onMotionExit={() => setPresentPanel(current => current === id ? null : current)}>
+            <div className="au-row au-panel-heading">{label}
+              <HoverInfo content="关闭菜单">
+                <Popover.Close asChild><Button variant="ghost" className="ui-icon-button" aria-label="关闭菜单"><X/></Button></Popover.Close>
+              </HoverInfo>
+            </div>
+            {content}
+          </SpringSurface>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>;
   }
   const header = (
     <div className="au-bar">
-      <Menu label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
-      <HoverInfo content={project ?? undefined}><small className="truncate">{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small></HoverInfo>
+      <Menu liquid label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
+      <HoverInfo content={project}><small className="truncate">{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small></HoverInfo>
       <div className="flex-1"/>
       {popup("info", "任务信息", <List/>, <>
         <button type="button" className="au-row au-edit" onClick={()=>{setPanel(null); edit();}}>
           <Clock3/><span className="truncate">{task.title}</span><small>{schedule}</small>
         </button>
         <div className="au-row">模型<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"}</span></div>
-        <div className="au-row">项目<HoverInfo content={project ?? undefined}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
+        <div className="au-row">项目<HoverInfo content={project}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
         <div className="au-row">权限<span>{readOnly ? "只读" : "跟随系统"}</span></div>
         <div className="au-row">聊天<span>{reuseSession ? "复用上次聊天" : "每次新建"}</span></div>
         {section("outputs","输出内容","创建输出内容",outputs)}

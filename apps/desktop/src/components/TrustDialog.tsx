@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { X } from "lucide-react";
+import { FolderOpen, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./shadcn/dialog";
@@ -72,17 +72,17 @@ export function FolderTrustDialog({ path, onClose, onTrusted }: {
 
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent aria-labelledby="folder-trust-title" aria-describedby="folder-trust-desc"
-      className="max-w-[400px] gap-3 overflow-y-auto rounded-2xl p-5 text-center">
-      <Button variant="ghost" size="icon" disabled={busy} className="absolute right-3 top-3 size-8"
+      className="max-w-[432px] gap-4 overflow-y-auto rounded-[24px] p-6">
+      <Button variant="ghost" size="icon" disabled={busy} className="absolute right-6 top-6 size-8"
         aria-label={t("settings.env.close")} onClick={onClose}><X size={16} /></Button>
-      <DialogTitle id="folder-trust-title" className="px-6 text-lg">{t("settings.env.trustTitle")}</DialogTitle>
-      <p className="break-all text-sm text-text-secondary">{path}</p>
-      <DialogDescription id="folder-trust-desc" className="text-sm leading-relaxed">
+      <DialogTitle id="folder-trust-title" className="pr-8 text-xl font-bold leading-8">{t("settings.env.trustTitle")}</DialogTitle>
+      <p className="flex items-center gap-2.5 break-all rounded-xl bg-ui-tint p-3.5 font-mono text-sm leading-5"><FolderOpen size={18} className="shrink-0 text-text-secondary" />{path}</p>
+      <DialogDescription id="folder-trust-desc" className="mt-0 text-[15px] leading-[22px] text-text-base">
         {t("settings.env.trustDescription")}
       </DialogDescription>
       {error && <p role="alert" className="break-words text-sm text-red-500">{error}</p>}
       <Button disabled={busy} className="rounded-full" onClick={grant}>{t("settings.env.trust")}</Button>
-      <Button disabled={busy} className="rounded-full" variant="outline" onClick={onClose}>{t("settings.env.cancel")}</Button>
+      <Button disabled={busy} className="-mt-1.5 rounded-full" variant="secondary" onClick={onClose}>{t("settings.env.cancel")}</Button>
     </DialogContent>
   </Dialog>;
 }

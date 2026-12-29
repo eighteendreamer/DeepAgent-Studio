@@ -33,7 +33,7 @@
   --control-thumb-shadow: 0 1px 2px rgb(0 0 0 / .12);
   --control-height-md: 32px;
   --control-height-sm: 30px;
-  --radius-control: 9px;
+  --radius-control: var(--ui-field-radius, 12px);
   --radius-panel: 20px;
   --radius-pill: 999px;
   --space-1: 4px;

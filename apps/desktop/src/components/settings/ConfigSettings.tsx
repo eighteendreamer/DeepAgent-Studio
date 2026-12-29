@@ -1,5 +1,4 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ChevronDown, ExternalLink, Info, Settings2 } from "lucide-react";
+import { ChevronDown, ExternalLink, Eye, EyeOff, Info, Settings2 } from "lucide-react";
 import { ReorderableList } from "../arc/reorderable-list/reorderable-list";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn/popover";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
@@ -43,7 +42,7 @@ import {
   DropdownMenuTrigger,
 } from "../shadcn/base-dropdown-menu";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
-import { ToggleSwitch as SearchEngineSwitch } from "../ui/ToggleSwitch";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useWebSearchSettings } from "./useWebSearchSettings";
 import {
@@ -61,71 +60,32 @@ const SKILL_REVIEW_MODEL_DEFAULT = "__default__";
 const SKILL_CATALOG_BUDGET_MAX = 32000;
 const SEARCH_ENGINE_LABELS = { deepseek: "DeepSeek Search", anysearch: "AnySearch", searxng: "SearXNG", duckduckgo: "DuckDuckGo" };
 
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
-  return (
-    <div 
-      className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors ${checked ? 'bg-blue-500' : 'bg-gray-300'}`}
-      onClick={onChange}
-    >
-      <div className={`w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${checked ? 'translate-x-[20px]' : 'translate-x-[3px]'}`} />
-    </div>
-  );
-}
-
-interface DropdownOption {
-  title: string;
-  description: string;
-}
-
-function ComplexDropdown({ 
-  options, 
-  selectedTitle, 
-  onChange 
-}: { 
-  options: DropdownOption[], 
-  selectedTitle: string, 
-  onChange: (title: string) => void 
+function ComplexDropdown({ label, options, selectedTitle, onChange }: {
+  label: string;
+  options: { title: string; description: string; displayTitle: string }[];
+  selectedTitle: string;
+  onChange: (title: string) => void;
 }) {
-  const [isOpen, setIsOpen] = useState(false);
-
   return (
-    <div className="relative">
-      <div 
-        className="flex items-center bg-black/5 hover:bg-black/5 rounded-lg px-3 py-1.5 cursor-pointer transition-colors w-[220px] justify-between"
-        onClick={() => setIsOpen(!isOpen)}
-        onBlur={() => setTimeout(() => setIsOpen(false), 200)}
-        tabIndex={0}
-      >
-        <span className="text-[12px] font-medium text-text-base">{selectedTitle}</span>
-        <FontAwesomeIcon icon={["fas", "chevron-down"]} className="text-[10px] text-text-secondary" />
-      </div>
-
-      {isOpen && (
-        <div data-app-surface="popover" className="absolute top-full right-0 mt-1 bg-elevated-bg rounded-xl shadow-[0_6px_24px_rgba(0,0,0,0.10)] z-20 py-2 w-[300px]">
-          {options.map((opt) => (
-            <div 
-              key={opt.title}
-              className="px-4 py-2 hover:bg-black/5 cursor-pointer flex items-center justify-between"
-              onMouseDown={(e) => {
-                e.preventDefault(); // Prevent blur
-                onChange((opt as any).displayTitle || opt.title);
-                setIsOpen(false);
-              }}
-            >
-              <div className="flex-1 pr-4">
-                <div className="text-[13px] font-medium text-text-base mb-0.5">{(opt as any).displayTitle || opt.title}</div>
-                <div className="text-[12px] text-text-secondary leading-snug">{opt.description}</div>
-              </div>
-              <div className="w-4 flex justify-end">
-                {selectedTitle === ((opt as any).displayTitle || opt.title) && (
-                  <FontAwesomeIcon icon={["fas", "check"]} className="text-[12px] text-text-base" />
-                )}
-              </div>
-            </div>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger aria-label={label}
+        render={<Button variant="outline" className="h-10 w-[220px] max-w-full justify-between rounded-xl" />}>
+        <span className="truncate">{selectedTitle}</span>
+        <ChevronDown size={16} aria-hidden />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-[300px] max-w-[var(--available-width)]">
+        <DropdownMenuRadioGroup value={selectedTitle} onValueChange={onChange}>
+          {options.map(({ title, displayTitle, description }) => (
+            <DropdownMenuRadioItem key={title} value={displayTitle} label={displayTitle}>
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">{displayTitle}</span>
+                <span className="block text-xs text-text-secondary">{description}</span>
+              </span>
+            </DropdownMenuRadioItem>
           ))}
-        </div>
-      )}
-    </div>
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -187,8 +147,13 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
   const webSearchSettings = searchEditor.settings;
   const visible = useContext(SurfaceVisibility);
   const [configuring, setConfiguring] = useState<WebSearchEngineId | null>(null);
+  const configButton = useRef<HTMLButtonElement>(null);
+  const searxngButton = useRef<HTMLButtonElement>(null);
+  const anysearchButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!visible) setConfiguring(null); }, [visible]);
   const [anysearchApiKeyConfigured, setAnysearchApiKeyConfigured] = useState<boolean>(false);
+  const [keyVisible, setKeyVisible] = useState(false);
+  useEffect(() => { if (configuring !== "anysearch") setKeyVisible(false); }, [configuring]);
   const [anysearchKeyInput, setAnysearchKeyInput] = useState<string>("");
   const anysearchKeySave = useRef<{ key: string; promise: Promise<boolean> } | null>(null);
   const [testingWebSearchEngine, setTestingWebSearchEngine] = useState<WebSearchEngineId | null>(null);
@@ -383,13 +348,13 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
 
   return (
     <>
-      <header className="flex items-center gap-3 mb-10">
-        <h1 className="mr-auto text-2xl font-semibold text-text-base">{t("settings.config.title")}</h1>
+      <header className="preference-heading-row mb-5">
+        <h1 className="mr-auto">{t("settings.config.title")}</h1>
         <Popover>
-          <PopoverTrigger render={<Button variant="ghost" size="sm" />}>
+          <PopoverTrigger ref={configButton} render={<Button variant="ghost" size="sm" />}>
             {t("settings.config.openConfig")} <ChevronDown size={16} aria-hidden />
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-[320px] max-w-[var(--available-width)] p-4">
+          <PopoverContent liquidFrom={configButton} align="end" className="w-[320px] max-w-[var(--available-width)] p-4">
             <PopoverTitle>{t("settings.config.userConfig")}</PopoverTitle>
             <dl className="mt-3 space-y-2 text-sm">
               {[
@@ -406,27 +371,25 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
         </Popover>
       </header>
 
-      {/* Section: 自定义 config.toml 设置 */}
-      <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-6">{t("settings.config.customSettings")}</h2>
-
-        <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+      <div className="mb-5">
+        <h2 className="preference-heading mb-3">{t("settings.config.customSettings")}</h2>
+        <div className="preference-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.approvalStrategy")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.config.approvalDesc")}</div>
             </div>
-            <ComplexDropdown options={approvalOptions} selectedTitle={approvalOptions.find(o => o.title === approvalStrategy)?.displayTitle || ""} onChange={(t) => {
+            <ComplexDropdown label={t("settings.config.approvalStrategy")} options={approvalOptions} selectedTitle={approvalOptions.find(o => o.title === approvalStrategy)?.displayTitle || ""} onChange={(t) => {
               const opt = approvalOptions.find(o => o.displayTitle === t);
               if (opt) setApprovalStrategy(opt.title);
             }} />
           </div>
-          <div className="flex items-center justify-between p-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.config.sandboxSettings")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.config.sandboxDesc")}</div>
             </div>
-            <ComplexDropdown options={sandboxOptions} selectedTitle={sandboxOptions.find(o => o.title === sandboxSetting)?.displayTitle || ""} onChange={async (title) => {
+            <ComplexDropdown label={t("settings.config.sandboxSettings")} options={sandboxOptions} selectedTitle={sandboxOptions.find(o => o.title === sandboxSetting)?.displayTitle || ""} onChange={async (title) => {
               const opt = sandboxOptions.find(o => o.displayTitle === title);
               if (!opt) return;
               const next = opt.title as SandboxMode;
@@ -448,18 +411,18 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
       {/* Section: 工具懒加载（tool-search） */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">{t("advancedConfig.toolTitle")}</h2>
-        <div className="text-[12px] text-text-secondary mb-6">
+        <div className="text-[13px] leading-[18px] text-text-secondary mb-2.5">
           {t("advancedConfig.toolHint", { tool: "tool_search" })}
         </div>
-        <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+        <div className="preference-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.toolMode")}</div>
               <div className="text-[12px] text-text-secondary">
                 {t("advancedConfig.modeHelp")}
               </div>
             </div>
-            <ComplexDropdown
+            <ComplexDropdown label={t("advancedConfig.toolMode")}
               options={toolSearchOptions}
               selectedTitle={
                 toolSearchOptions.find((o) => o.title === toolSearchModeState)
@@ -483,7 +446,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
             />
           </div>
           <div
-            className={`flex items-center justify-between p-4 ${
+            className={`flex flex-wrap items-center justify-between gap-3 py-3.5 ${
               toolSearchModeState === "auto" ? "" : "opacity-50 pointer-events-none"
             }`}
           >
@@ -522,7 +485,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                     console.error("set_tool_search_threshold failed:", e);
                   }
                 }}
-                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
+                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-[12px] bg-elevated-bg focus:outline-none focus:border-text-secondary disabled:bg-hover-bg"
               />
               <span className="text-[12px] text-text-secondary">{t("advancedConfig.chars")}</span>
             </div>
@@ -533,8 +496,27 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
       {/* Section: unified direct web_search engines */}
       {webSearchSettings ? (
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">web_search</h2>
-        <div className="text-[12px] text-text-secondary mb-6">{t("advancedConfig.searchHint")}</div>
+        <div className="mb-2 flex flex-wrap items-center gap-3">
+          <HoverInfo content={t("advancedConfig.searchHint")}>
+            <h2 className="preference-heading">{t("settings.config.webSearch.title")}</h2>
+          </HoverInfo>
+          <div className="ml-auto flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
+            <div className="flex items-center gap-2">
+              <Label id="web-search-strategy-label">{t("advancedConfig.strategy")}</Label>
+              <Select value={webSearchSettings.strategy} onValueChange={(value) => searchEditor.update((current) => ({ ...current, strategy: value as WebSearchSettings["strategy"] }))}>
+                <SelectTrigger aria-labelledby="web-search-strategy-label" className="h-10 w-auto"><SelectValue placeholder={webSearchSettings.strategy === "verify" ? t("advancedConfig.verify") : t("advancedConfig.fallback")} /></SelectTrigger>
+                <SelectContent><SelectItem value="fallback">{t("advancedConfig.fallback")}</SelectItem><SelectItem value="verify">{t("advancedConfig.verify")}</SelectItem></SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Label id="web-search-ranking-label">{t("advancedConfig.ranking")}</Label>
+              <Select value={webSearchSettings.ranking.profile} onValueChange={(value) => searchEditor.update((current) => ({ ...current, ranking: { ...current.ranking, profile: value as WebSearchSettings["ranking"]["profile"] } }))}>
+                <SelectTrigger aria-labelledby="web-search-ranking-label" className="h-10 w-auto"><SelectValue placeholder={webSearchSettings.ranking.profile === "timely" ? t("advancedConfig.timely") : t("advancedConfig.balanced")} /></SelectTrigger>
+                <SelectContent><SelectItem value="balanced">{t("advancedConfig.balanced")}</SelectItem><SelectItem value="timely">{t("advancedConfig.timely")}</SelectItem></SelectContent>
+              </Select>
+            </div>
+          </div>
+        </div>
         <p id="web-search-reorder-help" className="sr-only">{t("advancedConfig.orderHint")}</p>
         <div data-web-search-engines>
           {/* Retain the editor, but don't let Motion measure hidden rows as zero-size drag slots. */}
@@ -544,6 +526,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
             handleLabel={id => t("advancedConfig.drag", { engine: SEARCH_ENGINE_LABELS[id] })}
             onMove={reorderSearchEngines}>
           {webSearchSettings.engines.map(engine => {
+            const trigger = engine.id === "searxng" ? searxngButton : anysearchButton;
             const engineStatus = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id);
             const status = engineStatus?.state;
             const label = SEARCH_ENGINE_LABELS[engine.id];
@@ -561,25 +544,25 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                       <span className="truncate text-sm font-medium text-text-base">{label}</span>
                       <span data-search-status={engine.id} className={`size-1.5 shrink-0 rounded-full ${statusColor}`} aria-label={t("advancedConfig.status", { engine: label })} aria-hidden="false" />
                       <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p className="font-medium">{statusLabel}</p>{testResult && <p>{t("advancedConfig.tested", { time: new Date(testResult.tested_at_ms).toLocaleString(i18n.language) })}</p>}<p>{t(`advancedConfig.${engine.id}`)}</p></div>}>
-                        <Button variant="ghost" size="sm" aria-label={t("advancedConfig.info", { engine: label })} className="h-7 w-6 rounded-md p-0">
-                          <Info className="size-3.5 text-text-secondary" aria-hidden="true" />
+                        <Button variant="ghost" size="icon" aria-label={t("advancedConfig.info", { engine: label })}>
+                          <Info size={16} className="text-text-secondary" aria-hidden="true" />
                         </Button>
                       </HoverInfo>
                     </div>
                   <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                     {(engine.id === "anysearch" || engine.id === "searxng") && (
-                      <Popover morph={false} open={visible && configuring === engine.id}
+                      <Popover open={visible && configuring === engine.id}
                         onOpenChange={open => setConfiguring(current => open ? engine.id : current === engine.id ? null : current)}>
                         <TooltipProvider>
                           <Tooltip>
-                            <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-7 text-text-secondary aria-expanded:bg-ui-tint" />} />}
+                            <TooltipTrigger render={<PopoverTrigger ref={trigger} render={<Button variant="ghost" size="icon" />} />}
                               aria-label={t("advancedConfig.configure", { engine: label })}>
                               <Settings2 size={16} aria-hidden="true"/>
                             </TooltipTrigger>
                             {configuring !== engine.id && <TooltipContent>{t("advancedConfig.configure", { engine: label })}</TooltipContent>}
                           </Tooltip>
                         </TooltipProvider>
-                        <PopoverContent align="end" className="flex w-[360px] max-w-[calc(100vw-2rem)] items-center gap-2 rounded-xl p-2.5 pl-3">
+                        <PopoverContent liquidFrom={trigger} align="end" className="flex w-[400px] max-w-[calc(100vw-2rem)] items-center gap-2 rounded-[16px] p-2.5 pl-3">
                           <PopoverTitle className="sr-only">{label}</PopoverTitle>
                           {engine.id === "searxng" ? <>
                             <Label htmlFor="searxng-instance-url" className="shrink-0">{t("advancedConfig.url")}</Label>
@@ -591,30 +574,43 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                               }}/>
                           </> : <>
                             <Label htmlFor="anysearch-api-key" className="shrink-0">API Key</Label>
-                            <Input id="anysearch-api-key" type="password" autoComplete="off" spellCheck={false} aria-label="AnySearch API Key"
-                              value={anysearchKeyInput} placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")}
-                              onChange={event => setAnysearchKeyInput(event.target.value)} onBlur={() => void persistAnySearchApiKey(anysearchKeyInput)}
-                              className="h-9 min-w-0 flex-1 font-mono text-xs" />
-                            <Button variant="outline" size="sm" className="h-9 px-2" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
+                            <div className="relative min-w-0 flex-1" onBlur={event => {
+                              if (event.currentTarget.contains(event.relatedTarget)) return;
+                              setKeyVisible(false);
+                              void persistAnySearchApiKey(anysearchKeyInput);
+                            }}>
+                              <Input id="anysearch-api-key" type={keyVisible ? "text" : "password"} autoComplete="off" spellCheck={false}
+                                aria-label="AnySearch API Key" value={anysearchKeyInput}
+                                placeholder={anysearchApiKeyConfigured ? t("advancedConfig.savedKey") : t("advancedConfig.inputKey")}
+                                onChange={event => setAnysearchKeyInput(event.target.value)} className="h-10 w-full min-w-0 bg-ui-tint pr-10 text-sm shadow-none" />
+                              <Button variant="ghost" size="icon" aria-label={t(keyVisible ? "onboarding.hideKey" : "onboarding.showKey")}
+                                className="absolute right-1 top-1 size-8 text-text-secondary"
+                                onMouseDown={event => event.preventDefault()} disabled={!anysearchKeyInput}
+                                onClick={() => setKeyVisible(value => !value)}>
+                                {keyVisible ? <EyeOff size={16} /> : <Eye size={16} />}
+                              </Button>
+                            </div>
+                            <Button variant="ghost" size="sm" className="h-9 px-2" onClick={clearAnySearchApiKeyLocal} disabled={!anysearchApiKeyConfigured}>{t("advancedConfig.clear")}</Button>
                             <HoverInfo content={t("advancedConfig.visitAny")}>
-                              <Button variant="ghost" size="icon" aria-label={t("advancedConfig.visitAny")} className="size-7"
+                              <Button variant="ghost" size="icon" aria-label={t("advancedConfig.visitAny")}
                                 onClick={() => void openExternalUrl("https://www.anysearch.com/").catch((error: unknown) => message.error(t("advancedConfig.openFailed", { error: String(error) })))}>
-                                <ExternalLink size={15} aria-hidden="true" />
+                                <ExternalLink size={16} strokeWidth={1.8} aria-hidden="true" />
                               </Button>
                             </HoverInfo>
                           </>}
                         </PopoverContent>
                       </Popover>
                     )}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={testingWebSearchEngine !== null}
-                      title={t("advancedConfig.testHint")}
-                      onClick={() => void runWebSearchEngineTest(engine.id)}
-                      className="h-7 rounded-md px-3 text-[12px] disabled:cursor-not-allowed"
-                    >{testingWebSearchEngine === engine.id ? t("advancedConfig.busy") : t("advancedConfig.test")}</Button>
-                    <SearchEngineSwitch
+                    <HoverInfo content={t("advancedConfig.testHint")}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={testingWebSearchEngine !== null}
+                        onClick={() => void runWebSearchEngineTest(engine.id)}
+                        className="h-8 rounded-[10px] px-2 text-[13px] disabled:cursor-not-allowed"
+                      >{testingWebSearchEngine === engine.id ? t("advancedConfig.busy") : t("advancedConfig.test")}</Button>
+                    </HoverInfo>
+                    <ToggleSwitch
                       checked={engine.enabled}
                       aria-label={t("advancedConfig.toggle", { engine: label })}
                       onChange={() => searchEditor.update((current) => ({ ...current, engines: current.engines.map((item) => item.id === engine.id ? { ...item, enabled: !item.enabled } : item) }))}
@@ -625,22 +621,6 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
           })}
           </ReorderableList>}
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-4 text-[12px] text-text-secondary">
-          <div className="flex items-center gap-2">
-            <Label id="web-search-strategy-label">{t("advancedConfig.strategy")}</Label>
-            <Select value={webSearchSettings.strategy} onValueChange={(value) => searchEditor.update((current) => ({ ...current, strategy: value as WebSearchSettings["strategy"] }))}>
-              <SelectTrigger aria-labelledby="web-search-strategy-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.strategy === "verify" ? t("advancedConfig.verify") : t("advancedConfig.fallback")} /></SelectTrigger>
-              <SelectContent><SelectItem value="fallback">{t("advancedConfig.fallback")}</SelectItem><SelectItem value="verify">{t("advancedConfig.verify")}</SelectItem></SelectContent>
-            </Select>
-          </div>
-          <div className="flex items-center gap-2">
-            <Label id="web-search-ranking-label">{t("advancedConfig.ranking")}</Label>
-            <Select value={webSearchSettings.ranking.profile} onValueChange={(value) => searchEditor.update((current) => ({ ...current, ranking: { ...current.ranking, profile: value as WebSearchSettings["ranking"]["profile"] } }))}>
-              <SelectTrigger aria-labelledby="web-search-ranking-label" className="h-8 w-auto"><SelectValue placeholder={webSearchSettings.ranking.profile === "timely" ? t("advancedConfig.timely") : t("advancedConfig.balanced")} /></SelectTrigger>
-              <SelectContent><SelectItem value="balanced">{t("advancedConfig.balanced")}</SelectItem><SelectItem value="timely">{t("advancedConfig.timely")}</SelectItem></SelectContent>
-            </Select>
-          </div>
-        </div>
         <p className="mt-2 text-[12px] text-text-secondary">{t("advancedConfig.verifyHint")}</p>
       </div>
       ) : <div className="mb-12" role="status">{searchEditor.loadFailed ? t("advancedConfig.loadError") : t("advancedConfig.loading")}{searchEditor.loadFailed && <Button variant="outline" size="sm" onClick={() => void searchEditor.refresh()}>{t("advancedConfig.retry")}</Button>}</div>}
@@ -648,11 +628,11 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
       {/* Section: 技能 (skill marketplace) */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-1">{t("advancedConfig.skills")}</h2>
-        <div className="text-[12px] text-text-secondary mb-6">
+        <div className="text-[13px] leading-[18px] text-text-secondary mb-2.5">
           {t("advancedConfig.skillHint")}
         </div>
-        <div className="border border-border-theme rounded-xl shadow-[0_1px_2px_rgb(0,0,0,0.02)] bg-white">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+        <div className="preference-card">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.catalog")}</div>
               <div className="text-[12px] text-text-secondary">
@@ -660,6 +640,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
               </div>
             </div>
             <ToggleSwitch
+              aria-label={t("advancedConfig.catalog")}
               checked={skillCatalogEnabled}
               onChange={async () => {
                 const next = !skillCatalogEnabled;
@@ -677,7 +658,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
             />
           </div>
           <div
-            className={`flex items-center justify-between p-4 border-b border-border-theme ${
+            className={`flex flex-wrap items-center justify-between gap-3 py-3.5 ${
               skillCatalogEnabled ? "" : "opacity-50 pointer-events-none"
             }`}
           >
@@ -719,12 +700,12 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                     console.error("set_skill_catalog_char_budget failed:", e);
                   }
                 }}
-                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-md bg-white focus:outline-none focus:border-text-secondary disabled:bg-gray-50"
+                className="w-[110px] px-2 py-1 text-[13px] font-mono border border-border-theme rounded-[12px] bg-elevated-bg focus:outline-none focus:border-text-secondary disabled:bg-hover-bg"
               />
               <span className="text-[12px] text-text-secondary">{t("advancedConfig.chars")}</span>
             </div>
           </div>
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="flex flex-wrap items-center justify-between gap-3 py-3.5">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("advancedConfig.review")}</div>
               <div className="text-[12px] text-text-secondary">
@@ -732,6 +713,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
               </div>
             </div>
             <ToggleSwitch
+              aria-label={t("advancedConfig.review")}
               checked={skillReviewEnabled}
               onChange={async () => {
                 const next = !skillReviewEnabled;
@@ -749,7 +731,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
             />
           </div>
           <div
-            className={`flex items-center justify-between p-4 ${
+            className={`flex flex-wrap items-center justify-between gap-3 py-3.5 ${
               skillReviewEnabled ? "" : "opacity-50 pointer-events-none"
             }`}
           >

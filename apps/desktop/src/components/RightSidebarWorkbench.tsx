@@ -22,14 +22,12 @@ import { Button } from "./shadcn/button";
 
 const STUDIO_CANVAS_CARD: ToolLauncherCard = {
   type: "canvas",
-  icon: ["fas", "border-all"],
   title: "Studio Canvas",
   desc: "Open extensible workspace",
 };
 
 const MOBILE_PREVIEW_CARD: ToolLauncherCard = {
   type: "mobile_preview",
-  icon: ["fas", "mobile-screen-button"],
   title: "移动端预览",
   desc: "预览移动端应用",
 };
@@ -55,8 +53,11 @@ const MIN_CHAT_WIDTH = 500;
 const SIDEBAR_MIN_WIDTH = {
   launcher: 280,
   chat: 420,
-  files: 400,
-  browser: 380,
+  files: 468,
+  changes: 500,
+  browser: 420,
+  recording: 454,
+  utilities: 516,
   terminal: 360,
   default: 340,
 } as const;
@@ -113,7 +114,12 @@ export function RightSidebarWorkbench({
       case "files":
         return SIDEBAR_MIN_WIDTH.files;
       case "browser":
+      case "project_map":
         return SIDEBAR_MIN_WIDTH.browser;
+      case "changes":
+      case "recording":
+      case "utilities":
+        return SIDEBAR_MIN_WIDTH[activeTab.type];
       case "terminal":
         return SIDEBAR_MIN_WIDTH.terminal;
       default:
@@ -121,6 +127,7 @@ export function RightSidebarWorkbench({
     }
   }, [activeTab, showPluginContent]);
 
+  const workspaceWidth = Math.max(400, sidebarMinWidth);
   const availablePluginCards = pluginAppCards;
   const launcherCards: ToolLauncherCard[] = useMemo(
     () => [...availablePluginCards, MOBILE_PREVIEW_CARD, STUDIO_CANVAS_CARD],
@@ -205,7 +212,7 @@ export function RightSidebarWorkbench({
           </div>;
         })}
         {ordinaryTab ? ordinaryTab.type !== "browser" && renderPluginTab(ordinaryTab, { ...renderContext, toolRequest, active: open && !showingSubagent })
-          : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
+          : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" showHeading={!showHeader} />}
       </div>
       {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>
         {renderPluginTab(subagentTab, { ...renderContext, subagentVisible: showingSubagent && open })}
@@ -220,14 +227,15 @@ export function RightSidebarWorkbench({
           <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><Button
             variant="ghost"
             size="icon"
+            aria-label={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}
             onClick={() => setIsMaximized((value) => !value)}
-            className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-md text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base"
+            className="flex size-8 flex-shrink-0 items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg hover:text-text-base"
 
           >
             {isMaximized ? (
-              <Minimize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+              <Minimize2 className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             ) : (
-              <Maximize2 className="h-3.5 w-3.5" strokeWidth={1.8} aria-hidden="true" />
+              <Maximize2 className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
             )}
           </Button></HoverInfo>
         ) : null}
@@ -237,13 +245,13 @@ export function RightSidebarWorkbench({
 
   return (
     <ResizablePanels label="对话与工作区" className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
-      overlay={isMaximized ? 1 : undefined}
-      overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
-      <ResizablePanel id={`${panelId}-conversation`} label="对话" defaultSize={70} minSize={MIN_CHAT_WIDTH}>
+      initialPaneIndex={1} initialPaneWidth={workspaceWidth}
+      overlay={isMaximized ? 1 : undefined} overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
+      <ResizablePanel id={`${panelId}-conversation`} label="对话" defaultSize={65} minSize={MIN_CHAT_WIDTH}>
         {children}
       </ResizablePanel>
-      <ResizablePanel id={`${panelId}-workspace`} label="工作区" defaultSize={30} minSize={sidebarMinWidth}
-        overlaySize={Math.max(400, sidebarMinWidth)} collapsible collapsed={!open}
+      <ResizablePanel id={`${panelId}-workspace`} label="工作区" defaultSize={35} minSize={sidebarMinWidth}
+        overlaySize={workspaceWidth} collapsible collapsed={!open}
         onCollapsedChange={(collapsed) => {
           onOpenChange(!collapsed);
           if (collapsed) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-workbench-sidebar-toggle]")?.focus());

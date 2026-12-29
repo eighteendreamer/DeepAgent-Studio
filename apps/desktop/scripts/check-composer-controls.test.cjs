@@ -94,7 +94,7 @@ test("permission and session title controls use transient hover surfaces", () =>
   const workspace = fs.readFileSync(path.join(root, "src/components/ConversationWorkspace.css"), "utf8");
   assert.match(composer, /studio-composer-permission text-text-base/);
   assert.doesNotMatch(composer, /studio-composer-pill text-text-base/);
-  assert.match(session, /app-chat-session-trigger h-8/);
+  assert.match(session, /app-chat-session-trigger h-9/);
   assert.match(workspace, /\.studio-composer \.studio-composer-permission \{/);
   assert.match(workspace, /\.app-chat-session-trigger:is\(.*:hover/);
 });

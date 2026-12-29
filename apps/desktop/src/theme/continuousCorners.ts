@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 
-/** Shared Apple-style corner policy for CSS, inline styles, and animation targets. */
-export const CONTINUOUS_CORNERS = Object.freeze({ radius: 24, smoothing: 0.6 });
+/** Studio uses the authored Figma radius for CSS, canvas and motion alike. */
+export const CONTINUOUS_CORNERS = Object.freeze({ radius: 24, smoothing: 0 });
 export const CORNER_RADIUS_SCALE = 1 + CONTINUOUS_CORNERS.smoothing;
 
 // Native superellipses approximate the approved Figma curve. Match its straight-edge

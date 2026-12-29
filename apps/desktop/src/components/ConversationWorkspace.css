@@ -193,6 +193,8 @@
   transition-timing-function: ease-out;
 }
 
+/* The right pane shares the chat toolbar's center line. Bottom tabs stay compact. */
+.app-chat-header, .studio-workbench-actions, .studio-workbench-tab-row { height: 50px; }
 .studio-workbench-actions:has(+ .bottom-workbench-split[data-overlay]) { display: none; }
 .bottom-panel-workbench[data-overlay] { width: 100%; }
 .bottom-panel-workbench .studio-workbench-tabs {
@@ -233,6 +235,43 @@
   .studio-start .studio-composer-body { padding: 12px; }
 }
 
+.studio-plan-body :is(h1,h2,h3) {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.studio-plan-body > ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.studio-plan-body > ol > li {
+  position: relative;
+  min-height: 22px;
+  padding-inline-start: 32px;
+  line-height: 22px;
+}
+
+.studio-plan-body > ol > li + li { margin-top: 10px; }
+
+.studio-plan-body > ol > li::before {
+  content: counter(list-item);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 12px;
+  font-size: 12px;
+  background: color-mix(in srgb, var(--theme-fg) 5%, transparent);
+  color: var(--theme-text-secondary);
+}
+
 @container composer (min-width: 362px) and (max-width: 560px) {
   .studio-composer :is(.composer-primary-tools, .composer-model-tools) {
     flex: 0 1 auto;
@@ -243,3 +282,11 @@
   .studio-composer .composer-model-tools { flex-basis: 124px; flex-grow: 1; justify-content: flex-end; }
   .studio-composer .studio-composer-pill { padding-inline: 7px; }
 }
+
+@media (max-width: 480px) {
+  [data-plan-review], [data-question-card] { padding: 14px; gap: 12px; }
+  [data-question-card] > .grid { row-gap: 10px; }
+  [data-plan-review] button:not(.ui-icon-button) { padding-inline: 10px; }
+}
+
+[data-chat-scroll].stable-scrollbar-gutter { scrollbar-gutter: stable both-edges; }

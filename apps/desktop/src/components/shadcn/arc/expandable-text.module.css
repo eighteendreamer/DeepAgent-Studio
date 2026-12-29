@@ -18,7 +18,7 @@
 @media (hover: hover) and (pointer: fine) { .toggle:hover { color: var(--text-secondary); } }
 .toggle:active { color: var(--text-muted); }
 .toggle:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: 2px; }
-@media (prefers-reduced-motion: no-preference) { .toggle:active { transform: scale(.97); } }
+@media (prefers-reduced-motion: no-preference) { .toggle:active { opacity: .78; } }
 .labels { display: inline-grid; justify-items: start; }
 /* The labels crossfade with a short vertical drift and a brief blur, timed to the opening. */
 .label { grid-area: 1 / 1; opacity: 0; filter: blur(2px); transform: translateY(-4px); transition: opacity var(--duration-standard) var(--ease-standard), transform var(--duration-considered) var(--ease-standard), filter var(--duration-standard) var(--ease-standard); pointer-events: none; }

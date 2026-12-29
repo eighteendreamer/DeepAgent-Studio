@@ -39,14 +39,14 @@ interface Props {
 }
 
 const BTN_CLASS =
-  "w-7 h-7 flex-shrink-0 rounded-lg bg-transparent p-0 text-white/70 transition-[background-color,color,transform] duration-150 hover:bg-white/10 hover:text-white active:scale-95 disabled:opacity-100";
+  "size-8 shrink-0 rounded-[10px] bg-transparent p-0 text-white/70 hover:bg-white/10 hover:text-white disabled:opacity-45";
 
-const ICON_COLOR = "rgba(248,248,248,0.7)";
-const ICON_ACTIVE = "rgb(248,248,248)";
-const ICON_MUTED = "rgba(248,248,248,0.25)";
+const ICON_COLOR = "var(--wf-muted)";
+const ICON_ACTIVE = "var(--wf-accent-text)";
+const ICON_MUTED = "var(--wf-muted)";
 const DIVIDER_STYLE: React.CSSProperties = {
   width: 1,
-  height: 16,
+  height: 18,
   background: "rgba(255,255,255,0.14)",
   flexShrink: 0,
 };
@@ -166,67 +166,67 @@ export function BottomBar({ viewport, viewportSize, onViewportChange, rfInstance
   return (
     <CanvasToolbarDock>
       {/* Grid / Snap */}
-      <HoverInfo content="网格"><Button variant="ghost"
+      <HoverInfo content="网格"><Button variant="ghost" size="icon"
         aria-label="网格"
         className={BTN_CLASS}
         onClick={toggleGrid}
 
-        style={{ background: gridVisible ? "rgba(255,255,255,0.15)" : undefined }}
+        style={{ background: gridVisible ? "var(--wf-accent-soft)" : undefined }}
       >
-        <Grid3x3 size={14} strokeWidth={1.8} color={gridVisible ? ICON_ACTIVE : ICON_COLOR} />
+        <Grid3x3 size={16} strokeWidth={1.8} color={gridVisible ? ICON_ACTIVE : ICON_COLOR} />
       </Button></HoverInfo>
-      <HoverInfo content="磁吸"><Button variant="ghost"
+      <HoverInfo content="磁吸"><Button variant="ghost" size="icon"
         aria-label="磁吸"
         className={BTN_CLASS}
         onClick={toggleSnap}
 
-        style={{ background: snapToGrid ? "rgba(255,255,255,0.15)" : undefined }}
+        style={{ background: snapToGrid ? "var(--wf-accent-soft)" : undefined }}
       >
-        <Magnet size={14} strokeWidth={1.8} color={snapToGrid ? ICON_ACTIVE : ICON_COLOR} />
+        <Magnet size={16} strokeWidth={1.8} color={snapToGrid ? ICON_ACTIVE : ICON_COLOR} />
       </Button></HoverInfo>
-      <HoverInfo content="撤销"><Button variant="ghost" aria-label="撤销" className={BTN_CLASS} onClick={handleUndo} disabled={!canUndo} >
-        <Undo2 size={14} strokeWidth={1.8} color={canUndo ? ICON_COLOR : ICON_MUTED} />
+      <HoverInfo content="撤销"><Button variant="ghost" size="icon" aria-label="撤销" className={BTN_CLASS} onClick={handleUndo} disabled={!canUndo} >
+        <Undo2 size={16} strokeWidth={1.8} color={canUndo ? ICON_COLOR : ICON_MUTED} />
       </Button></HoverInfo>
-      <HoverInfo content="重做"><Button variant="ghost" aria-label="重做" className={BTN_CLASS} onClick={handleRedo} disabled={!canRedo} >
-        <Redo2 size={14} strokeWidth={1.8} color={canRedo ? ICON_COLOR : ICON_MUTED} />
+      <HoverInfo content="重做"><Button variant="ghost" size="icon" aria-label="重做" className={BTN_CLASS} onClick={handleRedo} disabled={!canRedo} >
+        <Redo2 size={16} strokeWidth={1.8} color={canRedo ? ICON_COLOR : ICON_MUTED} />
       </Button></HoverInfo>
 
       <div style={DIVIDER_STYLE} />
 
       {/* Align */}
       {ALIGN_BUTTONS.map(({ mode: alignMode, title, Icon }) => (
-        <HoverInfo key={alignMode} content={canAlign ? title : "选择至少两个节点后可对齐"}><Button variant="ghost"
+        <HoverInfo key={alignMode} content={canAlign ? title : "选择至少两个节点后可对齐"}><Button variant="ghost" size="icon"
           aria-label={title}
           className={BTN_CLASS}
           onClick={() => handleAlign(alignMode)}
           disabled={!canAlign}
 
         >
-          <Icon size={14} strokeWidth={1.8} color={canAlign ? ICON_COLOR : ICON_MUTED} />
+          <Icon size={16} strokeWidth={1.8} color={canAlign ? ICON_COLOR : ICON_MUTED} />
         </Button></HoverInfo>
       ))}
 
       <div style={DIVIDER_STYLE} />
 
       {/* Auto layout */}
-      <HoverInfo content={nodeCount > 0 ? "自动布局" : "画布为空"}><Button variant="ghost"
+      <HoverInfo content={nodeCount > 0 ? "自动布局" : "画布为空"}><Button variant="ghost" size="icon"
         aria-label="自动布局"
         className={BTN_CLASS}
         onClick={handleAutoLayout}
         disabled={nodeCount === 0}
 
       >
-        <LayoutGrid size={14} strokeWidth={1.8} color={nodeCount > 0 ? ICON_COLOR : ICON_MUTED} />
+        <LayoutGrid size={16} strokeWidth={1.8} color={nodeCount > 0 ? ICON_COLOR : ICON_MUTED} />
       </Button></HoverInfo>
 
       <div style={DIVIDER_STYLE} />
 
       {/* Fit screen + Zoom */}
-      <HoverInfo content="适应屏幕"><Button variant="ghost" aria-label="适应屏幕" className={BTN_CLASS} onClick={handleFitScreen} >
-        <Maximize2 size={14} strokeWidth={1.8} color={ICON_COLOR} />
+      <HoverInfo content="适应屏幕"><Button variant="ghost" size="icon" aria-label="适应屏幕" className={BTN_CLASS} onClick={handleFitScreen} >
+        <Maximize2 size={16} strokeWidth={1.8} color={ICON_COLOR} />
       </Button></HoverInfo>
-      <HoverInfo content="缩小"><Button variant="ghost" aria-label="缩小" className={BTN_CLASS} onClick={handleZoomOut} >
-        <ZoomOut size={14} strokeWidth={1.8} color={ICON_COLOR} />
+      <HoverInfo content="缩小"><Button variant="ghost" size="icon" aria-label="缩小" className={BTN_CLASS} onClick={handleZoomOut} >
+        <ZoomOut size={16} strokeWidth={1.8} color={ICON_COLOR} />
       </Button></HoverInfo>
       <input
         type="range"
@@ -237,14 +237,14 @@ export function BottomBar({ viewport, viewportSize, onViewportChange, rfInstance
         value={percent}
         onChange={handleSlider}
         className="w-28 cursor-pointer"
-        style={{ accentColor: "rgb(248,248,248)" }}
+        style={{ accentColor: "var(--wf-accent)" }}
       />
-      <HoverInfo content="放大"><Button variant="ghost" aria-label="放大" className={BTN_CLASS} onClick={handleZoomIn} >
-        <ZoomIn size={14} strokeWidth={1.8} color={ICON_COLOR} />
+      <HoverInfo content="放大"><Button variant="ghost" size="icon" aria-label="放大" className={BTN_CLASS} onClick={handleZoomIn} >
+        <ZoomIn size={16} strokeWidth={1.8} color={ICON_COLOR} />
       </Button></HoverInfo>
-      <HoverInfo content="重置缩放"><Button variant="ghost"
+      <HoverInfo content="重置缩放"><Button variant="ghost" size="sm"
         aria-label="重置缩放"
-        className="px-1.5 text-xs font-medium transition-colors duration-200"
+        className="h-8 rounded-[10px] px-1.5 text-xs font-medium transition-colors duration-100"
         style={{ color: ICON_COLOR, minWidth: 36 }}
         onClick={handleResetZoom}
 
@@ -255,7 +255,7 @@ export function BottomBar({ viewport, viewportSize, onViewportChange, rfInstance
       <div style={DIVIDER_STYLE} />
 
       {/* Node count */}
-      <span className="px-1 text-xs whitespace-nowrap" style={{ color: "rgba(248,248,248,0.45)" }}>
+      <span className="px-1.5 text-[13px] whitespace-nowrap" style={{ color: "var(--wf-muted)" }}>
         {selectedCount > 0 ? `${selectedCount}/${nodeCount}` : `${nodeCount} 节点`}
       </span>
 
@@ -263,22 +263,22 @@ export function BottomBar({ viewport, viewportSize, onViewportChange, rfInstance
 
       {/* Run / Stop */}
       <Button variant="ghost"
-        className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-[background-color,transform] duration-150 hover:bg-white/10 active:scale-95"
+        className="flex !h-9 items-center gap-1.5 !rounded-full !px-3.5 py-1.5 text-sm font-medium hover:bg-white/10"
         style={{
-          background: running ? "rgba(239,68,68,0.8)" : "rgba(59,130,246,0.8)",
+          background: running ? "#e7000b" : "var(--wf-accent)",
           color: "rgb(248,248,248)",
         }}
         onClick={handleRun}
       >
-        {running ? <Square size={10} fill="currentColor" strokeWidth={0} /> : <Play size={10} fill="currentColor" strokeWidth={0} />}
+        {running ? <Square size={16} fill="currentColor" strokeWidth={0} /> : <Play size={16} fill="currentColor" strokeWidth={0} />}
         {running ? "停止" : "运行"}
       </Button>
 
       <div style={DIVIDER_STYLE} />
 
       {/* Settings */}
-      <HoverInfo content="设置"><Button variant="ghost" aria-label="设置" className={BTN_CLASS}  onClick={useCanvasStore.getState().openSettings}>
-        <Settings size={14} strokeWidth={1.8} color={ICON_COLOR} />
+      <HoverInfo content="设置"><Button variant="ghost" size="icon" aria-label="设置" className={BTN_CLASS}  onClick={useCanvasStore.getState().openSettings}>
+        <Settings size={16} strokeWidth={1.8} color={ICON_COLOR} />
       </Button></HoverInfo>
     </CanvasToolbarDock>
   );

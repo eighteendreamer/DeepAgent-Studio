@@ -13,6 +13,52 @@ function storage() {
   return { values, events, restore: () => { global.window = previous; } };
 }
 
+test("appearance follows system motion, persists overrides and updates other windows", () => {
+  const fixture = storage();
+  const previousDocument = global.document;
+  const media = Object.assign(new EventTarget(), { matches: true });
+  const dataset = {};
+  global.document = { documentElement: { dataset } };
+  global.window = Object.assign(new EventTarget(), { localStorage: global.window.localStorage, matchMedia: () => media });
+  try {
+    const modulePath = "../src/components/settings/interactionPreferences.ts";
+    const api = loadTypeScript(modulePath);
+    api.initializeInteractionPreferences();
+    const systemDefaults = {
+      motionPreference: "system", reduceMotion: "true", pointerCursor: "false", streamerMode: "false", diffMarker: "color",
+    };
+    assert.deepEqual(dataset, systemDefaults);
+    let changes = 0;
+    const unsubscribe = api.subscribeInteractionPreferences(() => { changes++; });
+    media.matches = false;
+    media.dispatchEvent(new Event("change"));
+    assert.equal(dataset.reduceMotion, "false");
+    api.setInteractionPreferences({ reduceMotion: "on", pointerCursor: true });
+    assert.equal(dataset.reduceMotion, "true");
+    assert.equal(dataset.pointerCursor, "true");
+    const reloaded = loadTypeScript(modulePath);
+    assert.deepEqual(reloaded.getInteractionPreferences(), {
+      reduceMotion: "on", pointerCursor: true, streamerMode: false, spellCheck: true, diffMarker: "color",
+    });
+    const storageKey = [...fixture.values.keys()][0];
+    fixture.values.set(storageKey, JSON.stringify({ reduceMotion: "off", pointerCursor: true }));
+    global.window.dispatchEvent(Object.assign(new Event("storage"), { key: storageKey }));
+    media.matches = true;
+    media.dispatchEvent(new Event("change"));
+    assert.equal(api.shouldReduceMotion(), false);
+    assert.equal(changes, 3);
+    unsubscribe();
+    fixture.values.clear();
+    global.window.dispatchEvent(Object.assign(new Event("storage"), { key: null }));
+    assert.equal(changes, 3);
+    assert.deepEqual(dataset, systemDefaults);
+  } finally {
+    fixture.restore();
+    if (previousDocument === undefined) delete global.document;
+    else global.document = previousDocument;
+  }
+});
+
 test("Git preferences persist typed values and notify only after a successful write", async () => {
   const fixture = storage();
   const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });

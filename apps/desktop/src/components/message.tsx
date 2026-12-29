@@ -1,7 +1,8 @@
 import { createRoot, type Root } from "react-dom/client";
 import { useEffect, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { COPY_HOLD_MS, COPY_PENDING_MS } from "./ui/CopyFeedback";
 
 // A dependency-free, imperative toast/message API (antd-style):
 //   message.error("..."), message.success("..."), message.info("..."),
@@ -10,24 +11,20 @@ import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 // renders an animated stack of auto-dismissing notices.
 
 type MessageType = "success" | "error" | "info" | "warning";
-export interface MessageAction {
-  label: string;
-  onClick: () => void | Promise<void>;
-}
 
 interface Notice {
   id: number;
   type: MessageType;
   text: string;
   duration: number;
-  action?: MessageAction;
+  copy?: boolean;
 }
 
-const TYPE_META: Record<MessageType, { icon: IconProp; color: string }> = {
-  success: { icon: ["fas", "circle-check"], color: "text-green-500" },
-  error: { icon: ["fas", "circle-info"], color: "text-red-500" },
-  info: { icon: ["fas", "circle-info"], color: "text-blue-500" },
-  warning: { icon: ["fas", "circle-info"], color: "text-amber-500" },
+const TYPE_META: Record<MessageType, { icon: typeof CircleCheck; color: string }> = {
+  success: { icon: CircleCheck, color: "text-green-500" },
+  error: { icon: CircleAlert, color: "text-red-500" },
+  info: { icon: Info, color: "text-blue-500" },
+  warning: { icon: TriangleAlert, color: "text-amber-500" },
 };
 
 // Module-level bridge so the imperative API can push into the mounted host.
@@ -51,7 +48,8 @@ function MessageHost() {
   useEffect(() => {
     pushNotice = (n) => {
       const id = ++seq;
-      setNotices((prev) => [...prev, { ...n, id }]);
+      setNotices((prev) => [...(n.copy ? prev.filter(x => !x.copy) : prev), { ...n, id }]);
+      if (!n.duration) return;
       window.setTimeout(() => {
         setNotices((prev) => prev.filter((x) => x.id !== id));
       }, n.duration);
@@ -62,41 +60,68 @@ function MessageHost() {
     };
   }, []);
 
-  return (
+  const copy = notices.find(n => n.copy);
+  return <>
     <div className="fixed top-[calc(var(--app-content-top,0px)+1rem)] inset-x-0 z-[9999] flex flex-col items-center gap-2 pointer-events-none">
-      {notices.map((n) => {
+      {notices.filter(n => !n.copy).map((n) => {
         const meta = TYPE_META[n.type];
         return (
           <div
             key={n.id}
             role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
             aria-atomic="true"
-            className={`message-notice pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[560px] ${n.action ? "cursor-pointer" : ""}`}
-            onClick={n.action ? () => void n.action?.onClick() : undefined}
+            className="message-notice ui-overlay pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[480px]"
           >
-            <FontAwesomeIcon icon={meta.icon} className={`${meta.color} text-sm`} />
-            <span className="min-w-0 flex-1 text-[13px] text-text-base">{n.text}</span>
-            {n.action && <button type="button" className="shrink-0 rounded-md px-2 py-1 text-[12px] font-medium text-primary hover:bg-hover-bg" onClick={(event) => { event.stopPropagation(); void n.action?.onClick(); }}>{n.action.label}</button>}
+            <meta.icon className={`${meta.color} size-4 shrink-0`} />
+            <span className="text-[13px] text-text-base">{n.text}</span>
           </div>
         );
       })}
     </div>
-  );
+    {copy && <CopyNotice notice={copy} />}
+  </>;
 }
 
-function show(type: MessageType, text: string, duration = 3000, action?: MessageAction) {
+function CopyNotice({ notice }: { notice: Notice }) {
+  const { t } = useTranslation();
+  return <div role="status" aria-atomic="true" className={`copy-notice ui-overlay ${notice.type === "info" ? "text-text-secondary" : "copy-" + notice.type}`}>
+    {notice.type === "info" ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> :
+      notice.type === "error" ? <CircleAlert size={16} /> : <CircleCheck size={16} />}
+    {t(`copyFeedback.${notice.text}`)}
+  </div>;
+}
+
+function show(type: MessageType, text: string, duration = 3000, copy = false) {
   ensureHost();
   // Keep startup notices until the lazy host has registered its pusher.
   if (pushNotice) {
-    pushNotice({ type, text, duration, action });
+    pushNotice({ type, text, duration, copy });
   } else {
-    pendingNotices.push({ type, text, duration, action });
+    pendingNotices.push({ type, text, duration, copy });
+  }
+}
+
+// Menu triggers unmount after selection. The shared host owns the single result.
+let latestCopy = 0;
+async function copyWithNotice(target: "name" | "path" | "text", write: () => void | Promise<void>) {
+  const revision = ++latestCopy;
+  const waiting = window.setTimeout(() => {
+    if (revision === latestCopy) show("info", "pending", 0, true);
+  }, COPY_PENDING_MS);
+  try {
+    await write();
+    if (revision === latestCopy) show("success", target, COPY_HOLD_MS, true);
+  } catch {
+    if (revision === latestCopy) show("error", "failed", COPY_HOLD_MS, true);
+  } finally {
+    window.clearTimeout(waiting);
   }
 }
 
 export const message = {
-  success: (text: string, duration?: number, action?: MessageAction) => show("success", text, duration, action),
-  error: (text: string, duration?: number, action?: MessageAction) => show("error", text, duration, action),
-  info: (text: string, duration?: number, action?: MessageAction) => show("info", text, duration, action),
-  warning: (text: string, duration?: number, action?: MessageAction) => show("warning", text, duration, action),
+  copy: copyWithNotice,
+  success: (text: string, duration?: number) => show("success", text, duration),
+  error: (text: string, duration?: number) => show("error", text, duration),
+  info: (text: string, duration?: number) => show("info", text, duration),
+  warning: (text: string, duration?: number) => show("warning", text, duration),
 };

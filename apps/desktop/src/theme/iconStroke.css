@@ -1,0 +1,6 @@
+/* Apply to painted shapes: vector-effect is not inherited from the SVG root.
+   Keep chart lines, brand marks, and the password icon’s mask independent. */
+svg:is(.lucide, [data-line-icon]) :is(path, line, polyline, polygon, circle, ellipse, rect):not(mask *) {
+  vector-effect: non-scaling-stroke;
+  stroke-width: 1.2px;
+}

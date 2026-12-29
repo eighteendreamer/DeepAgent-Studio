@@ -37,7 +37,8 @@ type ResourceState = OnboardingResource & {
 interface OnboardingSandboxInstallProps {
   status: SandboxStatus | null;
   onStatusChange: (status: SandboxStatus) => void;
-  onNoResources?: () => void;
+  onNoResources: () => void;
+  onPhaseChange: (phase: SandboxInstallPhase) => void;
   onBack: () => void;
   onNext: () => void;
   onSkip: () => void;
@@ -48,25 +49,24 @@ const ease = [0.22, 1, 0.36, 1] as const;
 function resourceDescription(resource: ResourceState, t: (key: string) => string) {
   if (resource.error) return resource.error;
   if (resource.kind === "plugin") return t("onboarding.resourcePluginDescription");
+  if (/node/i.test(resource.id)) return t("onboarding.resourceNodeDescription");
+  if (/python/i.test(resource.id)) return t("onboarding.resourcePythonDescription");
+  if (/java|jdk/i.test(resource.id)) return t("onboarding.resourceJavaDescription");
   return t("onboarding.resourceRuntimeDescription");
 }
 
 function resourceStatusLabel(resource: ResourceState, t: (key: string) => string) {
+  if (resource.status === "pending") return t("onboarding.resourcePending");
   if (resource.status === "ready") return t("onboarding.resourceReady");
-  if (resource.status === "installing") return t("onboarding.resourceInstalling");
-  if (resource.status === "error") return t("onboarding.resourceError");
-  return t("onboarding.resourcePending");
+  if (resource.status === "installing") return t("onboarding.resourceInstallStatus");
+  return t("onboarding.resourceError");
 }
 
-function ResourceMarker({ resource }: { resource: ResourceState }) {
+function ResourceMarker({ resource, index }: { resource: ResourceState; index: number }) {
   if (resource.status === "ready") return <Check aria-hidden="true" />;
   if (resource.status === "installing") return <LoaderCircle className="onboarding-resource-spinner" aria-hidden="true" />;
   if (resource.status === "error") return <AlertCircle aria-hidden="true" />;
-  return <span aria-hidden="true">{resource.name.slice(0, 2)}</span>;
-}
-
-function resourceStatusClass(resource: ResourceState) {
-  return resource.status === "pending" ? " onboarding-resource-pending" : "";
+  return <span aria-hidden="true">{index + 1}</span>;
 }
 
 function ResourceTimeline({ resources, t, reducedMotion }: { resources: ResourceState[]; t: (key: string) => string; reducedMotion: boolean }) {
@@ -81,7 +81,7 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
   }, [resources, reducedMotion]);
 
   return (
-    <div ref={viewportRef} className="onboarding-resource-timeline" role="list" aria-label={t("onboarding.resourceTimeline")}>
+    <div ref={viewportRef} className="onboarding-resource-timeline" aria-label={t("onboarding.resourceTimeline")}>
       {resources.length === 0 ? null : (
         <ol className="onboarding-resource-timeline-list">
           <AnimatePresence initial={false} mode="popLayout">
@@ -90,11 +90,11 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
                 key={resource.id}
                 layout
                 initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: resource.status === "pending" ? 0.58 : 1, y: 0 }}
+                animate={{ opacity: 1, y: 0 }}
                 transition={{ duration: reducedMotion ? 0 : 0.24, ease }}
-                className={`onboarding-resource-timeline-item${resourceStatusClass(resource)}`}
+                className="onboarding-resource-timeline-item"
                 data-status={resource.status}
-                role="listitem"
+
                 aria-current={resource.status === "installing" ? "step" : undefined}
               >
                 {index < resources.length - 1 && (
@@ -107,12 +107,14 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
                   </span>
                 )}
                 <motion.span layout className="onboarding-resource-marker" aria-hidden="true">
-                  <ResourceMarker resource={resource} />
+                  <ResourceMarker resource={resource} index={index} />
                 </motion.span>
                 <div className="onboarding-resource-content">
                   <div className="onboarding-resource-heading">
                     <span className="onboarding-resource-title">{resource.name}</span>
-                    {resource.version && <span className="onboarding-resource-version">{resource.version}</span>}
+                    {resource.version && (
+                      <span className="onboarding-resource-version">{resource.version}</span>
+                    )}
                   </div>
                   <AnimatePresence initial={false} mode="popLayout">
                     <motion.div
@@ -137,7 +139,7 @@ function ResourceTimeline({ resources, t, reducedMotion }: { resources: Resource
   );
 }
 
-export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources, onBack, onNext, onSkip }: OnboardingSandboxInstallProps) {
+export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources, onPhaseChange, onBack, onNext, onSkip }: OnboardingSandboxInstallProps) {
   const { t } = useTranslation();
   const reducedMotion = useReducedMotion() ?? false;
   const [phase, setPhase] = useState<SandboxInstallPhase>(() => status ? phaseFromSandboxStatus(status) : "detecting");
@@ -147,6 +149,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
   const mountedRef = useRef(true);
   const installPendingRef = useRef(false);
   const onNoResourcesRef = useRef(onNoResources);
+  useEffect(() => { onPhaseChange(phase); }, [onPhaseChange, phase]);
 
   useEffect(() => {
     onNoResourcesRef.current = onNoResources;
@@ -214,13 +217,15 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
     installPendingRef.current = true;
     setPhase("installing");
     setErrorText("");
-    const total = pending.length;
+    const total = resources.length;
+    // Detection accounts for the first 30%. A retry continues after completed downloads.
+    const percent = (done: number) => 30 + Math.round((total - pending.length + done) / total * 70);
     let current: ResourceState | undefined;
     try {
       for (let index = 0; index < pending.length; index += 1) {
         current = pending[index];
         updateResource(current.id, { status: "installing", error: undefined });
-        setProgress(Math.max(35, Math.round((index / total) * 100)));
+        setProgress(percent(index));
         if (current.kind === "plugin") {
           await initializePluginDependencies(current.id);
         } else {
@@ -228,7 +233,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
           const stopProgress = await runtimeProgressSubscribe(current.runtime_id, payload => {
             if (!mountedRef.current || !payload.total) return;
             const fraction = Math.max(0, Math.min(1, payload.downloaded / payload.total));
-            setProgress(Math.min(99, Math.round(((index + fraction) / total) * 100)));
+            setProgress(Math.min(99, percent(index + fraction)));
           });
           try {
             await runtimeInstall(current.runtime_id);
@@ -238,7 +243,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
         }
         if (!mountedRef.current) return;
         updateResource(current.id, { status: "ready" });
-        setProgress(Math.round(((index + 1) / total) * 100));
+        setProgress(percent(index + 1));
       }
       if (!mountedRef.current) return;
       setPhase("ready");
@@ -255,32 +260,32 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
     }
   }, [resources, t, updateResource]);
 
+  const showSkip = phase === "needs_install" || phase === "error";
+  const current = resources.find(resource => resource.status === "installing");
   const busy = phase === "detecting" || phase === "installing";
   const boxName = status?.backend || "windows_mxc";
   const progressLabel =
     phase === "detecting" ? t("onboarding.detectingResources") :
-    phase === "needs_install" ? t("onboarding.resourceNeedsInit") :
-    phase === "installing" ? t("onboarding.resourceInstalling") :
+    phase === "needs_install" ? t("onboarding.resourceCount", { count: resources.length }) :
+    current ? t("onboarding.resourceRunning", { name: current.name }) :
     phase === "ready" ? t("onboarding.resourceInitReady") :
     phase === "unsupported" ? t("onboarding.sandboxUnsupported") :
     phase === "unavailable" ? (status?.checking ? t("onboarding.sandboxChecking") : t("onboarding.sandboxUnavailable")) :
-    errorText || t("onboarding.resourceInitIncomplete");
+    resources.length ? t("onboarding.resourceInterrupted") : errorText;
 
   const primaryLabel =
     phase === "detecting" ? t("onboarding.detectBusy") :
     phase === "installing" ? t("onboarding.installBusy") :
     phase === "needs_install" ? t("onboarding.installResources") :
-    phase === "error" ? t("onboarding.retryCheck") :
+    phase === "error" ? (resources.length ? t("onboarding.retryInstall") : t("onboarding.retryCheck")) :
     phase === "unavailable" && status?.checking ? t("onboarding.retryCheck") :
     phase === "unsupported" || phase === "unavailable" ? t("onboarding.continue") :
     t("onboarding.next");
 
   const handlePrimary = () => {
-    if (phase === "needs_install" || phase === "error") {
-      if (phase === "error" && !resources.length) {
-        void runDetect();
-        return;
-      }
+    if (phase === "error" && !resources.length) {
+      void runDetect();
+    } else if (phase === "needs_install" || phase === "error") {
       if (phase === "error") setResources(items => items.map(item => item.status === "error" ? { ...item, status: "pending", error: undefined } : item));
       void runInstall();
     } else if (phase === "unavailable" && status?.checking) {
@@ -293,7 +298,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
   return (
     <div className="onboarding-sandbox-step">
       <div className="onboarding-sandbox-card">
-        <Progress value={progress} label={progressLabel} showValue indeterminate={busy} tone={phase === "error" ? "error" : "default"} />
+        <Progress value={progress} label={progressLabel} showValue indeterminate={phase === "detecting"} tone={phase === "error" ? "error" : "default"} />
         <ResourceTimeline resources={resources} t={t} reducedMotion={reducedMotion} />
         {status && !status.ready && (
           <div className="onboarding-sandbox-status" role="status" data-checking={status.checking ? "true" : "false"}>
@@ -312,17 +317,22 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
 
       <footer className="onboarding-actions">
         <Button variant="secondary" className="onboarding-back" disabled={busy} onClick={onBack}>{t("onboarding.back")}</Button>
-        <Button className="onboarding-primary flex-1" disabled={busy} aria-busy={busy} onClick={handlePrimary}>
+        {showSkip && (
+          <Button type="button" variant="secondary" className="onboarding-sandbox-skip" animateLabel={false} onClick={onSkip}>
+            {t("onboarding.skip")}
+          </Button>
+        )}
+        <Button
+          className="onboarding-primary flex-1"
+          disabled={busy}
+          aria-busy={busy}
+          onClick={handlePrimary}
+        >
           {busy && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}
           {primaryLabel}
         </Button>
       </footer>
 
-      {(phase === "needs_install" || phase === "error") && (
-        <div className="onboarding-sandbox-skip">
-          <Button type="button" variant="ghost" animateLabel={false} disabled={busy} onClick={onSkip}>{t("onboarding.skip")}</Button>
-        </div>
-      )}
     </div>
   );
 }

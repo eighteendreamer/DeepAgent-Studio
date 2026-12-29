@@ -25,3 +25,14 @@
   color: var(--theme-text-secondary) !important;
   font-style: normal !important;
 }
+
+.markdown { padding: 6px 2px; overflow-wrap: anywhere; }
+.markdown > div > * + * { margin-top: 12px; }
+.markdown h1 { font-size: 26px; line-height: 37px; font-weight: 600; }
+.markdown h2 { font-size: 17px; line-height: 24px; font-weight: 700; }
+.markdown h3 { font-size: 15px; line-height: 22px; font-weight: 600; }
+.markdown ol { list-style: decimal; padding-inline-start: 22px; }
+.markdown ul { list-style: disc; padding-inline-start: 22px; }
+.markdown li + li { margin-top: 12px; }
+.markdown pre, .markdown table { max-width: 100%; overflow-x: auto; }
+.markdown pre { padding: 12px; border-radius: 12px; background: var(--theme-hover); }

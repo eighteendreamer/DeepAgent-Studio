@@ -33,14 +33,14 @@ export function SkillDetailSheet({ skill, open, visible, container, originLabel,
   return (
     <SheetContent container={container} showOverlay={false} className={styles.detail}
       finalFocus={visible} initialFocus={type => type === "keyboard"}>
-      <header className="flex shrink-0 items-start gap-3 border-b border-border-theme p-5">
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${visual.bg}`}>
+      <header className="flex shrink-0 items-center gap-3 border-b border-border-theme p-[22px]">
+        <div className={`flex size-[38px] shrink-0 items-center justify-center rounded-xl ${visual.bg}`}>
           <Icon className="h-5 w-5" aria-hidden="true" />
         </div>
         <div className="min-w-0 flex-1">
-          <SheetTitle className="break-words text-base font-semibold">{skill.name}</SheetTitle>
-          <SheetDescription className="mt-1 break-all text-xs text-text-secondary">
-            {originLabel(skill.origin)}{skill.version ? ` · v${skill.version}` : ""} · {skill.id}
+          <SheetTitle className="break-words text-[17px] font-semibold leading-6">{skill.name}</SheetTitle>
+          <SheetDescription className="mt-1 break-all text-[13px] leading-[18px] text-text-secondary">
+            {originLabel(skill.origin)}<span>{skill.version ? ` · v${skill.version}` : ""} · {skill.id}</span>
           </SheetDescription>
         </div>
         {skill.origin !== "built_in" && (
@@ -58,7 +58,7 @@ export function SkillDetailSheet({ skill, open, visible, container, originLabel,
           </SheetClose>
         </HoverInfo>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5" aria-busy={state.status === "loading"}>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-[22px]" aria-busy={state.status === "loading"}>
         {skill.triggers.length > 0 && <section className="mb-6">
           <h3 className="mb-2 text-xs font-medium text-text-secondary">{t("skillsView.triggerPhrases", { count: skill.triggers.length })}</h3>
           <div className="flex flex-wrap gap-1.5">{skill.triggers.map((trigger, index) => (

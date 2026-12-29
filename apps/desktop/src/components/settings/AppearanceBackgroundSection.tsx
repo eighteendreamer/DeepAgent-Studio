@@ -76,14 +76,14 @@ export function AppearanceBackgroundSection() {
   };
 
   return (
-    <section data-appearance-part data-appearance-card
+    <section data-appearance-part className="mb-5"
       aria-labelledby={`${sliderId}-title`}>
-      <div className="space-y-4">
+      <div className="space-y-3">
         <div className="flex items-center gap-1.5">
-          <h2 id={`${sliderId}-title`} className="text-[16px] font-semibold text-text-base">{t(`${KEY}.title`)}</h2>
+          <h2 id={`${sliderId}-title`} className="text-[15px] font-medium text-text-base">{t(`${KEY}.title`)}</h2>
           <HoverInfo content={<div className="max-w-64 space-y-1 text-xs"><p>{t(`${KEY}.description`)}</p><p>{t(`${KEY}.formats`)}</p></div>}>
-            <Button variant="ghost" size="icon" className="size-6 rounded-md" aria-label={t(`${KEY}.formats`)}>
-              <Info className="size-3.5" aria-hidden="true" />
+            <Button variant="ghost" size="icon" aria-label={t(`${KEY}.formats`)}>
+              <Info size={16} aria-hidden="true" />
             </Button>
           </HoverInfo>
         </div>
@@ -95,10 +95,10 @@ export function AppearanceBackgroundSection() {
             formatsLabel={t(`${KEY}.formats`)} onFile={file => void upload(file)}
             onRemove={() => save({ backgroundImage: null })} />
         </div>
-        <div className="border-t border-border-theme pt-4">
-          <div className="mb-3 flex items-center justify-between gap-4">
-            <Label htmlFor={sliderId} className="text-[13px] text-text-base">{t(`${KEY}.strength`)}</Label>
-            <output htmlFor={sliderId} className="text-[12px] tabular-nums text-text-secondary">{strength}%</output>
+        <div className="pt-0.5">
+          <div className="mb-1.5 flex items-center justify-between gap-4">
+            <Label htmlFor={sliderId} className="text-sm text-text-base">{t(`${KEY}.strength`)}</Label>
+            <output htmlFor={sliderId} className="text-[13px] tabular-nums text-text-secondary">{strength}%</output>
           </div>
           <Slider min={0} max={MAX_BACKGROUND_STRENGTH} step={1} value={[strength]} disabled={!backgroundImage || uploading}
             className="background-strength-slider"
@@ -112,6 +112,9 @@ export function AppearanceBackgroundSection() {
               if (!save({ backgroundStrength: value })) previewWallpaperOpacity(savedOpacity, exposure);
               setDraftStrength(null);
             }} />
+          <p className="mt-1.5 text-[13px] leading-[18px] text-text-secondary">
+            {t(`${KEY}.strengthHint`)}
+          </p>
         </div>
         {error && <p role="alert" className="text-[12px] leading-relaxed text-red-500">{error}</p>}
       </div>

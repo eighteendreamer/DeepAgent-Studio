@@ -1,4 +1,4 @@
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
+import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { ProjectMapStatus, SubagentSummary } from "../../types";
 
@@ -19,7 +19,6 @@ export type PluginTab = {
   id: string;
   type: PluginType;
   title: string;
-  icon: IconProp;
   url?: string;
   filePath?: string;
   fileLine?: number;
@@ -29,7 +28,6 @@ export type PluginTab = {
 };
 
 export type PluginToolCard = {
-  icon: IconProp;
   title: string;
   desc: string;
   type: PluginType;
@@ -43,8 +41,8 @@ export type PluginPageId = `plugin:${string}`;
 
 export type PluginMenuPage = {
   id: PluginPageId;
+  icon: LucideIcon;
   title: string;
-  icon: IconProp;
 } & (
   | { kind: "host_component"; type: PluginType }
   | { kind: "settings_schema"; pluginId: string; contributionId: string }
@@ -95,7 +93,6 @@ export type CreatePluginTabOptions = {
 
 export type PluginDefinition = {
   type: PluginType;
-  icon: IconProp;
   titleKey: string;
   descKey: string;
   fallbackTitle: string;

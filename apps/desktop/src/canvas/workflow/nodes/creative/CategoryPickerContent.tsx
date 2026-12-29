@@ -133,30 +133,30 @@ export function CategoryPickerContent({ id, data }: Props) {
         }}
       />
       <div className="flex flex-col gap-1">
-        <div className="mb-1 text-[10px]" style={{ color: "rgba(248,248,248,0.38)" }}>
+        <div className="mb-1 text-xs" style={{ color: "rgba(248,248,248,0.38)" }}>
           选择具体类型后完成节点细化
         </div>
         {optionsFor(category).map(({ group, option }) => (
           <div key={option.key}>
             {group && (
-              <div className="px-1 pb-1 pt-2 text-[10px] font-semibold tracking-wide" style={{ color: "rgba(248,248,248,0.42)" }}>
+              <div className="px-1 pb-1 pt-2 text-xs font-semibold tracking-wide" style={{ color: "rgba(248,248,248,0.42)" }}>
                 {group}
               </div>
             )}
             <button
               type="button"
-              className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left transition hover:bg-white/[0.09]"
+              className="group flex w-full items-center gap-2 rounded-xl px-2 py-2 text-left transition hover:bg-white/[0.09]"
               onPointerDown={stopNodeGesture}
               onMouseDown={stopNodeGesture}
               onClick={() => handleOption(option)}
             >
               <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md" style={{ background: "rgba(255,255,255,0.055)", color: "rgba(248,248,248,0.72)" }}>
-                <PickerIcon name={option.icon ?? category.icon} size={13} />
+                <PickerIcon name={option.icon ?? category.icon} size={16} />
               </span>
-              <span className="min-w-0 flex-1 truncate text-xs" style={{ color: "rgba(248,248,248,0.87)" }}>
+              <span className="min-w-0 flex-1 truncate text-[13px]" style={{ color: "rgba(248,248,248,0.87)" }}>
                 {option.label}
               </span>
-              <PickerIcon name="arrow-right" size={14} className="opacity-0 transition group-hover:opacity-60" style={{ color: "rgba(248,248,248,0.72)" }} />
+              <PickerIcon name="arrow-right" size={16} className="opacity-0 transition group-hover:opacity-60" style={{ color: "rgba(248,248,248,0.72)" }} />
             </button>
           </div>
         ))}

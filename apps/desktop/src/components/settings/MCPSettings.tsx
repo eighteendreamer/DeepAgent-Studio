@@ -1,11 +1,12 @@
+import { ArrowLeft, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Info, LoaderCircle, Minus, Plus, RefreshCw, Server, Settings } from "lucide-react";
+import { ToggleSwitch } from "../ui/ToggleSwitch";
 import { HoverInfo } from "../ui/HoverInfo";
 import { message } from "../message";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
-import { Textarea } from "../shadcn/textarea";
+import { SegmentedControl } from "./SegmentedControl";
+import { NumberedTextarea } from "./NumberedTextarea";
 import { Input } from "../shadcn/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
 import { McpConfigImportError, parseMcpConfigImport, serializeMcpConfigDraft } from "./mcpConfigImport";
@@ -22,51 +23,34 @@ import {
 
 function StatusBadge({ status, phase }: { status: McpConnectionStatus["status"]; phase?: string }) {
   const { t } = useTranslation();
-  const cfg: Record<McpConnectionStatus["status"], { cls: string; icon: IconProp; label: string }> = {
+  const cfg: Record<McpConnectionStatus["status"], { cls: string; icon: typeof CircleCheck; label: string }> = {
     connected: {
       cls: "bg-green-100 text-green-700",
-      icon: ["fas", "circle-check"],
+      icon: CircleCheck,
       label: t("settings.mcp.statusConnected"),
     },
     failed: {
       cls: "bg-red-100 text-red-600",
-      icon: ["fas", "circle-exclamation"],
+      icon: CircleAlert,
       label: t("settings.mcp.statusFailed"),
     },
     disabled: {
       cls: "bg-gray-100 text-gray-500",
-      icon: ["fas", "minus"],
+      icon: Minus,
       label: t("settings.mcp.statusDisabled"),
     },
     preparing: {
       cls: "bg-blue-50 text-blue-600",
-      icon: ["fas", "circle-notch"],
+      icon: LoaderCircle,
       label: t("settings.mcp.statusPreparing"),
     },
   };
   const c = cfg[status];
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${c.cls}`}>
-      <FontAwesomeIcon icon={c.icon} spin={status === "preparing"} className="mr-1 text-[10px]" />
+      <c.icon className={`mr-1 size-3 shrink-0 ${status === "preparing" ? "animate-spin" : ""}`} />
       {status === "preparing" && phase ? t(`settings.mcp.phases.${phase}`, c.label) : c.label}
     </span>
-  );
-}
-
-function ToggleSwitch({ checked, onChange }: { checked: boolean; onChange: () => void }) {
-  return (
-    <div
-      className={`w-9 h-5 rounded-full relative cursor-pointer transition-colors ${
-        checked ? "bg-blue-500" : "bg-gray-300"
-      }`}
-      onClick={onChange}
-    >
-      <div
-        className={`w-3.5 h-3.5 rounded-full bg-white absolute top-[3px] transition-transform ${
-          checked ? "translate-x-[20px]" : "translate-x-[3px]"
-        }`}
-      />
-    </div>
   );
 }
 
@@ -322,27 +306,25 @@ export function MCPSettings() {
   if (view === "add") {
     const isStdio = draft.transport === "stdio";
     return (
-      <div className="max-w-[700px]">
+      <div className="w-full min-w-0">
         <Button variant="ghost"
-          className="flex items-center text-[13px] text-text-secondary hover:text-text-base transition-colors mb-6"
+          className="flex items-center text-[13px] text-text-secondary hover:text-text-base transition-colors mb-3 -ml-3"
           disabled={saving} onClick={() => { resetJson(); setView("list"); }}
         >
-          <FontAwesomeIcon icon={["fas", "arrow-left"]} className="mr-2 text-[12px]" /> {t("settings.mcp.back")}
+          <ArrowLeft size={16} aria-hidden /> {t("settings.mcp.back")}
         </Button>
 
-        <div className="mb-8">
-          <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.mcp.connectCustom")}</h1>
-          <div className="text-[13px] text-text-secondary">{t("settings.mcp.connectCustomDesc")}</div>
-        </div>
-
-        <div className="space-y-6">
+        <div className="space-y-5">
           <Tabs value={configMode} onValueChange={switchConfigMode}>
-            <TabsList aria-label={t("settings.mcp.configMode")}>
-              <TabsTrigger value="form" disabled={saving}>{t("settings.mcp.formConfig")}</TabsTrigger>
-              <TabsTrigger value="json" disabled={saving}>{t("settings.mcp.jsonConfig")}</TabsTrigger>
-            </TabsList>
+            <header className="flex flex-wrap items-center justify-between gap-3">
+              <h1 className="text-2xl font-semibold text-text-base">{t("settings.mcp.connectCustom")}</h1>
+              <TabsList aria-label={t("settings.mcp.configMode")}>
+                <TabsTrigger value="form" disabled={saving}>{t("settings.mcp.formConfig")}</TabsTrigger>
+                <TabsTrigger value="json" disabled={saving}>{t("settings.mcp.jsonConfig")}</TabsTrigger>
+              </TabsList>
+            </header>
             <TabsContent value="form">
-              <fieldset disabled={saving} className="min-w-0 space-y-6">
+              <fieldset disabled={saving} className="min-w-0 space-y-[18px] rounded-[24px] border border-border-theme p-4 sm:p-6">
                 {/* 名称 */}
                 <div>
                   <div className="text-[13px] font-medium text-text-base mb-2">{t("settings.mcp.name")}</div>
@@ -351,31 +333,22 @@ export function MCPSettings() {
                     placeholder="MCP server name"
                     value={draft.name}
                     onChange={(e) => updateDraft({ ...draft, name: e.target.value })}
-                    className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                    className="w-full border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                   />
                 </div>
 
                 {/* 传输协议 */}
-                <div className="flex rounded-lg overflow-hidden bg-black/5">
-                  <Button variant="ghost"
-                    className={`flex-1 py-2 text-[13px] font-medium transition-colors ${
-                      isStdio ? "bg-black/5 text-text-base" : "text-text-secondary hover:bg-black/5"
-                    }`}
-                    onClick={() => updateDraft({ ...draft, transport: "stdio" })}
-                  >
-                    STDIO
-                  </Button>
-                  <div className="w-[1px] bg-border-theme" />
-                  <Button variant="ghost"
-                    className={`flex-1 py-2 text-[13px] font-medium transition-colors ${
-                      draft.transport === "http"
-                        ? "bg-black/5 text-text-base"
-                        : "text-text-secondary hover:bg-black/5"
-                    }`}
-                    onClick={() => updateDraft({ ...draft, transport: "http" })}
-                  >
-                    {t("settings.mcp.streamingHttp")}
-                  </Button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[13px] font-medium text-text-base">{t("onboarding.protocol")}</span>
+                  <SegmentedControl
+                    label={t("onboarding.protocol")}
+                    value={isStdio ? "stdio" : "http"}
+                    options={[
+                      { value: "stdio", label: "STDIO" },
+                      { value: "http", label: t("settings.mcp.streamingHttp") },
+                    ]}
+                    onChange={transport => updateDraft({ ...draft, transport })}
+                  />
                 </div>
 
                 {isStdio ? (
@@ -388,15 +361,23 @@ export function MCPSettings() {
                         placeholder="npx -y server-filesystem"
                         value={draft.command ?? ""}
                         onChange={(e) => updateDraft({ ...draft, command: e.target.value })}
-                        className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                        className="w-full border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                       />
                     </div>
 
                     {/* 参数 */}
                     <div>
-                      <div className="text-[13px] font-medium text-text-base mb-2">{t("settings.mcp.args")}</div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-theme pt-[18px]">
+                        <span className="text-sm font-medium text-text-base">{t("settings.mcp.args")}</span>
+                        <Button variant="secondary" size="sm"
+                          className="preference-action"
+                          onClick={() => updateDraft({ ...draft, args: [...draft.args, ""] })}
+                        >
+                          <Plus size={16} aria-hidden /> {t("settings.mcp.addArg").replace(/^[+＋]\s*/, "")}
+                        </Button>
+                      </div>
                       {draft.args.map((arg, i) => (
-                        <div key={i} className="flex items-center space-x-2 mb-2">
+                        <div key={i} className="flex items-center gap-2 mt-3">
                           <Input
                             type="text"
                             value={arg}
@@ -405,24 +386,19 @@ export function MCPSettings() {
                               args[i] = e.target.value;
                               updateDraft({ ...draft, args });
                             }}
-                            className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                            className="min-w-0 flex-1 border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                           />
-                          <Button variant="ghost"
-                            className="text-gray-400 hover:text-red-500 transition-colors px-2"
+                          <Button variant="ghost" size="icon"
+                            aria-label={`${t("settings.mcp.delete")} ${t("settings.mcp.args")} ${i + 1}`}
+                            className="h-9 hover:text-red-500"
                             onClick={() =>
                               updateDraft({ ...draft, args: draft.args.filter((_, j) => j !== i) })
                             }
                           >
-                            <FontAwesomeIcon icon={["fas", "minus"]} className="text-[12px]" />
+                            <Minus size={16} aria-hidden />
                           </Button>
                         </div>
                       ))}
-                      <Button variant="ghost"
-                        className="w-full py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[13px] text-text-secondary font-medium transition-colors"
-                        onClick={() => updateDraft({ ...draft, args: [...draft.args, ""] })}
-                      >
-                        {t("settings.mcp.addArg")}
-                      </Button>
                     </div>
                   </>
                 ) : (
@@ -434,7 +410,7 @@ export function MCPSettings() {
                       placeholder="https://mcp.example.com/mcp"
                       value={draft.url ?? ""}
                       onChange={(e) => updateDraft({ ...draft, url: e.target.value })}
-                      className="w-full border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                      className="w-full border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                     />
                     <div className="text-[11px] text-text-secondary mt-1">
                       {t("settings.mcp.urlDesc")}
@@ -444,9 +420,17 @@ export function MCPSettings() {
 
                 {/* 环境变量 */}
                 <div>
-                  <div className="text-[13px] font-medium text-text-base mb-2">{t("settings.mcp.envVars")}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border-theme pt-[18px]">
+                    <span className="text-sm font-medium text-text-base">{t("settings.mcp.envVars")}</span>
+                    <Button variant="secondary" size="sm"
+                      className="preference-action"
+                      onClick={() => updateEnv([...envPairs, { key: "", value: "" }])}
+                    >
+                      <Plus size={16} aria-hidden /> {t("settings.mcp.addEnvVar").replace(/^[+＋]\s*/, "")}
+                    </Button>
+                  </div>
                   {envPairs.map((pair, i) => (
-                    <div key={i} className="flex items-center space-x-2 mb-2">
+                    <div key={i} className="flex items-center gap-2 mt-3">
                       <Input
                         type="text"
                         placeholder={t("settings.mcp.key")}
@@ -456,7 +440,7 @@ export function MCPSettings() {
                           next[i] = { ...next[i], key: e.target.value };
                           updateEnv(next);
                         }}
-                        className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                        className="min-w-0 flex-1 border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                       />
                       <Input
                         type="text"
@@ -467,32 +451,27 @@ export function MCPSettings() {
                           next[i] = { ...next[i], value: e.target.value };
                           updateEnv(next);
                         }}
-                        className="flex-1 border border-border-theme rounded-lg py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-white"
+                        className="min-w-0 flex-1 border border-border-theme rounded-[12px] py-2 px-3 text-[13px] focus:outline-none focus:border-text-secondary bg-elevated-bg"
                       />
-                      <Button variant="ghost"
-                        className="text-gray-400 hover:text-red-500 transition-colors px-2"
+                      <Button variant="ghost" size="icon"
+                        aria-label={`${t("settings.mcp.delete")} ${t("settings.mcp.envVars")} ${i + 1}`}
+                        className="h-9 hover:text-red-500"
                         onClick={() => updateEnv(envPairs.filter((_, j) => j !== i))}
                       >
-                        <FontAwesomeIcon icon={["fas", "minus"]} className="text-[12px]" />
+                        <Minus size={16} aria-hidden />
                       </Button>
                     </div>
                   ))}
-                  <Button variant="ghost"
-                    className="w-full py-1.5 bg-black/5 hover:bg-black/5 rounded-lg text-[13px] text-text-secondary font-medium transition-colors"
-                    onClick={() => updateEnv([...envPairs, { key: "", value: "" }])}
-                  >
-                    {t("settings.mcp.addEnvVar")}
-                  </Button>
                 </div>
 
               </fieldset>
             </TabsContent>
             <TabsContent value="json">
-              <Textarea id="mcp-import-json" rows={15} spellCheck={false} autoComplete="off" disabled={saving}
+              <NumberedTextarea variant="json" id="mcp-import-json" rows={13} spellCheck={false} autoComplete="off" disabled={saving}
                 aria-label={t("settings.mcp.jsonConfig")} value={importText} aria-invalid={!!importError}
                 aria-describedby={importError ? "mcp-import-error" : undefined}
                 placeholder={'{\n  "mcpServers": {\n    "mysql": { "command": "node", "args": ["server.js"] }\n  }\n}'}
-                className="min-h-[280px] font-mono text-[12px]"
+                className="h-[360px] rounded-2xl text-text-base"
                 onChange={event => onJsonChange(event.target.value)} />
             </TabsContent>
           </Tabs>
@@ -505,13 +484,13 @@ export function MCPSettings() {
           </div>}
           {error && <div className="text-[12px] text-red-500">{error}</div>}
 
-          <div className="flex items-center justify-end gap-3 border-t border-border-theme pt-4 pb-8">
-            <Button variant="outline" disabled={!canSave} onClick={onTest}>
-              {testing && <FontAwesomeIcon icon={["fas", "circle-notch"]} spin className="mr-1.5 text-[12px]" />}
+          <div className="flex items-center justify-end gap-2 pb-8">
+            <Button variant={configMode === "form" ? "ghost" : "outline"} disabled={!canSave} onClick={onTest}>
+              {testing && <LoaderCircle className="size-4 animate-spin" />}
               {t("settings.mcp.testConnection")}
             </Button>
             <Button disabled={!canSave} onClick={onSave}>
-              {saving && <FontAwesomeIcon icon={["fas", "circle-notch"]} spin className="mr-1.5 text-[12px]" />}
+              {saving && <LoaderCircle className="size-4 animate-spin" />}
               {t("settings.mcp.save")}
             </Button>
           </div>
@@ -523,51 +502,35 @@ export function MCPSettings() {
   // --- List View ---
   return (
     <>
-      <div className="mb-10 max-w-[700px]">
-        <h1 className="text-2xl font-semibold text-text-base mb-1">{t("settings.mcp.title")}</h1>
-        <div className="text-[13px] text-text-secondary">
-          {t("settings.mcp.desc")} <a href="#" className="text-blue-500 hover:underline">{t("settings.mcp.learnMore")}</a>
-        </div>
-      </div>
+      <header className="preference-heading-row mb-5">
+        <h1 className="mr-auto">{t("settings.mcp.title")}</h1>
+        <HoverInfo content={t("settings.mcp.desc")}>
+          <Button variant="ghost" size="sm">{t("settings.mcp.learnMore")} <Info size={16} aria-hidden /></Button>
+        </HoverInfo>
+        {servers.length > 0 && (
+          <Button variant="secondary" className="preference-action h-9" disabled={checking}
+            onClick={() => { void refresh(); void refreshStatuses(true); }}>
+            <RefreshCw size={16} className={checking ? "animate-spin" : ""} aria-hidden />
+            {t("settings.mcp.refreshStatus")}
+          </Button>
+        )}
+        <Button className="h-9 rounded-full px-4" onClick={() => openAdd()}>
+          <Plus size={16} aria-hidden /> {t("settings.mcp.addServer")}
+        </Button>
+      </header>
 
-      <div className="max-w-[700px]">
+      <div>
         {(listError || statusError) && <div role="alert" className="mb-3 text-[12px] text-red-600">
           {t(listError ? "settings.mcp.loadFailed" : "settings.mcp.statusFailedToLoad")}
           <Button variant="ghost" size="sm" onClick={() => { void refresh(); void refreshStatuses(); }}>{t("settings.mcp.retry")}</Button>
         </div>}
-        <div className="flex items-center justify-between mb-4">
-          <div className="text-[14px] font-medium text-text-base">{t("settings.mcp.servers")}</div>
-          <div className="flex items-center space-x-2">
-            {servers.length > 0 && (
-              <HoverInfo content={t("settings.mcp.refreshStatus")}><button
-                className="flex items-center px-3 py-1 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors disabled:opacity-50"
-                onClick={() => { void refresh(); void refreshStatuses(true); }}
-                disabled={checking}
-
-              >
-                <FontAwesomeIcon
-                  icon={["fas", "circle-notch"]}
-                  spin={checking}
-                  className="mr-1.5 text-[10px]"
-                />{" "}
-                {t("settings.mcp.refreshStatus")}
-              </button></HoverInfo>
-            )}
-            <button
-              className="flex items-center px-3 py-1 bg-black/5 hover:bg-black/5 rounded-full text-[12px] font-medium text-text-base transition-colors"
-              onClick={() => openAdd()}
-            >
-              <FontAwesomeIcon icon={["fas", "plus"]} className="mr-1.5 text-[10px]" /> {t("settings.mcp.addServer")}
-            </button>
-          </div>
-        </div>
-
+        <h2 className="preference-heading mb-3">{t("settings.mcp.servers")} · {servers.length}</h2>
         {servers.length === 0 ? (
           <div className="border border-dashed border-border-theme rounded-xl p-8 text-center text-[13px] text-text-secondary">
             {loading ? t("settings.mcp.loading") : listError ? t("settings.mcp.loadFailed") : t("settings.mcp.noServers")}
           </div>
         ) : (
-          <div className="border border-border-theme rounded-xl bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)] divide-y divide-border-theme">
+          <div className="preference-card">
             {servers.map((s) => {
               const st = statuses[s.name];
               const isOpen = expanded.has(s.name);
@@ -575,10 +538,13 @@ export function MCPSettings() {
               const canExpand = st?.status === "connected" && toolCount > 0;
               return (
                 <div key={s.name}>
-                  <div className="flex items-center justify-between p-4">
-                    <div className="min-w-0">
+                  <div className="flex items-center justify-between gap-3.5 py-3.5">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-hover-bg text-text-secondary">
+                      <Server size={18} aria-hidden />
+                    </span>
+                    <div className="min-w-0 flex-1">
                       <div className="flex items-center space-x-2">
-                        <span className="text-[13px] font-mono text-text-base font-medium truncate">
+                        <span className="text-[15px] leading-[22px] text-text-base font-medium truncate">
                           {s.name}
                         </span>
                         {st && <StatusBadge status={st.status} phase={st.lifecycle?.phase} />}
@@ -593,20 +559,19 @@ export function MCPSettings() {
                           {sourceLabel(s)}
                         </span></HoverInfo>
                       </div>
-                      <div className="text-[11px] text-text-secondary truncate mt-0.5">
+                      <div className="text-[13px] leading-[18px] text-text-secondary truncate mt-1">
                         {s.transport} · {s.transport === "stdio" ? s.command : s.url}
                         {s.source === "plugin" && s.declared_name && s.declared_name !== s.name && (
                           <span className="ml-2">declared: {s.declared_name}</span>
                         )}
                         {canExpand && (
                           <button
-                            className="ml-2 text-blue-500 hover:underline"
+                            type="button"
+                            aria-expanded={isOpen}
+                            className="ml-2 inline-flex items-center gap-2 align-middle text-blue-500 hover:underline"
                             onClick={() => toggleExpanded(s.name)}
                           >
-                            <FontAwesomeIcon
-                              icon={["fas", isOpen ? "chevron-down" : "chevron-right"]}
-                              className="mr-1 text-[9px]"
-                            />
+                            {isOpen ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
                             {t("settings.mcp.toolsFound", { count: toolCount })}
                           </button>
                         )}
@@ -626,24 +591,20 @@ export function MCPSettings() {
                         </div></HoverInfo>
                       )}
                     </div>
-                    <div className="flex items-center space-x-4 flex-shrink-0">
+                    <div className="flex shrink-0 items-center gap-1.5">
                       {!s.read_only && (
                         <>
-                          <HoverInfo content={t("settings.mcp.edit")}><button
-                            className="text-gray-400 hover:text-text-base transition-colors"
-
-                            onClick={() => openAdd(s)}
-                          >
-                            <FontAwesomeIcon icon={["fas", "gear"]} className="text-[14px]" />
-                          </button></HoverInfo>
-                          <HoverInfo content={t("settings.mcp.delete")}><button
-                            className="text-gray-400 hover:text-red-500 transition-colors"
-
-                            onClick={() => onRemove(s)}
-                          >
-                            <FontAwesomeIcon icon={["fas", "minus"]} className="text-[14px]" />
-                          </button></HoverInfo>
-                          <ToggleSwitch checked={s.enabled} onChange={() => onToggle(s)} />
+                          <HoverInfo content={t("settings.mcp.edit")}>
+                            <Button variant="ghost" size="icon" aria-label={t("settings.mcp.edit")} onClick={() => openAdd(s)}>
+                              <Settings size={16} />
+                            </Button>
+                          </HoverInfo>
+                          <HoverInfo content={t("settings.mcp.delete")}>
+                            <Button variant="ghost" size="icon" className="hover:text-red-500" aria-label={t("settings.mcp.delete")} onClick={() => onRemove(s)}>
+                              <Minus size={16} />
+                            </Button>
+                          </HoverInfo>
+                          <ToggleSwitch aria-label={s.name} checked={s.enabled} onChange={() => onToggle(s)} />
                         </>
                       )}
                       {s.read_only && <span className="text-[11px] text-text-secondary">在插件页管理</span>}

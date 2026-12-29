@@ -16,6 +16,7 @@ import {createRoot} from 'react-dom/client';
 import '../../src/i18n'; import '../../src/icons'; import '../../src/styles.css';
 import {ConfigSettings} from '../../src/components/settings/ConfigSettings';
 import {SurfaceVisibility} from '../../src/components/ui/SurfaceVisibility';
+import '../../src/components/settings/SettingsSurface.css';
 import {bootstrapTheme} from '../../src/theme/themeBootstrap';
 localStorage.setItem('i18nextLng', 'zh');
 bootstrapTheme();
@@ -129,7 +130,7 @@ async function run() {
     const order = () => page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.dataset.searchEngine));
     const equalRows = async () => {
       const heights = await page.locator("[data-search-engine]").evaluateAll(rows => rows.map(node => node.offsetHeight));
-      assert.deepEqual(heights, [56,56,56,56], "all search engines stay at the same height");
+      assert.deepEqual(heights, [58,58,58,58], "all search engines stay at the same height");
     };
     const saved = expected => page.waitForFunction(expected => window.__searchFixture.writes.length === expected, expected);
     const toggle = row("deepseek").getByRole("switch");

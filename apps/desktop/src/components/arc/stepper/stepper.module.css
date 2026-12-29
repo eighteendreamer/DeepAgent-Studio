@@ -61,7 +61,7 @@
   .item[data-status="complete"] .head[data-clickable]:hover .disc { background: var(--accent-strong, var(--foreground)); box-shadow: inset 0 0 0 1px var(--accent-strong, var(--foreground)); }
   .item[data-status="error"] .head[data-clickable]:hover .disc { background: color-mix(in oklab, var(--danger) 18%, var(--surface)); }
 }
-.head[data-clickable]:active .disc { transform: scale(.96); }
+.head[data-clickable]:active .disc { opacity: .78; }
 
 .srOnly, .compact .text { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .compact.horizontal .caption { display: grid; }

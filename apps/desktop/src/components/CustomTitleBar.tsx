@@ -1,4 +1,4 @@
-import { HoverInfo } from "./ui/HoverInfo";
+import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
 import { ArrowLeft, ArrowRight, Copy, Minus, PanelLeft, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -20,7 +20,7 @@ interface Props {
 }
 
 const BUTTON_CLASS =
-  "app-titlebar-button text-text-secondary transition-colors hover:bg-sidebar-highlight hover:text-text-base disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
+  "app-titlebar-button text-text-secondary disabled:cursor-default disabled:opacity-70";
 
 export function CustomTitleBar({
   onToggleSidebar,
@@ -33,7 +33,7 @@ export function CustomTitleBar({
   const { t } = useTranslation();
   const [visible, setVisible] = useState(true);
   const [nativeWindow, setNativeWindow] = useState<import("@tauri-apps/api/window").Window | null>(null);
-  const [maximized, setMaximized] = useState(false);
+  const [canRestore, setCanRestore] = useState(false);
   const snapTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancelSnap = () => clearTimeout(snapTimer.current);
   useEffect(() => cancelSnap, []);
@@ -48,8 +48,8 @@ export function CustomTitleBar({
         if (disposed || current.label !== "main") return;
         setNativeWindow(current);
         const refresh = async () => {
-          const value = await current.isMaximized();
-          if (!disposed) setMaximized(value);
+          const maximized = await current.isMaximized();
+          if (!disposed) setCanRestore(maximized);
         };
         await refresh();
         const stop = await current.onResized(() => { void refresh().catch(error => console.error("titlebar resize", error)); });
@@ -85,6 +85,7 @@ export function CustomTitleBar({
 
   return (
     <header className="app-titlebar app-titlebar-spacer shrink-0">
+      <HoverInfoGroup side="bottom" closeDelay={0}>
       <div id={NAV_ROW_ID} className={cn("app-titlebar-navigation", className)}>
         {navigation.map(item => item.onClick && <HoverInfo key={item.key} content={hint(t(`settings.shortcuts.${item.key}`), item.key)}>
           <Button variant="ghost" size="icon" className={BUTTON_CLASS} onClick={item.onClick}
@@ -95,10 +96,11 @@ export function CustomTitleBar({
         </HoverInfo>)}
         <GitHubStarBadge />
       </div>
+      </HoverInfoGroup>
       <div className="h-full flex-1" data-tauri-drag-region />
       {nativeWindow && <div className="app-window-controls">
         <Button variant="ghost" size="icon" aria-label={t("titleBar.minimize")} onClick={() => nativeAction("minimize")}><Minus /></Button>
-        <Button variant="ghost" size="icon" aria-label={t(maximized ? "titleBar.restore" : "titleBar.maximize")} onMouseEnter={scheduleSnap} onMouseLeave={cancelSnap} onClick={() => nativeAction("toggleMaximize")}>{maximized ? <Copy /> : <Square />}</Button>
+        <Button variant="ghost" size="icon" aria-label={t(canRestore ? "titleBar.restore" : "titleBar.maximize")} onMouseEnter={scheduleSnap} onMouseLeave={cancelSnap} onClick={() => nativeAction("toggleMaximize")}>{canRestore ? <Copy /> : <Square />}</Button>
         <Button variant="ghost" size="icon" className="app-window-close" aria-label={t("titleBar.close")} onClick={() => nativeAction("close")}><X /></Button>
       </div>}
     </header>

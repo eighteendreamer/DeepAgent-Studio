@@ -1,17 +1,18 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { settingsCategories, settingsCategory, type SettingsCategoryProps } from "./settings/settingsCategories";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
 import { usePluginContributions } from "../hooks/usePluginContributions";
 import { pluginSettingsPages } from "./settings/pluginSettingsPages";
 import { PluginSettingsSchemaView } from "./settings/PluginSettingsSchemaView";
+import "./settings/SettingsSurface.css";
 
 interface Props extends SettingsCategoryProps {
   activeCategoryId: string;
   visible?: boolean;
 }
 
-export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources }: Props) {
+export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources, contextUsage }: Props) {
   const { t } = useTranslation();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
@@ -27,17 +28,45 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
     setVisited(current => current.includes(active) ? current : [...current, active]);
   }, [active]);
 
-  const viewport = activeCategory === "env" ? "overflow-hidden"
-    : activeCategory === "models" ? "overflow-hidden px-[clamp(1.5rem,5%,2.5rem)] py-6"
-    : `stable-scrollbar-gutter overflow-y-auto px-[clamp(1.5rem,5%,2.5rem)] pt-10 ${activeCategory === "system" ? "pb-6" : "pb-16"}`;
-  const widths: Record<string, string> = {
-    env: "h-full", models: "h-full min-h-0 max-w-[1040px]", usage: "max-w-[1120px]",
-    appearance: "max-w-[780px]",
-    resources: "max-w-[900px]", subagents: "max-w-[900px]",
-  };
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    viewport.current?.scrollTo(0, 0);
+  }, [active]);
+  useEffect(() => {
+    const pane = viewport.current;
+    if (!pane || !visible || activeCategory !== "appearance") return;
+    // During a view transition WebView2 can deliver the wheel to <html> without
+    // scrolling the pane. A native scroll before the next frame takes precedence.
+    let frame = 0;
+    let delta = 0;
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      frame = delta = 0;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.target !== document.documentElement || !document.documentElement.hasAttribute("data-sweep")
+        || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || event.ctrlKey || event.shiftKey || event.defaultPrevented || !event.deltaY) return;
+      const { left, right, top, bottom } = pane.getBoundingClientRect();
+      if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) return;
+      delta += event.deltaY;
+      frame ||= requestAnimationFrame(() => {
+        pane.scrollTop += delta;
+        frame = delta = 0;
+      });
+    };
+    window.addEventListener("wheel", wheel, { passive: true });
+    pane.addEventListener("scroll", cancel);
+    return () => {
+      cancel();
+      pane.removeEventListener("scroll", cancel);
+      window.removeEventListener("wheel", wheel);
+    };
+  }, [activeCategory, visible]);
+  const split = activeCategory === "models" || activeCategory === "env";
   return (
-    <div data-settings-viewport data-settings-flat data-app-surface="workspace" className={`h-full min-h-0 w-full bg-bg-base text-text-base ${viewport}`}>
-      <div className={`mx-auto w-full ${widths[activeCategory] ?? "max-w-[700px]"}`}>
+    <div ref={viewport} data-settings-viewport data-app-surface="workspace"
+      className={`settings-viewport h-full min-h-0 w-full bg-bg-base text-text-base ${split ? "overflow-hidden" : "overflow-y-auto"}`}>
+      <div className={`mx-auto w-full max-w-[840px] ${split ? "h-full min-h-0" : ""}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);
           const category = page?.category ?? id;
@@ -48,6 +77,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
                   <PluginSettingsSchemaView page={page} />
                 ) : Category ? (
                   <Category
+                    contextUsage={category === "appearance" ? contextUsage : undefined}
                     categoryTitle={page?.title ?? t(`settings.tabs.${id}`)}
                     onOpenResources={category === "config" || category === "system" ? onOpenResources : undefined}
                     projects={category === "env" ? projects : undefined}

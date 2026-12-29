@@ -120,7 +120,7 @@ export function ActivityHeatmap({ days, year, today, locale, label, selectedDate
         <span>{labels.more}</span>
       </div>
     </div>
-    {tip && <motion.div id={tooltipId} role="tooltip" className="activity-heatmap-tooltip"
+    {tip && <motion.div id={tooltipId} role="tooltip" className="activity-heatmap-tooltip ui-overlay"
       initial={false} animate={{ left: tip.x, top: tip.y }}
       transition={reduced ? { duration: 0 } : { type: "spring", stiffness: 450, damping: 35 }}>
       <strong key={`${tip.date}-value`}>{formatValue(tip.count)} Token</strong>

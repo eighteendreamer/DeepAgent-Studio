@@ -4,6 +4,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.FILES_WORKSPACE_PLAYWRIGHT || 'playwright');
 
+async function checkSwitchPaint(page) {
+  // At 125% the 25px track and the 20px thumb need half-pixel insets.
+  // DOM bounds alone don't expose independent edge rounding in WebView2.
+  const control = page.getByRole('switch', { name: '分别设置浅色和深色模式' });
+  await control.evaluate(node => { node.style.zoom = '1.25'; node.scrollIntoView({block: 'center'}); });
+  try {
+    const track = control.locator(':scope > span').first();
+    const png = await track.screenshot({ animations: 'disabled' });
+    const delta = await page.evaluate(async src => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + src;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const red = (x, y) => ctx.getImageData(x, y, 1, 1).data[0];
+      const rows = Array.from({ length: image.height }, (_, y) => y).filter(y => red(10, y) < 80);
+      const center = rows[Math.floor(rows.length / 2)];
+      if (rows.length !== 25 || red(34, center) < 245) return Infinity;
+      return Math.abs(red(34, rows[2]) - red(34, rows.at(-3)));
+    }, png.toString('base64'));
+    assert.ok(delta < 10, 'the thumb has equal paint coverage on both edges at 125%');
+  } finally { await control.evaluate(node => node.style.removeProperty('zoom')); }
+}
+
 async function main() {
   const root = path.resolve(__dirname, '..');
   const output = path.join(root, 'target/settings-controls');
@@ -43,7 +67,7 @@ async function main() {
     optimizeDeps: { entries: [path.join(output, 'index.html')] },
     plugins: [react(), { name: 'settings-fixture-transport', enforce: 'pre', load(id) {
       if (id.replaceAll('\\', '/') === path.join(root, 'src/api.ts').replaceAll('\\', '/')) return 'export async function setWindowTranslucent() {}';
-    } }], server: { host: '127.0.0.1', port: 0, watch: null } });
+    } }], server: { host: '127.0.0.1', port: Number(process.env.SETTINGS_TEST_PORT || 0), watch: null } });
   let browser, page;
   const errors = [], results = [];
   try {
@@ -57,6 +81,8 @@ async function main() {
     await page.goto(server.resolvedUrls.local[0] + 'target/settings-controls/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 });
     const accent = page.getByRole('button', { name: '强调色', exact: true });
     await accent.waitFor({ timeout: 60000 });
+    await checkSwitchPaint(page);
+    results.push('appearance switch pixel symmetry at 125%');
     await accent.click();
     const picker = page.getByRole('dialog', { name: '强调色', exact: true });
     await picker.waitFor();
@@ -92,7 +118,15 @@ async function main() {
     await accent.click(); await picker.waitFor();
     await page.waitForTimeout(700); // Shared popup morph must finish before visual acceptance.
     const geometry = await picker.boundingBox();
-    assert.ok(geometry.x >= 0 && geometry.x + geometry.width <= 1000, 'right-aligned color popup stays in viewport');
+    assert.equal(geometry.width, 438, 'color dialog uses the Figma width');
+    assert.equal(geometry.height, 502, 'color dialog uses the Figma height');
+    assert.ok(Math.abs(geometry.x + geometry.width / 2 - 500) <= 1 && Math.abs(geometry.y + geometry.height / 2 - 430) <= 1, 'color dialog is centered in the viewport');
+    await picker.getByRole('button', { name: '颜色格式' }).click();
+    await page.getByText('RGB', { exact: true }).last().click();
+    assert.match(await picker.getByRole('textbox').inputValue(), /^rgb/);
+    await picker.getByRole('button', { name: '颜色格式' }).click();
+    await page.getByText('Hex', { exact: true }).last().click();
+    assert.equal(await hex.inputValue(), selectedColor, 'format changes retain the exact value');
     await page.screenshot({ path: path.join(output, 'color-light.png') });
     await page.keyboard.press('Escape');
     await page.evaluate(() => window.__setTheme('dark'));
@@ -100,7 +134,8 @@ async function main() {
     await accent.click(); await picker.waitFor();
     await page.waitForTimeout(700);
     await page.screenshot({ path: path.join(output, 'color-dark.png') });
-    assert.equal(await picker.evaluate(node => node.hasAttribute('data-spring-shell')), true);
+    assert.equal(await picker.getAttribute('data-app-surface'), 'dialog');
+    assert.equal(await picker.getAttribute('aria-modal'), 'true');
     const expectedFill = await page.evaluate(() => {
       const color = window.__getTheme().workingPalettes.dark.elevated;
       return 'rgb(' + color.slice(1).match(/../g).map(pair => parseInt(pair,16)).join(', ') + ')';
@@ -111,6 +146,23 @@ async function main() {
     const row = id => page.locator('[data-shortcut-command="' + id + '"]');
     const recorder = id => row(id).getByRole('button', { pressed: false }).first();
     await row('toggleSidebar').waitFor();
+    const idleBindings = page.locator('[data-shortcut-command] [data-state="idle"]');
+    assert.equal(await row('newChat').getByText('或', { exact: true }).count(), 1, 'separate alternative shortcuts');
+    assert.ok(await idleBindings.count() > 0);
+    assert.ok(await idleBindings.evaluateAll(groups => groups.every(group =>
+      [group, group.querySelector('button[aria-pressed]')].every(node => {
+        const style = getComputedStyle(node);
+        return style.borderWidth === '0px' && style.boxShadow === 'none' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+      })
+    )), 'shortcut groups and unassigned controls have no enclosing box');
+    const caps = row('newChat').locator('kbd');
+    assert.equal(await caps.count(), 5);
+    assert.ok(await caps.evaluateAll(keys => keys.every(key => {
+      const style = getComputedStyle(key);
+      return style.borderWidth === '1px' && style.height === '28px' && style.borderRadius === '8px';
+    })), 'only the individual keycaps have a 1px outline');
+    await recorder('newChat').focus();
+    assert.equal(await recorder('newChat').evaluate(node => getComputedStyle(node).outlineStyle), 'none', 'focus does not box the chord');
     await recorder('newChat').click(); await page.keyboard.press('Control+Alt+Y');
     await page.reload({ waitUntil: 'domcontentloaded' });
     await accent.waitFor(); await page.evaluate(() => window.__selectPane('shortcuts'));

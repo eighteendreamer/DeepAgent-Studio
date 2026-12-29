@@ -3577,6 +3577,17 @@ function createEngine(): GlassEngine | null {
 
 let engine: GlassEngine | null | undefined
 
+// The sweep and gather have their own canvases. Share the lens renderer's frame if
+// it is already running, without compiling its shaders just to schedule a frame.
+export function driveGlassEffect(step: () => boolean): () => void {
+  if (engine) return engine.drive(step)
+  const frame = () => {
+    if (step()) handle = requestAnimationFrame(frame)
+  }
+  let handle = requestAnimationFrame(frame)
+  return () => cancelAnimationFrame(handle)
+}
+
 /** The shared engine (created on first use, client only). `null` = no WebGL2: use the CSS look. */
 export function getGlassEngine(): GlassEngine | null {
   if (typeof window === 'undefined') return null

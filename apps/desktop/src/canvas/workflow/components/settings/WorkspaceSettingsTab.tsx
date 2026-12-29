@@ -37,14 +37,14 @@ interface DirRowProps {
 function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint }: DirRowProps) {
   return (
     <div
-      className="rounded-lg border px-3 py-3 space-y-2"
+      className="rounded-2xl border px-3 py-3 space-y-2"
       style={{ borderColor: BORDER_COLOR, background: CARD_BG }}
     >
       <div>
-        <Label className="text-[13px] font-medium" style={{ color: TEXT_PRIMARY }}>
+        <Label className="text-sm font-medium" style={{ color: TEXT_PRIMARY }}>
           {label}
         </Label>
-        <div className="text-[11px]" style={{ color: TEXT_MUTED }}>
+        <div className="text-xs" style={{ color: TEXT_MUTED }}>
           {desc}
         </div>
       </div>
@@ -65,7 +65,7 @@ function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint 
           onClick={onBrowse}
           style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
         >
-          <FolderOpen size={13} className="mr-1" />
+          <FolderOpen size={16} className="mr-1" />
           浏览
         </Button></HoverInfo>
         {value && (
@@ -137,16 +137,16 @@ export function WorkspaceSettingsTab() {
 
   return (
     <>
-      <h2 className="text-lg font-semibold mb-1" style={{ color: TEXT_PRIMARY }}>
+      <h2 className="text-xl font-semibold mb-1.5" style={{ color: TEXT_PRIMARY }}>
         工作区
       </h2>
-      <p className="text-[12px] mb-6" style={{ color: TEXT_MUTED }}>
+      <p className="text-xs mb-[18px]" style={{ color: TEXT_MUTED }}>
         指定图片与视频生成结果的本地缓存目录，或导入/导出工作流。
       </p>
 
       {/* Import/Export */}
-      <div className="mb-6 p-4 rounded-lg border" style={{ borderColor: BORDER_COLOR, background: CARD_BG }}>
-        <Label className="text-[13px] font-medium mb-3 block" style={{ color: TEXT_PRIMARY }}>
+      <div className="mb-6 p-4 rounded-2xl border" style={{ borderColor: BORDER_COLOR, background: CARD_BG }}>
+        <Label className="text-sm font-medium mb-3 block" style={{ color: TEXT_PRIMARY }}>
           工作流导入导出
         </Label>
         <div className="flex items-center gap-2">
@@ -157,7 +157,7 @@ export function WorkspaceSettingsTab() {
             onClick={handleExport}
             style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
           >
-            <Download size={13} className="mr-1" />
+            <Download size={16} className="mr-1" />
             导出
           </Button>
           <Button
@@ -167,7 +167,7 @@ export function WorkspaceSettingsTab() {
             onClick={handleImportClick}
             style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
           >
-            <Upload size={13} className="mr-1" />
+            <Upload size={16} className="mr-1" />
             导入
           </Button>
           <input
@@ -178,7 +178,7 @@ export function WorkspaceSettingsTab() {
             onChange={handleImportFile}
           />
         </div>
-        <div className="text-[11px] mt-2" style={{ color: TEXT_MUTED }}>
+        <div className="text-xs mt-2" style={{ color: TEXT_MUTED }}>
           导出当前画布为 JSON 文件，或从 JSON 文件导入工作流
         </div>
       </div>

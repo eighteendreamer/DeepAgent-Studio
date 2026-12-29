@@ -148,7 +148,7 @@ impl TerminalView {
         }
         if k.modifiers.control && k.modifiers.shift && k.key == "c" {
             if let Some(text) = self.screen.selected_text() {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                crate::feedback::copy_with_notice(&text, "选区已复制", w, cx);
             }
             cx.stop_propagation();
             return;

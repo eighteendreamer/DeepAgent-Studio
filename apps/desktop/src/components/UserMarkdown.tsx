@@ -1,7 +1,8 @@
+import { Layers } from "lucide-react";
 import { useThreadText } from "./settings/appearancePreferences";
 import { lazy, memo, Suspense } from "react";
 import type { ReactNode } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { MentionIcon } from "../icons";
 import type { ComposerMention, ComposerSkillSelection } from "../types";
 import { HoverInfo } from "./ui/HoverInfo";
 import { openExternalUrl } from "../api";
@@ -31,14 +32,6 @@ const UserMarkdown = memo(function UserMarkdown({text, inline = false, onOpenUrl
 export const USER_SKILL_MARKER = "\uE000";
 export const USER_MENTION_MARKER = "\uE001";
 
-function mentionIcon(mention: ComposerMention): "folder" | "file" | "bullseye" | "list-check" | "puzzle-piece" {
-  if (mention.kind === "folder") return "folder";
-  if (mention.kind === "file") return "file";
-  if (mention.kind === "goal") return "bullseye";
-  if (mention.kind === "plugin") return "puzzle-piece";
-  return "list-check";
-}
-
 function mentionLabel(mention: ComposerMention): string {
   if (mention.kind === "goal") return "目标";
   if (mention.kind === "plugin") return mention.name;
@@ -59,7 +52,7 @@ function renderSkillChip(skill: ComposerSkillSelection, key: string) {
       className="mx-0.5 inline-flex max-w-[220px] translate-y-[2px] items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[13px] font-medium leading-none text-primary"
 
     >
-      <FontAwesomeIcon icon={["fas", "cube"]} className="mr-1 text-[11px]" />
+      <Layers className="mr-1 size-3 shrink-0" />
       <span className="truncate">{skill.name || skill.id}</span>
     </span></HoverInfo>
   );
@@ -72,7 +65,7 @@ function renderMentionChip(mention: ComposerMention, key: string) {
       className="mx-0.5 inline-flex max-w-[260px] translate-y-[2px] items-center rounded-md border border-gray-300 bg-gray-50 px-1.5 py-0.5 text-[13px] font-medium leading-none text-text-base"
 
     >
-      <FontAwesomeIcon icon={["fas", mentionIcon(mention)]} className="mr-1 text-[11px] text-text-secondary" />
+      <MentionIcon kind={mention.kind} className="mr-1 size-3 shrink-0 text-text-secondary" />
       <span className="truncate">{mentionLabel(mention)}</span>
     </span></HoverInfo>
   );

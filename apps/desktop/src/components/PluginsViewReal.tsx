@@ -482,7 +482,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             onOpenSettingsPage={onOpenSettingsPage}
           />
         ) : (
-          <div className="mx-auto w-full max-w-[940px] px-8 py-8">
+          <div className="mx-auto w-full max-w-[984px] px-6 py-[26px]">
             <Button variant="ghost" onClick={() => setSelectedId(null)}>返回插件列表</Button>
             <EmptyState text={detailLoading ? "正在加载插件详情..." : error || "插件不存在"} />
           </div>
@@ -504,10 +504,10 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
                   </Button>
                 </DropdownMenuTrigger>
               </HoverInfo>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void installFromDirectory()}><FolderOpen className="size-4" />目录安装</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void installFromArchive()}><FileArchive className="size-4" />Zip 安装</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setCreateOpen(true)}><Plus className="size-4" />创建</DropdownMenuItem>
+              <DropdownMenuContent align="end" className="w-44 space-y-0.5 rounded-[18px] p-2">
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromDirectory()}><FolderOpen className="size-4" />目录安装</DropdownMenuItem>
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromArchive()}><FileArchive className="size-4" />Zip 安装</DropdownMenuItem>
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => setCreateOpen(true)}><Plus className="size-4" />创建</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>}>
@@ -518,7 +518,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
               </div>
             )}
 
-            <section className="mb-8">
+            <section className="mb-[22px]">
               <CustomizeHeading>已安装 {installed.length} 个插件</CustomizeHeading>
               {installed.length === 0 ? (
                 <EmptyState text="暂无已启用或已安装插件" />
@@ -545,7 +545,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
               <EmptyState text="没有匹配的插件" />
             ) : (
               grouped.map((group) => (
-                <section key={group.category} className="mb-8">
+                <section key={group.category} className="mb-[22px]">
                   <CustomizeHeading>{categoryLabel(group.category)}</CustomizeHeading>
                   <div className={`plugin-list-grid ${layout.grid}`}>
                     {group.plugins.map((plugin) => (
@@ -611,12 +611,12 @@ function PluginRow({
   onRemove: () => void;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg pr-3 transition-colors hover:bg-ui-tint">
+    <div className="flex min-h-[71px] min-w-0 items-center gap-2 rounded-[14px] pr-3 transition-colors hover:bg-ui-tint">
       <Button
         type="button"
         onClick={onOpen}
         variant="ghost"
-        className="h-auto min-w-0 flex-1 justify-start gap-3 rounded-lg p-3 text-left hover:bg-transparent"
+        className="h-auto min-w-0 flex-1 justify-start gap-3 rounded-[14px] p-3 text-left hover:bg-transparent"
       >
         <CustomizeItem icon={<PluginIcon plugin={plugin} />} name={plugin.display_name}
           description={plugin.description}
@@ -679,12 +679,12 @@ function PluginDetail({
 
   return (
     <div className="h-full overflow-y-auto custom-scrollbar">
-      <div className="mx-auto w-full max-w-[940px] px-8 py-8">
+      <div className="mx-auto w-full max-w-[984px] px-6 py-[26px]">
         <Button
           onClick={onBack}
           variant="ghost"
           size="sm"
-          className="mb-8 px-0 hover:bg-transparent"
+          className="mb-6 h-5 gap-2 px-0 py-0 text-sm hover:bg-transparent"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
           插件列表
@@ -696,12 +696,12 @@ function PluginDetail({
           </div>
         )}
 
-        <div className="mb-8 flex flex-wrap items-start justify-between gap-5">
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-5">
           <div className="flex min-w-0 items-center gap-4">
             <PluginIcon plugin={plugin} size="lg" />
             <div className="min-w-0">
               <div className="mb-2 flex items-center gap-2">
-                <h1 className="truncate text-3xl font-semibold text-text-base">
+                <h1 className="truncate text-[26px] font-bold leading-[37px] text-text-base">
                   {plugin.display_name}
                 </h1>
                 <StatusBadge plugin={plugin} />
@@ -734,11 +734,11 @@ function PluginDetail({
           </div>
         </div>
 
-        <p className="mb-8 max-w-[760px] text-[14px] leading-7 text-text-secondary">
+        <p className="mb-6 max-w-[760px] text-[13px] leading-[18px] text-text-secondary">
           {plugin.long_description || plugin.description}
         </p>
 
-        <div className="mb-8 flex flex-wrap gap-2">
+        <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(128px,100%),1fr))] gap-2.5">
           <Metric label="技能" value={plugin.skill_count} />
           <Metric label="MCP" value={plugin.mcp_server_count} />
           <Metric label="钩子" value={plugin.hook_count} />
@@ -761,7 +761,7 @@ function PluginDetail({
 
 function ContributionsSection({ contributions }: { contributions: PluginContributionEntry[] }) {
   return (
-    <section className="mb-8">
+    <section className="mb-[22px]">
       <h2 className="mb-4 text-[16px] font-semibold text-text-base">提供的能力</h2>
       <div className="flex flex-wrap gap-2">
         {contributions.map((contribution) => {
@@ -797,9 +797,9 @@ function contributionKindLabel(kind: PluginContributionEntry["kind"]): string {
 
 function InfoSection({ plugin }: { plugin: Plugin }) {
   return (
-    <section className="mb-8">
-      <h2 className="mb-4 text-[16px] font-semibold text-text-base">信息</h2>
-      <div className="grid grid-cols-[150px_1fr] gap-x-8 gap-y-4 text-[13px]">
+    <section className="mb-[22px]">
+      <h2 className="mb-6 text-[17px] font-bold leading-6 text-text-base">信息</h2>
+      <div className="grid auto-rows-[minmax(36px,auto)] grid-cols-[min(158px,33%)_1fr] items-center gap-x-3 text-[13px]">
         <Info label="ID" value={plugin.id} mono />
         <Info label="来源" value={originLabel(plugin.origin)} />
         <Info label="方言" value={plugin.dialect || "-"} />
@@ -891,7 +891,7 @@ function ErrorSection({ plugin }: { plugin: Plugin }) {
 
 function DependentsSection({ plugin }: { plugin: Plugin }) {
   return (
-    <section className="mb-8">
+    <section className="mb-[22px]">
       <h2 className="mb-4 text-[16px] font-semibold text-text-base">受影响的插件</h2>
       <div className="space-y-2">
         {plugin.required_by.map((dependent) => (
@@ -913,7 +913,7 @@ function DependentsSection({ plugin }: { plugin: Plugin }) {
 
 function OutputStylesSection({ styles }: { styles: PluginOutputStyle[] }) {
   return (
-    <section className="mb-8">
+    <section className="mb-[22px]">
       <h2 className="mb-4 text-[16px] font-semibold text-text-base">Output Styles</h2>
       <div className="space-y-3">
         {styles.map((style) => (
@@ -1296,24 +1296,19 @@ function Modal({
         if (!open) onClose();
       }}
     >
-      <DialogContent>
-        <DialogHeader>
+      <DialogContent className="max-w-[620px] rounded-3xl">
+        <DialogHeader className="border-0 px-[22px] pt-[22px] pb-0">
           <DialogTitle>{title}</DialogTitle>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭">
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
-        <div className="space-y-4 px-6 py-5">{children}</div>
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+        <div className="min-h-0 space-y-5 overflow-y-auto px-[22px] py-5 [&_input]:h-10 [&_input]:rounded-xl [&_textarea]:min-h-24 [&_textarea]:rounded-xl">{children}</div>
+        <DialogFooter className="border-0 px-[22px] pt-0 pb-[22px]">
+          <Button variant="ghost" onClick={onClose}>
             取消
           </Button>
-          <Button
-            disabled={disabled}
-            onClick={onSubmit}
-            variant="outline"
-            className="!bg-elevated-bg !text-text-base hover:!bg-hover-bg"
-          >
+          <Button disabled={disabled} onClick={onSubmit}>
             {submitLabel}
           </Button>
         </DialogFooter>
@@ -1337,14 +1332,14 @@ function PluginIcon({ plugin, size = "md" }: { plugin: PluginSummary | Plugin; s
   const assetPath = plugin.icon_path || plugin.logo_path;
   const assetUrl = assetPath && isTauri() ? convertFileSrc(assetPath) : null;
   const [assetFailed, setAssetFailed] = useState(false);
-  const color = plugin.brand_color || "#334155";
+  const color = plugin.brand_color || "var(--theme-accent)";
 
   useEffect(() => setAssetFailed(false), [assetPath]);
 
   if (assetUrl && !assetFailed) {
     return (
       <div
-        className={`${large ? "h-12 w-12" : "h-10 w-10"} flex shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white`}
+        className={`${large ? "size-[50px]" : "size-10"} flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-elevated-bg`}
       >
         <img
           src={assetUrl}
@@ -1358,10 +1353,10 @@ function PluginIcon({ plugin, size = "md" }: { plugin: PluginSummary | Plugin; s
 
   return (
     <div
-      className={`${large ? "h-12 w-12" : "h-10 w-10"} flex shrink-0 items-center justify-center rounded-lg text-white`}
-      style={{ backgroundColor: color }}
+      className={`${large ? "size-[50px]" : "size-10"} flex shrink-0 items-center justify-center rounded-xl`}
+      style={{ backgroundColor: `color-mix(in srgb, ${color} 15%, transparent)`, color }}
     >
-      <Icon className="h-5 w-5" aria-hidden="true" />
+      <Icon className="size-[18px]" strokeWidth={1.8} aria-hidden="true" />
     </div>
   );
 }
@@ -1437,9 +1432,9 @@ function PluginStateBadges({ plugin }: { plugin: Plugin }) {
 
 function Metric({ label, value }: { label: string; value: number }) {
   return (
-    <div className="h-14 w-[102px] shrink-0 rounded-md border border-border-theme px-2.5 py-2">
-      <div className="text-[10px] leading-none text-text-secondary">{label}</div>
-      <div className="mt-1 text-base font-semibold leading-none text-text-base">{value}</div>
+    <div className="h-[76px] min-w-0 rounded-[14px] border border-border-theme p-3">
+      <div className="text-[13px] leading-[18px] text-text-secondary">{label}</div>
+      <div className="mt-1 text-xl font-semibold leading-7 text-text-base">{value}</div>
     </div>
   );
 }
@@ -1741,4 +1736,3 @@ function categoryLabel(category: string): string {
       return category;
   }
 }
-

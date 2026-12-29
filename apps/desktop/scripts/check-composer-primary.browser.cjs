@@ -156,6 +156,8 @@ async function checkChoiceHover(page, selected, other) {
       await trigger.click();
       for (const [, option] of choices) await page.getByText(option, { exact:true }).last().waitFor();
       const rows = page.locator('[data-approval-options] > button');
+      await page.waitForFunction(() => document.querySelector('[data-approval-options]')
+        ?.closest('[data-morph-panel]')?.matches('[data-state="open"]:not([data-liquid-motion])'));
       const rects = await rows.evaluateAll(elements => elements.map(node => {
         const rect = node.getBoundingClientRect(), icon = node.querySelector('svg').getBoundingClientRect();
         return { top: rect.top, bottom: rect.bottom, height: rect.height, width: icon.width };
@@ -199,6 +201,17 @@ async function checkChoiceHover(page, selected, other) {
     await page.getByText('请求批准', { exact:true }).click();
     await ask.waitFor();
     assert.equal(await page.evaluate(() => window.check.preset), 'default');
+    await ask.press('Enter');
+    const permissionPanel = page.locator('[data-morph-panel][data-state=open]');
+    await permissionPanel.waitFor();
+    for (const [key, item] of [['ArrowDown','default'], ['ArrowUp','full'], ['Home','default'], ['End','full']]) {
+      await page.keyboard.press(key);
+      assert.equal(await permissionPanel.locator(':focus').getAttribute('data-menu-item', {timeout:1000}), item);
+    }
+    await page.keyboard.press('Tab');
+    await permissionPanel.waitFor({state:'hidden', timeout:1500});
+    assert.equal(await page.evaluate(() => window.check.preset), 'default');
+    assert.ok(await page.locator('[aria-label^="Context "]:focus').count(), 'Tab leaves focus on the next control');
     const permissionDialog = page.getByRole('alertdialog', {name: '开启完全访问权限？'});
     const confirmFull = permissionDialog.locator('[data-confirm-full-access]');
     const cancelFull = permissionDialog.getByRole('button', {name:'取消'});
@@ -293,6 +306,12 @@ async function checkChoiceHover(page, selected, other) {
         const effort = panel.locator('[data-model-effort]');
         await search.waitFor();
         await effort.getByRole('slider').waitFor();
+        await search.fill('no-match');
+        // Reopen before the fading panel unmounts, with the same state as a fresh open.
+        await page.keyboard.press('Escape');
+        await page.keyboard.press('Enter');
+        await picker.locator('input:focus').waitFor({timeout:1500});
+        assert.equal(await search.inputValue(), '');
         assert.equal(await page.locator('[data-model-more], [data-model-submenu]').count(), 0);
         const selected = picker.locator('[data-menu-item="fixture"]');
         const other = picker.locator('[data-menu-item="second"]');

@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
 import { HoverInfo } from "../ui/HoverInfo";
-import { useState } from "react";
-import { ArrowDown, ArrowUp, Check, CircleX, Clock, Coins, Copy, Ellipsis, MessageSquarePlus, GitBranch, Hash, Zap } from "lucide-react";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
+import { writeClipboardText } from "../../clipboard";
+import { ArrowDown, ArrowUp, CircleX, Clock, Coins, Ellipsis, MessageSquarePlus, GitBranch, Hash, Zap } from "lucide-react";
 import type { EditedFile, TokenUsage } from "../../types";
 import { formatUsd, formatMs, formatTokens } from "./format";
 import { EditedFilesList } from "./EditedFilesList";
@@ -11,6 +12,7 @@ export function TurnFooter({
   usage,
   totalMs,
   answer,
+  onFork,
   editedFiles,
   onOpenChanges,
   onUndoChanges,
@@ -22,6 +24,7 @@ export function TurnFooter({
   usage?: TokenUsage;
   totalMs?: number;
   answer: string;
+  onFork?: () => void;
   editedFiles?: EditedFile[];
   onOpenChanges?: () => void;
   onUndoChanges?: () => void;
@@ -31,19 +34,13 @@ export function TurnFooter({
   readOnly?: boolean;
 }) {
   const { t } = useTranslation();
-  const [copied, setCopied] = useState(false);
+  const copy = useCopyFeedback();
   const durationMs = totalMs ?? 0;
   const hasMetrics = Boolean(usage) || durationMs > 0;
 
   const copyAnswer = () => {
     if (!answer) return;
-    navigator.clipboard?.writeText(answer).then(
-      () => {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1500);
-      },
-      () => {},
-    );
+    void copy.run(() => writeClipboardText(answer));
   };
 
   if (!hasMetrics && !answer && !editedFiles?.length && !feedbackRunId) return null;
@@ -52,8 +49,8 @@ export function TurnFooter({
     <>
       <EditedFilesList files={editedFiles ?? []} onOpenChanges={onOpenChanges}
         onUndoChanges={onUndoChanges} undoing={undoing} undone={undone} />
-      <div className="mt-2 flex min-h-7 items-center justify-between gap-3 text-[11.5px] text-text-secondary">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+      <div className="-mt-1 flex min-h-[30px] items-center justify-between gap-3 text-[11.5px] text-text-secondary">
+        <div className="order-last flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
           {usage && (
             <>
               <span className="font-semibold text-text-base">
@@ -93,27 +90,26 @@ export function TurnFooter({
             </span>
           )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          {(answer || !readOnly) && <HoverInfo content="复制回答"><button
+        <div className="message-actions flex shrink-0 items-center gap-1">
+          {(answer || !readOnly) && <HoverInfo content={copy.status || "复制回答"}><button
             type="button"
             onClick={copyAnswer}
-            className="flex h-7 w-7 items-center justify-center rounded-md transition hover:bg-black/5 hover:text-text-base"
-
+            className="ui-icon-button flex size-[30px] transition-colors hover:text-text-base"
             aria-label="复制回答"
           >
-            {copied ? <Check size={12} /> : <Copy size={12} />}
+            <CopyIndicator feedback={copy} />
           </button></HoverInfo>}
-          {!readOnly && <HoverInfo content="从这里创建分支"><button
+          {!readOnly && onFork && <HoverInfo content="从这里创建分支"><button
             type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-md transition hover:bg-black/5 hover:text-text-base"
-
+            className="ui-icon-button flex size-[30px] transition-colors hover:text-text-base"
+            onClick={() => onFork()}
             aria-label="从这里创建分支"
           >
-            <GitBranch size={12} />
+            <GitBranch size={16} />
           </button></HoverInfo>}
           {feedbackRunId && <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <button type="button" className="flex h-7 w-7 items-center justify-center rounded-md hover:bg-hover-bg"
+              <button type="button" className="ui-icon-button flex size-[30px] transition-colors hover:text-text-base"
                 aria-label={t("feedback.more")} data-feedback-menu><Ellipsis size={15}/></button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">

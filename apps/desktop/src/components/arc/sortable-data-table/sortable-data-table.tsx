@@ -131,7 +131,7 @@ function SelectBox({
           animate={{ opacity: on ? 1 : 0, scale: on ? 1 : 0.6 }}
           transition={reduced ? { duration: 0 } : { scale: motionTokens.spring.snappy, opacity }}
         />
-        <svg className={styles.selectMark} viewBox="0 0 18 18" fill="none" focusable="false">
+        <svg data-line-icon="" className={styles.selectMark} viewBox="0 0 18 18" fill="none" focusable="false">
           <motion.path
             initial={false}
             animate={{ d: mixed ? dashPath : checkPath, pathLength: on ? 1 : 0, opacity: on ? 1 : 0 }}
@@ -141,7 +141,6 @@ function SelectBox({
                 : { d: motionTokens.spring.morph, pathLength: motionTokens.spring.snappy, opacity }
             }
             stroke="currentColor"
-            strokeWidth={1.75}
             strokeLinecap="round"
             strokeLinejoin="round"
           />

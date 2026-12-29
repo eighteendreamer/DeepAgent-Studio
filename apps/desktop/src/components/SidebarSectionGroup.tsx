@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronDown, Ellipsis, Layers, Pencil, Pin, SquarePen, X } from "lucide-react";
+import { Archive, ChevronDown, Ellipsis, Layers, Pencil, SquarePen, X } from "lucide-react";
 import type { SidebarSection } from "../types";
 import { message } from "./message";
 import { changeSidebarPreferences } from "./sidebarPreferences";
@@ -9,6 +9,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "./shadcn/co
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "./shadcn/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "./shadcn/dropdown-menu";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
+import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
 import { HoverInfo } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
 
@@ -23,7 +24,7 @@ interface Props {
   children: ReactNode;
 }
 
-const actionClass = "sidebar-action-button hover:bg-sidebar-highlight";
+const actionClass = "sidebar-action-button";
 const iconClass = "h-3.5 w-3.5 shrink-0 text-text-secondary";
 
 /** Custom sections share the top-level heading style and project-row actions. */
@@ -39,8 +40,8 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
       .catch((cause) => message.error(`更新分区置顶失败：${String(cause)}`));
   };
   const confirm = (action: "archive" | "remove") => { openingDialog.current = true; setError(""); setConfirmation(action); };
-  return <Collapsible className="flex flex-col" open={!collapsed} onOpenChange={onToggle}>
-    <div data-custom-contextmenu="1" className="sidebar-section-heading group mb-1 flex min-w-0 items-center justify-between px-2"
+  return <Collapsible className="sidebar-custom-section flex flex-col" open={!collapsed} onOpenChange={onToggle}>
+    <div data-custom-contextmenu="1" className="sidebar-section-heading group mb-1 flex min-w-0 items-center justify-between px-2.5"
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenuOpen(true); }}>
       <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
         <span className="truncate">{section.name}</span>
@@ -54,12 +55,14 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
           </Button>
         </HoverInfo>
         <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
-          <HoverInfo content="分区选项"><DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className={actionClass} aria-label={`${section.name}：分区选项`}><Ellipsis className="h-4 w-4"/></Button>
-          </DropdownMenuTrigger></HoverInfo>
-          <DropdownMenuContent align="end" className="w-48" data-custom-contextmenu="1"
+          <MenuTriggerOpenContext.Provider value={menuOpen}>
+            <HoverInfo content="分区选项"><DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className={actionClass} aria-label={`${section.name}：分区选项`}><Ellipsis className="h-4 w-4"/></Button>
+            </DropdownMenuTrigger></HoverInfo>
+          </MenuTriggerOpenContext.Provider>
+          <DropdownMenuContent reveal="liquid" align="end" className="w-48" data-custom-contextmenu="1"
             onCloseAutoFocus={(event) => { if (openingDialog.current) { event.preventDefault(); openingDialog.current = false; } }}>
-            <DropdownMenuItem className="gap-2" onSelect={togglePin}><Pin className={iconClass}/>{section.pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
+            <DropdownMenuItem className="gap-2" onSelect={togglePin}><PinThumbtackIcon pinned={!!section.pinned} className={iconClass}/>{section.pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
             <DropdownMenuItem className="gap-2" onSelect={() => { openingDialog.current = true; setRenaming(true); }}><Pencil className={iconClass}/>重命名</DropdownMenuItem>
             <DropdownMenuItem className="gap-2" onSelect={() => { openingDialog.current = true; onAddSection(); }}><Layers className={iconClass}/>添加分区</DropdownMenuItem>
             <DropdownMenuSeparator/>
@@ -71,7 +74,7 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
           aria-label={`${section.name}：新建会话`} onClick={onNewChat}><SquarePen className="h-4 w-4"/></Button></HoverInfo>
       </div>
     </div>
-    <CollapsibleContent className="sidebar-section-content"><div className="space-y-0.5">{children}</div></CollapsibleContent>
+    <CollapsibleContent className="sidebar-section-content" inert={collapsed || undefined}><div className="space-y-0.5">{children}</div></CollapsibleContent>
     <SidebarSectionDialog open={renaming} onClose={() => setRenaming(false)} title="重命名分区" confirmLabel="保存" initialName={section.name}
       onCreate={(name) => changeSidebarPreferences({ type: "rename_section", section_id: section.id, name })}/>
     <Dialog open={confirmation !== null} onOpenChange={(next) => { if (!next && !saving) setConfirmation(null); }}>

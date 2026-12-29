@@ -7,7 +7,7 @@ import { SshConnectionDialog, SshImportDialog, SshHostTrustManager } from "../re
 import { normalizeSshError } from "../remote/sshError";
 import { useSshConnectionConfirmation } from "../remote/SshHostKeyPrompt";
 import { Button } from "../shadcn/button";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { Ellipsis, Laptop, Pencil, Server, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { message } from "../message";
@@ -272,54 +272,50 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: {
   return (
     <>
       {confirmation.prompt}
-      <div className="mb-8">
+      <div className="preference-heading-row mb-5">
         <h1 className="text-2xl font-semibold text-text-base">
           {t("settings.connections.title")}
         </h1>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onPointerEnter={() => void SshConnectionDialog.preload().catch(() => {})}
+            onFocus={() => void SshConnectionDialog.preload().catch(() => {})}
+            onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
+            onClick={() => openCreate()}>{t("settings.connections.newSsh")}</Button>
+          <Button variant="secondary" onPointerDown={() => void SshImportDialog.preload().catch(() => {})}
+            onClick={() => setImportOpen(true)}>{t("settings.connections.configImport.title")}</Button>
+        </div>
       </div>
 
-      <div className="mb-6 max-w-[800px]">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[13px] font-medium text-text-base">
-            {t("settings.connections.sshConnections")}
+      <div className="mb-6">
+        <div className="mb-2.5">
+          <h2 className="preference-heading">
+            {t("settings.connections.sshConnections")} · {connections.length}
           </h2>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" onPointerEnter={() => void SshConnectionDialog.preload().catch(() => {})}
-              onFocus={() => void SshConnectionDialog.preload().catch(() => {})}
-              onPointerDown={() => void SshConnectionDialog.preload().catch(() => {})}
-              onClick={() => openCreate()}>{t("settings.connections.newSsh")}</Button>
-            <Button size="sm" variant="ghost" onPointerDown={() => void SshImportDialog.preload().catch(() => {})}
-              onClick={() => setImportOpen(true)}>{t("settings.connections.configImport.title")}</Button>
-          </div>
         </div>
 
         {connections.length === 0 ? (
-          <div className="flex flex-col items-center justify-center rounded-xl border border-border-theme bg-white p-10 shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-            <div className="mb-3 flex items-center space-x-2 text-2xl text-gray-700">
-              <FontAwesomeIcon icon={["fas", "laptop"]} />
-              <span className="relative -top-1 text-sm font-bold tracking-widest">
-                ...
-              </span>
-              <FontAwesomeIcon icon={["fas", "server"]} />
+          <div className="preference-card">
+            <div className="flex min-h-28 items-center justify-center gap-2 text-text-secondary" aria-hidden="true">
+              <Laptop size={24} /><Ellipsis size={16} /><Server size={24} />
             </div>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="preference-card">
             {connections.map((conn) => (
               <div
                 key={conn.id}
-                className="rounded-xl border border-border-theme bg-white p-4 shadow-[0_1px_2px_rgb(0,0,0,0.02)]"
+                className="py-3.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-4">
                   <div className="flex min-w-0 items-center space-x-3">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-black/5 text-gray-600">
-                      <FontAwesomeIcon icon={["fas", "server"]} />
+                    <div className="flex size-10 shrink-0 items-center justify-center rounded-[14px] bg-[color-mix(in_srgb,var(--theme-accent)_14%,transparent)] text-[color:var(--theme-accent)]">
+                      <Server size={18} strokeWidth={1.8} aria-hidden />
                     </div>
                     <div className="min-w-0">
-                      <div className="text-[13px] font-medium text-text-base">
+                      <div className="break-all text-sm leading-[22px] font-medium text-text-base">
                         {conn.name}
                       </div>
-                      <div className="break-all text-[12px] text-text-secondary">
+                      <div className="mt-1 break-all text-[13px] leading-[18px] text-text-secondary">
                         {conn.username}@{conn.host}:{conn.port}
                       </div>
                     </div>
@@ -331,11 +327,10 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: {
                     >
                       {statusLabel(conn.status)}
                     </span>
-                    <Button size="sm" variant="outline" onClick={() => setTrustConnection(conn)}>
+                    <Button size="sm" variant="ghost" onClick={() => setTrustConnection(conn)}>
                       {t("settings.connections.trustManager.title")}
                     </Button>
-                    <Button size="sm"
-                      className="rounded-full bg-black px-3 py-1 text-[12px] text-white hover:bg-gray-800 disabled:opacity-60"
+                    <Button size="sm" variant="secondary"
                       onClick={() => handleTest(conn.id)}
                       disabled={testingId === conn.id}
                     >
@@ -343,17 +338,16 @@ export function ConnectionsSettings({ openSshCreateRequest = 0 }: {
                         ? t("settings.connections.testing")
                         : t("settings.connections.test")}
                     </Button>
-                    <Button size="sm" variant="secondary"
-                      className="rounded-full bg-black/5 px-3 py-1 text-[12px] hover:bg-black/5"
+                    <Button size="sm" variant="ghost" className="gap-1 px-2"
                       onClick={() => openEdit(conn)}
                     >
-                      {t("settings.connections.edit")}
+                      <Pencil size={16} aria-hidden className="text-text-secondary" />{t("settings.connections.edit")}
                     </Button>
                     <Button size="sm" variant="ghost"
-                      className="rounded-full bg-red-50 px-3 py-1 text-[12px] text-red-600 hover:bg-red-100"
+                      className="gap-1 px-2 text-destructive"
                       onClick={() => handleRemove(conn.id)}
                     >
-                      {t("settings.connections.delete")}
+                      <Trash2 size={16} aria-hidden className="text-text-secondary" />{t("settings.connections.delete")}
                     </Button>
                   </div>
                 </div>

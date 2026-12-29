@@ -13,7 +13,7 @@ import { PickerIcon } from "./PickerIcon";
 import { SnippetsTab } from "./SnippetsTab";
 import { importCanvasMediaFile, type CanvasMediaKind } from "../utils/canvasMedia";
 
-const ICON_COLOR = "rgba(248,248,248,0.72)";
+const ICON_COLOR = "var(--wf-muted)";
 
 const CREATIVE_PICKER_GROUPS = [
   { label: "基础节点", keys: ["text", "image", "video", "camera", "director", "compare", "template", "character"] },
@@ -48,7 +48,7 @@ export function NodePicker() {
   useLayoutEffect(() => {
     const el = panelRef.current;
     if (!el || !nodePicker) return;
-    const { width, height } = el.getBoundingClientRect();
+    const { offsetWidth: width, offsetHeight: height } = el;
     const margin = 8;
     el.style.left = `${Math.max(margin, Math.min(nodePicker.x, window.innerWidth - width - margin))}px`;
     el.style.top = `${Math.max(margin, Math.min(nodePicker.y, window.innerHeight - height - margin))}px`;
@@ -182,16 +182,11 @@ export function NodePicker() {
       <div className="wf-floating-layer fixed inset-0 z-[9998]" onClick={closeNodePicker} />
       <div
         ref={panelRef}
-        className="wf-floating-layer fixed z-[9999] overflow-hidden rounded-2xl"
+        className="wf-floating-layer wf-picker fixed z-[9999]"
         style={{
           left: nodePicker.x,
           top: nodePicker.y,
-          width: mode === "creative" ? 336 : 300,
-          background: "rgba(29,30,33,0.96)",
-          border: "1px solid rgba(255,255,255,0.09)",
-          backdropFilter: "blur(36px)",
-          WebkitBackdropFilter: "blur(40px)",
-          boxShadow: "0 18px 48px rgba(0,0,0,0.48), 0 0 0 1px rgba(255,255,255,0.02)",
+          width: mode === "creative" ? 368 : 344,
         }}
       >
         <input
@@ -204,18 +199,18 @@ export function NodePicker() {
             void handleFiles(event.target.files);
           }}
         />
-        <div className="flex items-center gap-2 px-3.5 py-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+        <div className="wf-picker-heading">
           <div className="min-w-0">
-            <div className="text-[13px] font-semibold tracking-wide" style={{ color: "rgba(248,248,248,0.92)" }}>{panelTitle}</div>
-            {panelSubtitle && <div className="mt-0.5 truncate text-[10px]" style={{ color: "rgba(248,248,248,0.38)" }}>{panelSubtitle}</div>}
+            <div className="text-base font-semibold">{panelTitle}</div>
+            {panelSubtitle && <div className="mt-1 truncate text-xs" style={{ color: "var(--wf-muted)" }}>{panelSubtitle}</div>}
           </div>
         </div>
 
         {mode === "creative" && (
-          <div className="node-picker-scroll max-h-[min(650px,78vh)] overflow-y-auto px-2 py-2">
+          <div className="node-picker-scroll max-h-[min(582px,calc(100dvh-92px))] overflow-y-auto px-2.5 pt-1 pb-2.5">
             {CREATIVE_PICKER_GROUPS.map((group) => (
-              <section key={group.label} className="mb-2 last:mb-0">
-                <div className="px-2 pb-1.5 pt-1 text-[10px] font-semibold tracking-[0.08em]" style={{ color: "rgba(248,248,248,0.38)" }}>
+              <section key={group.label} className="mb-0.5 last:mb-0">
+                <div className="wf-picker-section">
                   {group.label}
                 </div>
                 <div className="space-y-0.5">
@@ -231,22 +226,18 @@ export function NodePicker() {
 
         {mode === "professional" && (
           <>
-            <div className="flex gap-0.5 px-2 pt-2">
+            <div className="wf-picker-tabs">
               {PROFESSIONAL_NODE_PICKER_TABS.map((tab, i) => (
                 <button
                   key={tab.label}
                   onClick={() => setActiveTab(i)}
-                  className="rounded-md px-3 py-1.5 text-xs font-medium transition-colors"
-                  style={{
-                    background: activeTab === i ? "rgba(255,255,255,0.12)" : "transparent",
-                    color: activeTab === i ? "rgba(248,248,248,0.92)" : "rgba(248,248,248,0.45)",
-                  }}
+                  aria-pressed={activeTab === i}
                 >
                   {tab.label}
                 </button>
               ))}
             </div>
-            <div className={`node-picker-scroll overflow-y-auto overscroll-contain p-1.5 ${activeTab === 3 ? "max-h-[min(520px,65vh)]" : "max-h-80"}`}>
+            <div className={`node-picker-scroll overflow-y-auto overscroll-contain px-2.5 pt-1 pb-2.5 ${activeTab === 3 ? "max-h-[min(424px,calc(100dvh-144px))]" : "max-h-[min(366px,calc(100dvh-144px))]"}`}>
               {(() => {
                 const tab = PROFESSIONAL_NODE_PICKER_TABS[activeTab];
                 if (tab.label === "Snippets") return <SnippetsTab worldX={nodePicker.worldX} worldY={nodePicker.worldY} onInserted={closeNodePicker} />;
@@ -263,9 +254,9 @@ export function NodePicker() {
                   );
                 }
                 return tab.groups.map((group) => (
-                  <div key={group.label ?? "_"} className="mb-1">
+                  <div key={group.label ?? "_"} className="grid gap-0.5 mb-0.5 last:mb-0">
                     {group.label && (
-                      <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(248,248,248,0.38)" }}>
+                      <div className="wf-picker-section">
                         {group.label}
                       </div>
                     )}
@@ -278,10 +269,10 @@ export function NodePicker() {
                           e.dataTransfer.effectAllowed = "copy";
                         }}
                         onClick={() => handleProfessionalSelect(item.kind)}
-                        className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-all duration-150 hover:bg-white/10"
+                        className="flex h-[30px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors duration-100 hover:bg-white/10"
                       >
-                        <PickerIcon name={item.icon} size={14} style={{ color: ICON_COLOR, width: 16 }} />
-                        <span className="text-xs" style={{ color: "rgba(248,248,248,0.85)" }}>{item.label}</span>
+                        <PickerIcon name={item.icon} size={16} style={{ color: ICON_COLOR, width: 16 }} />
+                        <span className="text-sm">{item.label}</span>
                       </button>
                     ))}
                   </div>
@@ -307,23 +298,23 @@ function PickerCategoryButton({
     <button
       type="button"
       onClick={onClick}
-      className="group flex min-h-[52px] w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition duration-150 hover:bg-white/[0.075]"
+      className="group flex min-h-[54px] w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors duration-100 hover:bg-white/[0.075]"
     >
       <span
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition duration-150 group-hover:bg-white/[0.1]"
+        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg transition-colors duration-100 group-hover:bg-white/[0.1]"
         style={{ background: "rgba(255,255,255,0.055)", color: ICON_COLOR }}
       >
         <PickerIcon name={category.icon} size={16} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[13px] font-medium" style={{ color: "rgba(248,248,248,0.86)" }}>{category.label}</span>
-        <span className="mt-0.5 block truncate text-[10px]" style={{ color: "rgba(248,248,248,0.36)" }}>{category.description}</span>
+        <span className="block text-sm font-medium">{category.label}</span>
+        <span className="mt-0.5 block truncate text-xs" style={{ color: "var(--wf-muted)" }}>{category.description}</span>
       </span>
       {hasChildren && (
         <PickerIcon
           name="chevron-right"
-          className="opacity-35 transition duration-150 group-hover:translate-x-0.5 group-hover:opacity-80"
-          size={14}
+          className="opacity-35 transition-opacity duration-100 group-hover:opacity-80"
+          size={16}
           strokeWidth={1.8}
           style={{ color: ICON_COLOR }}
         />

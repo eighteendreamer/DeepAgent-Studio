@@ -247,16 +247,16 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
   };
 
   return (
-    <div className="grid h-full min-h-0 grid-cols-[minmax(340px,38%)_minmax(0,1fr)] bg-white">
-      <div className="flex min-h-0 flex-col border-r border-border-theme">
-        <div className="flex h-10 flex-shrink-0 items-center justify-between border-b border-border-theme px-3">
-          <div className="flex items-center text-[13px] font-medium text-text-base">
-            <GitCommitHorizontal aria-hidden size={14} className="mr-2 text-text-secondary" />
+    <div className="grid h-full min-h-0 grid-cols-1 grid-rows-[minmax(210px,40%)_minmax(300px,1fr)] gap-y-4 overflow-y-auto bg-bg-base lg:grid-cols-[min(376px,40%)_minmax(0,1fr)] lg:grid-rows-1">
+      <div className="flex min-h-0 min-w-0 flex-col border-b border-border-theme lg:border-b-0 lg:border-r lg:pr-1">
+        <div className="mb-3 flex h-9 shrink-0 items-center justify-between gap-2">
+          <div className="flex items-center text-base font-semibold text-text-base">
+            <GitCommitHorizontal aria-hidden size={16} className="sr-only" />
             {t("git.logPanel.title")}
           </div>
           <span className="text-[11px] text-text-secondary">{t("git.logPanel.commitsCount", { count: entries.length })}</span>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto bg-gray-50/60">
+        <div className="min-h-0 flex-1 space-y-1 overflow-y-auto">
           {loading ? (
             <div className="px-4 py-3 text-[13px] text-text-secondary">{t("git.logPanel.loadingLog")}</div>
           ) : error ? (
@@ -284,12 +284,12 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
       <div className="flex min-h-0 flex-col">
         {selectedCommit ? (
           <>
-            <div className="border-b border-border-theme px-4 py-3">
-              <div className="flex min-w-0 items-start justify-between gap-3">
+            <div className="pb-4 lg:px-5">
+              <div className="flex min-w-0 flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex min-w-0 items-center text-[14px] font-medium text-text-base">
+                  <div className="flex min-h-9 min-w-0 items-center text-base font-semibold text-text-base">
                     <span className="truncate">{selectedCommit.subject}</span>
-                    <span className="ml-2 rounded bg-gray-100 px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">
+                    <span className="ml-2 rounded-md bg-ui-tint px-1.5 py-0.5 font-mono text-[11px] text-text-secondary">
                       {selectedCommit.hash}
                     </span>
                     {selectedCommit.parents.length > 1 && (
@@ -302,7 +302,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                     <span>{selectedCommit.author_name}</span>
                     <span>{formatDate(selectedCommit.date)}</span>
                     {selectedCommit.refs.map((ref) => (
-                      <span key={ref} className="rounded bg-blue-50 px-1.5 py-0.5 text-blue-600">
+                      <span key={ref} className="rounded-md bg-ui-tint px-1.5 py-0.5 text-text-secondary">
                         {ref}
                       </span>
                     ))}
@@ -324,10 +324,13 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                 </div>
               </div>
             </div>
-            <div className="grid min-h-0 flex-1 grid-rows-[160px_minmax(0,1fr)]">
-              <div className="overflow-y-auto border-b border-border-theme bg-gray-50/60 py-2">
+            <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] lg:pl-5">
+              <div className="max-h-[min(240px,40vh)] overflow-y-auto rounded-2xl bg-ui-tint">
                 {selectedCommit.files.length === 0 ? (
-                  <div className="px-4 py-2 text-[13px] text-text-secondary">{t("git.logPanel.noFileList")}</div>
+                  <div className="flex min-h-[min(240px,40vh)] flex-col items-center justify-center gap-3 px-4 text-sm font-medium text-text-base">
+                    <FileText aria-hidden size={22} className="text-text-secondary" />
+                    {t("git.logPanel.noFileList")}
+                  </div>
                 ) : (
                   selectedCommit.files.map((file) => (
                     <CommitFileRow
@@ -339,7 +342,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                   ))
                 )}
               </div>
-              <div className="min-h-0 overflow-auto bg-[#fbfbfb]">
+              {selectedCommit.files.length > 0 && <div className="min-h-0 overflow-auto bg-bg-base">
                 {diffLoading ? (
                   <div className="flex h-full items-center justify-center text-[13px] text-text-secondary">
                     {t("git.logPanel.loadingCommitDiff")}
@@ -351,7 +354,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                     {t("git.logPanel.selectFile")}
                   </div>
                 )}
-              </div>
+              </div>}
             </div>
           </>
         ) : (
@@ -399,8 +402,8 @@ function CommitRow({
   return (
     <HoverInfo content={entry.subject}><button
       type="button"
-      className={`grid w-full grid-cols-[48px_minmax(0,1fr)] px-3 py-2 text-left transition-colors ${
-        active ? "bg-white text-text-base shadow-sm" : "text-text-secondary hover:bg-white/70 hover:text-text-base"
+      className={`grid min-h-[66px] w-full grid-cols-[28px_minmax(0,1fr)] items-center rounded-xl px-2 py-2 text-left transition-colors ${
+        active ? "bg-hover-bg text-text-base" : "text-text-base hover:bg-ui-tint"
       }`}
       onClick={onClick}
 
@@ -415,7 +418,7 @@ function CommitRow({
             </span>
           )}
           {entry.refs.slice(0, 2).map((ref) => (
-            <span key={ref} className="ml-1.5 shrink-0 rounded bg-blue-50 px-1.5 py-0.5 text-[10px] text-blue-600">
+            <span key={ref} className="ml-1.5 shrink-0 rounded-md bg-bg-base px-1.5 py-0.5 text-xs text-text-secondary">
               {ref}
             </span>
           ))}
@@ -442,11 +445,11 @@ function CommitGraphRail({
   active: boolean;
   merge: boolean;
 }) {
-  const stroke = active ? "#2563eb" : "#9ca3af";
+  const stroke = active ? "var(--theme-accent)" : "currentColor";
   const muted = "#d1d5db";
   return (
     <div className="flex h-full items-center justify-center">
-      <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true" className="shrink-0">
+      <svg width="24" height="40" viewBox="0 0 40 40" aria-hidden="true" className="shrink-0 text-text-tertiary">
         {!first && <line x1="16" y1="0" x2="16" y2="16" stroke={muted} strokeWidth="2" />}
         {!last && <line x1="16" y1="24" x2="16" y2="40" stroke={muted} strokeWidth="2" />}
         {merge && (
@@ -511,7 +514,7 @@ function LogActionButton({
   return (
     <HoverInfo content={label}><button
       type="button"
-      className="inline-flex h-8 items-center rounded-md bg-black/5 px-2 text-[12px] font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base disabled:cursor-not-allowed disabled:opacity-50"
+      className="ui-button-sm inline-flex h-8 items-center bg-black/5 px-2 text-[12px] font-medium text-text-secondary transition-colors hover:bg-black/5 hover:text-text-base disabled:cursor-not-allowed disabled:opacity-50"
       disabled={disabled}
       onClick={onClick}
 

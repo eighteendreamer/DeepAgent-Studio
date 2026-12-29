@@ -53,7 +53,7 @@ export function Breadcrumb({ items, currentId, ariaLabel = "Breadcrumb", maxItem
             {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
             {!item ? <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-7 w-7 hover:bg-hover-bg focus-visible:bg-hover-bg data-[state=open]:bg-hover-bg" aria-label="显示上级目录">
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="显示上级目录">
                   <Ellipsis size={15} />
                 </Button>
               </DropdownMenuTrigger>

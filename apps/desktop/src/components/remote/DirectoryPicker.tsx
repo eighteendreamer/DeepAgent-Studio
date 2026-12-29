@@ -19,6 +19,7 @@ interface Props {
 export function DirectoryPicker({ endpoint, listing, address, onEdit, onNavigate }: Props) {
   const { t } = useTranslation();
   const anchor = useRef<HTMLFormElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const title = t("remote.files.directoryTree");
   const navigate = (path: string) => {
@@ -34,14 +35,14 @@ export function DirectoryPicker({ endpoint, listing, address, onEdit, onNavigate
         if (event.key === "Escape" && listing) onEdit(listing.path);
       }} />
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger render={<Button type="button" variant="ghost" size="icon"
+      <PopoverTrigger ref={trigger} render={<Button type="button" variant="ghost" size="icon"
         className="absolute right-0.5 top-1/2 size-7 -translate-y-1/2 rounded-md text-text-secondary hover:bg-hover-bg"
         aria-label={title} title={title} />}>
-        <ChevronDown className="size-4" />
+        <ChevronDown size={16} strokeWidth={1.8} aria-hidden="true" />
       </PopoverTrigger>
-      <PopoverContent anchor={anchor} align="start" sideOffset={5} motionTone="compact" aria-label={title}
+      <PopoverContent anchor={anchor} liquidFrom={trigger} align="start" sideOffset={5} motionTone="compact" aria-label={title}
         className="w-[max(260px,var(--anchor-width))] max-w-[calc(100vw-24px)] rounded-xl">
-        {open && <DirectoryTree endpoint={endpoint} listing={listing} onNavigate={navigate} />}
+        <DirectoryTree endpoint={endpoint} listing={listing} onNavigate={navigate} />
       </PopoverContent>
     </Popover>
   </form>;

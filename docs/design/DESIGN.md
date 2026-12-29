@@ -17,7 +17,7 @@ colors:
   light-accent-hover: "#3592F9"
   light-accent-soft-foreground: "#1E63AE"
   light-studio-panel: "#FFFFFF"
-  light-studio-edge: "#E4E4E7B3"
+  light-studio-edge: "#00000000"
   light-studio-alert: "#AD4200"
   light-studio-hover: "#F8F8F8"
   light-studio-title: "#18181B"
@@ -666,7 +666,31 @@ components:
 
 ### 图标与品牌资产
 
-按 01.3 使用 Lucide 线性图标。09.10 的权限菜单图标、勾选及应用标志占 16 × 16 px，确认标题警示图标占 20 × 20 px。图标和文字共用语义色，完全访问权限整行用专用橙色。16 px 线性图标的图形笔画按原矢量缩放，权限手掌实测 1.2 px。品牌图形保持比例，不按线性图标重新描边。
+按 [01.3 操作图标](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=97-521) 使用 Lucide 线性图标。浅色、深色和各交互状态共用同一尺寸。
+
+| 用途 | 图标框 | 规则 |
+| --- | --- | --- |
+| [标题栏、窗口控制、导航与侧栏](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21246) | 16 × 16 px | 图标居中。标题栏保留 32 px 按钮，导航栏保留 40 px 按钮。 |
+| [输入栏、项目、运行环境与余额](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=64-134347) | 16 × 16 px | 菜单项、勾选和确认框警示图标沿用同一尺寸。 |
+| 展开、收起与子菜单箭头 | 14 × 14 px | 只提示展开方向。返回、前进和发送仍用 16 px。 |
+
+所有线性操作图标的显示线宽均为 **1.2 px**，包括 14 px 的展开箭头。Figma 中调整图标框后检查矢量描边。桌面端保留 Lucide 的原始坐标系，在图形元素上使用 `vector-effect: non-scaling-stroke` 和 `stroke-width: 1.2px`。自绘线性图标在 SVG 上标记 `data-line-icon`，复用同一规则。
+
+普通纯图标按钮按图标框统一悬停底，保留各自的点击范围。使用 [Studio / IconFeedback](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=125-89481) 时，实例铺满热区，底色和图标在热区内居中。对照 [浅色和深色示例](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=125-106639) 或试用[离线示例](./DESIGN.html#components)。
+
+| 图标框 | 悬停与按下底色范围 | 圆角 | 点击范围示例 |
+| --- | --- | --- | --- |
+| 左侧导航 16 × 16 px | 34 × 34 px | lg · 8 px | 首页、知识库、反馈、设置等 40 × 40 |
+| 其他 16 × 16 px | 28 × 28 px | md · 6 px | 标题栏 32 × 32，复制 30 × 30，编辑 28 × 28 |
+| 14 × 14 px | 24 × 24 px | sm · 4 px | 独立方向箭头 28 × 28 |
+
+默认透明，悬停用 `fill-hover`，按下用 `default-hover`。键盘焦点沿底色轮廓向外描边 2 px，使用 `focus`。禁用时不触发悬停或按下。整行菜单、圆形发送按钮和品牌入口沿用各自规范。
+
+[左侧导航](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21279)从首页到设置共用 34 × 34 px、圆角 8 px 的底色。[悬停、选中和焦点](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=33-98705)与右侧「新对话」和会话行等高。两处「新对话」的底色上下边缘对齐。选中用 `default`，悬停其他图标时仍保留当前页标记。
+
+[标题栏 Star 计数](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21261)使用 `Icon=Count`。星标和数字共用一块高 28 px、圆角 6 px 的底色。16 px 星标与数字相距 4 px，左右各留 6 px，宽度随数字变化。点击区域高 32 px，最小宽度 36 px。
+
+复选框、色板和状态标签内的标记沿用组件尺寸，空状态插图按页面设计保留比例。图标和文字共用语义色，完全访问权限整行用专用橙色。品牌标志、实心图形、进度环、图表及画布连线保留各自的绘制规则。
 
 应用名和图标一起出现时，名称表达含义。独立图标按钮沿用对应操作名。打开方式只在默认应用末端显示勾，应用标志见 [图标画板](./DESIGN.html#assets)。
 
@@ -764,7 +788,7 @@ components:
 | 部位 | 浅色 | 深色 |
 | --- | --- | --- |
 | 菜单底板 | #FFFFFF | #232325 |
-| 菜单边框 | #E4E4E7B3 | #434347B3 |
+| 菜单边框 | #00000000 | #434347B3 |
 | 完全访问权限 | #AD4200 | #FF9F43 |
 | 权限行悬停 | #F8F8F8 | #2E2E30 |
 | 菜单标题 | #18181B | #FCFCFC |
@@ -829,6 +853,12 @@ components:
 
 [工作台首页](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=9-25261) 以 1440 × 900 为样本，标题栏高 48，左侧导航宽 56，项目目录宽 240，工作区从横坐标 296 开始。对话正文宽 752，位于剩余区域的中线。设置页目录宽 232，内容宽 840，主区顶部留 44。尺寸均为设计像素。
 
+[左侧导航](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21279)同组图标中心距为 40 px，底部的反馈、设置沿用相同间距。标准窗口中，40 × 40 px 点击区上下相接，34 × 34 px 悬停底之间留 6 px。[搜索下方的分隔线](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21292)宽 24 px、高 1 px，上下各留 6 px，跨组中心距为 53 px。
+
+[项目目录](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=8-21508)与左侧导航共用前三行的水平中心线。标准窗口中，从标题栏下沿向下量，首页图标、DeepAgent 和收起按钮的中心在 34 px，两处「新对话」在 74 px，搜索图标和首个分组标题在 114 px。窄窗口使用 36 px 点击区和 4 px 间距。窗口高度不超过 445 px 时，点击区为 34 px，间距为 1 px，分隔线上下各留 5 px。同组中心距保持 35 px，目录同步对齐。
+
+「新对话」和[会话行](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=33-98705)的悬停底和选中底均高 34 px，圆角 12 px，左右各留 12 px。目录宽 240 px 时，底色宽 216 px。滚动条占用右边距，列表滚动时底色宽度保持不变。标题、行首图标、分组标题和顶层会话文字距目录左缘均为 22 px，项目下的会话保留层级缩进。
+
 断点依次为 sm 640 px、md 768 px、lg 1024 px、xl 1280 px、2xl 1536 px。仅对有标注的变体应用断点，未从这组数值推断侧栏收起策略。
 
 ### 间距
@@ -858,16 +888,18 @@ Space 以 4 px 为基础，0_5、1_5、2_5、3_5 用于半档。YAML 中 Space/2
 | --- | --- |
 | Light/surface | 0px 0px 0px 1px #0000000A, 0px 1px 2px 0px #0000000A |
 | Light/field | 0px 0px 0px 1px #0000000A, 0px 1px 2px 0px #0000000A |
-| Light/overlay | 0px 2px 8px 0px #0000000F, 0px -6px 12px 0px #00000008, 0px 14px 28px 0px #00000014 |
+| Light/overlay | 0 2px 8px rgb(0 0 0 / 6%), 0 -6px 12px rgb(0 0 0 / 3%), 0 14px 28px rgb(0 0 0 / 8%) |
 | Dark/surface | 0px 0px 0px 1px #FFFFFF24, 0px 1px 2px 0px #00000066 |
 | Dark/field | 0px 0px 0px 1px #FFFFFF24, 0px 1px 2px 0px #00000066 |
 | Dark/overlay | inset 0px 0px 1px 0px #FFFFFF4D |
 
-权限菜单和模型菜单按场景使用 1 px 内描边与 0 4px 16px -3px 黑色阴影，浅色 8%，深色 24%。权限确认遮罩浅色 22%，深色 60%。
+浅色菜单、子菜单、悬浮提示、对话框和抽屉统一使用 `Light/overlay`。以[项目颜色取色器](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=7-17212)为准，三层柔和投影只作用于最外层面板。外沿无描边、内阴影或硬边投影，开合时不额外加深。保留内部分隔线和键盘焦点。参见[模型菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=76-136787)和[思考强度定稿](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=144-139318)。
+
+深色权限菜单和模型菜单保留 1 px 内描边和 `0 4px 16px -3px rgb(0 0 0 / 24%)` 投影。权限确认遮罩浅色 22%，深色 60%。
 
 ## Shapes
 
-Radius 的完整刻度见头部。输入、搜索及选择触发器用 field（12 px）。主按钮、卡片与一般浮层采用 3xl（24 px），可见圆角受高度限制。权限与模型菜单为 16 px，悬停行为 10 px，权限确认框为 20 px。滑轨 24 px 高、圆角 12 px，滑钮为直径 20 px 的圆。
+Radius 的完整刻度见头部。输入、搜索及选择触发器用 field（12 px）。小号按钮用 lg（8 px），中大号按钮、卡片与一般浮层采用 3xl（24 px），可见圆角受高度限制。权限与模型菜单为 16 px，悬停行为 10 px，权限确认框为 20 px。滑轨 24 px 高、圆角 12 px，滑钮为直径 20 px 的圆。
 
 ## Motion & Micro-interaction
 
@@ -924,19 +956,27 @@ Radius 的完整刻度见头部。输入、搜索及选择触发器用 field（1
 
 [01.4 操作按钮](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=7-20834) 及 [02 Button 组件集](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=7-6070) 包含 Theme、Variant、Size、State 和 Label。md 使用 HeroUI/button。主操作使用 primary，有损操作使用 danger，其他变体为 secondary、tertiary、outline、ghost 和 danger-soft。默认、悬停、按下、焦点、禁用、等待分别核对。图文间 8 px，禁用时不透明度 50%。
 
-| Size | 桌面高度 | 小于 768 px | 左右内边距 | 字号 | 按压缩放 |
-| --- | --- | --- | --- | --- | --- |
-| sm | 32 | 36 | 12 | 14 | 98% |
-| md | 36 | 40 | 16 | 14 | 97% |
-| lg | 40 | 44 | 16 | 16 | 96% |
+| Size | 桌面高度 | 小于 768 px | 圆角 | 左右内边距 | 字号 | 按压缩放 |
+| --- | --- | --- | --- | --- | --- | --- |
+| sm | 32 | 36 | 8 | 12 | 14 | 98% |
+| md | 36 | 40 | 24 | 16 | 14 | 97% |
+| lg | 40 | 44 | 24 | 16 | 16 | 96% |
 
 ### 输入菜单
 
+**弹出面板 · 03 锚点微缩**。见 Figma [多级菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=129-107091) 和 [工具菜单切换](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=65-135025)。参考 [Base UI Menu](https://base-ui.com/react/components/menu)。浅色和深色共用同一动效。
+
+- 菜单、各级子菜单、悬浮面板和对话框整体淡入，透明度从 0 到 1，同时从 98% 等比放大到 100%。关闭反向播放。开合均为 100 ms、`ease-out`，不平移、不回弹、不逐行错开。遮罩只改变透明度。
+- 缩放中心靠近触发项，面板翻转时跟随实际方向。无触发位置的对话框从中心展开。输入框工具菜单前进和返回时标题与列表一起切换，筛选时不重播。
+- 关闭时立即释放交互，快速重开从当前画面继续。开启「减少动态效果」时直接切换。定位和可用空间不跟着缩放。
+
+- 外观 → 主题 → 输入框花园。[选择器](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=131-114732)位于明暗模式左侧，弹层宽度上限 438 px，默认三列两行。可选风吹花甸、一枝春樱、小荷听雨、向阳麦浪、枫叶流丹、雪里寻梅。切换后在原主题卡内显示[浅色预览](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=132-118683)或[深色预览](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=132-121382)。选择触发器高 40 px，圆角 12 px。主题卡直接使用聊天输入框，可试写、试选模型和思考强度。试选仅在预览内生效，发送、附件、权限修改与压缩停用。预览优先读取当前会话用量。没有快照时只用 56% 的花园长度展示主题，示例不计入用量。聊天输入框与用量环共用上下文占比。花园默认关闭，开启后在主输入框上沿向右生长，占用减少时从右向左收回。空会话和未知容量时不占空间。减少动态效果时直接显示静态结果。
+- [09.12 上下文用量](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=138-128475)与[深色示例](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=138-128614)。面板宽 248 px，圆角 16 px，距用量环按钮 6 px，可覆盖输入框。用量环和预计占用按模型窗口计算。32 px 高的分段条按各项估算量的总和分配宽度，间隔 2 px，非零项最窄 4 px。悬停分段或标签、键盘聚焦分段时，在面板上方显示名称和精确 token 数。首次悬停等待 160 ms，切换分段复用同一提示。展开「明细」显示各项数量，以及已上报的上次输入、压缩阈值、缓存命中和计量方式。展开与收起按内容高度过渡 220 ms，明细淡入淡出 160 ms。启用减少动态效果时直接切换。没有快照时只显示容量或上次输入。
 - [09.03 项目与环境](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=65-134584)。项目菜单宽 300，行高 36，行距 4，图标 16，外圆角 16。指针移动只切换该行底色，勾选位置不动。
 - [09.05 附件、引用与命令](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=65-135023)。加号打开工具，二级菜单支持搜索，Esc 返回上一级。
 - [09.09 模型菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=76-136713) 与 [09.11 分组对照](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=78-137516)。采用明确选中的 02 按供应商分组。宽 356，左右各 16，行高 36，行距 4。单模型隐藏搜索。多个模型按名称或供应商搜索，来源只在组首出现。同一面板内调节思考强度，不混入备选方案。
 - [09.10 权限菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=78-137134)。宽 336，三行各高 56，合计高 192。说明折行则三行一起增高。图标、说明起点与右侧勾分别对齐。悬停、键盘焦点与已选状态相互独立。
-- [完全访问确认](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=88-138018)。收起菜单后，确认框在窗口居中，参考尺寸 440 × 188。标题图标 20，操作按钮高 36。默认焦点在取消，Tab 在两项间移动。Esc 关闭并回到入口。只有确认成功才切换。失败保留旧值，在弹窗内重试或取消。
+- [完全访问确认](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=88-138018)。收起菜单后，确认框在窗口居中，参考尺寸 440 × 188。标题图标 16，操作按钮高 36。默认焦点在取消，Tab 在两项间移动。Esc 关闭并回到入口。只有确认成功才切换。失败保留旧值，在弹窗内重试或取消。
 - 打开方式二级菜单宽 192，应用行高 36。9 个应用标志与名称左对齐，默认项的勾右对齐。
 
 ### 设置页的主题差异
@@ -947,6 +987,42 @@ Radius 的完整刻度见头部。输入、搜索及选择触发器用 field（1
 | --- | --- | --- |
 | 06.05 配置 | [了解更多、用户配置、打开配置](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=9-29628) | [查看当前配置](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=90-164599) |
 | 06.06 模型 | [页首添加供应商](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=9-30081) | [供应商栏标题右侧 32 × 32 加号](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=90-165103) |
+
+### 06.18 关于 · 版本与开发者
+
+[打开关于页主稿](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-82351) · 06 Settings 页，六版对比区右侧的星标主稿。桌面主栏宽 840，应用名称和当前版本在左，GitHub 与检查更新在右。技术栈在版本信息下方独立展示，8 项全部可见，去掉折叠按钮。版本号取自当前应用。
+
+版本区用 32 × 32 的圆角按钮打开项目仓库。圆角为 8，居中放置 16 × 16 的 [GitHub 官方标志](https://brand.github.com/foundations/logo)，与「检查更新」间隔 8。所有 GitHub 入口都省去外链箭头。纯图标按钮用提示和无障碍名称区分项目仓库与个人主页。
+
+技术栈与开发团队使用同级标题。1440 宽时，技术栈区域为 840 × 96，左右各留 20，每列宽 100，标志在上，名称在下。768 宽时为 416 × 152，四列两行。375 宽时为 287 × 168，两列四行，标志与名称左右排列。三个尺寸的标志按原比例适配 24、22、18 高的图标区域，名称字号分别为 13、12、12。深色下 Rust 和 MCP 用白色，其余保留品牌色。
+
+标志来源见 [Tauri](https://github.com/tauri-apps/tauri-docs/blob/v1/static/img/tauri.svg)、[Rust](https://rust-lang.org/logos/rust-logo-blk.svg)、[React](https://github.com/facebook/react/blob/main/fixtures/dom/public/react-logo.svg)、[TypeScript](https://www.typescriptlang.org/branding/)、[Vite](https://v5.vite.dev/logo.svg)、[DeepSeek API](https://github.com/deepseek-ai/awesome-deepseek-integration/blob/main/docs/_logo%20svg/ICON.svg)、[SQLite](https://sqlite.org/src/favicon.ico)、[MCP](https://github.com/modelcontextprotocol/modelcontextprotocol/tree/main/docs/logo)。
+
+开发团队采用 01「主页封面」。桌面两张 412 × 312 的名片并排，间距 16。封面内缩 8，高 74。头像直径 66，外圈宽 4，头像、姓名和职责居中。程序员 Eighteen 的邮箱、微信和 QQ 横排。设计师雷师傅的小红书、抖音、视频号、B 站、X 和公众号分两行，每行三个。卡片底部左侧的 GitHub 标志和账号间隔 8，点击可访问个人主页。右侧是联系和支持，按钮高 32，圆角 8。窄窗两张名片上下排列，间距 12。768 宽时卡片宽 416，375 宽时卡片宽 287，个人主页沿用顶部的纯图标按钮。
+
+邮箱、微信和 QQ 各有 80 × 68 的点击区域。图标和名称都能点，悬停、按下和键盘焦点仅作用于直径 40 的圆底。各平台按钮的反馈沿用胶囊轮廓，保留按钮间的空隙。
+
+[小红书](https://www.xiaohongshu.com/user/profile/6099461d000000000100a198)、[抖音](https://www.douyin.com/user/MS4wLjABAAAA52vL_DY6wZ88oy716GEdXpbu8vOxeaBaNoVaDokNC3E)、[B 站](https://space.bilibili.com/3537117812623519)、[X](https://x.com/LeiShifu79071) 直达设计师的个人主页。[视频号](https://weixin.qq.com/sph/AYGvT3dlT) 打开「LSF日常」的公开作品，微信内点作者头像可进入主页。公众号「LSF 设计日常」在名片内展示官方关注码。
+
+| 窗口与状态 | Light | Dark |
+| --- | --- | --- |
+| 1440 · 默认 | [浅色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-82351) | [深色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-83368) |
+| 768 · 名片纵排 | [浅色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-84935) | [深色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-85432) |
+| 375 · 收起目录 | [浅色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-85952) | [深色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=115-82848) |
+
+#### 06.40–41 联系与支持 · 设计稿（待确认）
+
+[打开二级弹窗分区](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=117-86789) · 位于 01 主稿右侧。上排从左到右为联系、支持和深色示例。Figma 弹窗中的联系方式与二维码均为示例。交互预览使用真实的公众号关注码，联系方式和付款码仍为示例。
+
+弹窗沿用对应名片的封面和头像。宽度上限 400，左右至少留 16，圆角 24。窗口标题栏高 48，遮罩从标题栏下方开始，弹窗在剩余区域居中。关闭按钮热区 32 × 32，圆角 8。按 Esc 或点击遮罩关闭，焦点回到触发按钮。
+
+联系列表每行的点击区域高 64 px，上下相接。悬停底色与键盘焦点框高 56 px，在行内上下各留 4 px。相邻两行之间保留 1 px 分隔线，左端与文字起点对齐。悬停、按下、键盘聚焦或显示复制结果时，线的位置和颜色都保持不变。
+
+| 入口 | 操作与反馈 | 窗口示例 |
+| --- | --- | --- |
+| [联系](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-87119) | 只显示已提供的联系方式。点击整行复制，成功时在行尾显示「已复制」，失败时提供「重试」。[悬停、焦点与反馈](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=119-88990) | [768 深色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-88033) · [375 浅色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-88652) |
+| [支持](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-87120) | 用分段控件切换微信支付和支付宝。每次只显示当前开发者对应渠道的一个码。保留白底和完整静区，按原比例显示。 | [1440 浅色](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-87409) · [深色弹窗](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=118-87121) |
+| 公众号 | 仅提供二维码时，点击名片上的「公众号」打开扫码浮层。 | [扫码关注](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=119-89013) |
 
 ### 组件索引
 

@@ -4,9 +4,11 @@ import { useTranslation } from "react-i18next";
 import { sshListConnections, terminalCwd, type SshConnection } from "../../api";
 import { filePanelList } from "../../fileWorkspaceApi";
 import { writeClipboardText } from "../../clipboard";
+import { message } from "../message";
 import { observeRemoteTransfers } from "../../remoteTransferObserver";
 import { isTransferRequest, operationConnections, type TransferTask } from "../../remoteTransfersApi";
 import { Button } from "../shadcn/button";
+import { HoverInfo } from "../ui/HoverInfo";
 import { Input } from "../shadcn/input";
 import { Checkbox } from "../shadcn/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../shadcn/dropdown-menu";
@@ -52,11 +54,13 @@ export function FileWorkspace(props: Props) {
     </div>;
   const transferButton = (source: PanelSelection | null, destination: PanelSelection | null, side: "left" | "right") => {
     const label = t(transferLabel(side, leftEndpoint, rightEndpoint));
-    return <Button size="icon" variant="outline" aria-label={label} title={label}
-      disabled={!source?.selected.length || !destination || (source.endpoint.kind === "local" && destination.endpoint.kind === "local")}
-      onClick={() => source && destination && onCopy(source, destination)}>
-      {side === "left" ? <ArrowRight className="h-4 w-4" /> : <ArrowLeft className="h-4 w-4" />}
-    </Button>;
+    return <HoverInfo content={label}>
+      <Button size="icon" className="size-9" variant="outline" aria-label={label}
+        disabled={!source?.selected.length || !destination || (source.endpoint.kind === "local" && destination.endpoint.kind === "local")}
+        onClick={() => source && destination && onCopy(source, destination)}>
+        {side === "left" ? <ArrowRight size={17} strokeWidth={1.8} /> : <ArrowLeft size={17} strokeWidth={1.8} />}
+      </Button>
+    </HoverInfo>;
   };
   return <div className="flex h-full min-h-0 flex-col" data-file-workspace>
     {connectionsError && <p role="alert" className="text-red-500">{connectionsError}</p>}
@@ -218,35 +222,38 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
   const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
   const terminalPath = busy ? undefined : listing?.path;
   const isFavorite = !!listing && favorites.includes(listing.path);
-  const act = (work: Promise<unknown>) => { void work.catch(error => setError(String(error))); };
   const step = (delta: number) => { const next = stepDirectory(history, delta); const path = next.paths[next.index]; if (path) void load(path, next); };
-  const copyNames = () => act(writeClipboardText(selection.map(entry => entry.name).join("\n")));
-  const copyPaths = () => act(writeClipboardText(selection.map(entry => entry.path).join("\n")));
+  const copyNames = () => void message.copy("name", () => writeClipboardText(selection.map(entry => entry.name).join("\n")));
+  const copyPaths = () => void message.copy("path", () => writeClipboardText(selection.map(entry => entry.path).join("\n")));
   const openEntry = (entry: FilePanelEntry) => {
     if (entry.isSymlink) return;
     if (entry.isDir) void load(entry.path);
     else onOpenFile(endpoint, entry.path, entry.name);
   };
   const contextDirectory = contextEntry?.isDir && !contextEntry.isSymlink ? contextEntry.path : listing?.path;
-  return <section className="flex min-h-0 flex-1 flex-col rounded-lg border border-border-theme bg-bg-base" aria-label={`${t("remote.files.panel")} ${side}`}>
+  return <section className="flex min-h-0 flex-1 flex-col rounded-[14px] border border-border-theme bg-bg-base" aria-label={`${t("remote.files.panel")} ${side}`}>
     <div className="flex items-center gap-1 p-1">
-      <Button variant="ghost" size="icon" aria-label={t("remote.files.back")} disabled={busy || history.index <= 0} onClick={() => step(-1)}><ArrowLeft className="h-3.5 w-3.5" /></Button>
-      <Button variant="ghost" size="icon" aria-label={t("remote.files.forward")} disabled={busy || history.index >= history.paths.length - 1} onClick={() => step(1)}><ArrowRight className="h-3.5 w-3.5" /></Button>
-      <Button variant="ghost" size="icon" aria-label={t("remote.files.parent")} disabled={busy || !listing?.parent} onClick={() => listing?.parent && void load(listing.parent)}><ArrowUp className="h-3.5 w-3.5" /></Button>
+      <Button variant="ghost" size="icon" className="size-6" aria-label={t("remote.files.back")} disabled={busy || history.index <= 0} onClick={() => step(-1)}><ArrowLeft size={15} strokeWidth={1.8} /></Button>
+      <Button variant="ghost" size="icon" className="size-6" aria-label={t("remote.files.forward")} disabled={busy || history.index >= history.paths.length - 1} onClick={() => step(1)}><ArrowRight size={15} strokeWidth={1.8} /></Button>
+      <Button variant="ghost" size="icon" className="size-6" aria-label={t("remote.files.parent")} disabled={busy || !listing?.parent} onClick={() => listing?.parent && void load(listing.parent)}><ArrowUp size={15} strokeWidth={1.8} /></Button>
       <DirectoryPicker endpoint={endpoint} listing={listing} address={address} onEdit={setAddress} onNavigate={path => void load(path)} />
-      <Button variant="ghost" size="icon" aria-label={t("remote.treeRefresh")} disabled={busy} onClick={() => void load(listing?.path ?? address, history)}><RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} /></Button>
+      <Button variant="ghost" size="icon" className="size-6" aria-label={t("remote.treeRefresh")} disabled={busy} onClick={() => void load(listing?.path ?? address, history)}><RefreshCw size={15} strokeWidth={1.8} className={busy ? "animate-spin" : ""} /></Button>
       <div className="flex shrink-0 items-center">
-        <Button variant="ghost" size="icon" className="w-7" aria-label={t("remote.files.favorite")} aria-pressed={isFavorite}
-          title={t(isFavorite ? "remote.files.unfavorite" : "remote.files.favorite")} disabled={!listing || busy}
-          onClick={() => listing && setFavorites(previous => previous.includes(listing.path) ? previous.filter(path => path !== listing.path) : [...previous, listing.path].slice(-50))}>
-          <Star className={`h-3.5 w-3.5 ${isFavorite ? "fill-current" : ""}`} />
-        </Button>
+        <HoverInfo content={t(isFavorite ? "remote.files.unfavorite" : "remote.files.favorite")}>
+          <Button variant="ghost" size="icon" className="size-6" aria-label={t("remote.files.favorite")} aria-pressed={isFavorite}
+            disabled={!listing || busy}
+            onClick={() => listing && setFavorites(previous => previous.includes(listing.path) ? previous.filter(path => path !== listing.path) : [...previous, listing.path].slice(-50))}>
+            <Star size={15} strokeWidth={1.8} className={isFavorite ? "fill-current" : ""} />
+          </Button>
+        </HoverInfo>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="w-5" aria-label={t("remote.files.favorites")} title={t("remote.files.favorites")} disabled={!favorites.length}>
-              <ChevronDown className="h-3.5 w-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
+          <HoverInfo content={t("remote.files.favorites")}>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-5" aria-label={t("remote.files.favorites")} disabled={!favorites.length}>
+                <ChevronDown size={15} strokeWidth={1.8} />
+              </Button>
+            </DropdownMenuTrigger>
+          </HoverInfo>
           <DropdownMenuContent align="end" motionTone="compact" className="max-w-[min(24rem,90vw)]">
             <div className="max-h-[min(18rem,calc(var(--radix-dropdown-menu-content-available-height)-1rem))] overflow-y-auto overscroll-contain">
               {favorites.map(path => (
@@ -280,9 +287,9 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
       setSelected(previous => entry ? previous.includes(entry.path) ? previous : [entry.path] : []);
     }}>
       {entries.map(entry => <div key={entry.path} data-file-path={entry.path} className={`flex items-center gap-1 rounded px-1 text-[12px] ${selected.includes(entry.path) ? "bg-sidebar-highlight" : "hover:bg-ui-tint"}`}>
-        <Checkbox aria-label={`${t("remote.files.select")} ${entry.name}`} checked={selected.includes(entry.path)} onCheckedChange={checked => setSelected(previous => checked ? [...previous, entry.path] : previous.filter(path => path !== entry.path))} />
+        <Checkbox className="size-[15px]" aria-label={`${t("remote.files.select")} ${entry.name}`} checked={selected.includes(entry.path)} onCheckedChange={checked => setSelected(previous => checked ? [...previous, entry.path] : previous.filter(path => path !== entry.path))} />
         <Button variant="ghost" className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-left text-[12px] font-normal" onClick={() => setSelected([entry.path])} onDoubleClick={() => openEntry(entry)}>
-          {entry.isDir ? <Folder className="h-3.5 w-3.5 shrink-0" /> : <File className="h-3.5 w-3.5 shrink-0" />}<span className="min-w-0 flex-1 truncate">{entry.name}{entry.isSymlink ? " ↗" : ""}</span>
+          {entry.isDir ? <Folder size={15} strokeWidth={1.8} className="shrink-0" /> : <File size={15} strokeWidth={1.8} className="shrink-0" />}<span className="min-w-0 flex-1 truncate">{entry.name}{entry.isSymlink ? " ↗" : ""}</span>
           {!entry.isDir && <span className="shrink-0 text-[10px] text-text-secondary">{entry.sizeBytes ?? "?"} B</span>}
         </Button>
       </div>)}

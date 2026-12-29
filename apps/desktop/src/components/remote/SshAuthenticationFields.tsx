@@ -194,7 +194,7 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, s
       <Button type="button" variant="secondary" disabled={factors.length >= 6} onClick={() => onChange({ authenticationFactors: [...factors, emptyAuthenticationFactor()] })}>{t("settings.connections.addFactor")}</Button>
     </div>}
     {value.authType === "password" && <PasswordField label={label("password")} autoComplete="new-password"
-      value={value.password} placeholder={value.hasPassword ? label("savedCredential") : undefined}
+      value={value.password} placeholder={value.hasPassword ? label("savedCredential") : label("editor.passwordPlaceholder")}
       onChange={(event) => onChange({ password: event.target.value })} />}
     {value.authType === "content" && <div className="space-y-1.5">
       <Label htmlFor={`${id}-content`}>{t("settings.connections.privateKeyContent")}</Label>
@@ -211,7 +211,7 @@ export function SshAuthenticationFields({ value, onChange, factorMode = false, s
         onChange={(keyPath) => onChange({ keyPath })} placeholder={t("settings.connections.selectIdentityFile")} />
     </SshDefaultIdentityPicker>}
     {isPrivateKey && <div className="space-y-1.5">
-      <PasswordField label={label("privateKeyPassphrase")} autoComplete="new-password" value={value.password} placeholder={value.hasPassphrase ? t("settings.connections.savedCredential") : undefined} onChange={(event) => onChange({ password: event.target.value, clearPassphrase: false })} />
+      <PasswordField label={label("privateKeyPassphrase")} autoComplete="new-password" value={value.password} placeholder={value.hasPassphrase ? label("savedCredential") : label("editor.passphrasePlaceholder")} onChange={(event) => onChange({ password: event.target.value, clearPassphrase: false })} />
       {factorMode && value.hasPassphrase && <Button type="button" variant="ghost" size="sm" onClick={() => onChange({ password: "", hasPassphrase: false, clearPassphrase: true })}>{t("settings.connections.clearSavedPassphrase")}</Button>}
     </div>}
     {isPrivateKey && showCertificate && <SshCertificateField

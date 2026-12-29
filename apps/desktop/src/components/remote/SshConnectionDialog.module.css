@@ -1,6 +1,9 @@
 .importDialog {
   width: 100%;
-  max-width: 744px;
+  max-width: 540px;
+  padding: 24px;
+  gap: 20px;
+  border-radius: 24px;
   max-height: calc(100dvh - 32px);
   color: var(--theme-fg);
 }
@@ -11,12 +14,17 @@
 }
 .importFields {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 12px;
-  padding: 16px;
+  gap: 8px;
 }
-.importFields > :nth-child(2) { grid-column: 2 / -1; }
+.importFields label, .importFields > :nth-child(2) { grid-column: 1 / -1; }
+.importFields label { font-size: 14px; line-height: 20px; }
+.importFields label:not(:first-child) { margin-top: 12px; }
+.importFields input { height: 40px; min-width: 0; border-radius: 12px; font-size: 14px; }
+.importFields button { height: 32px; padding-inline: 12px; }
+.importBody:has(.importResults) .importFields { margin-bottom: 16px; }
+.importDialog:has(.importResults nav) { max-width: 744px; }
 .importResults {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -58,7 +66,7 @@
 .importDetails dd { margin-top: 2px; user-select: text; }
 .importDetails > :nth-child(n+5) { grid-column: 1 / -1; }
 @media (max-width: 600px) {
-  .importFields { gap: 10px 8px; padding: 12px; }
+  .importDialog { padding: 16px; }
   .importResults:has(nav) { grid-template-columns: 34% minmax(0, 1fr); }
   .importResults .navigation h3, .importResults .scroll { padding-inline: 10px; }
   .importResults .navList { padding-inline: 4px; }
@@ -66,36 +74,38 @@
 }
 .editor {
   width: 100%;
-  max-width: 744px;
-  height: min(490px, calc(100dvh - 32px));
+  max-width: 824px;
+  border-radius: 24px;
+  padding: 24px;
+  gap: 24px;
+  height: min(600px, calc(100dvh - 32px));
   max-height: none;
   color: var(--theme-fg);
 }
-.header {
+:is(.editor, .importDialog) .header {
   align-items: center;
   flex: none;
-  height: 60px;
-  padding: 0 16px;
-  border-bottom: 1px solid var(--theme-border);
+  height: 32px;
+  padding: 0;
+  border: none;
 }
 .shell {
   display: grid;
-  grid-template-columns: 154px minmax(0, 1fr);
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 32px;
   flex: 1;
   min-height: 0;
 }
 .navigation {
   overflow: auto;
-  border-inline-end: 1px solid var(--theme-border);
-  background: var(--theme-sidebar);
+  background: transparent;
 }
 .navList {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   min-height: 100%;
-  padding: 10px 8px;
 }
 .navigation .navButton {
   z-index: 1;
@@ -106,7 +116,25 @@
   --space-2: 8px;
 }
 .navigation .navButton[aria-current] { font-weight: 500; }
-.navigation .navButton[data-ssh-section="identities"] { margin-top: auto; }
+.editor .navButton { height: 40px; gap: 10px; padding-inline: 12px; font-size: 14px; border-radius: 12px; }
+.editor .navButton:not([aria-current]):not(:hover):not(:disabled) { color: var(--theme-text-secondary); }
+.editor .navButton[aria-current] { font-weight: 700; }
+.editor :is(button, h3) svg { width: 16px; height: 16px; stroke-width: 1.8; }
+/* A composite field owns one surface. Keep the reveal button inside that surface. */
+.editor [data-password-field] { --control-height-md: 40px; }
+.editor label:has(+ input, + [data-password-field]) { margin-bottom: 8px; line-height: 18px; }
+.editor input:not([type=checkbox], [type=radio]), .editor button[aria-haspopup="menu"] { font-size: 14px; line-height: 20px; }
+.editor :is(input:not([type=checkbox], [type=radio], [data-password-field] > input), [data-password-field]) {
+  min-height: 40px;
+  border-radius: 12px;
+  padding-inline-start: 11px;
+  &:not([aria-invalid="true"], :has([aria-invalid="true"])) {
+    border-color: transparent;
+    background-color: color-mix(in srgb, var(--theme-fg) 5%, var(--theme-elevated));
+    box-shadow: none;
+    &:focus-within { border-color: var(--theme-accent); background-color: var(--theme-elevated); }
+  }
+}
 .navigation .navButton:not(:disabled),
 .navigation .navButton:is(:hover, :active):not(:disabled) {
   color: var(--theme-fg);
@@ -121,20 +149,16 @@
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  padding: 12px 14px;
+  padding: 8px 0 0;
 }
 .card {
   display: grid;
   min-width: 0;
-  gap: 8px;
-  border: 1px solid var(--theme-border);
-  border-radius: 8px;
-  background: var(--theme-bg);
-  padding: 9px 11px 11px;
+  gap: 16px;
 }
 .cardHeader {
   display: flex;
-  min-height: 22px;
+  min-height: 24px;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
@@ -144,15 +168,16 @@
   min-width: 0;
   align-items: center;
   gap: 7px;
-  font-size: 13px;
-  font-weight: 650;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
 }
 .cardHeader h3 svg { color: var(--theme-text-secondary); flex: none; }
 .cardHeader .inlineAction {
   color: var(--theme-text-secondary);
-  min-height: 24px;
+  min-height: 32px;
   padding-inline: 4px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .endpoint {
   min-width: 0;
@@ -168,12 +193,14 @@
 }
 .optional { font-size: 11px; color: var(--theme-text-secondary); white-space: nowrap; }
 .editor :global(.ssh-tab-label) { display: flex; align-items: center; gap: 6px; }
-.editor :global(.ssh-tabs) > [role="tabpanel"] { margin-top: 8px; color: var(--theme-fg); }
-.editor :global(.ssh-tabs) [role="tab"] { min-width: 0; padding-inline: 9px; }
-.editor :global(.ssh-tabs) [role="tablist"] { gap: 2px; padding: 2px; }
+.editor :global(.ssh-tabs) > [role="tabpanel"] { margin-top: 16px; color: var(--theme-fg); }
+.editor :global(.ssh-tabs) [role="tab"] { min-width: max-content; min-height: 32px; font-size: 13px; line-height: 18px; padding-inline: 9px; border-radius: 9px; }
+.editor :global(.ssh-tabs) [role="tablist"] { gap: 4px; padding: 4px; border-radius: 12px; min-height: 40px; }
 .editor :global(.ssh-tabs) > div:has(> div > [role="tablist"]) {
   display: flex;
   width: 100%;
+  border: none;
+  border-radius: 12px;
 }
 .editor :global(.ssh-tabs) > div:has(> div > [role="tablist"]) > div { flex: 1; }
 .editor :global(.ssh-tabs) [role="tablist"] { min-width: 100%; }
@@ -188,9 +215,16 @@
   padding: 8px 16px;
   border-top: 1px solid var(--theme-border);
 }
+.editor .footer { margin-top: 24px; }
+.editor .outlineAction:disabled { background: transparent; color: var(--theme-fg); opacity: .5; }
+.editor .footer button:disabled { opacity: .5; }
+:is(.editor, .importDialog) .footer { min-height: 36px; gap: 8px; padding: 0; border: none; }
+:is(.editor, .importDialog) .footer button { height: 36px; padding-inline: 16px; border-radius: 999px; }
 @media (max-width: 670px) {
-  .editor { height: min(540px, calc(100dvh - 22px)); }
-  .shell { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .editor { height: min(640px, calc(100dvh - 22px)); padding: 16px; gap: 12px; }
+  .editor .footer { margin-top: 12px; }
+  .editor .footer button { padding-inline: 10px; }
+  .shell { gap: 8px; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .navigation { border-inline-end: 0; border-bottom: 1px solid var(--theme-border); }
   .editor .navList { flex-direction: row; padding: 6px 8px; }
   .editor .navigation .navButton[aria-current]:not(:disabled),

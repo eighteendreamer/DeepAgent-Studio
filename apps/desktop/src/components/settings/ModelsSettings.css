@@ -8,12 +8,13 @@
 }
 
 .models-settings-page { container: models-page / inline-size; }
-.models-settings-layout { grid-template-columns: 184px minmax(0, 1fr); gap: 28px; }
-.models-settings-providers { padding-inline-end: 16px; }
+.models-settings-layout { grid-template-columns: 215px minmax(0, 1fr); gap: 20px; }
+.models-settings-providers { padding-inline-end: 20px; }
 .models-table { container: model-list / inline-size; }
 
 .models-table-line {
   display: grid;
+  padding-inline: 10px;
   grid-template-columns: minmax(0, 1fr) 144px 80px 64px;
   gap: 12px;
 }
@@ -38,4 +39,20 @@
 @container model-list (max-width: 240px) {
   .models-table-line { grid-template-columns: minmax(0, 1fr) 64px; }
   .models-table-capability { display: none; }
+}
+
+.models-settings-surface label { color: var(--theme-fg); font-size: 14px; line-height: 20px; }
+.models-settings-surface :is(input:not([type="checkbox"]), button[aria-haspopup="menu"]) {
+  font-size: 14px;
+  border: 1px solid var(--theme-border);
+  background: var(--theme-elevated);
+  box-shadow: none;
+  min-width: 0;
+}
+.models-settings-surface input:focus { border-color: var(--theme-accent); }
+.models-settings-surface button[aria-haspopup="menu"]:hover { background: var(--theme-hover); }
+.model-options > * { padding-block: 14px; }
+.model-option-select { display: grid; grid-template-columns: minmax(0, 1fr) 196px; align-items: center; gap: 8px; }
+@media (max-width: 540px) {
+  .model-option-select { grid-template-columns: minmax(0, 1fr); }
 }

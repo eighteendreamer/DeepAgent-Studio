@@ -45,6 +45,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
 } from "../../../components/shadcn/dropdown-menu";
+import { SpringSurface } from "../../../components/ui/SpringSurface";
 import {
   HoverCard,
   HoverCardTrigger,
@@ -258,9 +259,9 @@ const TOOLTIP_CONTENT_CLASS =
   "!border !border-white/8 !bg-[rgba(24,24,27,0.92)] backdrop-blur-[40px] " +
   "!shadow-[0_6px_24px_rgba(0,0,0,0.32)]";
 
-// 二级/三级菜单与主工具栏同一套悬浮玻璃（Penguin getNodeCanvasSecondaryMenuStyle 同材质同圆角）
+// 二级和三级菜单沿用节点工具栏的底色。
 const SUBMENU_SURFACE: React.CSSProperties = {
-  background: "rgba(76,80,82,0.55)",
+  background: "var(--wf-panel)",
   border: "1px solid rgba(255,255,255,0.08)",
   boxShadow: "0 6px 24px rgba(0,0,0,0.24)",
   backdropFilter: "blur(40px)",
@@ -347,9 +348,19 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
       if (target instanceof HTMLElement && target.closest?.('[data-wf-popover="true"]')) return;
       setOpenSubmenu(null);
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      if (openNestedKey) setOpenNestedKey(null);
+      else setOpenSubmenu(null);
+    };
     window.addEventListener("mousedown", handler);
-    return () => window.removeEventListener("mousedown", handler);
-  }, [openSubmenu]);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", handler);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [openSubmenu, openNestedKey]);
 
   useEffect(() => {
     if (!openSubmenu) setOpenNestedKey(null);
@@ -361,8 +372,10 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
     const fallbackLeft = trigger ? trigger.left + trigger.width / 2 - 115 : 0;
     const fallbackTop = trigger ? trigger.bottom + 8 : 0;
     return createPortal(
-      <div
+      <SpringSurface
         ref={submenuRef}
+        reveal="menu" data-state="open"
+        data-side={trigger && submenuPos && submenuPos.top < trigger.top ? "top" : "bottom"}
         data-wf-popover="true"
         className="wf-floating-layer overflow-hidden"
         onDoubleClick={(e) => e.stopPropagation()}
@@ -407,15 +420,14 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                         setOpenNestedKey(null);
                       }
                     }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-all hover:bg-white/10"
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors duration-100 hover:bg-white/10"
                     style={{
                       color: SUB_ITEM_COLOR,
-                      background: "transparent",
                       opacity: child.disabled ? 0.45 : 1,
                       cursor: child.disabled ? "not-allowed" : "pointer",
                     }}
                   >
-                    {ChildIcon && <ChildIcon className="h-3.5 w-3.5 flex-shrink-0 opacity-70" strokeWidth={1.8} />}
+                    {ChildIcon && <ChildIcon className="h-4 w-4 flex-shrink-0 opacity-70" strokeWidth={1.8} />}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-[12.5px] font-medium leading-snug">{child.label}</div>
                       {child.desc && (
@@ -424,7 +436,7 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                         </div>
                       )}
                     </div>
-                    {child.hasMore && <ChevronRight className="h-3 w-3 flex-shrink-0 opacity-50" />}
+                    {child.hasMore && <ChevronRight className="h-4 w-4 flex-shrink-0 opacity-50" />}
                   </button>
                   {hasNested && isNestedOpen && nestedRectRef.current && createPortal(
                     (() => {
@@ -436,7 +448,8 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                       if (left + nestedW > window.innerWidth) left = rect.left - nestedW - 4;
                       if (top + nestedH > window.innerHeight) top = Math.max(8, window.innerHeight - nestedH - 8);
                       return (
-                        <div
+                        <SpringSurface
+                          reveal="menu" data-state="open" data-side={left < rect.left ? "left" : "right"}
                           data-wf-popover="true"
                           className="wf-floating-layer overflow-hidden"
                           style={{ ...SUBMENU_SURFACE, position: "fixed", left, top, zIndex: SUBMENU_Z_INDEX }}
@@ -453,15 +466,15 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                                     setOpenNestedKey(null);
                                     setOpenSubmenu(null);
                                   }}
-                                  className="flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left transition-all hover:bg-white/10"
-                                  style={{ color: SUB_ITEM_COLOR, background: "transparent" }}
+                                  className="flex w-full items-center whitespace-nowrap rounded-lg px-2.5 py-2 text-left transition-colors duration-100 hover:bg-white/10"
+                                  style={{ color: SUB_ITEM_COLOR }}
                                 >
                                   <div className="text-[12.5px] font-medium leading-snug">{grandChild.label}</div>
                                 </button>
                               ))}
                             </div>
                           </div>
-                        </div>
+                        </SpringSurface>
                       );
                     })(),
                     document.body,
@@ -476,15 +489,15 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                   e.stopPropagation();
                   setOpenSubmenu(null);
                 }}
-                className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-all hover:bg-white/10"
-                style={{ color: SUB_DESC_COLOR, background: "transparent" }}
+                className="flex w-full items-center rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-100 hover:bg-white/10"
+                style={{ color: SUB_DESC_COLOR }}
               >
                 取消
               </button>
             </div>
           </div>
         </div>
-      </div>,
+      </SpringSurface>,
       document.body,
     );
   };
@@ -493,8 +506,8 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
     nodes.map((node) =>
       node.children && node.children.length > 0 ? (
         <DropdownMenuSub key={node.key}>
-          <DropdownMenuSubTrigger className="!text-[12px] data-[highlighted]:!bg-white/10">
-            <node.icon className="mr-2 h-3.5 w-3.5" />
+          <DropdownMenuSubTrigger className="!min-h-9 !text-[13px] data-[highlighted]:!bg-white/10">
+            <node.icon className="mr-2 h-4 w-4" />
             {node.label}
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="!max-h-[60vh] !overflow-y-auto">
@@ -502,13 +515,14 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
           </DropdownMenuSubContent>
         </DropdownMenuSub>
       ) : (
-        <DropdownMenuItem key={node.key} onClick={() => { onSaveAsset?.(node.key); }} className="!text-[12px] data-[highlighted]:!bg-white/10">
-          <node.icon className="mr-2 h-3.5 w-3.5" />
+        <DropdownMenuItem key={node.key} onClick={() => { onSaveAsset?.(node.key); }} className="!min-h-9 !text-[13px] data-[highlighted]:!bg-white/10">
+          <node.icon className="mr-2 h-4 w-4" />
           {node.label}
         </DropdownMenuItem>
       ),
     );
 
+  const actionClass = "flex h-8 shrink-0 items-center gap-[3px] rounded-[10px] px-2 transition-colors duration-100 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent";
   const renderAction = (action: ToolbarAction) => {
     const Icon = action.icon;
     const hasSubmenu = !!action.submenu?.length;
@@ -522,11 +536,11 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
             <button
               type="button"
               disabled={action.disabled}
-              className="flex h-7 items-center gap-1.5 rounded-lg px-2 transition-colors duration-200 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+              className={actionClass}
               onMouseDown={(e) => e.stopPropagation()}
             >
-              <Icon className="h-3.5 w-3.5" strokeWidth={1.8} style={{ color: ICON_COLOR }} />
-              <span className="whitespace-nowrap text-xs font-medium" style={{ color: LABEL_COLOR }}>{action.label}</span>
+              <Icon className="h-4 w-4" strokeWidth={1.8} style={{ color: ICON_COLOR }} />
+              <span className="whitespace-nowrap text-[13px] font-medium" style={{ color: LABEL_COLOR }}>{action.label}</span>
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="!max-h-[70vh] !overflow-y-auto">
@@ -553,7 +567,7 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
       <button
         type="button"
         disabled={action.disabled}
-        className="flex h-7 items-center gap-1.5 rounded-lg px-2 transition-colors duration-200 hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+        className={actionClass}
         style={{ background: isOpen ? OPEN_BG : undefined }}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
@@ -569,17 +583,17 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
         }}
       >
         <Icon
-          className="h-3.5 w-3.5"
+          className="h-4 w-4"
           strokeWidth={1.8}
           style={{ color: action.danger ? "rgba(248,113,113,0.9)" : ICON_COLOR }}
         />
         <span
-          className="whitespace-nowrap text-xs font-medium"
+          className="whitespace-nowrap text-[13px] font-medium"
           style={{ color: action.danger ? "rgba(248,113,113,0.9)" : LABEL_COLOR }}
         >
           {action.label}
         </span>
-        {hasSubmenu && <ChevronRight className="h-3 w-3" style={{ color: "rgba(255,255,255,0.45)" }} />}
+        {hasSubmenu && <ChevronRight className="h-4 w-4" style={{ color: "rgba(255,255,255,0.45)" }} />}
       </button>
     );
     const buttonWithTooltip = action.tooltip ? (
@@ -607,10 +621,10 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
   return (
     <div
       ref={rootRef}
-      className="flex items-center gap-px rounded-[12px] px-1.5"
+      className="wf-node-tools flex items-center gap-0.5 rounded-[14px] px-1.5"
       style={{
-        height: 40,
-        background: "rgba(76,80,82,0.55)",
+        height: 44,
+        background: "var(--wf-panel)",
         border: "1px solid rgba(255,255,255,0.08)",
         boxShadow: "0 6px 24px rgba(0,0,0,0.24)",
         backdropFilter: "blur(40px)",
@@ -620,8 +634,8 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
       onClick={(e) => e.stopPropagation()}
     >
       {groups.map((items, index) => (
-        <div key={items[0].group} className="flex items-center gap-px">
-          {index > 0 && <div className="mx-1 h-4 w-px" style={{ background: DIVIDER_COLOR }} />}
+        <div key={items[0].group} className="flex items-center gap-0.5">
+          {index > 0 && <div className="h-[18px] w-px" style={{ background: DIVIDER_COLOR }} />}
           {items.map(renderAction)}
         </div>
       ))}

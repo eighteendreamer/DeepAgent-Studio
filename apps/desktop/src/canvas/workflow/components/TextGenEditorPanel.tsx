@@ -1,6 +1,7 @@
+import { CanvasPromptDialog, promptKeyHandler } from "./CanvasPromptDialog";
 import { HoverInfo } from "../../../components/ui/HoverInfo";
 import { useMemo, useRef, useState } from "react";
-import { ArrowUp, ChevronDown, Maximize2, Sparkles, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Maximize2, Sparkles } from "lucide-react";
 import { Button } from "../../../components/shadcn/button";
 import {
   DropdownMenu,
@@ -8,11 +9,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../../components/shadcn/dropdown-menu";
-import {
-  Dialog,
-  DialogContent,
-  DialogTitle,
-} from "../../../components/shadcn/dialog";
 import type { CreativeNodeData } from "../types";
 import { useCreativeStore } from "../store/creativeStore";
 import { runWorkflow } from "../utils/workflowExecutor";
@@ -55,13 +51,7 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
     target.style.height = `${Math.min(Math.max(target.scrollHeight, 76), 120)}px`;
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    event.stopPropagation();
-    if (event.key === "Enter" && !event.shiftKey) {
-      event.preventDefault();
-      void runWorkflow(nodeId);
-    }
-  };
+  const handleKeyDown = promptKeyHandler(() => void runWorkflow(nodeId));
 
   const handleChange = (value: string) => {
     onUpdate({ prompt: value });
@@ -70,9 +60,9 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
   return (
     <>
     <div
-      className="w-full overflow-hidden rounded-[12px] border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
+      className="w-full overflow-hidden rounded-2xl border border-white/[0.08] shadow-[0_28px_80px_rgba(0,0,0,0.06),0_11.7px_33.4px_rgba(0,0,0,0.04),0_6.3px_17.9px_rgba(0,0,0,0.04),0_3.5px_10px_rgba(0,0,0,0.03)] backdrop-blur-[20px]"
       style={{
-        background: "linear-gradient(rgba(96,104,108,0.55) 0%, rgba(52,58,60,0.55) 100%)",
+        background: "var(--wf-panel)",
         WebkitBackdropFilter: "blur(20px)",
       }}
       onPointerDown={stopPanelGesture}
@@ -101,11 +91,11 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
       <div className="relative px-4 pb-2 pt-3">
         <HoverInfo content="放大编辑"><button
           type="button"
-
+          aria-label="放大编辑"
           onClick={() => setExpanded(true)}
-          className="absolute right-3 top-3 z-10 flex h-7 w-7 items-center justify-center rounded-lg text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+          className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
         >
-          <Maximize2 className="h-3.5 w-3.5" />
+          <Maximize2 className="h-4 w-4" />
         </button></HoverInfo>
         <textarea
           ref={textareaRef}
@@ -121,7 +111,7 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
         <PromptRestoreButton kind={data.kind} value={data.prompt ?? ""} onUpdate={onUpdate} />
       </div>
 
-      <div className="flex items-center justify-between px-3 pb-3 pt-1">
+      <div className="flex items-center justify-between gap-2 px-3.5 pb-3.5 pt-1">
         <DropdownMenu>
           <HoverInfo content="选择模型">
             <DropdownMenuTrigger asChild>
@@ -129,90 +119,51 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
                 variant="ghost"
                 size="sm"
                 aria-label="选择模型"
-                className="h-8 max-w-[260px] gap-2 rounded-lg bg-white/[0.08] px-3 text-xs font-normal text-white/75 hover:bg-white/[0.12] hover:text-white/75 focus-visible:ring-1 focus-visible:ring-white/20 data-[state=open]:bg-white/[0.12]"
+                className="h-8 min-w-0 max-w-[260px] shrink gap-2 rounded-[10px] bg-[var(--wf-control)] px-3 text-[13px] font-medium text-white hover:bg-white/[0.12] hover:text-white/75 focus-visible:ring-1 focus-visible:ring-white/20 data-[state=open]:bg-white/[0.12]"
               >
                 <span className="truncate">{selectedModelLabel}</span>
-                <ChevronDown className="h-3.5 w-3.5 shrink-0 text-white/40" />
+                <ChevronDown className="h-4 w-4 shrink-0 text-white/40" />
               </Button>
             </DropdownMenuTrigger>
           </HoverInfo>
           <DropdownMenuContent
             align="start"
             sideOffset={6}
-            className="!min-w-[168px] !rounded-xl !border !border-white/10 !bg-[rgba(28,29,32,0.96)] !p-1.5 !text-xs !shadow-[0_18px_48px_rgba(0,0,0,0.34)] backdrop-blur-2xl"
+            motionTone="compact"
+            className="wf-floating-layer !w-[min(252px,calc(100vw-24px))] !rounded-[14px] !border-white/10 !bg-[var(--wf-panel)] !p-1.5"
           >
             {models.map((model) => (
               <DropdownMenuItem
                 key={model.value}
+                disabled={!model.value}
                 onSelect={() => onUpdate({ model: model.value })}
-                className="!rounded-lg !px-2.5 !py-2 !text-xs data-[highlighted]:!bg-white/10"
-                style={{
-                  color: model.value === selectedModel ? "rgba(248,248,248,0.95)" : "rgba(248,248,248,0.65)",
-                }}
+                aria-current={!!model.value && model.value === selectedModel}
+                className="!h-9 !rounded-[10px] !px-2.5 !text-[13px] !text-white data-[highlighted]:!bg-white/10 aria-[current=true]:!bg-[var(--wf-accent-soft)] aria-[current=true]:!text-[var(--wf-accent-text)]"
               >
-                {model.label}
+                <span className="truncate">{model.label}</span>
+                {!!model.value && model.value === selectedModel && <Check aria-hidden className="ml-auto size-4 shrink-0" />}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
         <HoverInfo content="执行节点"><button
           type="button"
-
           disabled={!data.prompt?.trim()}
           onClick={() => void runWorkflow(nodeId)}
-          className="relative flex h-7 w-7 items-center justify-center overflow-hidden rounded-[10px] bg-white/[0.12] text-white/75 shadow-[0_1px_2px_rgba(0,0,0,0.08),0_4px_10px_rgba(0,0,0,0.06)] transition hover:bg-white/[0.18] hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
+          aria-label="执行节点" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--wf-accent)] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 rounded-[10px] opacity-40"
-            style={{
-              padding: "0.6px",
-              background: "linear-gradient(135deg,rgba(255,255,255,0.95) 0%,rgba(255,255,255,0.18) 30%,rgba(255,255,255,0.18) 70%,rgba(255,255,255,0.95) 100%)",
-              WebkitMask: "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-            }}
-          />
           <ArrowUp className="h-4 w-4" />
         </button></HoverInfo>
       </div>
     </div>
-    <Dialog open={expanded} onOpenChange={setExpanded}>
-      <DialogContent className="w-[min(720px,calc(100vw-32px))] max-w-none rounded-2xl border border-white/10 bg-[#1c1d20]/95 p-0 text-white shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4">
-          <DialogTitle className="text-sm font-medium text-white/85">编辑提示词</DialogTitle>
-          <HoverInfo content="关闭"><button
-            type="button"
-
-            onClick={() => setExpanded(false)}
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-white/50 transition hover:bg-white/[0.08] hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button></HoverInfo>
-        </div>
-        <div className="px-5 py-4">
-          <textarea
-            autoFocus
-            value={data.prompt ?? ""}
-            onChange={(event) => handleChange(event.target.value)}
-            onKeyDown={handleKeyDown}
-            className="min-h-[220px] w-full resize-y border-0 bg-transparent text-sm leading-6 text-white/90 outline-none placeholder:text-white/40 focus:ring-0"
-            placeholder={placeholder}
-          />
-        </div>
-        <div className="flex justify-end border-t border-white/[0.08] px-5 py-3">
-          <button
-            type="button"
-            onClick={() => { setExpanded(false); void runWorkflow(nodeId); }}
-            disabled={!data.prompt?.trim()}
-            className="flex h-8 items-center gap-2 rounded-lg bg-white/[0.1] px-3 text-xs text-white/80 transition hover:bg-white/[0.16] disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <ArrowUp className="h-3.5 w-3.5" />
-            执行节点
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <CanvasPromptDialog
+      open={expanded}
+      onOpenChange={setExpanded}
+      value={data.prompt ?? ""}
+      placeholder={placeholder}
+      onChange={(prompt) => onUpdate({ prompt })}
+      onRun={() => void runWorkflow(nodeId)}
+    />
     </>
   );
 }

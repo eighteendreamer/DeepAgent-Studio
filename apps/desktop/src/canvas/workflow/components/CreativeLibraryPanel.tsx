@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../components/shadcn/dropdown-menu";
 import { Checkbox } from "../../../components/shadcn/checkbox";
 import {
   X, Plus, Search, Trash2, Star, Download, Upload,
@@ -73,10 +74,15 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
 
   // Escape to close
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      if (showAdd) setShowAdd(false);
+      else if (sortOpen) setSortOpen(false);
+      else onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, showAdd, sortOpen]);
 
   // Infinite scroll
   useEffect(() => {
@@ -176,20 +182,20 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
               setVisibleCount(GRID_PAGE);
               if (hasChildren) toggleExpanded(node.key);
             }}
-            className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors"
+            className="flex w-full items-center justify-between rounded-[9px] px-2 py-1.5 text-xs transition-colors"
             style={{
               paddingLeft: 8 + indent,
-              background: isActive ? "rgba(139,92,246,0.15)" : "transparent",
-              color: isActive ? "#8b5cf6" : "rgba(255,255,255,0.7)",
+              background: isActive ? "var(--wf-accent-soft)" : "transparent",
+              color: isActive ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)",
             }}
           >
             <span className="flex items-center gap-1.5 min-w-0">
               {hasChildren ? (
-                <ChevronRight className="h-3 w-3 shrink-0 transition-transform" style={{ transform: isExpanded ? "rotate(90deg)" : "none" }} />
+                <ChevronRight className="h-4 w-4 shrink-0 transition-transform" style={{ transform: isExpanded ? "rotate(90deg)" : "none" }} />
               ) : (
                 <span className="w-3" />
               )}
-              <node.icon className="h-3.5 w-3.5 shrink-0" />
+              <node.icon className="h-4 w-4 shrink-0" />
               <span className="truncate">{node.label}</span>
             </span>
             <span className="text-[10px] shrink-0 ml-1" style={{ color: "rgba(255,255,255,0.35)" }}>{count}</span>
@@ -250,117 +256,116 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
 
   return createPortal(
     <div
+      inert={showAdd}
       className="wf-floating-layer fixed inset-0 flex flex-col"
-      style={{ zIndex: 10000, background: "rgba(0,0,0,0.85)" }}
+      style={{ zIndex: 10000, background: "var(--wf-base)" }}
       onMouseDown={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+      <div className="flex h-14 shrink-0 items-center justify-between px-6" style={{ background: "var(--wf-panel)", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
         <div className="flex items-center gap-2">
-          <Library className="h-4 w-4" style={{ color: "#8b5cf6" }} />
+          <Library className="h-4 w-4" style={{ color: "var(--wf-accent-text)" }} />
           <span className="text-base font-semibold" style={{ color: "rgba(255,255,255,0.9)" }}>创意库</span>
         </div>
-        <button onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-white/10">
+        <button aria-label="关闭创意库" onClick={onClose} className="ui-icon-button flex size-8">
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>
       </div>
 
       {/* Toolbar */}
-      <div className="flex items-center justify-between px-4 py-2" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", background: "rgba(255,255,255,0.02)" }}>
-        <div className="flex items-center gap-2">
+      <div className="flex min-h-[54px] shrink-0 flex-wrap items-center justify-between gap-2 whitespace-nowrap px-4 py-2.5" style={{ borderBottom: "1px solid rgba(255,255,255,0.06)", background: "var(--wf-panel)" }}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           {/* Search */}
           <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2" style={{ color: "rgba(255,255,255,0.4)" }} />
+            <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2" style={{ color: "rgba(255,255,255,0.4)" }} />
             <input
               ref={searchRef}
               value={search}
               onChange={(e) => { setSearch(e.target.value); setVisibleCount(GRID_PAGE); }}
               placeholder="搜索创意..."
-              className="rounded-lg py-1.5 pl-8 pr-3 text-xs outline-none"
-              style={{ width: 200, background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }}
+              aria-label="搜索创意" className="h-[34px] rounded-xl pl-8 pr-3 text-xs focus-visible:border-white/40"
+              style={{ width: 220, background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }}
             />
           </div>
 
-          {/* Sort */}
-          <div className="relative">
-            <button
-              onClick={() => setSortOpen(!sortOpen)}
-              className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs transition-colors hover:bg-white/10"
-              style={{ color: "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.08)" }}
-            >
-              {sortKey === "time" ? "时间" : sortKey === "name" ? "名称" : "手动"}
-              <ChevronDown className="h-3 w-3" />
-            </button>
-            {sortOpen && (
-              <div className="absolute top-full left-0 mt-1 rounded-lg py-1" style={{ background: "rgba(30,30,35,0.98)", border: "1px solid rgba(255,255,255,0.1)", zIndex: 10 }}>
-                {(["time", "name", "manual"] as SortKey[]).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => { setSortKey(k); setSortOpen(false); }}
-                    className="block w-full px-3 py-1.5 text-left text-xs transition-colors hover:bg-white/10"
-                    style={{ color: sortKey === k ? "#8b5cf6" : "rgba(255,255,255,0.7)" }}
-                  >
-                    {k === "time" ? "时间" : k === "name" ? "名称" : "手动"}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <DropdownMenu open={sortOpen} onOpenChange={setSortOpen}>
+            <DropdownMenuTrigger asChild>
+              <button aria-label="创意排序" className="flex h-8 items-center gap-1 rounded-full border border-white/[0.08] px-3 text-[13px] hover:bg-white/10">
+                {sortKey === "time" ? "时间" : sortKey === "name" ? "名称" : "手动"}
+                <ChevronDown className="size-4 text-[var(--wf-muted)]" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" motionTone="compact" className="wf-floating-layer !z-[11000] !min-w-[132px] !rounded-[14px] !border-white/10 !bg-[var(--wf-panel)] !p-1.5">
+              {(["time", "name", "manual"] as SortKey[]).map((k) => (
+                <DropdownMenuItem
+                  key={k}
+                  aria-current={sortKey === k}
+                  onSelect={() => setSortKey(k)}
+                  className="!h-9 !rounded-[10px] !text-white data-[highlighted]:!bg-white/10"
+                >
+                  {k === "time" ? "时间" : k === "name" ? "名称" : "手动"}
+                  {sortKey === k && <Check aria-hidden className="ml-auto size-4" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
 
           {/* Multi-select */}
           <button
+            aria-pressed={multiSelect}
             onClick={() => { setMultiSelect(!multiSelect); setSelectedIds(new Set()); }}
-            className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs transition-colors hover:bg-white/10"
-            style={{ color: multiSelect ? "#8b5cf6" : "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.08)" }}
+            className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] transition-colors hover:bg-white/10"
+            style={{ color: multiSelect ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.08)" }}
           >
-            <Check className="h-3 w-3" />
+            <Check className="h-4 w-4" />
             多选
           </button>
 
           {/* Filter tabs */}
-          <div className="flex items-center gap-1 ml-2">
+          <div className="flex items-center gap-1">
             {([["all", "全部"], ["favorite", "收藏"]] as [FilterTab, string][]).map(([key, label]) => (
               <button
                 key={key}
+                aria-pressed={filterTab === key}
                 onClick={() => setFilterTab(key)}
-                className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors"
+                className="flex h-8 items-center gap-1 rounded-xl px-3 text-[13px] font-medium transition-colors"
                 style={{
-                  background: filterTab === key ? "rgba(139,92,246,0.2)" : "transparent",
-                  color: filterTab === key ? "#8b5cf6" : "rgba(255,255,255,0.5)",
+                  background: filterTab === key ? "var(--wf-accent-soft)" : "transparent",
+                  color: filterTab === key ? "var(--wf-accent-text)" : "rgba(255,255,255,0.5)",
                 }}
               >
-                {key === "favorite" && <Star className="h-3.5 w-3.5" style={{ fill: filterTab === "favorite" ? "#fbbf24" : "none", color: filterTab === "favorite" ? "#fbbf24" : "currentColor" }} />}
+                {key === "favorite" && <Star className="h-4 w-4" style={{ fill: filterTab === "favorite" ? "#fbbf24" : "none", color: filterTab === "favorite" ? "#fbbf24" : "currentColor" }} />}
                 {label}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {multiSelect && selectedIds.size > 0 && (
             <div className="flex items-center gap-2 mr-2">
               <span className="text-xs" style={{ color: "rgba(255,255,255,0.5)" }}>已选 {selectedIds.size} 项</span>
               <button onClick={selectAll} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>全选</button>
               <button onClick={clearSelection} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>取消</button>
               <button onClick={deleteSelected} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs hover:bg-red-500/20" style={{ color: "#ef4444" }}>
-                <Trash2 className="h-3 w-3" /> 删除
+                <Trash2 className="h-4 w-4" /> 删除
               </button>
             </div>
           )}
-          <button onClick={handleImport} className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
-            <Upload className="h-3.5 w-3.5" /> 导入
+          <button onClick={handleImport} className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
+            <Upload className="h-4 w-4" /> 导入
           </button>
-          <button onClick={handleExport} className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
-            <Download className="h-3.5 w-3.5" /> 导出
+          <button onClick={handleExport} className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
+            <Download className="h-4 w-4" /> 导出
           </button>
           <button
             onClick={() => setShowAdd(true)}
-            className="flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors"
-            style={{ background: "rgba(139,92,246,0.2)", color: "#8b5cf6" }}
+            className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] font-medium transition-colors"
+            style={{ background: "var(--wf-accent)", color: "white" }}
           >
-            <Plus className="h-3.5 w-3.5" /> 新增
+            <Plus className="h-4 w-4" /> 新增
           </button>
         </div>
       </div>
@@ -368,24 +373,24 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
       {/* Body: sidebar + grid */}
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar */}
-        <div className="creative-sidebar-scroll flex flex-col overflow-y-auto py-3" style={{ width: 180, borderRight: "1px solid rgba(255,255,255,0.06)" }}>
+        <div className="creative-sidebar-scroll flex shrink-0 flex-col overflow-y-auto px-2 py-2.5" style={{ width: "min(208px, 42vw)", background: "var(--wf-nav)", borderRight: "1px solid rgba(255,255,255,0.06)" }}>
           <div className="px-3 mb-2 text-[10px] font-medium uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.35)" }}>分类</div>
           <button
             onClick={() => { setSelectedCategory("all"); setVisibleCount(GRID_PAGE); }}
-            className="mx-2 flex items-center justify-between rounded-lg px-2 py-1.5 text-xs transition-colors"
+            className="flex min-h-7 items-center justify-between rounded-[9px] px-2 py-1.5 text-xs transition-colors"
             style={{
-              background: selectedCategory === "all" ? "rgba(139,92,246,0.15)" : "transparent",
-              color: selectedCategory === "all" ? "#8b5cf6" : "rgba(255,255,255,0.7)",
+              background: selectedCategory === "all" ? "var(--wf-accent-soft)" : "transparent",
+              color: selectedCategory === "all" ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)",
             }}
           >
-            <span className="flex items-center gap-1.5"><Folder className="h-3.5 w-3.5" /><span>全部</span></span>
+            <span className="flex items-center gap-1.5"><Folder className="h-4 w-4" /><span>全部</span></span>
             <span className="text-[10px]" style={{ color: "rgba(255,255,255,0.35)" }}>{items.length}</span>
           </button>
           {renderSidebarTree(CATEGORY_TREE, 0)}
         </div>
 
         {/* Main grid */}
-        <div className="flex-1 overflow-y-auto p-4">
+        <div className="min-w-0 flex-1 overflow-y-auto p-4 text-center">
           {visible.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20">
               <FolderOpen className="mb-3 h-12 w-12" style={{ color: "rgba(255,255,255,0.15)" }} />
@@ -397,7 +402,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
+            <div className="grid grid-cols-1 gap-3 text-left min-[490px]:grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
               {visible.map((item) => (
                 <div
                   key={item.id}
@@ -418,21 +423,21 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                     <div className="absolute inset-0 flex items-center justify-center gap-2 opacity-0 transition-opacity group-hover:opacity-100" style={{ background: "rgba(0,0,0,0.5)" }}>
                       <button
                         onClick={() => toggleFavorite(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white/20"
+                        className="ui-icon-button flex size-8 transition-colors"
                         style={{ background: "rgba(255,255,255,0.15)" }}
                       >
                         <Star className="h-4 w-4" style={{ color: item.isFavorite ? "#fbbf24" : "white", fill: item.isFavorite ? "#fbbf24" : "none" }} />
                       </button>
                       <button
                         onClick={() => handleUse(item)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-white/20"
-                        style={{ background: "rgba(139,92,246,0.6)" }}
+                        className="ui-icon-button flex size-8 transition-colors"
+                        style={{ background: "rgba(4,133,247,0.6)" }}
                       >
                         <Check className="h-4 w-4" style={{ color: "white" }} />
                       </button>
                       <button
                         onClick={() => deleteItem(item.id)}
-                        className="flex h-8 w-8 items-center justify-center rounded-full transition-colors hover:bg-red-500/40"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-red-500/40"
                         style={{ background: "rgba(255,255,255,0.15)" }}
                       >
                         <Trash2 className="h-4 w-4" style={{ color: "white" }} />
@@ -461,11 +466,11 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                   <div className="p-2.5">
                     <div className="truncate text-xs font-medium" style={{ color: "rgba(255,255,255,0.85)" }}>{item.name}</div>
                     <div className="mt-0.5 flex items-center justify-between">
-                      <span className="text-[10px]" style={{ color: "rgba(139,92,246,0.7)" }}>{item.category}</span>
+                      <span className="text-[10px]" style={{ color: "rgba(4,133,247,0.7)" }}>{item.category}</span>
                       <button
                         onClick={() => handleUse(item)}
                         className="rounded px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-white/10"
-                        style={{ background: "rgba(139,92,246,0.15)", color: "#8b5cf6" }}
+                        style={{ background: "var(--wf-accent-soft)", color: "var(--wf-accent-text)" }}
                       >
                         使用
                       </button>
@@ -517,40 +522,40 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
   };
 
   return createPortal(
-    <div className="wf-floating-layer fixed inset-0 flex items-center justify-center" style={{ zIndex: 10001, background: "rgba(0,0,0,0.7)" }} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-      <div className="flex flex-col rounded-2xl" style={{ width: 560, maxHeight: "85vh", background: "rgba(30,30,35,0.98)", border: "1px solid rgba(255,255,255,0.08)" }}>
-        <div className="flex items-center justify-between px-5 py-3" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-          <span className="text-sm font-medium" style={{ color: "rgba(255,255,255,0.85)" }}>新增创意</span>
-          <button onClick={onClose} className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-white/10">
+    <div className="wf-floating-layer fixed inset-0 flex items-center justify-center" style={{ zIndex: 10001, background: "rgba(0,0,0,0.6)" }} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label="新增创意" className="flex max-w-[calc(100vw-32px)] flex-col rounded-[22px]" style={{ width: 560, maxHeight: "85vh", background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)" }}>
+        <div className="flex h-[61px] shrink-0 items-center justify-between px-5" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
+          <span className="text-base font-semibold">新增创意</span>
+          <button aria-label="关闭新增创意" onClick={onClose} className="ui-icon-button flex size-8">
             <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.6)" }} />
           </button>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5">
+        <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {/* Image upload */}
-          <div
-            className="mb-4 flex items-center justify-center rounded-xl"
-            style={{ height: 160, border: `2px dashed ${dragOver ? "#8b5cf6" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.02)" }}
+          <button type="button" aria-label="上传创意图片"
+            className="mb-3.5 flex w-full items-center justify-center overflow-hidden rounded-2xl"
+            style={{ height: 160, border: `1px dashed ${dragOver ? "var(--wf-accent-text)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.02)" }}
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
             onDrop={(e) => { e.preventDefault(); setDragOver(false); handleFile(e.dataTransfer.files[0]); }}
             onClick={() => { const i = document.createElement("input"); i.type = "file"; i.accept = "image/*"; i.onchange = () => i.files?.[0] && handleFile(i.files[0]); i.click(); }}
           >
             {imageUrl ? (
-              <img src={imageUrl} alt="preview" className="h-full w-full rounded-lg object-cover" />
+              <img src={imageUrl} alt="preview" className="h-full w-full object-cover" />
             ) : (
               <div className="text-center">
                 <ImageIcon className="mx-auto mb-1 h-8 w-8" style={{ color: "rgba(255,255,255,0.2)" }} />
                 <div className="text-xs" style={{ color: "rgba(255,255,255,0.4)" }}>拖放或点击上传图片</div>
               </div>
             )}
-          </div>
+          </button>
 
-          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="名称" className="mb-3 w-full rounded-lg px-3 py-2 text-xs outline-none" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
+          <input autoFocus aria-label="创意名称" value={name} onChange={(e) => setName(e.target.value)} placeholder="名称" className="mb-3.5 block h-10 w-full rounded-xl px-3 text-sm" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
 
-          <div className="mb-3">
-            <div className="mb-2 text-[10px] font-medium uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>选择分类</div>
-            <div className="max-h-48 overflow-y-auto rounded-lg" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
+          <div className="mb-3.5">
+            <div className="mb-1.5 text-xs text-[var(--wf-muted)]">选择分类</div>
+            <div className="h-[198px] overflow-y-auto rounded-xl" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
               {(() => {
                 const renderTree = (nodes: CategoryNode[], depth: number): React.ReactNode =>
                   nodes.map((node) => {
@@ -565,11 +570,11 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
                           className="flex w-full items-center gap-1.5 px-2 py-1.5 text-xs transition-colors hover:bg-white/5"
                           style={{
                             paddingLeft: 8 + indent,
-                            background: isActive ? "rgba(139,92,246,0.15)" : "transparent",
-                            color: isActive ? "#8b5cf6" : "rgba(255,255,255,0.7)",
+                            background: isActive ? "var(--wf-accent-soft)" : "transparent",
+                            color: isActive ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)",
                           }}
                         >
-                          <node.icon className="h-3.5 w-3.5 shrink-0" />
+                          <node.icon className="h-4 w-4 shrink-0" />
                           <span className="truncate">{node.label}</span>
                         </button>
                         {hasChildren && renderTree(node.children!, depth + 1)}
@@ -581,12 +586,12 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
             </div>
           </div>
 
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="提示词（可选）" rows={4} className="w-full resize-none rounded-lg px-3 py-2 text-xs outline-none" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="提示词（可选）" rows={4} aria-label="创意提示词" className="block h-[84px] w-full resize-none rounded-xl p-3 text-xs" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
         </div>
 
-        <div className="flex justify-end gap-2 px-5 py-3" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-xs transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.6)" }}>取消</button>
-          <button onClick={handleSave} disabled={!name.trim()} className="rounded-lg px-4 py-2 text-xs font-medium disabled:opacity-40" style={{ background: "#8b5cf6", color: "white" }}>保存</button>
+        <div className="flex shrink-0 justify-end gap-2 px-5 py-3" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
+          <button onClick={onClose} className="h-8 rounded-full px-3 text-sm transition-colors hover:bg-white/10">取消</button>
+          <button onClick={handleSave} disabled={!name.trim()} className="h-8 rounded-full px-3 text-sm font-medium disabled:opacity-40" style={{ background: "var(--wf-accent)", color: "white" }}>保存</button>
         </div>
       </div>
     </div>,
@@ -603,7 +608,7 @@ function MediaThumb({ reference, alt }: { reference: string; alt: string }) {
       alt={alt}
       loading="lazy"
       decoding="async"
-      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+      className="h-full w-full object-cover"
       style={{ pointerEvents: "none" }}
     />
   );

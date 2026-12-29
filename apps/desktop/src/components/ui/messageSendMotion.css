@@ -14,6 +14,23 @@
   transform-origin:50% 50%;
   will-change:transform;
 }
-[data-message-send-hidden] {
+[data-message-send-hidden],
+[data-user-message-actions][inert],
+[data-message-edit-shell]:has(> [data-message-send-hidden]) ~ [data-user-message-actions] {
   visibility:hidden !important;
+}
+
+/* Keep the row in the layout so moving from the message to its actions never shifts the thread. */
+@media (hover: hover) {
+  .message-actions { opacity: 0; }
+  .message-action-region:hover .message-actions,
+  [data-user-attachments]:hover + [data-user-message-layout] .message-actions,
+  .message-actions:has(:focus-visible, [data-feedback-menu][aria-expanded="true"]) {
+    opacity: 1;
+  }
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion="true"]) .message-actions {
+    transition: opacity 100ms ease-out;
+  }
 }

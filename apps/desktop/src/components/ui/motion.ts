@@ -15,7 +15,7 @@ export const NAVIGATION_MOTION = {
   tooltipDelay: 160,
 } as const;
 
-/** 二级浮层菜单（A 视觉 + H 动效）—— 配合 styles.css 中 .floating-menu-panel */
+/** 浮层菜单使用 menuSurface.css 的统一动效 */
 export const FLOATING_MENU = {
   panel: "floating-menu-panel ui-menu-surface",
   item: "floating-menu-item",

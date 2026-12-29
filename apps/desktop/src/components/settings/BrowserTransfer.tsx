@@ -34,7 +34,7 @@ export function BrowserTransfer({ policy, busy, save }: {
       setPreview(null);
     }
   }
-  return <section className="mt-5 border-t border-border-theme pt-4 text-sm">
+  return <section className="mt-5 rounded-xl border border-border-theme p-5 text-sm">
     <div className="flex flex-wrap items-center gap-2">
       <div className="min-w-[12rem] flex-1">{label("transfer")}
         <p className="mt-1 text-xs text-text-secondary">{label("transferHint")}</p>
@@ -45,8 +45,8 @@ export function BrowserTransfer({ policy, busy, save }: {
           event.target.value = "";
           if (source) void load(source);
         }} />
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => file.current?.click()}>{label("importPreferences")}</Button>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+      <Button size="sm" variant="secondary" onClick={() => file.current?.click()}>{label("importPreferences")}</Button>
+      <Button size="sm" variant="secondary" onClick={() => {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([exportPreferences(policy)], { type: "application/json" }));
         link.download = "deepagent-browser.json";
@@ -56,8 +56,8 @@ export function BrowserTransfer({ policy, busy, save }: {
     </div>
     {result && <p role="status" className="mt-2 text-xs text-text-secondary">{result}</p>}
     <Dialog open={!!preview} onOpenChange={open => { if (!open && !busy) setPreview(null); }}>
-      <DialogContent className="max-w-lg">
-        <DialogTitle>{label("importPreferences")}</DialogTitle>
+      <DialogContent className="max-w-lg gap-3 overflow-y-auto p-6" aria-labelledby="browser-import-title">
+        <DialogTitle id="browser-import-title">{label("importPreferences")}</DialogTitle>
         <DialogDescription>{label("previewHint")}</DialogDescription>
         {preview && portableKeys.map(key => {
           const value = preview.prefs[key];
@@ -70,7 +70,7 @@ export function BrowserTransfer({ policy, busy, save }: {
           </label>;
         })}
         {preview && preview.revision !== policy.revision && <p role="alert">{label("conflict")}</p>}
-        <DialogFooter>
+        <DialogFooter className="flex-wrap p-0 pt-1">
           <Button variant="secondary" disabled={busy} onClick={() => setPreview(null)}>{label("cancel")}</Button>
           <Button disabled={busy || !selected.length || preview?.revision !== policy.revision} onClick={() => void apply()}>{label("applySelected")}</Button>
         </DialogFooter>

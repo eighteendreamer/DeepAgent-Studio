@@ -4,21 +4,22 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DeepAgent Studio</title>
-    <!-- Inline so the very first frame is already transparent. -->
+    <link rel="preload" as="image" href="/logo.png" />
     <style>
-      html,
-      body,
-      #root {
-        margin: 0;
-        height: 100%;
-        background: transparent;
-        overflow: hidden;
-        user-select: none;
-      }
+      html, body { margin: 0; overflow: hidden; }
+      html { background: #fafbfe; }
+      html[data-theme="dark"] { background: #12141b; }
+      @media (prefers-color-scheme: dark) { html:not([data-theme]) { background: #12141b; } }
     </style>
+    <script>
+      // Match the saved appearance before the splash module and font arrive.
+      try {
+        const mode = JSON.parse(localStorage.getItem("deepagent:theme:v2"))?.mode;
+        if (mode === "dark" || mode === "light") document.documentElement.dataset.theme = mode;
+      } catch { /* Use the system appearance until theme bootstrap. */ }
+    </script>
   </head>
   <body>
-    <div id="root"></div>
-    <script type="module" src="/src/splash/main.tsx"></script>
+    <script type="module" src="/src/splash/main.ts"></script>
   </body>
 </html>

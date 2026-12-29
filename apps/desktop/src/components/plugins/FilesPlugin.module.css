@@ -3,3 +3,24 @@
 :global(html.theme-custom-background) .workspace {
   --theme-hover: var(--wallpaper-nav-highlight);
 }
+
+.workspace button svg.lucide, .workspace [role=treeitem] svg.lucide {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
+}
+.workspace [role=tree] {
+  --duration-fast: 100ms;
+  --ease-standard: ease-out;
+  padding: 0 0 8px;
+}
+/* Arc animates the 30px row height inline. Reserve the remaining space between rows. */
+.workspace [role=tree] > div { margin-bottom: 8px; }
+.workspace [role=treeitem] {
+  margin-top: 0;
+  height: 34px;
+  border-radius: 12px;
+  transition: background-color 100ms ease-out;
+}
+.workspace [role=treeitem] > [aria-hidden=true]:first-child { border-radius: inherit; }
+@media (prefers-reduced-motion: reduce) { .workspace [role=treeitem] { transition: none; } }

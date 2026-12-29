@@ -1,55 +1,59 @@
-import { useEffect, useRef, useState } from "react";
+import { Check, CircleAlert, Copy, Ellipsis } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useTranslation } from "react-i18next";
+import { writeClipboardText } from "../../clipboard";
 
-import { Label } from "../shadcn/label";
-import { cn } from "../shadcn/utils";
-import { HoverInfo } from "./HoverInfo";
-import { MOTION } from "./motion";
-
-export interface CopyContactFieldProps {
-  id: string;
+interface CopyContactFieldProps {
   label: string;
   value: string;
-  copyLabel: string;
-  copiedLabel: string;
+  icon: ReactNode;
+  autoFocus?: boolean;
 }
 
-export function CopyContactField({ id, label, value, copyLabel, copiedLabel }: CopyContactFieldProps) {
-  const [copied, setCopied] = useState(false);
-  const resetTimer = useRef<number | null>(null);
-
+export function CopyContactField({ label, value, icon, autoFocus }: CopyContactFieldProps) {
+  const { t } = useTranslation();
+  const [state, setState] = useState<"idle" | "pending" | "copied" | "failed">("idle");
+  const writing = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => {
-    if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
+    writing.current = false;
+    window.clearTimeout(timer.current);
   }, []);
 
-  const handleCopy = async () => {
-    if (!value || !navigator.clipboard?.writeText) return;
+  async function handleCopy() {
+    if (writing.current) return;
+    writing.current = true;
+    window.clearTimeout(timer.current);
+    // Most writes finish within a frame. Only show waiting feedback on a slow clipboard.
+    timer.current = window.setTimeout(() => setState("pending"), 150);
     try {
-      await navigator.clipboard.writeText(value);
+      await writeClipboardText(value);
+      if (!writing.current) return;
+      window.clearTimeout(timer.current);
+      setState("copied");
+      timer.current = window.setTimeout(() => setState("idle"), 1600);
     } catch {
-      return;
+      window.clearTimeout(timer.current);
+      setState("failed");
+    } finally {
+      writing.current = false;
     }
-    setCopied(true);
-    if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
-    resetTimer.current = window.setTimeout(() => setCopied(false), 1200);
-  };
+  }
 
   return (
-    <div className="grid gap-2">
-      <Label htmlFor={id}>{label}</Label>
-      <HoverInfo content={copied ? copiedLabel : copyLabel}>
-        <button
-          type="button"
-          id={id}
-          className={cn(
-            "contact-copy-field relative w-full rounded-md bg-ui-tint px-3.5 py-2.5 text-left cursor-copy",
-            MOTION.fast,
-            copied && "is-copied",
-          )}
-          onClick={() => void handleCopy()}
-        >
-          <span className="block text-[13px] leading-snug text-text-base break-all">{value}</span>
-        </button>
-      </HoverInfo>
-    </div>
+    <button type="button" className="contact-copy-field" autoFocus={autoFocus} data-state={state}
+      onClick={handleCopy} aria-label={`${t("settings.about.contactDialog.clickToCopy")} ${label} ${value}`}>
+      <span>{icon}</span>
+      <span><small>{label}</small>{value}</span>
+      <span className="contact-copy-message">
+        <span role="status">{state !== "idle" && t(`settings.about.contactDialog.${state}`)}</span>
+      </span>
+      <span className="contact-copy-indicator" aria-hidden="true">
+        <Copy size={16} data-active={state === "idle"} />
+        <Ellipsis size={16} data-active={state === "pending"} />
+        <Check size={16} data-active={state === "copied"} />
+        <CircleAlert size={16} data-active={state === "failed"} />
+      </span>
+    </button>
   );
 }

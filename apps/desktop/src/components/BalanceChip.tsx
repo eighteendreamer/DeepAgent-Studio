@@ -65,7 +65,8 @@ export function BalanceChip() {
         e.stopPropagation();
         if (!loading) refresh();
       }}
-      className={`inline-flex items-center text-[12px] font-medium cursor-pointer transition-colors ${tone}`}
+      data-balance-trigger=""
+      className={`inline-flex items-center text-[12px] font-medium cursor-pointer transition-colors duration-100 ease-out ${tone}`}
     >
       {loading ? (
         <LoaderCircle className="mr-2 h-3 w-3 animate-spin" />

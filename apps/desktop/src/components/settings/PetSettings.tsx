@@ -1,15 +1,15 @@
-import { useContext, useEffect, useRef, useState, type FormEvent } from "react";
+import { useContext, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Check, Download, MessageCircle, Plus, RotateCcw } from "lucide-react";
 import { Button } from "../shadcn/button";
-import { Checkbox } from "../shadcn/checkbox";
+import { Switch } from "../shadcn/switch";
 import { Input } from "../shadcn/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "../shadcn/popover";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 import { cn } from "../shadcn/utils";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { downloadPetCharacter, getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, preparePetAssets, resetPet, updatePet,
   type PetSnapshot, type Preferences } from "../../pet/api";
+import "./SettingsSurface.css";
 import { PetPreview } from "../../pet/PetPreview";
 import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
 
@@ -90,6 +90,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const pet = snapshot?.catalog.characters.find(item => item.id === prefs?.characterId);
   const missingPacks = new Set(snapshot?.missingPacks ?? []);
   const awake = isPetAwake(prefs);
+  const rangeId = useId();
   const pixels = Number(size);
   const validSize = snapshot && /^[0-9]+$/.test(size) && pixels >= snapshot.sizeMin && pixels <= snapshot.sizeMax;
   const saveSize = async (event: FormEvent<HTMLFormElement>) => {
@@ -99,10 +100,11 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   };
 
   return (
-    <section className="max-w-[700px] text-text-base">
-      <div className="mb-6 flex items-start justify-between gap-4">
+    <section className="pet-preferences text-text-base">
+      <div className="preference-heading-row mb-5">
         <div>
-          <h1 className="mb-2 text-2xl font-semibold">{t("settings.tabs.pet")}</h1>
+          <h1 className="mb-1.5 text-2xl font-semibold">{t("settings.tabs.pet")}</h1>
+          <p className="text-sm text-text-secondary">{t("desktopPet.description")}</p>
         </div>
         {prefs && <Button variant="outline" size="sm" className="mt-0.5 bg-elevated-bg hover:bg-ui-tint"
           onClick={() => void change(current => ({ enabled: !isPetAwake(current) }))}>
@@ -116,71 +118,64 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
         {(!snapshot || snapshot.assetsReady === false) && <Button size="sm" variant="ghost" className="mt-2" onClick={() => { setError(""); setLoad(n => n + 1); }}>{t("desktopPet.retry")}</Button>}
       </div>}
       {snapshot && prefs && pet && <>
-        <div className="rounded-xl border border-border-theme bg-elevated-bg px-4 pb-3 pt-4">
+        <div className="pet-stage relative rounded-xl border border-border-theme bg-elevated-bg px-5 pb-3" data-app-surface="card">
           {visible && (snapshot.assetsReady === false
             ? <div role="status" className="grid h-40 place-items-center text-sm text-text-secondary">{t("desktopPet.loading")}</div>
             : <PetPreview pet={pet} root={snapshot.resourceRoot} />)}
-          <div className="flex justify-end">
+          <div className="pet-stage-action flex justify-end">
             <Popover morph={false} open={customize && visible} onOpenChange={open => {
               if (open) { setSize(String(prefs.size)); setError(""); }
               setCustomize(open);
             }}>
-              <PopoverTrigger render={<Button variant="outline" size="sm" className="whitespace-nowrap bg-elevated-bg hover:bg-ui-tint" />}>
+              <PopoverTrigger render={<Button variant="secondary" size="sm" className="whitespace-nowrap" />}>
                 {t("desktopPet.customize")}
               </PopoverTrigger>
-              <PopoverContent align="end" className="max-h-[var(--available-height)] w-56 max-w-[calc(100vw-2rem)] overflow-y-auto p-3">
-                <PopoverTitle className="mb-3 text-sm font-semibold">{t("desktopPet.customize")}</PopoverTitle>
-                <form className="flex items-center gap-2" onSubmit={event => void saveSize(event)}>
-                  <label className="flex min-w-0 flex-1 items-center gap-2 whitespace-nowrap text-[13px]">
+              <PopoverContent align="end" className="max-h-[var(--available-height)] w-[316px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[20px] p-[17px] text-sm">
+                <PopoverTitle className="mb-3.5 text-base font-semibold leading-6">{t("desktopPet.customize")}</PopoverTitle>
+                <form className="flex items-center gap-2.5" onSubmit={event => void saveSize(event)}>
+                  <label className="flex min-w-0 flex-1 items-center gap-2.5 whitespace-nowrap">
                     {t("desktopPet.size")}
                     <span className="relative min-w-0 flex-1">
-                      <Input type="text" inputMode="numeric" value={size} aria-invalid={!validSize}
-                        title={`${snapshot.sizeMin}–${snapshot.sizeMax} px`}
-                        onChange={event => setSize(event.target.value)} className="h-8 min-w-0 bg-elevated-bg pl-2 pr-7" />
+                      <Input type="text" inputMode="numeric" value={size} aria-invalid={!validSize} aria-describedby={rangeId}
+                        onChange={event => setSize(event.target.value)} className="h-10 min-w-0 rounded-xl bg-elevated-bg pl-3 pr-8" />
                       <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs text-text-secondary" aria-hidden="true">px</span>
                     </span>
                   </label>
-                  <Button type="submit" variant="outline" size="sm" className="whitespace-nowrap bg-elevated-bg hover:bg-ui-tint"
+                  <Button type="submit" variant="secondary" size="sm" className="whitespace-nowrap"
                     disabled={!validSize}>{t("desktopPet.apply")}</Button>
                 </form>
-                <div className="mt-3 space-y-2 border-t border-border-theme pt-3">
+                <p id={rangeId} className={validSize ? "sr-only" : "mt-1 text-xs text-text-secondary"}>
+                  {snapshot.sizeMin}–{snapshot.sizeMax} px
+                </p>
+                <div className="mt-3.5 space-y-3.5 border-t border-border-theme pt-3.5">
                   {(["alwaysOnTop", "followWork", "bubbles"] as const).map(key => (
-                    <label key={key} className="flex items-center justify-between gap-3 text-[13px]">
+                    <label key={key} className="flex cursor-pointer items-center justify-between gap-3 leading-5">
                       <span>{t(`desktopPet.${key}`)}</span>
-                      <Checkbox checked={prefs[key]} onCheckedChange={checked => void change({ [key]: checked === true })} />
+                      <Switch checked={prefs[key]} onCheckedChange={checked => void change({ [key]: checked })} />
                     </label>
                   ))}
                 </div>
-                <div className="mt-3 flex items-center gap-1 border-t border-border-theme pt-2">
-                  <TooltipProvider delay={250}>
-                    <Tooltip>
-                      <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-8"
-                        aria-label={t("desktopPet.reset")} onClick={() => void run(resetPet)} />}>
-                        <RotateCcw size={15} aria-hidden="true" />
-                      </TooltipTrigger>
-                      <TooltipContent>{t("desktopPet.reset")}</TooltipContent>
-                    </Tooltip>
-                    <Tooltip>
-                      <TooltipTrigger render={<Button variant="ghost" size="icon" className="size-8 opacity-45 hover:bg-transparent hover:text-text-secondary"
-                        aria-label={t("desktopPet.chat")} aria-disabled="true" />}>
-                        <MessageCircle size={15} aria-hidden="true" />
-                      </TooltipTrigger>
-                      <TooltipContent>{t("desktopPet.chat")}</TooltipContent>
-                    </Tooltip>
-                  </TooltipProvider>
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-border-theme pt-3.5 text-text-secondary">
+                  <Button variant="ghost" size="sm" className="-mx-2 -my-1.5 h-[30px] px-2 text-[13px] leading-[18px]"
+                    onClick={() => void run(resetPet)}>
+                    <RotateCcw size={16} aria-hidden="true" />{t("desktopPet.reset")}
+                  </Button>
+                  <span className="flex items-center gap-2 text-xs">
+                    <MessageCircle size={16} aria-hidden="true" />{t("desktopPet.chat")}
+                  </span>
                 </div>
                 {error && <p role="alert" className="mt-2 text-xs text-red-500">{error}</p>}
               </PopoverContent>
             </Popover>
           </div>
         </div>
-        <div className="mb-3 mt-6 flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold">{t("desktopPet.collection")}</h2>
+        <div className="mb-3 mt-5 flex items-center justify-between gap-2">
+          <h2 className="preference-heading">{t("desktopPet.collection")}</h2>
           {onCreatePet && <Button variant="outline" size="sm" onClick={onCreatePet}>
             <Plus size={16} aria-hidden="true" /> {t("desktopPet.create")}
           </Button>}
         </div>
-        <div className="grid grid-cols-2 gap-x-3 gap-y-5 sm:grid-cols-3">
+        <div className="pet-gallery grid gap-3">
           {snapshot.catalog.characters.map(character => {
             const selected = character.id === pet.id;
             const installed = !missingPacks.has(character.id);
@@ -192,9 +187,9 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
               <Button variant="outline" aria-label={character.name} aria-pressed={selected}
                 aria-busy={pending} disabled={pending}
                 onClick={() => void select(character.id, installed)}
-                className={cn("group relative h-auto min-h-0 aspect-video w-full overflow-hidden rounded-xl bg-elevated-bg p-0 shadow-none hover:bg-ui-tint",
-                  selected && "ring-1 ring-border-theme")}>
-                {selected && <Check size={14} className="absolute right-3 top-3 z-10 text-text-secondary" aria-hidden="true" />}
+                className={cn("group relative h-auto min-h-0 w-full overflow-hidden rounded-2xl bg-hover-bg p-0 shadow-none hover:bg-ui-tint",
+                  selected && "border-primary ring-1 ring-inset ring-primary")}>
+                {selected && <Check size={14} className="absolute right-3 top-3 z-10 text-primary" aria-hidden="true" />}
                 {snapshot.assetsReady === false
                   ? <span className="block h-full w-full bg-hover-bg" aria-hidden="true" />
                   : <img src={petAsset(snapshot.resourceRoot, character.thumbnail)} alt="" className="block h-full w-full object-contain" />}
@@ -202,9 +197,11 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
                   <Download aria-hidden="true" size={24} />
                 </span>}
               </Button>
-              <div className="mt-2 flex min-w-0 items-center justify-between gap-2 px-1">
+              <div className="mt-1.5 flex min-h-6 min-w-0 items-center justify-between gap-2 px-1">
                 <span className="min-w-0 truncate text-sm font-medium">{character.name}</span>
-                <span className="shrink-0 text-xs font-normal text-text-secondary">{actionLabel}</span>
+                <span className={cn("shrink-0 text-xs font-normal text-text-secondary", !installed && "pet-download")}>
+                  {!installed && !pending && <Download aria-hidden size={12} />}{actionLabel}
+                </span>
               </div>
             </div>;
           })}

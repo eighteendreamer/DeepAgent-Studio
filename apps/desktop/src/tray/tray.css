@@ -1,3 +1,5 @@
+@import "../theme/iconStroke.css";
+
 @continuous-corners;
 
 * { box-sizing: border-box; }
@@ -49,10 +51,9 @@ button:hover, button:focus-visible, button[aria-expanded="true"] {
 button:active { background: color-mix(in srgb, currentColor 13%, transparent); }
 .title, .project { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project { max-width: 42%; margin-left: auto; flex-shrink: 0; font-size: 12px; }
-svg { width: 15px; height: 15px; stroke-width: 1.7; }
-.chevron { margin-left: auto; }
+svg { width: 16px; height: 16px; flex: none; }
+.chevron { width: 14px; height: 14px; margin-left: auto; }
 hr { height: 1px; margin: 5px 4px; border: 0; background: var(--ui-menu-border); }
 @media (prefers-reduced-motion: no-preference) {
-  .panel { animation: reveal 100ms ease-out; }
-  @keyframes reveal { from { opacity: 0; transform: translateY(2px); } }
+  .panel:not(.history) { animation: var(--ui-popup-in); }
 }

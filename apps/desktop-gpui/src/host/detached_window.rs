@@ -38,7 +38,7 @@ struct DetachedPage {
     title: &'static str,
 }
 impl Render for DetachedPage {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .size_full()
             .flex()
@@ -47,5 +47,6 @@ impl Render for DetachedPage {
             .text_color(cx.theme().foreground)
             .child(TitleBar::new().bg(cx.theme().sidebar).child(self.title))
             .child(div().flex_1().min_h_0().child(self.content.clone()))
+            .children(crate::feedback::copy_notification(window, cx))
     }
 }

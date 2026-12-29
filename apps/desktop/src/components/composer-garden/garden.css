@@ -1,0 +1,60 @@
+.garden-picker,
+.garden-swatches button span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.garden-picker {
+  margin-inline-start: auto;
+  flex-wrap: wrap;
+  font-weight: 500;
+}
+.garden-trigger canvas {
+  width: 60px;
+  height: 28px;
+}
+.garden-trigger[aria-expanded="true"] > svg:last-child {
+  transform: rotate(180deg);
+}
+.garden-options {
+  width: min(438px, calc(100vw - 24px));
+  max-height: min(var(--available-height, 100vh), calc(100dvh - 20px));
+  overflow: auto;
+  padding: 12px 12px 6px;
+}
+.garden-swatches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  border-bottom: 1px solid var(--theme-border);
+  padding-bottom: 10px;
+  margin-bottom: 5px;
+}
+.garden-swatches button {
+  min-width: 0;
+  padding: 6px 7px;
+  text-align: start;
+}
+.garden-swatches canvas {
+  display: block;
+  height: auto;
+  width: 100%;
+  aspect-ratio: 184 / 66;
+  margin-bottom: 5px;
+}
+.garden-swatches button span {
+  justify-content: space-between;
+  font-size: 12px;
+  gap: 2px;
+}
+.garden-swatches button[aria-pressed="true"] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--theme-accent) 14%, transparent);
+}
+@media (max-width: 370px) {
+  .garden-swatches {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -1,3 +1,4 @@
+import { Bug } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Switch } from "../shadcn/arc/switch";
 import {
@@ -26,17 +27,24 @@ export function ProjectMapDebugSettings() {
   }, []);
 
   return (
-    <section className="w-full space-y-8">
+    <section className="preference-block">
       <header className="space-y-1">
         <h1 className="text-2xl font-semibold text-text-base">项目地图调试</h1>
       </header>
 
-      <div className="rounded-xl border border-border-theme bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-        <div className="flex items-center justify-between gap-6 p-4">
-          <div className="min-w-0">
-            <h2 className="text-[14px] font-medium text-text-base">显示面板 Debug 按钮</h2>
+      <div>
+        <h2 className="preference-heading mb-3">项目地图</h2>
+        <div className="preference-card">
+          <div className="flex items-center gap-3.5 py-3.5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-hover-bg text-text-secondary">
+              <Bug size={18} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <label htmlFor="project-map-debug" className="text-[15px] leading-[22px] font-medium text-text-base">显示调试按钮</label>
+              <p className="mt-1 text-[13px] leading-[18px] text-text-secondary">在项目地图面板中显示 Debug 入口。</p>
+            </div>
+            <Switch id="project-map-debug" checked={buttonVisible} onCheckedChange={updateButtonVisible} aria-label="显示面板 Debug 按钮" />
           </div>
-          <Switch checked={buttonVisible} onCheckedChange={updateButtonVisible} aria-label="显示面板 Debug 按钮" />
         </div>
       </div>
     </section>

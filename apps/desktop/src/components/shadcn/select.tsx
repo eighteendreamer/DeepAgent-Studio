@@ -1,15 +1,14 @@
 import * as React from "react";
-import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { faCheck, faChevronDown } from "@fortawesome/free-solid-svg-icons";
+import { Check, ChevronDown } from "lucide-react";
 
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu";
+import { MOTION } from "../ui/motion";
 import { cn } from "./utils";
 
 type SelectContextValue = {
   value: string;
   onValueChange?: (value: string) => void;
-  labels: Map<string, React.ReactNode>;
-  registerLabel: (value: string, label: React.ReactNode) => void;
+  label: React.ReactNode;
 };
 
 const SelectContext = React.createContext<SelectContextValue | null>(null);
@@ -29,74 +28,69 @@ type SelectProps = {
 };
 
 function Select({ value, onValueChange, children }: SelectProps) {
-  const [labels, setLabels] = React.useState(() => new Map<string, React.ReactNode>());
-  const registerLabel = React.useCallback((itemValue: string, label: React.ReactNode) => {
-    setLabels((previous) => {
-      if (previous.get(itemValue) === label) return previous;
-      const next = new Map(previous);
-      next.set(itemValue, label);
-      return next;
-    });
-  }, []);
-
-  const context = React.useMemo<SelectContextValue>(
-    () => ({ value, onValueChange, labels, registerLabel }),
-    [labels, onValueChange, registerLabel, value],
+  // The menu is unmounted while closed. Read its selected label on the first render, too.
+  const content = React.Children.toArray(children).find(
+    (node): node is React.ReactElement<{ children?: React.ReactNode }> =>
+      React.isValidElement(node) && node.type === SelectContent,
   );
+  const selected = React.Children.toArray(content?.props.children).find(
+    (node): node is React.ReactElement<SelectItemProps> =>
+      React.isValidElement<SelectItemProps>(node) && node.type === SelectItem && node.props.value === value,
+  );
+  const context = { value, onValueChange, label: selected?.props.children };
 
   return (
     <SelectContext.Provider value={context}>
-      <DropdownMenuPrimitive.Root>{children}</DropdownMenuPrimitive.Root>
+      <DropdownMenu>{children}</DropdownMenu>
     </SelectContext.Provider>
   );
 }
 
 const SelectTrigger = React.forwardRef<
-  React.ElementRef<typeof DropdownMenuPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Trigger>
+  React.ElementRef<typeof DropdownMenuTrigger>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuTrigger>
 >(({ className, children, ...props }, ref) => (
-  <DropdownMenuPrimitive.Trigger
+  <DropdownMenuTrigger
     ref={ref}
     className={cn(
-      "flex h-10 w-full items-center justify-between gap-2 rounded-xl bg-ui-tint px-3 py-2 text-[13px] text-text-base outline-none transition-colors data-[placeholder]:text-text-secondary focus-visible:bg-ui-tint-strong disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      "flex h-10 w-full min-w-0 items-center justify-between gap-2 rounded-[12px] bg-ui-tint px-3 py-2 text-[13px] text-text-base outline-none data-[placeholder]:text-text-secondary enabled:hover:bg-ui-tint-strong focus-visible:bg-ui-tint-strong data-[state=open]:bg-ui-tint-strong disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
+      MOTION.fast,
       className,
     )}
     {...props}
   >
     {children}
-    <FontAwesomeIcon icon={faChevronDown} className="text-[11px] text-text-secondary" />
-  </DropdownMenuPrimitive.Trigger>
+    <ChevronDown size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden />
+  </DropdownMenuTrigger>
 ));
 SelectTrigger.displayName = "SelectTrigger";
 
 function SelectValue({ placeholder }: { placeholder?: React.ReactNode }) {
-  const { value, labels } = useSelectContext("SelectValue");
-  const label = labels.get(value) ?? placeholder ?? value;
-  return <span>{label}</span>;
+  const { value, label } = useSelectContext("SelectValue");
+  return <span>{label ?? placeholder ?? value}</span>;
 }
 
 const SelectContent = React.forwardRef<
-  React.ElementRef<typeof DropdownMenuPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
+  React.ElementRef<typeof DropdownMenuContent>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuContent>
 >(({ className, sideOffset = 4, align = "start", ...props }, ref) => (
-  <DropdownMenuPrimitive.Portal>
-    <DropdownMenuPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
-      align={align}
-      className={cn(
-        "ui-menu-surface z-[20000] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-hidden rounded-xl bg-elevated-bg p-1 text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.10)]",
-        "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95",
-        className,
-      )}
-      {...props}
-    />
-  </DropdownMenuPrimitive.Portal>
+  <DropdownMenuContent
+    ref={ref}
+    sideOffset={sideOffset}
+    align={align}
+    collisionPadding={12}
+    motionTone="compact"
+    className={cn(
+      "min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[var(--radix-dropdown-menu-content-available-width)] rounded-[16px]",
+      className,
+    )}
+    {...props}
+  />
 ));
 SelectContent.displayName = "SelectContent";
 
 type SelectItemProps = Omit<
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuItem>,
   "onSelect"
 > & {
   value: string;
@@ -104,33 +98,31 @@ type SelectItemProps = Omit<
 };
 
 const SelectItem = React.forwardRef<
-  React.ElementRef<typeof DropdownMenuPrimitive.Item>,
+  React.ElementRef<typeof DropdownMenuItem>,
   SelectItemProps
 >(({ className, value, children, ...props }, ref) => {
-  const { value: selectedValue, onValueChange, registerLabel } = useSelectContext("SelectItem");
-  React.useEffect(() => {
-    registerLabel(value, children);
-  }, [children, registerLabel, value]);
+  const { value: selectedValue, onValueChange } = useSelectContext("SelectItem");
 
   const selected = selectedValue === value;
   return (
-    <DropdownMenuPrimitive.Item
+    <DropdownMenuItem
       ref={ref}
+      aria-current={selected ? "true" : undefined}
       onSelect={() => onValueChange?.(value)}
       className={cn(
-        "relative flex w-full cursor-default select-none items-center rounded-lg py-2 pl-8 pr-2 text-[13px] outline-none focus:bg-ui-tint data-[highlighted]:bg-ui-tint data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
+        "w-full pr-9 text-[13px] [overflow-wrap:anywhere]",
         selected && "font-medium",
         className,
       )}
       {...props}
     >
       {selected && (
-        <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
-          <FontAwesomeIcon icon={faCheck} className="text-[11px]" />
+        <span className="absolute right-2.5 grid size-4 place-items-center">
+          <Check size={16} strokeWidth={1.8} aria-hidden />
         </span>
       )}
       {children}
-    </DropdownMenuPrimitive.Item>
+    </DropdownMenuItem>
   );
 });
 SelectItem.displayName = "SelectItem";

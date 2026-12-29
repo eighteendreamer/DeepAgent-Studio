@@ -1,21 +1,21 @@
 import { useEffect, useRef, useState } from "react";
-import { continuousRadius, CORNER_CURVATURE } from "../theme/continuousCorners";
-import { Check, Eye, EyeOff, FolderOpen, Globe, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Package, Shield, SlidersHorizontal, Sun, Terminal } from "lucide-react";
-import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "framer-motion";
-import { getWelcomeName, isTauri, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
+import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, FolderOpen, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Sun, Terminal } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { getWelcomeName, isTauri, openExternalUrl, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
 import type { SandboxStatus } from "../types";
 import { connectHarnessProvider, getHarnessModelSelection, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
 import { message } from "./message";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { useThemeContext } from "../theme/ThemeProvider";
 import { useThemeSweep } from "./liquid-glass/use-theme-sweep";
 import { startOnboardingEntrance, type OnboardingEntrance } from "./onboardingEntrance";
 import { ONBOARDING_EASE, OnboardingChoices, OnboardingPanel } from "./onboardingMotion";
 import { OnboardingBanner } from "./OnboardingBanner";
 import { OnboardingProviderSheet } from "./OnboardingProviderSheet";
-import { OnboardingSandboxInstall } from "./OnboardingSandboxInstall";
+import { OnboardingSandboxInstall, type SandboxInstallPhase } from "./OnboardingSandboxInstall";
 import "./OnboardingWizard.css";
 import { Button } from "./arc/button/button";
+import { Button as LinkButton } from "./shadcn/button";
 import { Input } from "./arc/input/input";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 
@@ -50,7 +50,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const connectPendingRef = useRef(false);
   const connectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
-  const connectAnimation = useAnimationControls();
   const reducedMotion = useReducedMotion();
   const [isFinishing, setIsFinishing] = useState(false);
   const [finishError, setFinishError] = useState("");
@@ -74,21 +73,28 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   useEffect(() => {
     if (requestedLanguage.current !== language) return;
     requestedLanguage.current = null;
-    try { localStorage.setItem("appLanguage", language); }
+    try {
+      localStorage.setItem("appLanguage", language);
+      localStorage.setItem("appLanguageMode", "manual");
+    }
     catch (error) { console.error("failed to remember onboarding language", error); }
   }, [language]);
+  const [resourceInitSkipped, setResourceInitSkipped] = useState(false);
+  const [resourcePhase, setResourcePhase] = useState<SandboxInstallPhase>("detecting");
+  const resourceHint = resourcePhase === "detecting" ? t("onboarding.resourceDetectHint")
+    : resourcePhase === "ready" ? t("onboarding.resourceReadyHint")
+    : resourcePhase === "error" ? t("onboarding.resourceRetryHint") : t("onboarding.resourceInitHint");
   const STEPS = [
-    { title: t("onboarding.api"), description: "", icon: Lock },
-    { title: t("onboarding.theme"), description: t("onboarding.themeHint"), icon: Monitor },
-    { title: t("onboarding.language"), description: t("onboarding.languageHint"), icon: Globe },
-    { title: t("onboarding.resourceInit"), description: t("onboarding.resourceInitHint"), icon: Package },
-    { title: t("onboarding.permissions"), description: t("onboarding.permissionsHint"), icon: Shield },
-    { title: t("onboarding.mode"), description: t("onboarding.modeHint"), icon: SlidersHorizontal },
+    { title: t("onboarding.api"), description: "" },
+    { title: t("onboarding.theme"), description: t("onboarding.themeHint") },
+    { title: t("onboarding.language"), description: t("onboarding.languageHint") },
+    { title: t("onboarding.resourceInit"), description: resourceHint },
+    { title: t("onboarding.permissions"), description: t("onboarding.permissionsHint") },
+    { title: t("onboarding.mode"), description: t("onboarding.modeHint") },
   ] as const;
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
   const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus | null>(null);
-  const [resourceInitSkipped, setResourceInitSkipped] = useState(false);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 
   useEffect(() => {
@@ -101,9 +107,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         connectTimerRef.current = null;
       }
       entranceRef.current?.cancel();
-      connectAnimation.stop();
     };
-  }, [connectAnimation]);
+  }, []);
 
   useEffect(() => {
     if (!isFinishing && finishError) finishButtonRef.current?.focus();
@@ -171,10 +176,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const goToStep = (next: number) => {
     const target = resourceInitSkipped && next === 3 ? 4 : next;
     if (movingRef.current || finishPendingRef.current || target < 0 || target >= STEPS.length) return;
-    if (target === 0) {
-      setConnectState("idle");
-      connectAnimation.set("expanded");
-    }
+    if (target === 0) setConnectState("idle");
     movingRef.current = true;
     setMoving(true);
     setDirection(target > step ? 1 : -1);
@@ -219,7 +221,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
     connectPendingRef.current = true;
     setIsConnecting(true);
     setConnectError("");
-    const transition = { duration: reducedMotion ? 0 : 0.2, ease: ONBOARDING_EASE };
     try {
       // Always verify the API key against the backend before showing √ or advancing.
       const validation = connectHarnessProvider(targetProviderId, key).then(
@@ -227,11 +228,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         (error: unknown) => ({ ok: false as const, error }),
       );
       if (options?.afterSheetClose) {
-        await waitConnectMotion(220);
+        await waitConnectMotion(100);
         if (!mountedRef.current) return;
       }
       setConnectState("connecting");
-      const [result] = await Promise.all([validation, connectAnimation.start("collapsed", transition)]);
+      const result = await validation;
       if (!mountedRef.current) return;
       if (result.ok) {
         setConnectState("success");
@@ -240,8 +241,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         goToStep(1);
       } else {
         setConnectState("error");
-        await connectAnimation.start("expanded", transition);
-        if (!mountedRef.current) return;
         console.error("provider connection failed:", result.error);
         setConnectError(t("onboarding.connectionFailed"));
         message.error(t("onboarding.connectionFailed"));
@@ -251,8 +250,6 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       if (!mountedRef.current) return;
       console.error("onboarding connection failed:", error);
       setConnectState("error");
-      await connectAnimation.start("expanded", transition);
-      if (!mountedRef.current) return;
       setConnectError(t("onboarding.connectError"));
       message.error(t("onboarding.connectError"));
     } finally {
@@ -309,14 +306,19 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   };
 
   const current = STEPS[step];
-  const visibleStepCount = STEPS.length - (resourceInitSkipped ? 1 : 0);
-  const visibleStepNumber = resourceInitSkipped && step >= 4 ? step : step + 1;
+  const total = STEPS.length - Number(resourceInitSkipped);
+  const position = resourceInitSkipped && step > 3 ? step : step + 1;
+  const stepLabel = t("onboarding.stepLabel", { step: position, total });
+  const provider = providers.find(item => item.id === providerId);
+  const keyPage = provider?.id === "deepseek" && provider.websiteUrl === "https://www.deepseek.com/"
+    ? "https://platform.deepseek.com/api_keys"
+    : provider?.websiteUrl;
   const transitionColor = activeIsDark ? "rgba(255,255,255,.72)" : "rgba(0,0,0,.58)";
   const transitionShadow = activeIsDark ? "0 0 12px rgba(255,255,255,.32)" : "0 0 12px rgba(0,0,0,.18)";
   const doorSurface = activeIsDark ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.045)";
 
   return (
-    <div ref={overlayRef} className="onboarding-overlay onboarding-arc absolute top-8 inset-x-0 bottom-0 z-50 flex items-center justify-center overflow-hidden" role="dialog" aria-modal="true" aria-label={t("onboarding.wizard")}>
+    <div ref={overlayRef} className="onboarding-overlay onboarding-arc absolute inset-x-0 bottom-0 z-50 flex items-center justify-center overflow-hidden" role="dialog" aria-modal="true" aria-label={t("onboarding.wizard")}>
       <div className="absolute inset-0 z-10 pointer-events-none" aria-hidden="true">
         <div ref={leftDoorRef} className="onboarding-door absolute inset-y-0 left-0 w-1/2 bg-bg-base">
           <div className="absolute inset-0" style={{ backgroundColor: doorSurface }} />
@@ -332,35 +334,45 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         {t("settings.personalize.greetingPrefix")}{welcomeName || t("settings.personalize.greetingDefaultName")}
       </div>
       <div ref={cardRef} className="onboarding-card onboarding-shell relative z-30 text-text-base" aria-busy={isFinishing || moving}>
-        <aside className="onboarding-story">
-          <OnboardingBanner />
-          <div className="onboarding-story-chrome">
-            <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent <span>Studio</span></span></div>
-          </div>
-        </aside>
         <main className="onboarding-content"><div className="onboarding-form-wrap">
-        <div className="onboarding-step-count">0{visibleStepNumber} / 0{visibleStepCount}</div>
+        <div className="onboarding-brand-row">
+          <div className="onboarding-wordmark"><img src="/logo.png" alt="" /><span>DeepAgent Studio</span></div>
+        </div>
         <div className="relative" style={{ overflow: moving ? "hidden" : "visible" }}>
           <AnimatePresence initial={false} mode="popLayout" custom={direction}>
             <OnboardingPanel key={step} direction={direction} disabled={moving || isFinishing} onEntered={() => { movingRef.current = false; setMoving(false); }}>
-              <header className="onboarding-panel-header text-center">
-                {step > 0 && <div className="onboarding-emblem"><current.icon aria-hidden="true" /></div>}
-                <h1 tabIndex={-1} className={`mb-2 outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
-                  {step === 0 ? <Trans i18nKey="onboarding.connectTitle" components={{ provider: <OnboardingProviderSheet providers={providers} selectedId={providerId} apiKey={apiKey} disabled={isConnecting} onApplied={(provider, key) => { void applyProvider(provider, key); }} /> }} /> : current.title}
-                </h1>
-                {current.description && <p className="text-sm text-text-secondary">{current.description}</p>}
+              <header className="onboarding-panel-header">
+                <div className="onboarding-title-row">
+                  <h1 tabIndex={-1} className={`outline-none ${step === 0 ? "onboarding-api-heading" : "text-2xl"}`}>
+                    {current.title}
+                  </h1>
+                  <div className="onboarding-steps" role="progressbar" aria-label={t("onboarding.wizard")}
+                    aria-valuemin={0} aria-valuemax={total} aria-valuenow={position} aria-valuetext={stepLabel}>
+                    {STEPS.slice(0, total).map((_, index) => <span key={index} data-filled={index < position} />)}
+                  </div>
+                </div>
+                {current.description && <p className="mt-2 text-sm text-text-secondary">{current.description}</p>}
               </header>
               {step === 0 && (
-                <div>
+                <div className="onboarding-connection">
+                  <div className="onboarding-menu-field">
+                    <span>{t("onboarding.provider")}</span>
+                    <OnboardingProviderSheet providers={providers} selectedId={providerId} apiKey={apiKey} disabled={isConnecting} onApplied={applyProvider} />
+                  </div>
                   <div className="onboarding-provider-key">
-                    <Input ref={inputRef} label="API Key" id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting} autoComplete="new-password" spellCheck={false} placeholder="sk-..." aria-invalid={!!connectError}
+                    <Input ref={inputRef} label="API Key" id="onboarding-api-key" type={keyVisible ? "text" : "password"} value={apiKey} readOnly={isConnecting} autoComplete="new-password" spellCheck={false} placeholder="sk-..." error={connectError} aria-describedby={connectError ? undefined : "onboarding-key-note"}
                       onChange={event => { setApiKey(event.target.value); setConnectError(""); setConnectState("idle"); }}
                       onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void handleConnect(); } }} />
-                    <Button variant="ghost" animateLabel={false} disabled={isConnecting} aria-label={keyVisible ? t("onboarding.hideKey") : t("onboarding.showKey")} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
-                      {keyVisible ? <EyeOff className="h-[15px] w-[15px]" /> : <Eye className="h-[15px] w-[15px]" />}
+                    <Button variant="ghost" className="ui-icon-button" animateLabel={false} disabled={isConnecting} aria-label={keyVisible ? t("onboarding.hideKey") : t("onboarding.showKey")} aria-pressed={keyVisible} onClick={() => setKeyVisible(value => !value)}>
+                      {keyVisible ? <EyeOff size={16} strokeWidth={1.8} /> : <Eye size={16} strokeWidth={1.8} />}
                     </Button>
+                    {keyPage && /^https?:\/\//i.test(keyPage) && (
+                      <LinkButton variant="ghost" size="sm" className="onboarding-get-key"
+                        onClick={() => void openExternalUrl(keyPage).catch(() => message.error(t("onboarding.keyPageFailed")))}>
+                        {t("onboarding.getKey")}<ArrowUpRight size={16} aria-hidden="true" />
+                      </LinkButton>
+                    )}
                   </div>
-                  <p className="onboarding-key-note"><Lock size={12} aria-hidden="true" />{t("onboarding.protected")}</p>
                 </div>
               )}
               {step === 1 && <OnboardingChoices label={t("onboarding.themeLabel")} value={mode} layout="theme" onChange={selectTheme} options={[
@@ -371,9 +383,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
               {step === 2 && (
                 <DropdownMenu ariaLabel={t("onboarding.languageLabel")} className="onboarding-field-trigger" popupClassName="onboarding-arc onboarding-field-menu"
                   label={SUPPORTED_LANGUAGES.find(item => item.id === language)?.label ?? t("onboarding.language")}
-                  items={SUPPORTED_LANGUAGES.map(item => ({ label: item.label, icon: <Check size={14} style={{ visibility: language === item.id ? "visible" : "hidden" }} aria-hidden="true" />, onSelect: () => {
+                  items={SUPPORTED_LANGUAGES.map(item => ({ label: item.label, icon: <Check size={16} style={{ visibility: language === item.id ? "visible" : "hidden" }} aria-hidden="true" />, onSelect: () => {
                       requestedLanguage.current = item.id;
-                      localStorage.setItem("appLanguageMode", "manual");
                       void i18n.changeLanguage(item.id).catch(error => { console.error("onboarding language change failed:", error); message.error(t("onboarding.languageFailed")); });
                   } }))} />
               )}
@@ -381,10 +392,11 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                 <OnboardingSandboxInstall
                   status={sandboxStatus}
                   onStatusChange={setSandboxStatus}
+                  onPhaseChange={setResourcePhase}
+                  onNoResources={skipResourceInit}
                   onBack={() => goToStep(2)}
                   onNext={() => goToStep(4)}
                   onSkip={() => goToStep(4)}
-                  onNoResources={skipResourceInit}
                 />
               )}
               {step === 4 && <OnboardingChoices<SandboxMode> label={t("onboarding.permissions")} value={sandboxMode} onChange={setSandboxModeState} layout="sandbox" options={[
@@ -400,21 +412,28 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
                 <footer className={`onboarding-actions ${step === 0 ? "onboarding-actions-connect" : ""}`}>
                   {step > 0 && <Button animateLabel={false} variant="secondary" className="onboarding-back" onClick={() => goToStep(resourceInitSkipped && step === 4 ? 2 : step - 1)}>{t("onboarding.back")}</Button>}
                   {step === 0 ? (
-                    <motion.div initial="expanded" animate={connectAnimation} variants={{ expanded: { width: "100%", borderRadius: `${continuousRadius(12)}px`, "--connect-corner-curvature": CORNER_CURVATURE }, collapsed: { width: "46px", borderRadius: "23px", "--connect-corner-curvature": 1 } }} className="onboarding-connect-control">
-                    <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: t("onboarding.connect"), connecting: t("onboarding.connecting"), success: t("onboarding.connected"), error: t("onboarding.retry") }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
-                      <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0, scale: connectState === "success" ? 0.72 : 1 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: reducedMotion ? 0 : 0.18, ease: ONBOARDING_EASE }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
-                        {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <Check className="h-[18px] w-[18px]" strokeWidth={2.25} /> : connectState === "error" ? t("onboarding.retry") : t("onboarding.connect")}
-                      </motion.span>
-                    </Button></motion.div>
+                    <div className="onboarding-connect-control">
+                      <Button animateLabel={false} onClick={() => { void handleConnect(); }} disabled={!providerId || !apiKey.trim() || isConnecting} aria-busy={isConnecting} aria-label={{ idle: t("onboarding.connect"), connecting: t("onboarding.connecting"), success: t("onboarding.connected"), error: t("onboarding.retry") }[connectState]} data-connect-state={connectState} className="onboarding-primary w-full min-w-0 overflow-hidden px-0 disabled:opacity-50 data-[connect-state=connecting]:disabled:opacity-100 data-[connect-state=success]:disabled:opacity-100">
+                        <motion.span key={connectState} initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: reducedMotion ? 0 : 0.1, ease: ONBOARDING_EASE }} className="inline-flex items-center justify-center gap-2 whitespace-nowrap" aria-hidden="true">
+                          {connectState === "connecting" ? <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" /> : connectState === "success" ? <Check size={16} strokeWidth={1.8} /> : connectState === "error" ? t("onboarding.retry") : <>{t("onboarding.connect")}<ArrowRight size={16} /></>}
+                        </motion.span>
+                      </Button>
+                    </div>
                   ) : step === 5 ? (
                     <Button ref={finishButtonRef} onClick={handleFinish} disabled={isFinishing} className="onboarding-primary flex-1" aria-busy={isFinishing}>{isFinishing && <LoaderCircle className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />}{isFinishing ? t("onboarding.saving") : t("onboarding.finish")}</Button>
                   ) : <Button animateLabel={false} className="onboarding-primary flex-1" onClick={() => goToStep(step + 1)}>{t("onboarding.next")}</Button>}
                 </footer>
               )}
+              {step === 0 && !connectError && (
+                <div id="onboarding-key-note"><Lock size={16} aria-hidden="true" />{t("onboarding.protected")}</div>
+              )}
             </OnboardingPanel>
           </AnimatePresence>
         </div>
         </div></main>
+        <aside className="onboarding-story" aria-label={t("onboarding.features")}>
+          <OnboardingBanner />
+        </aside>
       </div>
     </div>
   );

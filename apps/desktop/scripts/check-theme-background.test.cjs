@@ -165,12 +165,12 @@ const oldCodexPalettes = {
 };
 
 const codexReference = {
-  light: { accent: "#339CFF", background: "#FFFFFF", foreground: "#1A1C1F",
-    contrast: 45, opaqueWindows: false, codeThemeId: "codex",
+  light: { accent: "#0485F7", background: "#FFFFFF", foreground: "#18181B",
+    contrast: 50, opaqueWindows: true, codeThemeId: "codex",
     diffAdded: "#00A240", diffRemoved: "#BA2623", skill: "#924FF7" },
   dark: { accent: "#0485F7", background: "#18181B", foreground: "#FCFCFC",
-    contrast: 50, opaqueWindows: true, codeThemeId: "vercel", uiFont: "geist",
-    codeFont: "geist-mono", diffAdded: "#00AD3A", diffRemoved: "#F13342", skill: "#AD7BF9" },
+    contrast: 50, opaqueWindows: true, codeThemeId: "vercel",
+    diffAdded: "#00AD3A", diffRemoved: "#F13342", skill: "#AD7BF9" },
 };
 
 test("fresh and previously saved Codex selections use the requested colors and appearance", () => {
@@ -185,21 +185,17 @@ test("fresh and previously saved Codex selections use the requested colors and a
       assert.equal(loaded.workingPalettes[variant][key], value, `${variant}: ${key}`);
     }
     h.load("themeBootstrap.ts").bootstrapTheme();
-    assert.equal(h.classes.has("theme-translucent-sidebar"), variant === "light");
+    assert.equal(h.classes.has("theme-translucent-sidebar"), false);
     assert.equal(h.properties.get("--theme-bg"), codexReference[variant].background);
     assert.equal(h.properties.get("--theme-diff-added"), codexReference[variant].diffAdded);
     assert.equal(h.properties.get("--theme-skill"), codexReference[variant].skill);
-    if (variant === "dark") {
-      assert.match(h.properties.get("--ui-font"), /^"DeepAgent Geist", "DeepAgent Inter",/);
-      assert.match(h.properties.get("--code-font"), /^"DeepAgent Geist Mono",/);
-    } else {
-      const { fontStack } = h.load("themeFonts.ts");
-      assert.equal(h.properties.get("--ui-font"), fontStack("ui", "system"));
-      assert.equal(h.properties.get("--code-font"), fontStack("code", "system"));
-    }
+    const { fontStack } = h.load("themeFonts.ts");
+    assert.match(h.properties.get("--ui-font"), /^"DeepAgent Inter",/);
+    assert.equal(h.properties.get("--ui-font"), fontStack("ui", "system"));
+    assert.equal(h.properties.get("--code-font"), fontStack("code", "system"));
     h.load("ThemeProvider.tsx").ThemeProvider({ children: null });
     h.flushEffects();
-    assert.deepEqual(h.nativeMaterial, [variant === "light"]);
+    assert.deepEqual(h.nativeMaterial, [false]);
   }
 });
 

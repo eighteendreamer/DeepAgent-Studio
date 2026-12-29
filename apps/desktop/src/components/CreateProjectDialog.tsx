@@ -1,3 +1,4 @@
+import { HoverInfo } from "./ui/HoverInfo";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown, Folder, FolderPlus, Laptop, LoaderCircle, Plus, Server, X } from "lucide-react";
 import { defaultProjectParent, pickProjectFolder, sshListConnections, type SshConnection } from "../api";
@@ -73,15 +74,15 @@ export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onM
   };
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !pending.current) onClose(); }}>
-    <DialogContent aria-label="创建项目" className="max-w-[520px] p-5 sm:p-6"
+    <DialogContent aria-label="创建项目" className="max-w-[544px] overflow-y-auto rounded-[24px] p-6"
       closeOnEscape={!locked && !sourceOpen} closeOnBackdrop={!locked}>
-      <DialogHeader className="items-center p-0">
-        <DialogTitle className="text-xl">创建项目</DialogTitle>
-        <Button variant="ghost" size="icon" aria-label="关闭" className="size-7" disabled={locked} onClick={onClose}>
+      <DialogHeader className="min-h-8 items-center p-0">
+        <DialogTitle className="text-xl font-bold">创建项目</DialogTitle>
+        <Button variant="ghost" size="icon" aria-label="关闭" className="size-8" disabled={locked} onClick={onClose}>
           <X className="size-4" aria-hidden="true" />
         </Button>
       </DialogHeader>
-      <form className="mt-4" onSubmit={async event => {
+      <form className="mt-[22px]" onSubmit={async event => {
         event.preventDefault();
         if (pending.current || (!selectedFolder && !name.trim())) return;
         pending.current = true; setBusy(true); setError("");
@@ -92,14 +93,10 @@ export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onM
         } catch (failure) { setError(String(failure)); }
         finally { pending.current = false; setBusy(false); }
       }}>
-        <div className="flex h-10 items-center overflow-hidden rounded-xl border border-border-theme bg-bg-base focus-within:border-text-secondary">
-          <span className="flex size-10 shrink-0 items-center justify-center border-r border-border-theme text-text-secondary">
-            <Folder className="size-4" aria-hidden="true" />
-          </span>
-          <Input ref={nameInput} aria-label="项目名称" placeholder="项目名称" maxLength={128} value={name} disabled={locked}
-            className="min-w-0 rounded-none border-0 bg-transparent shadow-none focus:border-transparent"
+        <Label htmlFor="create-project-name" className="mb-2 block text-sm">项目名称</Label>
+        <Input id="create-project-name" ref={nameInput} aria-label="项目名称" placeholder="输入项目名称" maxLength={128} value={name} disabled={locked}
+            className="h-[42px] rounded-xl border border-border-theme bg-bg-base px-3 text-sm shadow-none"
             onChange={event => setName(event.target.value)} />
-        </div>
         <Label className={`mb-2 mt-4 block text-[13px] ${selectedFolder ? "flex items-center justify-between" : ""}`}>
           <span>{selectedFolder ? "源文件夹" : "工作区位置"}</span>
           {selectedFolder && <span className="flex items-center gap-1.5 font-normal text-text-secondary"><Laptop className="size-3.5" aria-hidden="true" />此电脑</span>}
@@ -109,9 +106,9 @@ export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onM
           : "min-h-[104px] items-center gap-2 px-4 py-4"}`}>
           {!selectedFolder && <DropdownMenu open={sourceOpen} onOpenChange={setSourceOpen}>
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" aria-label="文件夹来源：此电脑" disabled={locked}
-                className="h-7 max-w-full px-1 text-[13px] font-normal text-text-secondary">
-                <span className="truncate">在此电脑上创建工作区</span>
+              <Button type="button" variant="ghost" aria-label="文件夹来源：此电脑" title="在此电脑上创建工作区" disabled={locked}
+                className="h-[42px] w-[132px] justify-between rounded-xl border border-border-theme px-3 text-sm font-normal">
+                <Laptop size={16} /><span className="truncate">此电脑</span>
                 <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
@@ -150,9 +147,9 @@ export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onM
             <>
               <div className="flex min-w-0 items-center gap-2 px-1 py-2">
                 <Folder className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
-                <span className="min-w-0 flex-1 truncate text-[13px] text-text-base" aria-label={`已选择文件夹：${selectedFolder}`}>
+                <HoverInfo content={selectedFolder}><span className="min-w-0 flex-1 truncate text-[13px] text-text-base" aria-label={`已选择文件夹：${selectedFolder}`}>
                   {selectedFolder.split(/[\\/]/).filter(Boolean).pop() || selectedFolder}
-                </span>
+                </span></HoverInfo>
                 <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7 shrink-0 text-text-secondary"
                   disabled={locked} onClick={() => { setSelectedFolder(""); setFolder(defaultFolder); }}>
                   <X className="size-3.5" aria-hidden="true" />
@@ -174,8 +171,8 @@ export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onM
           )}
         </div>
         {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
-        <DialogFooter className="mt-5 p-0">
-          <Button type="button" variant="ghost" className="text-text-secondary" disabled={locked} onClick={onClose}>取消</Button>
+        <DialogFooter className="mt-[22px] gap-2.5 p-0">
+          <Button type="button" variant="secondary" disabled={locked} onClick={onClose}>取消</Button>
           <Button type="submit" disabled={locked || (!selectedFolder && !name.trim())}>{busy ? "处理中…" : selectedFolder ? "确认" : "创建项目"}</Button>
         </DialogFooter>
       </form>

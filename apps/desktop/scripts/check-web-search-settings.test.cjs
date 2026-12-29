@@ -113,6 +113,12 @@ async function mount({ language = "zh", failRead = false, failKeySave = false, a
     status(id) { return nodes().find(node => node.props["data-search-status"] === id)?.props; },
     move(source,target) { nodes().find(node => node.type === "ReorderableList").props.onMove(source,target); },
     labelled(label) { const match = nodes().filter(node => node.props["aria-label"] === label); assert.equal(match.length, 1, label); return match[0].props; },
+    blurFieldGroup(label) {
+      const group = nodes().find(({ props }) => props.onBlur &&
+        [props.children].flat().some(child => child?.props?.["aria-label"] === label));
+      assert.ok(group, label);
+      group.props.onBlur({ currentTarget: { contains: () => false }, relatedTarget: null });
+    },
     labelledOrNull(label) { return nodes().find(node => node.props["aria-label"] === label)?.props ?? null; },
     testButton(id) {
       const handle = nodes().find(node => node.props["aria-label"] === `${id}搜索开关`);
@@ -286,7 +292,8 @@ test("clicking test during an API Key blur save shares the pending credential wr
   const keySaveGate = deferred();
   const ui = await mount({ missingConfig: "anysearch", keySaveGate });
   ui.labelled("AnySearch API Key").onChange({ target: { value: "synthetic-new-credential" } }); ui.render();
-  ui.labelled("AnySearch API Key").onBlur();
+  ui.blurFieldGroup("AnySearch API Key");
+  assert.equal(ui.keyWrites.length, 1, "leaving the key field starts the save before the test click");
   ui.testButton("AnySearch").onClick(); await settle();
   assert.equal(ui.keyWrites.length, 1);
   assert.deepEqual(ui.engineTests, []);

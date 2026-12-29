@@ -1,14 +1,11 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useRef, useState } from "react";
 import {
-  Bug,
   CheckCircle2,
   ChevronRight,
   ImagePlus,
-  Lightbulb,
+  Info,
   LoaderCircle,
-  MessageCircle,
-  MessageSquarePlus,
   Check,
   X,
 } from "lucide-react";
@@ -45,11 +42,7 @@ import {
 const destination = endpoint(import.meta.env.VITE_FEEDBACK_URL, import.meta.env.DEV);
 const simulation = isSimulator(destination);
 const maxTurns = 5;
-const kinds = [
-  ["bug", Bug],
-  ["idea", Lightbulb],
-  ["other", MessageCircle],
-] as const;
+const kinds = ["bug", "idea", "other"] as const;
 const surface = "rounded-xl border border-border-theme bg-bg-base";
 const input = `${surface} w-full px-3 py-2 text-sm outline-none focus:border-text-secondary`;
 const link = "text-xs text-blue-600 dark:text-blue-400 hover:underline";
@@ -204,7 +197,7 @@ function ScopePicker({
           id,
           label: title,
           trailing: updated && <SessionTime date={updated} />,
-          icon: id === session ? <Check size={15} /> : <span />,
+          icon: id === session ? <Check size={16} strokeWidth={1.8} /> : <span />,
           onSelect: () => {
             if (id === session) return;
             setIds([]);
@@ -415,12 +408,11 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
         aria-busy={busy}
         closeOnEscape={!previewing}
         data-feedback-dialog
-        className={`${picker ? "max-w-[660px]" : "max-w-[510px]"} gap-3 rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl`}
+        className={`${picker ? "max-w-[660px]" : "max-w-[600px]"} gap-4 rounded-[24px] border border-border-theme bg-elevated-bg p-6 text-text-base shadow-2xl`}
         aria-label={t("feedback.title")}
       >
         <header className="flex items-center justify-between">
-          <DialogTitle className="flex items-center gap-2 text-[17px]">
-            <MessageSquarePlus size={18} />
+          <DialogTitle className="text-xl font-bold leading-8">
             {t(picker ? "feedback.choose" : "feedback.title")}
           </DialogTitle>
           <Button
@@ -430,7 +422,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
             disabled={busy}
             onClick={close}
           >
-            <X size={17} />
+            <X size={16} strokeWidth={1.8} />
           </Button>
         </header>
         {receipt ? (
@@ -466,15 +458,15 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
               }
             }}
           >
-            <fieldset disabled={busy} className="flex min-w-0 flex-col gap-3">
-              <div className="grid grid-cols-3 gap-2">
-                {kinds.map(([kind, Icon]) => (
+            <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+              <div className="flex max-w-full flex-wrap gap-0.5 self-start rounded-[14px] bg-hover-bg p-1">
+                {kinds.map(kind => (
                   <Button
                     key={kind}
                     data-kind={kind}
                     variant="outline"
                     aria-pressed={draft.kind === kind}
-                    className="min-w-0 px-1 shadow-none aria-pressed:border-text-secondary aria-pressed:bg-hover-bg focus-visible:border-text-base"
+                    className="h-[30px] min-w-0 rounded-[10px] border-0 bg-transparent px-3.5 text-[13px] shadow-none aria-pressed:bg-elevated-bg aria-pressed:shadow-sm"
                     onClick={() => {
                       if (kind !== draft.kind) {
                         resetAuthorization();
@@ -482,14 +474,13 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                       }
                     }}
                   >
-                    <Icon size={15} />
                     {t(`feedback.${kind}`)}
                   </Button>
                 ))}
               </div>
-              <div className={`${surface} focus-within:border-text-secondary`}>
+              <div className={`rounded-[24px] border border-border-theme bg-bg-base focus-within:border-text-secondary`}>
                 <textarea
-                  className="block min-h-28 w-full resize-y bg-transparent px-3 py-2.5 text-sm outline-none"
+                  className="block min-h-[124px] w-full resize-y bg-transparent px-4 py-4 text-sm outline-none"
                   aria-label={t("feedback.description")}
                   placeholder={t(`feedback.${draft.kind}Hint`)}
                   value={draft.text}
@@ -527,7 +518,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                     disabled={draft.images.length >= 3}
                     onClick={() => inputRef.current?.click()}
                   >
-                    <ImagePlus size={15} />
+                    <ImagePlus size={16} strokeWidth={1.8} />
                     {t("feedback.add")}
                   </Button>
                   {draft.text.length} / 2000
@@ -543,7 +534,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                 onChange={(e) => change({ email: e.target.value })}
               />
               {draft.kind === "bug" && (
-                <div className={`${surface} space-y-2 p-3 text-[13px]`}>
+                <div className={`space-y-2 text-sm`}>
                   <div className="flex items-center justify-between gap-2">
                     <strong className="font-medium">{t("feedback.scope")}</strong>
                     <button
@@ -601,7 +592,8 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                 </div>
               )}
               {(error || !destination) && (
-                <p role="alert" className="text-xs text-orange-600 dark:text-orange-400">
+                <p role="alert" className={error ? "text-sm text-red-600" : "flex items-center gap-2.5 text-[13px] leading-[18px] text-text-secondary"}>
+                  {!error && <Info size={16} strokeWidth={1.8} aria-hidden="true" />}
                   {t(`feedback.errors.${error || "disabled"}`)}
                 </p>
               )}
@@ -618,7 +610,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                 >
                   {t("feedback.clear")}
                 </Button>
-                <Button variant="ghost" onClick={close}>
+                <Button variant="secondary" onClick={close}>
                   {t("feedback.cancel")}
                 </Button>
                 <Button
@@ -626,7 +618,7 @@ export default function FeedbackDialog({ request, sessions, close }: Props) {
                   disabled={!draft.text.trim() || !destination || busy}
                   data-feedback-submit
                 >
-                  {busy && <LoaderCircle size={14} className="animate-spin" />}
+                  {busy && <LoaderCircle size={16} className="animate-spin" />}
                   {t(busy ? "feedback.sending" : simulation ? "feedback.testSend" : "feedback.send")}
                 </Button>
               </div>

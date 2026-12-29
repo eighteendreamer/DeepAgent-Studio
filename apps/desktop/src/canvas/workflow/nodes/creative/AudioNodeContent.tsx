@@ -10,7 +10,7 @@ export function AudioContent({ data }: { data: CreativeNodeData }) {
   if (transcribed) return <NodeTextOutput output={data.output} status={data.status} />;
   return playable ? (
     <div className="flex items-center gap-2 rounded-lg bg-white/[0.03] px-2 py-2">
-      <Music className="h-3.5 w-3.5 shrink-0 text-white/35" />
+      <Music className="h-4 w-4 shrink-0 text-white/35" />
       <audio controls src={playable} className="nodrag nopan nowheel h-8 w-full" />
     </div>
   ) : (

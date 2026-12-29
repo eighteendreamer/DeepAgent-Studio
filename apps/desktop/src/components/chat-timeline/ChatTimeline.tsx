@@ -37,6 +37,8 @@ export function ChatTimeline({
   transcriptFrame,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenPlanPreview,
   onOpenChanges,
@@ -52,6 +54,8 @@ export function ChatTimeline({
   messages: ChatMessage[];
   transcriptFrame?: TranscriptFrame;
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
@@ -78,6 +82,8 @@ export function ChatTimeline({
     <MeasuredChatTimeline
       turns={timelineTurns}
       busy={busy}
+      onFork={onFork}
+      reviewMarkdown={reviewMarkdown}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
       onOpenPlanPreview={onOpenPlanPreview}
@@ -98,6 +104,8 @@ function MeasuredChatTimeline({
   turns,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenPlanPreview,
   onOpenChanges,
@@ -112,6 +120,8 @@ function MeasuredChatTimeline({
 }: {
   turns: TimelineTurn[];
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
@@ -314,6 +324,8 @@ function MeasuredChatTimeline({
             turn={item.turn}
             processing={item.turn.activity ? item.turn.activity.phase !== "settled" : busy && item.index === turns.length - 1}
             busy={busy}
+            onFork={item.index === turns.length - 1 ? onFork : undefined}
+            reviewMarkdown={item.index === turns.length - 1 ? reviewMarkdown : undefined}
             onResend={onResend}
             onOpenUrl={onOpenUrl}
             onOpenPlanPreview={onOpenPlanPreview}
@@ -379,6 +391,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
   processing,
   busy,
   onResend,
+  onFork,
+  reviewMarkdown,
   onOpenUrl,
   onOpenPlanPreview,
   onOpenChanges,
@@ -393,6 +407,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
   turn: Turn;
   processing: boolean;
   busy: boolean;
+  onFork?: () => void;
+  reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
@@ -423,6 +439,8 @@ const MeasuredTurn = memo(function MeasuredTurn({
         turn={turn}
         processing={processing}
         busy={busy}
+        onFork={onFork}
+        reviewMarkdown={reviewMarkdown}
         onResend={onResend}
         onOpenUrl={onOpenUrl}
         onOpenPlanPreview={onOpenPlanPreview}

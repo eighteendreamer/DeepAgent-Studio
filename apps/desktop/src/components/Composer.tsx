@@ -1,14 +1,14 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import "./ConversationWorkspace.css";
-import { CodeXml, Eye } from "lucide-react";
 import { UserInlineContent, hasUserMarkdown } from "./UserMarkdown";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "./shadcn/dialog";
 import { GoalTarget } from "./GoalTarget";
-import { useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, Feather, FileText, Flame, Folder, Globe, Hand, Lightbulb, Layers, ListChecks, Loader2, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, Target, Terminal, X } from "lucide-react";
+import { createElement, useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
+import { mentionIcons, MentionIcon } from "../icons";
+import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, CodeXml, Eye, Feather, Flame, Globe, Hand, Layers, Lightbulb, ListChecks, Loader2, Paperclip, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
+import { ComposerGarden } from "./composer-garden/GardenCanvas";
 import { ComposerSuggestPanel } from "./ComposerSuggestPanel";
 import { ModelThinkingSelector } from "./ModelThinkingSelector";
 import { useComposerModelSettings, type ThinkingSelection } from "../hooks/useComposerModelSettings";
@@ -88,7 +88,6 @@ type AtChoice =
       type: "add-files";
       title: string;
       description: string;
-      icon: "paperclip";
     }
   | {
       id: "goal";
@@ -107,7 +106,6 @@ type AtChoice =
       type: "file";
       title: string;
       description: string;
-      icon: "file" | "folder";
       entry: ProjectFileEntry;
     }
   | {
@@ -117,6 +115,13 @@ type AtChoice =
       description: string;
       pluginId: string;
     };
+
+function atChoiceIcon(item: AtChoice) {
+  if (item.type === "add-files") return Paperclip;
+  if (item.type === "file") return item.entry.is_dir ? mentionIcons.folder : mentionIcons.file;
+  return mentionIcons[item.type === "plan-mode" ? "plan_mode" : item.type];
+}
+
 type AtSection = {
   key: string;
   label: string;
@@ -187,7 +192,7 @@ interface Props {
   submissionScope?: string | null;
   onOpenUrl?: (value: string) => void;
   /** Remote conversations share permission presets without enabling local tools. */
-  controls?: "full" | "model-only" | "remote";
+  controls?: "full" | "model-only" | "remote" | "appearance-preview";
   inlineEdit?: {
     draft: string;
     skills: ComposerSkillSelection[];
@@ -221,6 +226,7 @@ interface Props {
   footer?: React.ReactNode;
   /** Latest backend context-usage snapshot for the current run/session. */
   contextUsage?: ContextUsageSnapshot | null;
+  onCompact?: () => void;
   /** Fallback prompt tokens from persisted/live usage when context_usage was missed. */
   contextUsageFallbackTokens?: number;
   /** Maximum auto-expanded textarea height in pixels. */
@@ -251,15 +257,17 @@ export function Composer({
   activeProjectPath = null,
   footer,
   contextUsage = null,
+  onCompact,
   contextUsageFallbackTokens = 0,
   textareaMaxHeight = COMPOSER_TEXTAREA_DEFAULT_MAX_HEIGHT,
   overlayCloseSignal = 0,
   onOverlayOpenChange,
 }: Props) {
   const fullControls = controls === "full";
-  const kimi = fullControls && !inlineEdit && !queueEdit;
+  const appearancePreview = controls === "appearance-preview";
+  const kimi = (fullControls || appearancePreview) && !inlineEdit && !queueEdit;
   const remote = controls === "remote";
-  const showPermissions = fullControls || remote;
+  const showPermissions = fullControls || remote || appearancePreview;
   const { t } = useTranslation();
   const { spellCheck, streamerMode } = useInteractionPreferences();
   const composerPreferences = useComposerPreferences();
@@ -301,6 +309,14 @@ export function Composer({
   const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
   const { modelOptions, activeModelOptions, selectedModel, selectedThinking, modelSwitch, modelSwitchFailed,
     chooseModel, chooseThinking } = useComposerModelSettings();
+  // Trying a model in Appearance must never update the conversation's settings.
+  const [trial, setTrial] = useState<{ model: string; thinking: ThinkingSelection } | null>(null);
+  const previewModel = appearancePreview && trial ? modelOptions.find(model => model.id === trial.model) : undefined;
+  const capacity = {
+    snapshot: previewModel && previewModel.id !== selectedModel ? null : contextUsage,
+    contextWindow: (previewModel ?? modelOptions.find((model) => model.id === selectedModel))?.contextWindow,
+    fallbackPromptTokens: contextUsageFallbackTokens,
+  };
   const [slashResults, setSlashResults] = useState<SlashChoice[]>([]);
   const [slashCommands, setSlashCommands] = useState<Command[]>([]);
   const [slashSelected, setSlashSelected] = useState(0);
@@ -799,7 +815,6 @@ export function Composer({
         type: "add-files",
         title: "文件和文件夹",
         description: "",
-        icon: "paperclip",
       },
       {
         id: "goal",
@@ -860,7 +875,6 @@ export function Composer({
             type: "file",
             title: entry.name,
             description: entry.rel_path,
-            icon: entry.is_dir ? "folder" : "file",
             entry,
           }));
         if (fileItems.length > 0) {
@@ -1050,6 +1064,7 @@ export function Composer({
   const showStop = !queueEdit && busy && !hasComposerContent;
 
   const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
+    if (appearancePreview) return;
     if (queueEdit) {
       if (!queueEdit.pending && queueEdit.text.trim()) await queueEdit.onSave(queueEdit.text);
       return;
@@ -1109,8 +1124,8 @@ export function Composer({
       } finally { followUpLock.current = false; setSubmittingFollowUp(false); }
     } else {
       const surface = composerRef.current?.querySelector<HTMLElement>("[data-message-composer-surface]");
-      // Only the main transcript binds a send animation to a destination row.
-      if (!inlineEdit && !remote && textareaRef.current && mirrorRef.current && surface) {
+      // Both the main composer and its inline editor append to this transcript.
+      if (!remote && textareaRef.current && mirrorRef.current && surface) {
         messageSendMotion?.prepare(textareaRef.current, mirrorRef.current, surface, outgoing);
       }
       onSubmit(readyAttachments, selectedSkills, mentions, outgoing);
@@ -1320,6 +1335,7 @@ export function Composer({
   };
 
   useEffect(() => {
+    if (appearancePreview) return;
     const attach = (event: Event) => {
       const { sessionId, file, note } = (event as CustomEvent<{sessionId:string;file:File;note:string}>).detail;
       if (!submissionScope || sessionId !== submissionScope || queueEdit || !(file instanceof File)) return;
@@ -1557,9 +1573,7 @@ export function Composer({
               }`}
 
             >
-              {mention.kind === "plugin"
-                ? <Puzzle aria-hidden="true" className="mr-1 size-3 text-text-secondary" />
-                : <FontAwesomeIcon icon={["fas", mention.kind === "folder" ? "folder" : "file"]} className="mr-1 text-[11px] text-text-secondary" />}
+              <MentionIcon kind={mention.kind} className="mr-1 size-3 shrink-0 text-text-secondary" />
               <span className="truncate">{label}</span>
             </span></HoverInfo>,
           );
@@ -1715,16 +1729,17 @@ export function Composer({
   return (
     <div ref={composerRef} className="composer-frame group/composer relative w-full min-w-0" data-remote-composer={remote || undefined}
       data-studio-kimi={kimi || undefined} data-tools-open={toolsPage ? placement : undefined}>
+      {kimi && <ComposerGarden key={submissionScope} {...capacity} preview={appearancePreview} />}
       <InputSurface
         data-message-composer-surface
         className={inlineEdit ? "flex flex-col rounded-none bg-transparent shadow-none focus-within:shadow-none" : remote
           ? "flex flex-col overflow-visible rounded-2xl border border-border-theme bg-elevated-bg shadow-none focus-within:shadow-sm"
           : "studio-composer flex flex-col overflow-visible rounded-[24px] border border-border-theme"}
         onDragOver={(event) => event.preventDefault()}
-        onDrop={queueEdit || inlineEdit ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
+        onDrop={queueEdit || inlineEdit || appearancePreview ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
         <div className={cn("relative flex w-full flex-col", inlineEdit ? "" : remote ? "p-2" : "studio-composer-body")}>
-      {kimi && toolsPage && <ComposerToolsMenu
+      {kimi && <ComposerToolsMenu
         id={suggestId + "-tools"} page={toolsPage} query={toolsQuery} search={setToolsQuery}
         navigate={navigateTools} placement={placement} position={setPlacement}
         attachmentCount={attachments.length} limit={MAX_COMPOSER_ATTACHMENTS} disabledTitle={attachmentLimitMessage}
@@ -1746,8 +1761,7 @@ export function Composer({
         }}
         matches={toolsPage === "mention" ? atEntries.map(item => ({
           id: item.id, title: item.title, hint: item.description,
-          icon: item.type === "plugin" ? Puzzle : item.type === "goal" ? Target : item.type === "plan-mode" ? ListChecks
-            : item.type === "file" && item.entry.is_dir ? Folder : FileText,
+          icon: atChoiceIcon(item),
           select: () => { navigateTools(null); setPreview(false); chooseAt(item); },
         })) : toolsPage === "slash" ? slashEntries.map(cmd => ({
           id: cmd.id, title: cmd.title, hint: cmd.description ?? undefined, icon: cmd.skillName ? Layers : Terminal,
@@ -1771,10 +1785,7 @@ export function Composer({
             }`}
           >
             <span className="flex h-4 w-4 items-center justify-center text-text-base">
-              {item.type === "plugin" ? <Puzzle aria-hidden="true" className="size-4" />
-                : item.type === "goal" ? <GoalTarget aria-hidden="true" className="size-4" />
-                : item.type === "plan-mode" ? <ListChecks aria-hidden="true" className="size-4" />
-                : <FontAwesomeIcon icon={["fas", item.icon]} className="text-[12px]" />}
+              {createElement(atChoiceIcon(item), { className: "size-4" })}
             </span>
             <span className="min-w-0">
               <span className="block truncate font-medium text-text-base">{item.title}</span>
@@ -1903,10 +1914,10 @@ export function Composer({
           spellCheck={spellCheck}
           value={queueEdit ? queueEdit.text : editorValue}
           onChange={queueEdit ? event => queueEdit.onChange(event.target.value) : handleEditorChange}
-          onPaste={queueEdit ? undefined : onPaste}
+          onPaste={queueEdit || appearancePreview ? undefined : onPaste}
           onCopy={queueEdit ? undefined : handleCopy}
           onCut={queueEdit ? undefined : handleCut}
-          onKeyDown={onKeyDown}
+          onKeyDown={appearancePreview ? undefined : onKeyDown}
           onSelect={queueEdit ? undefined : syncCursorFromTextarea}
           onClick={queueEdit ? undefined : syncCursorFromTextarea}
           onKeyUp={queueEdit ? undefined : syncCursorFromTextarea}
@@ -1941,7 +1952,7 @@ export function Composer({
                 if (images.length) void addFiles(images, "picker");
               }} />
             <HoverInfo content={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : "添加图片"}>
-              <button type="button" aria-label="添加图片" className="grid size-7 shrink-0 place-items-center rounded-lg text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg hover:text-text-base disabled:opacity-50"
+              <button type="button" aria-label="添加图片" className="ui-icon-button grid size-7 place-items-center text-text-secondary transition-colors duration-100 ease-out enabled:hover:text-text-base disabled:opacity-50"
                 disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
                 onClick={() => fileInputRef.current?.click()}>
                 <Plus {...composerActionIconProps} aria-hidden="true" />
@@ -1952,8 +1963,7 @@ export function Composer({
             <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />编辑第 {queueEdit.position} 条</span>
             <HoverInfo content="取消编辑"><Button size="icon" variant="ghost" aria-label="取消编辑" disabled={queueEdit.pending} onClick={() => void queueEdit.onCancel()} className="size-6"><X className="size-3.5" /></Button></HoverInfo>
           </>}
-          {fullControls && !queueEdit && <>
-          <input
+          {fullControls && !queueEdit && <input
             ref={fileInputRef}
             type="file"
             multiple
@@ -1962,17 +1972,17 @@ export function Composer({
               if (event.target.files) void addFiles(event.target.files, "picker");
               event.currentTarget.value = "";
             }}
-          />
-          <ComposerAttachButton
+          />}
+          {(fullControls || appearancePreview) && !queueEdit && <ComposerAttachButton
+            disabled={appearancePreview}
             panelId={suggestId + "-tools"}
             open={!!toolsPage}
             onClick={() => navigateTools(toolsPage ? null : "root")}
-          />
-          </>}
+          />}
 
           {showPermissions && !queueEdit && visibleOptions.length > 0 && (
             <div ref={approvalDropdownRef} className="min-w-0 max-w-full">
-              <MorphingMenuShell
+              <MorphingMenuShell liquid
                 open={isApprovalDropdownOpen}
                 onOpenChange={(next) => {
                   if (next) {
@@ -1988,6 +1998,7 @@ export function Composer({
                     ref={approvalTriggerRef}
                     data-approval-trigger
                     type="button"
+                    disabled={appearancePreview}
                     aria-disabled={approvalSaving || undefined}
                     aria-expanded={isApprovalDropdownOpen}
                     aria-haspopup="dialog"
@@ -2008,10 +2019,10 @@ export function Composer({
                       setIsApprovalDropdownOpen(next);
                     }}
                   >
-                    {selectedApproval && <selectedApproval.icon aria-hidden="true" size={16} viewBox="1 1 22 22" strokeWidth={1.65}
+                    {selectedApproval && <selectedApproval.icon aria-hidden="true" {...composerActionIconProps}
                       className="shrink-0" />}
                     <span className="truncate">{t(selectedApproval?.label ?? "settings.general.permissions.title")}</span>
-                    <ChevronDown aria-hidden="true" size={16} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", isApprovalDropdownOpen && "rotate-180")} />
+                    <ChevronDown aria-hidden="true" size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" />
                   </button>
                 }
                 className="min-w-0 max-w-full"
@@ -2091,12 +2102,9 @@ export function Composer({
         </div>
 
         <div className="composer-model-tools flex h-8 min-w-0 max-w-full items-center gap-2">
-          {fullControls && <ContextCapacityIndicator
-            snapshot={contextUsage}
-            contextWindow={
-              modelOptions.find((model) => model.id === selectedModel)?.contextWindow
-            }
-            fallbackPromptTokens={contextUsageFallbackTokens}
+          {(fullControls || appearancePreview) && <ContextCapacityIndicator
+            {...capacity}
+            onCompact={fullControls && !busy && !queueEdit ? onCompact : undefined}
             popoverSuppressed={isModelDropdownOpen || isApprovalDropdownOpen || !!toolsPage}
             overlayCloseSignal={overlayCloseSignal}
             onPopoverOpenChange={(next) => {
@@ -2111,14 +2119,14 @@ export function Composer({
             <ModelThinkingSelector
               horizontalBoundaryRef={composerRef}
               triggerClassName={remote ? "h-7 rounded px-1 text-text-secondary hover:bg-hover-bg hover:text-text-base" : kimi ? "font-medium text-text-base" : "studio-composer-pill px-2.5 font-medium text-text-base"}
-              modelOnly={!fullControls}
+              modelOnly={!fullControls && !appearancePreview}
               open={!queueEdit && isModelDropdownOpen}
               disabled={!!queueEdit || (busy && !onStop)}
               switchingTo={modelSwitch?.target}
               switchFailed={modelSwitchFailed}
               models={modelOptions}
-              selectedModel={modelSwitch?.previous ?? selectedModel}
-              selectedThinking={modelSwitch?.previousThinking ?? selectedThinking}
+              selectedModel={previewModel?.id ?? modelSwitch?.previous ?? selectedModel}
+              selectedThinking={previewModel && trial ? trial.thinking : modelSwitch?.previousThinking ?? selectedThinking}
               thinkingOptions={THINKING_OPTIONS.map((opt) => ({
                 ...opt,
                 label: t(opt.label),
@@ -2132,8 +2140,12 @@ export function Composer({
                 }
                 setIsModelDropdownOpen(next);
               }}
-              onChooseModel={chooseModel}
-              onChooseThinking={chooseThinking}
+              onChooseModel={appearancePreview ? model => setTrial({
+                model, thinking: modelOptions.find(option => option.id === model)?.defaultThinking ?? "auto",
+              }) : chooseModel}
+              onChooseThinking={appearancePreview ? thinking => setTrial({
+                model: previewModel?.id ?? selectedModel, thinking,
+              }) : chooseThinking}
             />
           </div>
           <HoverInfo content={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : undefined}><button
@@ -2144,7 +2156,7 @@ export function Composer({
                 submitWithAttachments();
               }
             }}
-            disabled={queueEdit ? queueEdit.pending || !queueEdit.text.trim() : showStop ? !onStop || stopping : submittingFollowUp || (busy && (!onFollowUp || !composerPreferences.ready)) || !hasComposerContent || attachmentsBlocked}
+            disabled={appearancePreview || (queueEdit ? queueEdit.pending || !queueEdit.text.trim() : showStop ? !onStop || stopping : submittingFollowUp || (busy && (!onFollowUp || !composerPreferences.ready)) || !hasComposerContent || attachmentsBlocked)}
             aria-label={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(
@@ -2153,7 +2165,7 @@ export function Composer({
                 ? onStop
                   ? "composer-send-btn--stop"
                   : "composer-send-btn--idle"
-                : queueEdit ? queueEdit.text.trim() ? "composer-send-btn--ready" : "composer-send-btn--idle" : hasComposerContent
+                : queueEdit ? queueEdit.text.trim() ? "composer-send-btn--ready" : "composer-send-btn--idle" : hasComposerContent && !appearancePreview
                   ? mode === "plan"
                     ? "composer-send-btn--plan"
                     : "composer-send-btn--ready"

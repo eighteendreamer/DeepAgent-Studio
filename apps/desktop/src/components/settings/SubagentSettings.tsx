@@ -73,7 +73,7 @@ export function SubagentSettings() {
     <div className="flex items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">子代理</h1>
       <Button variant="outline" disabled={refreshing || status.refreshing} onClick={() => void refresh()}>
-        <RefreshCw className={`mr-2 h-4 w-4 ${refreshing || status.refreshing ? "animate-spin" : ""}`} />
+        <RefreshCw className={`h-4 w-4 ${refreshing || status.refreshing ? "animate-spin" : ""}`} />
         {refreshing || status.refreshing ? "探测中" : "刷新状态"}
       </Button>
     </div>
@@ -83,7 +83,7 @@ export function SubagentSettings() {
       <Select value={category} onValueChange={setCategory}><SelectTrigger className="w-36" aria-label="CLI 领域"><SelectValue placeholder={categories.find(([id]) => id === category)?.[1]} /></SelectTrigger><SelectContent>{categories.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent></Select>
       <Tabs value={filter} onValueChange={value => setFilter(value as Filter)}><TabsList>{filters.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs>
     </div>
-    <div className="grid grid-cols-1 gap-4 min-[1100px]:grid-cols-2">
+    <div className="preference-pair gap-4">
       {entries.map(entry => {
         const installed = entry.installations.length > 0;
         const managed = entry.installations.some(row => row.source === "managed");
@@ -91,18 +91,18 @@ export function SubagentSettings() {
         const enabled = optimisticEnabled[entry.id] ?? entry.enabled;
         const versions = [...new Set(entry.installations.flatMap(row => row.version ? [`v${row.version}`] : []))];
         const logo = entry.logo && /^[a-z0-9-]+\.(png|svg|ico)$/.test(entry.logo) ? entry.logo : logos[entry.id];
-        return <article key={entry.id} data-agent-cli={entry.id} className="flex min-w-0 flex-col rounded-xl border border-border-theme p-5">
+        return <article key={entry.id} data-agent-cli={entry.id} className="flex min-w-0 flex-col rounded-3xl border border-border-theme bg-elevated-bg p-5">
         <div className="flex items-center gap-3">
           {logo
             ? <img src={`/agent-clis/${logo}`} alt={`${entry.name} Logo`} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
             : <Bot className="h-9 w-9 shrink-0 text-text-secondary" />}
           <h2 className="min-w-0 flex-1 text-base font-semibold text-text-base">{entry.name}</h2>
         </div>
-        <p className="mt-3 text-sm leading-6 text-text-base">{entry.description}</p>
+        <p className="mt-3 text-[13px] leading-[18px] text-text-secondary">{entry.description}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-text-secondary">
-          <span className="rounded-md bg-hover-bg px-2 py-1">{enabled ? "已启用" : "未启用"}</span>
-          <span className="rounded-md bg-hover-bg px-2 py-1">{entry.installations.some(row => row.probe_status === "detected") ? "已发现" : entry.installations.length ? "版本探测失败" : status.checked_at ? "未发现 CLI" : "尚未探测"}</span>
-          <span className="rounded-md bg-hover-bg px-2 py-1">{entry.protocol === "command" ? "命令行" : entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
+          <span className="preference-tag bg-hover-bg">{enabled ? "已启用" : "未启用"}</span>
+          <span className="preference-tag bg-hover-bg">{entry.installations.some(row => row.probe_status === "detected") ? "已发现" : entry.installations.length ? "版本探测失败" : status.checked_at ? "未发现 CLI" : "尚未探测"}</span>
+          <span className="preference-tag bg-hover-bg">{entry.protocol === "command" ? "命令行" : entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
         </div>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-4">
           <div className="min-w-0 flex-1 text-xs text-text-secondary">

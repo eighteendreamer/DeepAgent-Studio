@@ -5,7 +5,6 @@ import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 import { Panel } from "./ui/Panel";
 import { SurfaceVisibility } from "./ui/SurfaceVisibility";
-import { cn } from "./shadcn/utils";
 
 type Props = {
   triggerRef: RefObject<HTMLButtonElement | null>;
@@ -15,7 +14,6 @@ type Props = {
   onConfirm: () => void;
 };
 
-const fadeIn = "transition-opacity duration-[120ms] ease-out data-[starting-style]:opacity-0 motion-reduce:transition-none [[data-reduce-motion=true]_&]:transition-none";
 
 export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfirm }: Props) {
   const { t } = useTranslation();
@@ -33,17 +31,17 @@ export function FullAccessDialog({ triggerRef, saving, failed, onCancel, onConfi
   return (
     <AlertDialog.Root open={visible} onOpenChange={open => { if (!open && !saving) onCancel(); }}>
       <AlertDialog.Portal data-modal-layer="" className="fixed inset-0 z-[200] flex items-center justify-center px-4">
-        <AlertDialog.Backdrop className={cn("absolute inset-0 bg-black/[0.22] dark:bg-black/60", fadeIn)} />
+        <AlertDialog.Backdrop className="ui-popup-shade absolute inset-0 bg-black/[0.22] dark:bg-black/60" />
         <AlertDialog.Popup
           render={<Panel menu={false} data-app-surface="dialog" />}
           initialFocus={cancel}
           finalFocus={visible && triggerRef}
           aria-modal="true"
           aria-busy={saving}
-          className={cn("relative max-h-[88vh] w-full max-w-[440px] overflow-y-auto p-6 outline-none [--ui-dialog-radius:20px]", fadeIn)}
+          className="ui-popup relative max-h-[88vh] w-full max-w-[440px] overflow-y-auto p-6 outline-none [--ui-dialog-radius:20px]"
         >
           <AlertDialog.Title className="flex items-center gap-2.5 text-[18px] font-semibold leading-6 text-text-base">
-            <CircleAlert aria-hidden="true" size={20} strokeWidth={1.8} className="shrink-0 text-[color:var(--theme-warning-text)]" />
+            <CircleAlert aria-hidden="true" size={16} strokeWidth={1.8} className="shrink-0 text-[color:var(--theme-warning-text)]" />
             {t("composer.fullAccessTitle")}
           </AlertDialog.Title>
           <AlertDialog.Description className="mt-3 text-sm leading-[22px] text-text-secondary">

@@ -1,4 +1,4 @@
-import { ChevronDown, ShieldCheck, SquareTerminal } from "lucide-react";
+import { ChevronDown, ShieldCheck, SquareTerminal, Terminal } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ApprovalRequest } from "../types";
 import { Button } from "./shadcn/button";
@@ -130,6 +130,10 @@ export function ApprovalDialog({
   const hasScopes = allowPrefix || allowSession;
   const isTerminal = request.tool === "bash";
   const isComputerAuthorization = request.tool === "computer_control_authorize";
+  const risk = request.risk.toLowerCase();
+  const riskLabel = ["high", "medium", "low", "ask"].includes(risk)
+    ? t(`approvalDialog.levels.${risk}`)
+    : t("approvalDialog.risk", { risk: request.risk });
   const ToolIcon = isTerminal ? SquareTerminal : ShieldCheck;
 
   if (presentation === "modal") {
@@ -147,8 +151,8 @@ export function ApprovalDialog({
             <div className="mb-2 flex items-center gap-2 text-text-secondary">
               <ToolIcon size={16} aria-hidden="true" />
               <span className="font-mono text-[12px]">{request.tool}</span>
-              <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${riskClasses(request.risk)}`}>
-                {t("approvalDialog.risk", { risk: request.risk })}
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${riskClasses(request.risk)}`}>
+                {riskLabel}
               </span>
             </div>
             <DialogTitle id="approval-modal-title">
@@ -183,18 +187,18 @@ export function ApprovalDialog({
       menu={false}
       role="region"
       aria-label={`${t("approvalDialog.requestTool")}${request.tool}`}
-      className="approval-card flex min-h-0 w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-border-theme bg-bg-base shadow-[0_12px_36px_rgba(0,0,0,0.10)]"
+      className="approval-card flex min-h-0 w-full max-w-[882px] flex-col overflow-hidden rounded-[20px] border border-border-theme bg-elevated-bg shadow-sm"
       style={{ maxHeight: "inherit" }}
     >
-      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-5 pt-4 text-text-secondary">
-        <ToolIcon size={15} className="shrink-0" aria-hidden="true" />
-        <span className={`min-w-0 break-all text-[12px] ${isTerminal ? "" : "font-mono"}`}>
-          {isTerminal ? t("approvalDialog.terminal") : request.tool}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 px-5 pt-5 text-text-secondary">
+        <ToolIcon size={18} className="shrink-0" aria-hidden="true" />
+        <span className={`min-w-0 flex-1 break-all text-base font-bold leading-6 text-text-base ${isTerminal ? "" : "font-mono"}`}>
+          {isTerminal ? t("approvalDialog.confirmCommand") : request.tool}
         </span>
         <span
-          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${riskClasses(request.risk)}`}
+          className={`rounded-full px-2.5 py-1 text-xs font-medium ${riskClasses(request.risk)}`}
         >
-          {t("approvalDialog.risk", { risk: request.risk })}
+          {riskLabel}
         </span>
         {remaining > 0 && (
           <span className="ml-auto text-[11px]">
@@ -203,23 +207,23 @@ export function ApprovalDialog({
         )}
       </div>
 
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-2.5 pb-2">
-        <p className="text-[14px] font-medium leading-6 text-text-base [overflow-wrap:anywhere]">
+      <div className="min-h-0 overflow-y-auto overscroll-contain px-5 pt-4 pb-2">
+        <p className="text-sm leading-5 text-text-base [overflow-wrap:anywhere]">
           {request.reason || `${t("approvalDialog.requestTool")}${request.tool}`}
         </p>
         {content.length > 0 && (
-          <pre className="mt-3 whitespace-pre-wrap font-mono text-[12px] leading-5 text-text-secondary [overflow-wrap:anywhere]">
-            {content.join("\n")}
-          </pre>
+          <div className="mt-4 flex items-start gap-2 rounded-xl bg-ui-tint px-3.5 py-[13px] text-text-base">
+            {isTerminal && <Terminal className="mt-0.5 size-4 shrink-0 text-text-secondary" aria-hidden="true" />}
+            <pre className="min-w-0 whitespace-pre-wrap font-mono text-sm font-medium leading-5 [overflow-wrap:anywhere]">{content.join("\n")}</pre>
+          </div>
         )}
       </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 pt-2 pb-4">
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2.5 px-5 pt-2 pb-5">
         <Button
           disabled={disabled}
           variant="outline"
-          size="sm"
-          className="rounded-full font-normal shadow-none"
+          className="font-normal shadow-none"
           onClick={() => onReject(request)}
         >
           {t("approvalDialog.reject")}
@@ -227,8 +231,7 @@ export function ApprovalDialog({
         <div className="flex shrink-0 items-center">
           <Button
             disabled={disabled}
-            size="sm"
-            className={`rounded-full shadow-none ${hasScopes ? "rounded-r-none" : ""}`}
+            className={`shadow-none ${hasScopes ? "rounded-r-none" : ""}`}
             onClick={() => onApprove(request)}
           >
             {t("approvalDialog.approve")}
@@ -238,14 +241,14 @@ export function ApprovalDialog({
               <DropdownMenuTrigger asChild>
                 <Button
                   disabled={disabled}
-                  size="icon"
-                  className="h-8 w-8 rounded-full rounded-l-none border-l border-white/20 shadow-none"
+                  className="relative size-9 rounded-l-none p-0 shadow-none before:absolute before:left-0 before:h-4 before:w-px before:bg-white/40"
                   aria-label={t("approvalDialog.moreScopes")}
                 >
-                  <ChevronDown size={14} aria-hidden="true" />
+                  <ChevronDown size={16} aria-hidden="true" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent
+                reveal="menu"
                 side="top"
                 align="end"
                 collisionPadding={16}

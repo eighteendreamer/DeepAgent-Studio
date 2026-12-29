@@ -210,7 +210,7 @@ impl DesktopHost {
 }
 
 impl Render for DesktopHost {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let active = registry::find(self.active_id).expect("active page registered");
         let page = self.pages[&self.active_id].clone();
         let is_settings = active.settings_icon.is_some();
@@ -324,7 +324,8 @@ impl Render for DesktopHost {
                     .flex()
                     .child(self.navigation(cx))
                     .child(div().flex_1().min_w_0().h_full().child(content)),
-            );
+            )
+            .children(crate::feedback::copy_notification(window, cx));
         crate::performance::frame(self.active_id, root)
     }
 }

@@ -1,5 +1,4 @@
 {
-  "tray": { "new": "New chat", "exit": "Exit", "untitled": "Untitled chat", "show": "Show window" },
   "feedback": {
     "eventCount": "{{n}} events",
     "fileCount": "{{n}} attachments",
@@ -79,8 +78,18 @@
   },
   "onboarding": {
     "wizard": "Getting started",
-    "api": "Connect your API",
-    "connectTitle": "Connect to the <provider/> API",
+    "stepLabel": "Setup {{step}} / {{total}}",
+    "pauseSlides": "Pause slideshow",
+    "resumeSlides": "Resume slideshow",
+    "openSponsor": "Open the Layso website",
+    "sponsor": {
+      "title": "Switch between models",
+      "detail": "Set up your LAYSO API key once.",
+      "label": "Official sponsor"
+    },
+    "api": "Connect a model",
+    "getKey": "Get API key",
+    "keyPageFailed": "Couldn’t open the provider’s website.",
     "theme": "Choose your theme",
     "themeHint": "Customize how the app looks",
     "language": "Choose your language",
@@ -186,9 +195,32 @@
     "resourceInitIncomplete": "Resource initialization incomplete",
     "builtin": "Built-in permission checks",
     "installOnce": "Bundled with the app · Used after a successful check",
-    "skip": "Skip resource initialization and configure it later in Settings",
+    "skip": "Skip for now",
+    "features": "Product features",
+    "composer": {
+      "title": "Code by chatting",
+      "detail": "Pick a project and a model, then describe the change.",
+      "prompt": "Add a dark mode switch to Settings"
+    },
+    "map": {
+      "title": "Explore your project",
+      "detail": "Follow file dependencies on the project map."
+    },
+    "history": {
+      "title": "Review each step",
+      "detail": "See which files the agent read, created, or edited.",
+      "read": "Read",
+      "create": "Created",
+      "edit": "Edited"
+    },
+    "approval": {
+      "title": "Review commands",
+      "detail": "When a command needs approval, you decide if it runs.",
+      "request": "Allow the agent to run tests?"
+    },
+    "slideLabel": "Show slide {{index}}, {{title}}",
     "resourceInit": "Initialize system resources",
-    "resourceInitHint": "Check and prepare the resources required to run the app.",
+    "resourceInitHint": "Install missing resources now or later in Settings.",
     "detectingResources": "Checking system resources…",
     "resourceNeedsInit": "Check complete. Waiting to initialize missing resources",
     "resourceInstalling": "Initializing system resources…",
@@ -196,23 +228,23 @@
     "resourceTimeline": "System resource initialization progress",
     "resourceSandboxDescription": "The verified native isolation backend will be used for this run.",
     "resourceRuntimeDescription": "Download and verify this runtime for system features.",
-    "resourcePluginDescription": "Install and verify plugin dependencies",
     "resourceReady": "Ready",
     "resourcePending": "Waiting",
     "resourceError": "Initialization failed",
     "installResources": "Install and initialize",
-    "sponsor": "Featured provider for DeepAgent Studio",
-    "ideas": "Bring your ideas to life",
-    "ideasHint": "One workspace for multiple model protocols",
-    "graph": "Project code graph",
-    "graphHint": "Explore dependencies and context",
-    "history": "Run history",
-    "historyHint": "Review tool calls and reasoning step by step",
-    "sandbox": "Sandbox and approvals",
-    "sandboxHint": "Control where commands run and files change",
-    "features": "DeepAgent Studio features",
-    "slide": "Slide {{index}} of {{count}}",
-    "slideLabel": "Show slide {{index}}, {{title}}"
+    "resourceDetectHint": "Checking the sandbox and local runtimes.",
+    "resourceReadyHint": "All resources are ready. You can set permissions now.",
+    "resourceRetryHint": "Completed items are kept. Retry from the failed item.",
+    "resourceCount_one": "{{count}} resource to install",
+    "resourceCount_other": "{{count}} resources to install",
+    "resourceRunning": "Installing {{name}}",
+    "resourceInstallStatus": "Installing",
+    "resourceNodeDescription": "Run JavaScript tools",
+    "resourcePythonDescription": "Run Python scripts",
+    "resourceJavaDescription": "Run Java tools",
+    "resourceSandboxLabel": "Sandbox engine",
+    "resourceInterrupted": "Setup incomplete",
+    "resourcePluginDescription": "Install and verify plugin dependencies"
   },
   "advancedConfig": {
     "deepseek": "Enable the official DeepSeek provider in Models and set its API key.",
@@ -296,8 +328,14 @@
     "reviewModelHint": "Use the current chat model by default or select a specific model for reviews.",
     "modelFailed": "Could not save the review model"
   },
-  "viewLoading": { "failed": "Unable to load this view", "reload": "Reload" },
-  "userMessage": { "expand": "Show more", "collapse": "Show less" },
+  "viewLoading": {
+    "failed": "Unable to load this view",
+    "reload": "Reload"
+  },
+  "userMessage": {
+    "expand": "Show more",
+    "collapse": "Show less"
+  },
   "conversationRail": {
     "label": "Conversation navigation",
     "turn": "Turn {{count}}: {{prompt}}",
@@ -307,7 +345,11 @@
     "noResponse": "No response yet"
   },
   "terminalSession": {
-    "starting": "Starting terminal…", "exited": "Terminal exited", "error": "Terminal operation failed", "retry": "Open again", "historyGap": "Output history was truncated; display state was reset"
+    "starting": "Starting terminal…",
+    "exited": "Terminal exited",
+    "error": "Terminal operation failed",
+    "retry": "Open again",
+    "historyGap": "Output history was truncated; display state was reset"
   },
   "sidebar": {
     "home": "Home",
@@ -478,44 +520,44 @@
       "recursive": "Apply recursively to files and directories, skipping links",
       "chmodPreview": "Scope: {{entries}} entries, {{files}} files, {{directories}} directories, {{links}} links skipped."
     },
-      "forwarding": {
-        "title": "SSH forwarding and negotiation",
-        "activeForwards": "Forwards",
-        "loading": "Reading connection status",
-        "empty": "No active forwards",
-        "connectionLost": "The SSH connection was lost",
-        "readFailed": "Could not read SSH forwarding and negotiation: {{reason}}",
-        "startFailed": "Could not start SSH forwarding: {{reason}}",
-        "stopFailed": "Could not stop SSH forwarding: {{reason}}",
-        "kind": "Forward type",
-        "local": "Local forward",
-        "remote": "Remote forward",
-        "dynamic": "Dynamic SOCKS5",
-        "bindHost": "Bind address",
-        "bindPort": "Bind port",
-        "targetHost": "Target host",
-        "targetPort": "Target port",
-        "expose": "Allow a non-loopback listener accessible to other devices",
-        "start": "Start",
-        "stop": "Stop",
-        "starting": "Starting",
-        "running": "Running",
-        "stopped": "Stopped",
-        "error": "Error",
-        "channels": "Active channels",
-        "sentBytes": "Bytes sent",
-        "receivedBytes": "Bytes received",
-        "events": "Activity log",
-        "kex": "Key exchange",
-        "host_key": "Host key",
-        "cipher": "Cipher",
-        "client_mac": "Client MAC",
-        "server_mac": "Server MAC",
-        "agent": "SSH agent forwarding",
-        "x11": "X11 forwarding",
-        "enabled": "Enabled",
-        "disabled": "Disabled"
-      },
+    "forwarding": {
+      "title": "SSH forwarding and negotiation",
+      "activeForwards": "Forwards",
+      "loading": "Reading connection status",
+      "empty": "No active forwards",
+      "connectionLost": "The SSH connection was lost",
+      "readFailed": "Could not read SSH forwarding and negotiation: {{reason}}",
+      "startFailed": "Could not start SSH forwarding: {{reason}}",
+      "stopFailed": "Could not stop SSH forwarding: {{reason}}",
+      "kind": "Forward type",
+      "local": "Local forward",
+      "remote": "Remote forward",
+      "dynamic": "Dynamic SOCKS5",
+      "bindHost": "Bind address",
+      "bindPort": "Bind port",
+      "targetHost": "Target host",
+      "targetPort": "Target port",
+      "expose": "Allow a non-loopback listener accessible to other devices",
+      "start": "Start",
+      "stop": "Stop",
+      "starting": "Starting",
+      "running": "Running",
+      "stopped": "Stopped",
+      "error": "Error",
+      "channels": "Active channels",
+      "sentBytes": "Bytes sent",
+      "receivedBytes": "Bytes received",
+      "events": "Activity log",
+      "kex": "Key exchange",
+      "host_key": "Host key",
+      "cipher": "Cipher",
+      "client_mac": "Client MAC",
+      "server_mac": "Server MAC",
+      "agent": "SSH agent forwarding",
+      "x11": "X11 forwarding",
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
     "transfers": {
       "title": "File transfers",
       "upload": "Upload file",
@@ -608,7 +650,13 @@
       "resolve": "Resolve real path",
       "refresh": "Refresh",
       "close": "Close",
-      "kind": { "file": "Regular file", "directory": "Directory", "symlink": "Symbolic link", "other": "Other", "unknown": "Unknown" }
+      "kind": {
+        "file": "Regular file",
+        "directory": "Directory",
+        "symlink": "Symbolic link",
+        "other": "Other",
+        "unknown": "Unknown"
+      }
     },
     "back": "Back to Main",
     "newConnection": "New Connection",
@@ -653,6 +701,14 @@
     "tabClose": "Close",
     "tabNewTerminal": "New Terminal"
   },
+  "copyFeedback": {
+    "pending": "Copying",
+    "copied": "Copied",
+    "failed": "Copy failed. Try again",
+    "name": "File name copied",
+    "path": "Path copied",
+    "text": "Text copied"
+  },
   "contextMenu": {
     "copy": "Copy",
     "selectAll": "Select All"
@@ -676,7 +732,6 @@
     },
     "actions": "Actions",
     "actionCount": "{{count}} animations",
-    "download": "Download",
     "turnActions": "Looking around",
     "workActions": "Work activity",
     "pouchActions": "Coin pouch",
@@ -714,7 +769,8 @@
     "openMain": "Open DeepAgent Studio",
     "waiting": "Awaiting approval",
     "success": "Task completed",
-    "error": "Task failed"
+    "error": "Task failed",
+    "download": "Download"
   },
   "settings": {
     "usage": {
@@ -867,7 +923,6 @@
       "personalize": "Personalize",
       "shortcuts": "Keyboard Shortcuts",
       "resources": "On-demand resources",
-      "system": "System management",
       "mcp": "MCP Servers",
       "hooks": "Hooks",
       "connections": "Connections",
@@ -879,7 +934,8 @@
       "subagents": "Subagents",
       "project_map_debug": "Project Map Debug",
       "archive": "Archived Chats",
-      "about": "About"
+      "about": "About",
+      "system": "System management"
     },
     "about": {
       "title": "About DeepAgent Studio",
@@ -893,19 +949,37 @@
         "title": "Technology Stack"
       },
       "developer": {
-        "title": "Developer",
+        "title": "Development team",
         "name": "Eighteen",
         "role": "Creator and primary developer of DeepAgent Studio"
       },
       "contact": {
         "title": "Quick Contact",
-        "github": "View the project, open an issue, or contribute on GitHub",
-        "repository": "Personal code repository"
+        "github": "Open the DeepAgent Studio repository on GitHub",
+        "repository": "Visit {{handle}} on GitHub"
       },
       "actions": {
-        "contact": "Quick Contact",
-        "support": "Support Project",
+        "contact": "Contact",
+        "support": "Support",
+        "openFailed": "Could not open the link. Try again.",
         "close": "Close"
+      },
+      "update": {
+        "check": "Check for updates",
+        "checking": "Checking…",
+        "available": "Version {{version}} is available",
+        "current": "You’re up to date",
+        "failed": "Could not check for updates. Try again later."
+      },
+      "social": {
+        "xiaohongshu": "RedNote",
+        "douyin": "Douyin",
+        "channels": "Channels",
+        "channelHint": "Channels · Scan with WeChat, then tap the author’s avatar for the LSF日常 profile",
+        "bilibili": "Bilibili",
+        "x": "profile",
+        "account": "WeChat",
+        "follow": "Follow on WeChat"
       },
       "contactDialog": {
         "title": "Contact Developer",
@@ -914,6 +988,8 @@
         "qq": "QQ",
         "wechat": "WeChat",
         "clickToCopy": "Click to copy",
+        "pending": "Copying",
+        "failed": "Copy failed. Retry",
         "copied": "Copied"
       },
       "developers": {
@@ -937,7 +1013,7 @@
           "contact": {
             "email": "2934546967@qq.com",
             "phone": "19277413890",
-            "qq": "2934546967@qq.com",
+            "qq": "2934546967",
             "wechat": "Capper2934546967"
           }
         }
@@ -949,6 +1025,9 @@
         "pending": "Payment QR code will be added here"
       },
       "supportDialog": {
+        "method": "Payment method",
+        "person": "Support {{name}}",
+        "scan": "Scan with {{method}} to support",
         "title": "Support the Project",
         "heading": "Help DeepAgent Studio keep improving",
         "pending": "Thank you for your support.",
@@ -1021,8 +1100,18 @@
       "retry": "Retry",
       "lastCheck": "Last checked: {{time}}",
       "previousCheck": "Previous check: {{time}} · Verifying this startup",
-      "previous": {"connected": "Previously connected", "failed": "Previously failed", "disabled": "Previously disabled"},
-      "phases": {"queued": "Queued", "installing": "Preparing dependencies", "handshaking": "Handshaking", "discovering": "Discovering tools", "recovering": "Recovering connection"},
+      "previous": {
+        "connected": "Previously connected",
+        "failed": "Previously failed",
+        "disabled": "Previously disabled"
+      },
+      "phases": {
+        "queued": "Queued",
+        "installing": "Preparing dependencies",
+        "handshaking": "Handshaking",
+        "discovering": "Discovering tools",
+        "recovering": "Recovering connection"
+      },
       "toolsFound": "{{count}} tool(s)"
     },
     "personalize": {
@@ -1060,7 +1149,8 @@
     },
     "shortcuts": {
       "title": "Keyboard Shortcuts",
-      "searchPlaceholder": "Search shortcuts",
+      "searchPlaceholder": "Search commands or shortcuts",
+      "alternative": "or",
       "command": "Command",
       "keybinding": "Keybinding",
       "unassigned": "Unassigned",
@@ -1079,6 +1169,7 @@
       "openProjectMapDesc": "View the project map in the workspace",
       "openUtilities": "Open Utilities",
       "openUtilitiesDesc": "View workspace utilities",
+      "openCanvas": "Open Studio Canvas",
       "openCanvasDesc": "Open Studio Canvas in a new window",
       "toolUnavailable": "Enable {{tool}} in Plugins first",
       "openNewWindow": "Open in New Window",
@@ -1238,10 +1329,8 @@
       "selected": "Selected",
       "select": "Select",
       "title": "Appearance",
-      "visualStyle": "Visual style",
-      "advanced": "Advanced",
-      "reset": "Reset to defaults",
       "theme": "Theme",
+      "themeDesc": "Use light, dark, or match system settings",
       "reasoning": {
         "title": "Reasoning display",
         "compact": "Compact",
@@ -1258,11 +1347,35 @@
       "background": "Background",
       "foreground": "Foreground",
       "uiFont": "Interface font",
+      "codeFont": "Code Font",
+      "translucentSidebar": "Translucent Sidebar",
+      "contrast": "Contrast",
+      "darkTheme": "Dark Theme",
+      "usePointerCursor": "Use Pointer Cursor",
+      "usePointerCursorDesc": "Switch to pointer cursor when hovering over interactive elements",
+      "reduceMotion": "Reduce Motion",
+      "reduceMotionDesc": "Reduce animation effects or match system settings",
+      "on": "On",
+      "off": "Off",
+      "uiFontSize": "Interface font size",
+      "uiFontSizeDesc": "Adjust the base font size used by Codex UI",
+      "codeFontSize": "Code Font Size",
+      "codeFontSizeDesc": "Adjust the base font size used for code in chat and diff views",
+      "diffMarkers": "Diff Markers",
+      "diffMarkersDesc": "Use colored bars and backgrounds, or show \"+\" and \"-\" symbols on each changed line",
+      "color": "Color",
+      "pet": "Pet",
+      "selectedPet": "Selected {{pet}}",
+      "createPet": "Create your own pet",
+      "refresh": "Refresh",
+      "wakePet": "Wake Pet",
+      "visualStyle": "Visual style",
+      "advanced": "Advanced",
+      "reset": "Reset to defaults",
       "uiFontStyle": "Interface Font Style",
       "contentFont": "Content Font",
       "contentFontSameAsUi": "Same as interface font",
       "contentFontStyle": "Content Font Style",
-      "codeFont": "Code Font",
       "codeFontStyle": "Code Font Style",
       "regular": "Regular",
       "medium": "Medium",
@@ -1270,24 +1383,8 @@
       "bold": "Bold",
       "separateThemeModes": "Configure light and dark modes separately",
       "italic": "Italic",
-      "translucentSidebar": "Translucent Sidebar",
-      "contrast": "Contrast",
-      "darkTheme": "Dark Theme",
-      "usePointerCursor": "Use Pointer Cursor",
-      "reduceMotion": "Reduce Motion",
-      "on": "On",
-      "off": "Off",
-      "uiFontSize": "Interface font size",
-      "codeFontSize": "Code Font Size",
-      "diffMarkers": "Diff Markers",
-      "color": "Color",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "Spell Check",
-      "pet": "Pet",
-      "selectedPet": "Selected {{pet}}",
-      "createPet": "Create your own pet",
-      "refresh": "Refresh",
-      "wakePet": "Wake Pet"
+      "spellCheck": "Spell Check"
     },
     "config": {
       "title": "Config",
@@ -1310,11 +1407,21 @@
         "reinstall": "Reinstall",
         "report": "Workspace tool diagnostics",
         "reportHint": "The active project and managed packages are checked separately. Copied reports omit paths and dependent names.",
-        "source": { "project": "Project", "system": "System", "managed": "Managed", "missing": "No compatible version" },
-        "health": { "installed": "Managed package available", "missing": "No managed package installed", "unverified": "Missing integrity manifest", "damaged": "Managed package failed checks", "unsupported": "No package for this platform" },
+        "source": {
+          "project": "Project",
+          "system": "System",
+          "managed": "Managed",
+          "missing": "No compatible version"
+        },
+        "health": {
+          "installed": "Managed package available",
+          "missing": "No managed package installed",
+          "unverified": "Missing integrity manifest",
+          "damaged": "Managed package failed checks",
+          "unsupported": "No package for this platform"
+        },
         "more": "Manage more runtimes",
         "disabled": "Managed tools are off. Running processes are unaffected. Tasks requiring managed tools may fail to start.",
-        "noAvailable": "No managed package is available for this platform.",
         "checking": "Checking runtimes…",
         "readFailed": "Could not read tool status. Retry",
         "saveFailed": "Could not save preference. Try again.",
@@ -1345,7 +1452,8 @@
         "pip": "Embedded Python may lack pip. Use a local Python with pip for third-party packages.",
         "storage": "Available storage",
         "writable": "Writable",
-        "readonly": "Cannot write"
+        "readonly": "Cannot write",
+        "noAvailable": "No managed package is available for this platform."
       },
       "untrusted": "Untrusted",
       "untrustedDesc": "Ask for everything",
@@ -1537,29 +1645,29 @@
       "remove": "Remove"
     },
     "connections": {
-        "advanced": {
-          "title": "SSH advanced options",
-          "legacy": "Allow legacy algorithms (DSA / RSA-SHA1 / SHA1 key exchange and MAC)",
-            "legacyHint": "Legacy algorithms weaken connection security. Enable only for compatible hosts; failed connections never downgrade automatically.",
-            "forwardAgentHint": "While a terminal is open, the remote host can use local Agent identities to authenticate. Forwarding ends when the last terminal closes or the connection disconnects.",
-          "forwardAgent": "Allow remote signing through the local Agent",
-          "provider": "Local Agent",
-          "x11": "Enable X11 forwarding",
-          "display": "Local X Display",
-          "authority": "Xauthority file (optional)",
-          "probe": "Check X11",
-          "available": "Local X11 available",
-          "unavailable": "Local X11 unavailable",
-          "addTitle": "Add a private-key identity to local Agent",
-          "key": "Private-key file",
-          "passphrase": "Private-key passphrase",
-          "lifetime": "Lifetime (seconds)",
-          "preview": "Preview identity fingerprint",
-          "authorize": "I verified the fingerprint and authorize adding it for this lifetime",
-          "alreadyPresent": "Identity already present; original constraints preserved",
-          "added": "Identity added; Agent will remove it when its lifetime expires",
-          "add": "Confirm adding to Agent"
-        },
+      "advanced": {
+        "title": "SSH advanced options",
+        "legacy": "Allow legacy algorithms (DSA / RSA-SHA1 / SHA1 key exchange and MAC)",
+        "legacyHint": "Legacy algorithms weaken connection security. Enable only for compatible hosts; failed connections never downgrade automatically.",
+        "forwardAgentHint": "While a terminal is open, the remote host can use local Agent identities to authenticate. Forwarding ends when the last terminal closes or the connection disconnects.",
+        "forwardAgent": "Allow remote signing through the local Agent",
+        "provider": "Local Agent",
+        "x11": "Enable X11 forwarding",
+        "display": "Local X Display",
+        "authority": "Xauthority file (optional)",
+        "probe": "Check X11",
+        "available": "Local X11 available",
+        "unavailable": "Local X11 unavailable",
+        "addTitle": "Add a private-key identity to local Agent",
+        "key": "Private-key file",
+        "passphrase": "Private-key passphrase",
+        "lifetime": "Lifetime (seconds)",
+        "preview": "Preview identity fingerprint",
+        "authorize": "I verified the fingerprint and authorize adding it for this lifetime",
+        "alreadyPresent": "Identity already present; original constraints preserved",
+        "added": "Identity added; Agent will remove it when its lifetime expires",
+        "add": "Confirm adding to Agent"
+      },
       "configImport": {
         "title": "Import OpenSSH config",
         "path": "Config file",
@@ -1623,6 +1731,8 @@
         "more": "More",
         "keySource": "Private key source",
         "authOptions": "Auth options",
+        "passwordPlaceholder": "Enter password",
+        "passphrasePlaceholder": "Enter passphrase",
         "showPassword": "Show password",
         "hidePassword": "Hide password",
         "saveChanges": "Save changes",
@@ -1717,48 +1827,120 @@
       "selectUserCertificate": "Choose a user certificate file",
       "inspectTrust": "Inspect trusted keys",
       "hostChallenge": {
-        "title": "First connection: verify host identity", "targetDirect": "Target server · Direct", "warning": "The server presented an untrusted public key. No password or private-key authentication has been sent. Independently verify this fingerprint through a trusted administrator; do not trust this dialog alone.",
-        "acknowledge": "I independently verified the host fingerprint for this endpoint.", "scope": "Once authorizes only this attempt and its live connection; reconnecting requires confirmation again. Save and connect stores the public key in application trust. Submitting starts authentication; closing a view cannot undo submitted trust.",
-        "once": "Connect once", "save": "Save and connect", "cancel": "Reject and cancel", "expires": "This challenge expires at", "expired": "This challenge expired. Cancel and start a new connection attempt.", "connecting": "Verifying the confirmed key and connecting…"
+        "title": "First connection: verify host identity",
+        "targetDirect": "Target server · Direct",
+        "warning": "The server presented an untrusted public key. No password or private-key authentication has been sent. Independently verify this fingerprint through a trusted administrator; do not trust this dialog alone.",
+        "acknowledge": "I independently verified the host fingerprint for this endpoint.",
+        "scope": "Once authorizes only this attempt and its live connection; reconnecting requires confirmation again. Save and connect stores the public key in application trust. Submitting starts authentication; closing a view cannot undo submitted trust.",
+        "once": "Connect once",
+        "save": "Save and connect",
+        "cancel": "Reject and cancel",
+        "expires": "This challenge expires at",
+        "expired": "This challenge expired. Cancel and start a new connection attempt.",
+        "connecting": "Verifying the confirmed key and connecting…"
       },
       "authenticationChallenge": {
         "privateKeyPassphrase": "Private key passphrase",
-        "title": "SSH authentication", "submit": "Submit response", "cancel": "Cancel connection", "expired": "This authentication challenge expired. Start a new connection.", "submitting": "Submitting response…"
+        "title": "SSH authentication",
+        "submit": "Submit response",
+        "cancel": "Cancel connection",
+        "expired": "This authentication challenge expired. Start a new connection.",
+        "submitting": "Submitting response…"
       },
       "hostRotation": {
         "unexpected": "Rotation response does not match this target and was rejected. Start verification again.",
-        "title": "Host key rotation management", "direct": "Direct target", "probe": "Probe replacement without authentication", "back": "Back to trust list", "confirm": "Revoke old keys and save replacement",
+        "title": "Host key rotation management",
+        "direct": "Direct target",
+        "probe": "Probe replacement without authentication",
+        "back": "Back to trust list",
+        "confirm": "Revoke old keys and save replacement",
         "warning": "Use after independent administrator confirmation, including reconciliation of conflicting file/application trust. Probes only handshake: no password, user identity authentication or commands. Confirmation retires ALL old active keys listed below inside this application, atomically saves trust/audit, and closes this application's connections to the host/port. The selected replacement is not revoked; existing provenance and enrollment time remain. known_hosts and other SSH clients are not changed, and no login occurs. Tombstones are never revived. Closing cannot undo a submitted write.",
-        "previous": "Old active keys to retire", "replacement": "Replacement to verify (may already exist in a trust source)", "alreadyRevoked": "All old keys are already revoked; existing tombstones will be retained.",
+        "previous": "Old active keys to retire",
+        "replacement": "Replacement to verify (may already exist in a trust source)",
+        "alreadyRevoked": "All old keys are already revoked; existing tombstones will be retained.",
         "acknowledge": "I independently verified the replacement fingerprint with a trusted administrator and approve retiring ALL old active keys listed for this target.",
-        "expires": "Verification expires", "expired": "Verification expired. Probe and independently verify again.", "busy": "Working; each probe takes at most 20 seconds and never authenticates…",
-        "committed": "Rotation committed: revocation tombstones, replacement trust and audit were saved atomically. Reconnect manually; no login was performed here.", "revision": "Trust revision",
+        "expires": "Verification expires",
+        "expired": "Verification expired. Probe and independently verify again.",
+        "busy": "Working; each probe takes at most 20 seconds and never authenticates…",
+        "committed": "Rotation committed: revocation tombstones, replacement trust and audit were saved atomically. Reconnect manually; no login was performed here.",
+        "revision": "Trust revision",
         "cleanupFailed": "Rotation committed, but cleanup failed for these connections; disconnect manually:"
       },
       "trustAudit": {
-        "lastUsed": "Last successful authentication:", "usageUnknown": "No available record (not proof of no prior connection)", "usageError": "Usage metadata could not be read; host verification is unaffected:",
+        "lastUsed": "Last successful authentication:",
+        "usageUnknown": "No available record (not proof of no prior connection)",
+        "usageError": "Usage metadata could not be read; host verification is unaffected:",
         "usageHelp": "Records successful user authentication after this application verifies the host, including connection tests and accepted-once sessions. Fingerprints/times are local metadata, not persistent trust; commands are not recorded. Probes, cancellation, failed authentication, PTY reads and live connection reuse do not update the time. This is neither last keyboard activity nor a server login audit.",
-        "title": "Host trust audit", "direct": "Direct target", "back": "Back to trust list", "refresh": "Refresh audit", "previous": "Previous", "next": "Next",
+        "title": "Host trust audit",
+        "direct": "Direct target",
+        "back": "Back to trust list",
+        "refresh": "Refresh audit",
+        "previous": "Previous",
+        "next": "Next",
         "help": "Read-only application-local trust changes: no SSH connection or command execution. This is not a remote login log. Limit: 256 events per endpoint, 10 per page, newest revision first. Missing pre-upgrade operations are not invented; legacy rotation history is retained. New mutations fail explicitly when capacity is full; history is never silently pruned.",
-        "revision": "Snapshot trust revision", "count": "Events", "busy": "Reading local trust history…", "empty": "No trust history available. This does not mean the endpoint was never used or changed.",
+        "revision": "Snapshot trust revision",
+        "count": "Events",
+        "busy": "Reading local trust history…",
+        "empty": "No trust history available. This does not mean the endpoint was never used or changed.",
         "unexpected": "Audit response does not match this endpoint or supported capacity. Refresh connection configuration and retry.",
-        "trusted": "New active trust", "revoked": "New revocations", "replacement": "Explicitly selected rotation replacement",
-        "action": { "trust_verified": "Independently verified enrollment", "accept_new": "Explicit AcceptNew enrollment", "known_hosts_import": "Whole-file known_hosts import", "revoke": "Host key revocation", "explicit_host_key_rotation": "Explicitly verified rotation / reconciliation" }
+        "trusted": "New active trust",
+        "revoked": "New revocations",
+        "replacement": "Explicitly selected rotation replacement",
+        "action": {
+          "trust_verified": "Independently verified enrollment",
+          "accept_new": "Explicit AcceptNew enrollment",
+          "known_hosts_import": "Whole-file known_hosts import",
+          "revoke": "Host key revocation",
+          "explicit_host_key_rotation": "Explicitly verified rotation / reconciliation"
+        }
       },
       "trustManager": {
-        "lastUsed": "Last successful authentication:", "usageUnknown": "No available record (not proof of no prior connection)",
+        "lastUsed": "Last successful authentication:",
+        "usageUnknown": "No available record (not proof of no prior connection)",
         "audit": "View host trust audit",
         "rotation": "Manage host key rotation",
-        "previewFile": "Preview the entire known_hosts file", "fileReport": "Whole-file import report",
-        "importable": "Importable", "imported": "Imported", "skipped": "Skipped", "trustLine": "Line", "previousPage": "Previous", "nextPage": "Next",
+        "previewFile": "Preview the entire known_hosts file",
+        "fileReport": "Whole-file import report",
+        "importable": "Importable",
+        "imported": "Imported",
+        "skipped": "Skipped",
+        "trustLine": "Line",
+        "previousPage": "Previous",
+        "nextPage": "Next",
         "fileWarning": "This covers every plain endpoint in this connection's configured source, not just the selected server, and may affect other connections. Independently verify every eligible endpoint and fingerprint. Direct identities only; existing trust and revocations are never overwritten. Limits: 1 MiB, 4096 expanded entries, 100 rows per page. Skipping import does not bypass connection-time revocation or unsupported-marker checks. The source is not modified.",
         "acknowledgeFile": "I verified every eligible endpoint fingerprint in this report and approve adding these public keys to application trust.",
-        "confirmFileImport": "Confirm whole-file import", "fileCommitted": "Trust is committed; closing this view does not undo enrollment.", "cleanupFailed": "Trust committed, but cleanup failed for these connections; disconnect manually:",
-        "fileStatus": { "ready": "Ready after independent verification", "duplicate": "Duplicate public-key entry", "existing_trust": "Existing endpoint trust retained", "malformed": "Invalid format or encoding", "hashed_host": "Hashed hostname excluded from bulk import", "unsupported_pattern": "Wildcard, negation or unsupported pattern", "cert_authority": "CA entry excluded", "revoked_marker": "Revocation is not ordinary trust enrollment", "revoked_source_key": "This source declares this public key revoked", "source_conflict": "Conflicting keys for one endpoint and algorithm", "invalid_endpoint": "Invalid host or port" },
-        "title": "Host trust", "direct": "Direct", "help": "The application SQLite trust store holds public keys only. Independently verify fingerprints with a trusted administrator; this page never accepts remote keys automatically.",
-        "empty": "No application trust records for this endpoint. Strict verification is still required.", "busy": "Working…", "trusted": "Trusted", "revoked": "Revoked",
-        "preview": "Preview known_hosts import", "review": "Verify before importing", "acknowledge": "I independently verified every fingerprint above and approve adding these public keys to application trust.",
-        "confirmImport": "Confirm import", "cancel": "Cancel", "revoke": "Revoke", "confirmRevoke": "Confirm revocation", "refresh": "Refresh", "close": "Close",
+        "confirmFileImport": "Confirm whole-file import",
+        "fileCommitted": "Trust is committed; closing this view does not undo enrollment.",
+        "cleanupFailed": "Trust committed, but cleanup failed for these connections; disconnect manually:",
+        "fileStatus": {
+          "ready": "Ready after independent verification",
+          "duplicate": "Duplicate public-key entry",
+          "existing_trust": "Existing endpoint trust retained",
+          "malformed": "Invalid format or encoding",
+          "hashed_host": "Hashed hostname excluded from bulk import",
+          "unsupported_pattern": "Wildcard, negation or unsupported pattern",
+          "cert_authority": "CA entry excluded",
+          "revoked_marker": "Revocation is not ordinary trust enrollment",
+          "revoked_source_key": "This source declares this public key revoked",
+          "source_conflict": "Conflicting keys for one endpoint and algorithm",
+          "invalid_endpoint": "Invalid host or port"
+        },
+        "title": "Host trust",
+        "direct": "Direct",
+        "help": "The application SQLite trust store holds public keys only. Independently verify fingerprints with a trusted administrator; this page never accepts remote keys automatically.",
+        "empty": "No application trust records for this endpoint. Strict verification is still required.",
+        "busy": "Working…",
+        "trusted": "Trusted",
+        "revoked": "Revoked",
+        "preview": "Preview known_hosts import",
+        "review": "Verify before importing",
+        "acknowledge": "I independently verified every fingerprint above and approve adding these public keys to application trust.",
+        "confirmImport": "Confirm import",
+        "cancel": "Cancel",
+        "revoke": "Revoke",
+        "confirmRevoke": "Confirm revocation",
+        "refresh": "Refresh",
+        "close": "Close",
         "revokeWarning": "Revocation closes the current connection for this profile. Ordinary import cannot restore the old key. Verify the fingerprint below before proceeding.",
         "sessionWarning": "Successful import or revocation closes this profile's SSH/Terminal session. Reconnect manually. Closing this dialog does not cancel a submitted write."
       },
@@ -2139,6 +2321,13 @@
     "errorDetail": "Error"
   },
   "approvalDialog": {
+    "confirmCommand": "Allow this command?",
+    "levels": {
+      "high": "High risk",
+      "medium": "Medium risk",
+      "low": "Low risk",
+      "ask": "Confirmation required"
+    },
     "risk": "{{risk}} Risk",
     "pending": "{{count}} pending",
     "requestTool": "Request to execute tool: ",
@@ -2164,10 +2353,25 @@
   },
   "automationView": {
     "time": {
-      "label": "Time", "local": "Local time", "picker": "Run time", "hours": "Hours", "minutes": "Minutes"
+      "label": "Time",
+      "local": "Local time",
+      "picker": "Run time",
+      "hours": "Hours",
+      "minutes": "Minutes"
     },
     "receipt": {
-      "periods": ["daily", "on weekdays", "every Monday", "every Tuesday", "every Wednesday", "every Thursday", "every Friday", "every Saturday", "every Sunday", "on the first of each month"],
+      "periods": [
+        "daily",
+        "on weekdays",
+        "every Monday",
+        "every Tuesday",
+        "every Wednesday",
+        "every Thursday",
+        "every Friday",
+        "every Saturday",
+        "every Sunday",
+        "on the first of each month"
+      ],
       "schedule": "Schedule: {{schedule}}",
       "preview": "Preview created for {{schedule}}. Previews do not run automatically.",
       "active": "This task is scheduled to run {{schedule}}.",
@@ -2579,6 +2783,7 @@
     "retry": "Retry"
   },
   "skillsView": {
+    "uploadZip": "Upload ZIP skill",
     "origin": {
       "installed": "Installed",
       "workspace": "Workspace",
@@ -2809,7 +3014,6 @@
   },
   "plugins": {
     "files": {
-      "noProject": "Select a project to view files",
       "specTitle": "CPI Trinity Auth Spec",
       "specDesc": "This document is intended for subsystem developers to describe how to connect to Trinity unified auth.",
       "corePrinciples": "Core Principles",
@@ -2820,7 +3024,8 @@
       "field": "Field",
       "value": "Value",
       "format": "Format",
-      "filterPlaceholder": "Filter files..."
+      "filterPlaceholder": "Filter files...",
+      "noProject": "Select a project to view files"
     },
     "terminal": {
       "copyright": "Copyright (C) Microsoft Corporation. All rights reserved.",
@@ -2851,8 +3056,12 @@
       "stop": "Stop",
       "transcribe": "Transcribe",
       "generateMinutes": "Generate minutes",
-      "modelNeededTitle": "Speech model required",
-      "modelNeededDesc": "Transcription needs the Whisper model. It downloads into the app's own folder and is verified before use.",
+      "engineTitle": "Transcription engine",
+      "engineDesc": "The app will download whisper.cpp into its own folder and verify it before use.",
+      "downloadEngine": "Download engine",
+      "pendingDownload": "Not downloaded",
+      "modelNeededTitle": "Speech model",
+      "modelNeededDesc": "The app will download Whisper into its own folder and verify it before use.",
       "downloadModel": "Download model",
       "downloading": "Downloading…",
       "transcript": "Transcript",
@@ -3002,5 +3211,11 @@
     "loadFailed": "Could not load the execution record.",
     "close": "Close subagent tab",
     "retry": "Retry"
+  },
+  "tray": {
+    "new": "New chat",
+    "exit": "Exit",
+    "untitled": "Untitled chat",
+    "show": "Show window"
   }
 }

@@ -1,8 +1,7 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
-import { ComponentIcon } from "lucide-react";
+import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
+import { Check, ChevronDown, ChevronRight, ComponentIcon, FileText, Globe, Image, Laptop, Link2 } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { ChatMessage, GitProjectStatus } from "../types";
 import { collectConversationMenuData, type OutputItem } from "./conversationMenuData";
@@ -36,19 +35,19 @@ interface EnvironmentInfoMenuProps {
 
 export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: EnvironmentInfoMenuProps) {
   const { t } = useTranslation();
+  const [isOpen, setIsOpen] = useState(false);
   return (
-    <DropdownMenu modal={false} onOpenChange={onOpenChange}>
-      {/* HoverInfo wraps the trigger (not the reverse): Radix's `asChild` slot
-          clones its child with a positioning ref and trigger props, so the
-          direct child must be a forwardRef DOM element. */}
-      <HoverInfo content={t("chatView.environmentInfo")}>
-        <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-      </HoverInfo>
+    <DropdownMenu modal={false} onOpenChange={next => { setIsOpen(next); onOpenChange?.(next); }}>
+      <MenuTriggerOpenContext.Provider value={isOpen}>
+        <HoverInfo content={t("chatView.environmentInfo")}>
+          <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+        </HoverInfo>
+      </MenuTriggerOpenContext.Provider>
       <DropdownMenuContent
+        reveal="liquid"
         align="end"
-        alignOffset={-128}
         sideOffset={8}
-        collisionPadding={8}
+        collisionPadding={{ top: 8, right: 20, bottom: 8, left: 20 }}
         className="w-[240px] p-0"
       >
         <EnvironmentInfoMenuContent {...content} />
@@ -154,7 +153,7 @@ function EnvironmentInfoMenuContent({
             type="button"
             className="mt-1.5 flex min-h-[30px] w-full items-center rounded-lg text-left text-[13px] text-text-secondary transition-colors hover:text-text-base"
           >
-            <FontAwesomeIcon icon={["fas", "link"]} className="mr-3.5 w-4 text-[13px] text-text-secondary" />
+            <Link2 className="size-4 shrink-0 mr-3.5 text-text-secondary" aria-hidden="true" />
             <span>{t("common.viewAll", { defaultValue: "查看全部" })}</span>
           </button>
         )}
@@ -191,18 +190,18 @@ function EnvironmentModeMenu({
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className="flex min-h-[30px] w-full min-w-0 items-center justify-between rounded-lg py-0.5 text-left text-text-base outline-none transition-colors hover:text-text-base data-[state=open]:text-text-base"
+          className="-mx-1.5 flex min-h-[34px] w-[calc(100%+12px)] min-w-0 items-center justify-between rounded-[10px] px-1.5 text-left text-text-base transition-colors hover:bg-ui-tint data-[state=open]:bg-ui-tint"
           onClick={onRefreshConnections}
         >
           <div className="flex min-w-0 items-center">
             {envMode === "local" ? (
-              <FontAwesomeIcon icon={["fas", "laptop"]} className="mr-3.5 w-4 text-[13px] text-text-base" />
+              <Laptop className="size-4 shrink-0 mr-3.5 text-text-base" aria-hidden="true" />
             ) : (
               <ComponentIcon className="mr-3.5 size-4 shrink-0" />
             )}
             <span className="truncate">{label}</span>
           </div>
-          <FontAwesomeIcon icon={["fas", "chevron-down"]} className="ml-3 text-[11px] text-text-secondary" />
+          <ChevronDown className="size-4 shrink-0 ml-3 text-text-secondary" aria-hidden="true" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="start" sideOffset={10} className="w-[210px] p-1">
@@ -211,17 +210,17 @@ function EnvironmentModeMenu({
           onSelect={onSelectLocal}
         >
           <span className="flex min-w-0 items-center">
-            <FontAwesomeIcon icon={["fas", "laptop"]} className="mr-2.5 w-4 text-text-secondary" />
+            <Laptop className="size-4 shrink-0 mr-2.5 text-text-secondary" aria-hidden="true" />
             <span>{t("chatView.localMode")}</span>
           </span>
-          {envMode === "local" && <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />}
+          {envMode === "local" && <Check className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />}
         </DropdownMenuItem>
 
         <DropdownMenu modal={false}>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex min-h-[34px] w-full items-center justify-between rounded-md px-3 py-2 text-left text-[13px] text-text-base outline-none transition-colors hover:bg-black/5 data-[state=open]:bg-black/5"
+              className="flex min-h-[34px] w-full items-center justify-between rounded-[10px] px-3 py-2 text-left text-[13px] text-text-base transition-colors hover:bg-ui-tint data-[state=open]:bg-ui-tint"
               onClick={onRefreshConnections}
             >
               <span className="flex min-w-0 items-center">
@@ -230,9 +229,9 @@ function EnvironmentModeMenu({
               </span>
               <span className="ml-3 flex items-center gap-2">
                 {envMode === "remote" && (
-                  <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                  <Check className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
                 )}
-                <FontAwesomeIcon icon={["fas", "chevron-right"]} className="text-[10px] text-text-secondary" />
+                <ChevronRight className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
               </span>
             </button>
           </DropdownMenuTrigger>
@@ -263,7 +262,7 @@ function EnvironmentModeMenu({
                     <div className="flex shrink-0 items-center gap-2 pt-0.5">
                       <ConnectionStatusPill status={connection.status} />
                       {checked && (
-                        <FontAwesomeIcon icon={["fas", "check"]} className="text-[11px] text-text-secondary" />
+                        <Check className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
                       )}
                     </div>
                   </DropdownMenuItem>
@@ -320,12 +319,7 @@ function ConnectionStatusPill({ status }: { status: SshConnection["status"] }) {
 
 function OutputRow({ item, onOpenUrl }: { item: OutputItem; onOpenUrl: (url: string) => void }) {
   const { t } = useTranslation();
-  const icon: IconProp =
-    item.kind === "url"
-      ? ["fas", "globe"]
-      : item.kind === "image"
-        ? ["far", "image"]
-        : ["far", "file-lines"];
+  const Icon = item.kind === "url" ? Globe : item.kind === "image" ? Image : FileText;
   const iconColor =
     item.kind === "image"
       ? "text-purple-500"
@@ -335,32 +329,33 @@ function OutputRow({ item, onOpenUrl }: { item: OutputItem; onOpenUrl: (url: str
           : "text-amber-600"
         : "text-text-secondary";
   const clickable = item.kind === "url" || (item.kind === "image" && item.source === "url");
+  const Row = clickable ? "button" : "div";
   const handleItemClick = () => {
     if (item.kind === "url") onOpenUrl(item.label);
     else if (item.kind === "image" && item.source === "url") onOpenUrl(item.label);
   };
 
   return (
-    <HoverInfo content={item.label}><div
-      className={`flex min-h-[28px] min-w-0 items-center rounded-lg text-[13px] text-text-secondary transition-colors ${
-        clickable ? "cursor-pointer hover:text-blue-500" : "cursor-default"
+    <HoverInfo content={item.label}><Row type={clickable ? "button" : undefined}
+      className={`flex min-h-[30px] w-full min-w-0 items-center rounded-lg text-left text-[13px] text-text-secondary transition-colors ${
+        clickable ? "cursor-pointer hover:text-text-base" : "cursor-default"
       }`}
 
       onClick={clickable ? handleItemClick : undefined}
     >
-      <FontAwesomeIcon icon={icon} className={`mr-3.5 w-4 flex-shrink-0 text-[13px] ${iconColor}`} />
+      <Icon aria-hidden="true" className={`mr-3.5 size-4 shrink-0 ${iconColor}`} />
       <span className="flex-1 truncate">{item.label}</span>
       {item.kind === "file" && (
-        <span className="ml-2 flex-shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-text-secondary">
+        <span className="ml-2 flex-shrink-0 rounded bg-ui-tint px-1.5 py-0.5 text-[11px] text-text-secondary">
           {item.action === "write" ? t("chatView.outputCreated") : t("chatView.outputEdited")}
         </span>
       )}
       {item.kind === "image" && item.source === "tool" && (
-        <span className="ml-2 flex-shrink-0 rounded bg-gray-100 px-1.5 py-0.5 text-[11px] text-text-secondary">
+        <span className="ml-2 flex-shrink-0 rounded bg-ui-tint px-1.5 py-0.5 text-[11px] text-text-secondary">
           {t("chatView.outputCreated")}
         </span>
       )}
-    </div></HoverInfo>
+    </Row></HoverInfo>
   );
 }
 

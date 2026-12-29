@@ -1,10 +1,12 @@
-import { HoverInfo } from "../ui/HoverInfo";
+import { HoverInfo, HoverInfoGroup } from "../ui/HoverInfo";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
+import { copyMessageText } from "../../clipboard";
+import { useThreadText } from "../settings/appearancePreferences";
 import { memo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
 import { MarkdownText } from "../MarkdownText";
-import { Copy, Download, ListChecks, PanelRightOpen } from "lucide-react";
+import { Copy, Download, ListChecks, PanelRightOpen, Paperclip, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GoalTarget } from "../GoalTarget";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
@@ -17,14 +19,15 @@ import type { ChatBlock } from "./timelineTypes";
 import { ExpandableText } from "../shadcn/arc/expandable-text";
 import { parseProposedPlan, summarizeProposedPlan } from "./proposedPlan";
 
-const USER_BUBBLE_STYLE = "overflow-hidden rounded-2xl rounded-tr-sm bg-gray-100 px-4 py-3";
+const USER_BUBBLE_STYLE = "overflow-hidden rounded-[18px] bg-ui-tint px-4 py-3";
 const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
 const USER_MESSAGE_COLLAPSED_LINES = 10;
+const USER_ACTION_STYLE = "ui-icon-button grid size-7 place-items-center transition-colors enabled:hover:text-text-base disabled:opacity-50";
 
 function AttachmentPreviews({ block }: { block: Extract<ChatBlock, { kind: "user" }> }) {
   if (block.attachments.length === 0) return null;
   return (
-    <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-2 self-end">
+    <div data-user-attachments className="flex max-w-[80%] flex-wrap justify-end gap-2 self-end pb-2">
       {block.attachments.map((attachment) => {
         const imageSrc =
           attachment.kind === "image"
@@ -43,10 +46,10 @@ function AttachmentPreviews({ block }: { block: Extract<ChatBlock, { kind: "user
         }
         return (
           <HoverInfo key={attachment.id} content={attachment.name}><span
-            className="inline-flex max-w-[260px] items-center rounded-xl border border-border-theme bg-white px-3 py-2 text-[12px] text-text-secondary shadow-sm"
+            className="inline-flex max-w-[260px] items-center rounded-xl border border-border-theme bg-elevated-bg px-3 py-2 text-[12px] text-text-secondary shadow-sm"
 
           >
-            <FontAwesomeIcon icon={["fas", "paperclip"]} className="mr-2 text-[11px]" />
+            <Paperclip className="mr-2 inline-block size-3 shrink-0" />
             <span className="truncate">{attachment.name}</span>
           </span></HoverInfo>
         );
@@ -67,6 +70,21 @@ export function UserMessageReadOnlyBubble({ block }: { block: Extract<ChatBlock,
       </div>
     </div>
   );
+}
+
+function MessageCopyAction({ text }: { text: string }) {
+  const { t } = useTranslation();
+  const copy = useCopyFeedback();
+  const content = useThreadText(stripUserMarkers(text));
+  if (!content) return null;
+  const label = t("contextMenu.copy");
+  return <HoverInfo content={copy.status || label}>
+    <button type="button" aria-label={label}
+      className={USER_ACTION_STYLE}
+      onClick={() => copy.run(() => copyMessageText(content))}>
+      <CopyIndicator feedback={copy} />
+    </button>
+  </HoverInfo>;
 }
 
 export const UserMessageBubble = memo(function UserMessageBubble({
@@ -98,47 +116,56 @@ export const UserMessageBubble = memo(function UserMessageBubble({
   };
 
   return (
-    <div ref={bubbleRef} className="group flex w-full flex-col items-end">
+    <div ref={bubbleRef} className="group -mb-1 flex w-full flex-col items-end">
       <AttachmentPreviews block={block} />
       <div ref={slotRef} data-user-message-layout className="relative w-full">
-        <div ref={shellRef} data-message-edit-shell data-state={editing ? "open" : "closed"}
-          className="morph-menu-shell absolute right-0 top-0 overflow-hidden">
-          <div ref={compactRef} data-user-message-id={block.source.id ?? block.id} aria-hidden={editing}
-            className={hasVisibleMessage ? `${USER_BUBBLE_READ} text-[15px] leading-relaxed text-text-base` : "absolute right-0 top-0 h-0 w-0 overflow-hidden"}>
-            {hasVisibleMessage && <ExpandableText lines={USER_MESSAGE_COLLAPSED_LINES} className="whitespace-pre-wrap" moreLabel={t("userMessage.expand")} lessLabel={t("userMessage.collapse")}>
-              <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} onOpenUrl={onOpenUrl}/>
-            </ExpandableText>}
-          </div>
-          <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 bg-gray-100 p-3.5" style={{ opacity: 0 }}>
-            {editing ? <Composer
-              onOpenUrl={onOpenUrl}
-              inlineEdit={{draft:initialDraft, skills:block.selectedSkills, mentions:block.mentions,
-                textarea:textareaRef, cancel:()=>setEditing(false)}}
-              value={draft} onChange={setDraft} textareaMaxHeight={144} busy={busy}
-              onSubmit={(_, skills, mentions, display) => {
-                if (busy) return;
-                setEditing(false);
-                onResend(display ?? draft, skills, mentions);
-              }}
-            /> : <textarea ref={textareaRef} hidden readOnly />}
-          </div>
-        </div>
-            <div ref={actionsRef} aria-hidden={editing}
-              className="absolute bottom-0 right-0 flex h-6 items-center text-[11.5px] text-text-secondary">
-              <button
-                ref={editButtonRef}
-                type="button"
-                disabled={busy}
-                tabIndex={editing ? -1 : 0}
-                onClick={startEdit}
-                className="rounded-md px-1.5 py-0.5 opacity-0 transition group-hover:opacity-90 focus-visible:opacity-100 hover:bg-gray-100 hover:text-text-base disabled:opacity-50"
-              >
-                编辑
-              </button>
+        <div className="message-action-region relative ml-auto h-full w-fit">
+          <div ref={shellRef} data-message-edit-shell data-state={editing ? "open" : "closed"}
+            className="morph-menu-shell relative overflow-hidden bg-ui-tint">
+            <div ref={compactRef} data-user-message-id={block.source.id ?? block.id} aria-hidden={editing}
+              className={hasVisibleMessage ? `${USER_BUBBLE_READ} text-sm leading-5 text-text-base` : "absolute right-0 top-0 h-0 w-0 overflow-hidden"}>
+              {hasVisibleMessage && <ExpandableText lines={USER_MESSAGE_COLLAPSED_LINES} className="whitespace-pre-wrap" moreLabel={t("userMessage.expand")} lessLabel={t("userMessage.collapse")}>
+                <UserInlineContent content={block.text} skills={block.selectedSkills} mentions={block.mentions} onOpenUrl={onOpenUrl}/>
+              </ExpandableText>}
             </div>
+            <div ref={editorRef} aria-hidden={!editing} className="absolute right-0 top-0 p-3.5" style={{ opacity: 0 }}>
+              {editing ? <Composer
+                onOpenUrl={onOpenUrl}
+                inlineEdit={{draft:initialDraft, skills:block.selectedSkills, mentions:block.mentions,
+                  textarea:textareaRef, cancel:()=>setEditing(false)}}
+                value={draft} onChange={setDraft} textareaMaxHeight={144} busy={busy}
+                onSubmit={(_, skills, mentions, display) => {
+                  if (busy) return;
+                  setEditing(false);
+                  onResend(display ?? draft, skills, mentions);
+                }}
+              /> : <textarea ref={textareaRef} hidden readOnly />}
+            </div>
+          </div>
+          <HoverInfoGroup anchor={actionsRef} side="left" dismissKey={Number(editing)}>
+            <div ref={actionsRef} aria-hidden={editing} data-user-message-actions
+              className="message-actions absolute bottom-0 right-0 flex w-max items-center gap-1 text-[11.5px] text-text-secondary">
+              <MessageCopyAction text={block.text} />
+              {/* A disabled trigger uses a wrapper. Rebind hover listeners to the button when the reply finishes. */}
+              <HoverInfo key={busy ? "busy" : "ready"} content={t("composer.editMessage")}>
+                <button
+                  ref={editButtonRef}
+                  type="button"
+                  disabled={busy}
+                  tabIndex={editing ? -1 : 0}
+                  onClick={startEdit}
+                  aria-label={t("composer.editMessage")}
+                  className={USER_ACTION_STYLE}
+                >
+                  <Pencil size={16} />
+                </button>
+              </HoverInfo>
+            </div>
+          </HoverInfoGroup>
+        </div>
       </div>
       {goal && !editing && (
-        <span data-user-goal className="-mt-1 inline-flex items-center gap-1.5 text-xs text-text-secondary">
+        <span data-user-goal className="mt-1 inline-flex items-center gap-1.5 text-xs text-text-secondary">
           <GoalTarget aria-hidden="true" className="size-3.5" />{t("composer.goal.sent")}
         </span>
       )}
@@ -152,6 +179,11 @@ export const UserMessageBubble = memo(function UserMessageBubble({
     (a.mentions === b.mentions || (!a.mentions.length && !b.mentions.length)) &&
     (a.selectedSkills === b.selectedSkills || (!a.selectedSkills.length && !b.selectedSkills.length));
 });
+
+export function proposedPlan(text: string) {
+  const wrappedPlan = /^<proposed_plan>([\s\S]*)<\/proposed_plan>$/.exec(text.trim())?.[1].trim();
+  return wrappedPlan && !/<\/?proposed_plan>/.test(wrappedPlan) ? wrappedPlan : null;
+}
 
 export function AssistantMessageBubble({
   block,

@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from "react";
-import { Upload } from "lucide-react";
+import { Eye, EyeOff, ImagePlus, Upload } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
@@ -32,6 +32,7 @@ export function HarnessProviderEditor({ provider, onSave, onCancel }: Props) {
     enabled: provider?.enabled ?? true, apiKey: null,
   }));
   const [saving, setSaving] = useState(false);
+  const [showKey, setShowKey] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -91,7 +92,11 @@ export function HarnessProviderEditor({ provider, onSave, onCancel }: Props) {
             <Label>供应商图标</Label>
             <Button variant="ghost" aria-label="上传供应商图标" disabled={saving || uploading}
               className="group relative size-[76px] rounded-2xl p-0" onClick={() => fileInput.current?.click()}>
-              <ProviderLogo logo={draft.logo} name={draft.channel} className="size-full rounded-2xl" />
+              {draft.logo
+                ? <ProviderLogo logo={draft.logo} name={draft.channel} className="size-full rounded-2xl" />
+                : <span className="flex size-full flex-col items-center justify-center gap-1 rounded-[14px] border border-dashed border-border-theme text-xs text-[color:var(--theme-accent)]">
+                    <ImagePlus size={18} strokeWidth={1.8} aria-hidden />上传
+                  </span>}
               <span className="absolute inset-0 flex items-center justify-center rounded-2xl bg-black/40 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Upload className="size-5" /></span>
             </Button>
             <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" className="hidden" aria-label="图标图片文件"
@@ -106,26 +111,32 @@ export function HarnessProviderEditor({ provider, onSave, onCancel }: Props) {
           <Label htmlFor="harness-url">API 地址</Label>
           <Input id="harness-url" type="url" required value={draft.modelUrl} disabled={saving} onChange={event => update("modelUrl", event.target.value)} placeholder="https://api.example.com/v1" />
         </div>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
           <div className="flex flex-col gap-2">
             <Label htmlFor="harness-protocol">协议</Label>
             <Select value={draft.protocol} onValueChange={value => update("protocol", value as HarnessProtocol)}>
-              <SelectTrigger className="rounded-lg bg-hover-bg" id="harness-protocol" disabled={saving}><SelectValue placeholder={PROTOCOL_LABEL[draft.protocol]} /></SelectTrigger>
+              <SelectTrigger className="bg-hover-bg" id="harness-protocol" disabled={saving}><SelectValue placeholder={PROTOCOL_LABEL[draft.protocol]} /></SelectTrigger>
               <SelectContent>{HARNESS_PROTOCOLS.map(value => <SelectItem key={value} value={value}>{PROTOCOL_LABEL[value]}</SelectItem>)}</SelectContent>
             </Select>
           </div>
           <div className="flex flex-col gap-2">
             <Label htmlFor="harness-balance">余额查询</Label>
             <Select value={draft.balanceKind} onValueChange={value => update("balanceKind", value as HarnessBalanceKind)}>
-              <SelectTrigger className="rounded-lg bg-hover-bg" id="harness-balance" disabled={saving}><SelectValue placeholder={BALANCE_LABEL[draft.balanceKind]} /></SelectTrigger>
+              <SelectTrigger className="bg-hover-bg" id="harness-balance" disabled={saving}><SelectValue placeholder={BALANCE_LABEL[draft.balanceKind]} /></SelectTrigger>
               <SelectContent>{HARNESS_BALANCE_KINDS.map(value => <SelectItem key={value} value={value}>{BALANCE_LABEL[value]}</SelectItem>)}</SelectContent>
             </Select>
           </div>
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="harness-key">API Key</Label>
-          <Input id="harness-key" type="password" autoComplete="new-password" value={draft.apiKey ?? ""} disabled={saving}
-            onChange={event => update("apiKey", event.target.value)} placeholder={provider?.hasApiKey ? "已保存，留空保持不变" : "输入 API Key"} />
+          <div className="relative">
+            <Input id="harness-key" className="pr-11" type={showKey ? "text" : "password"} autoComplete="new-password" value={draft.apiKey ?? ""} disabled={saving}
+              onChange={event => update("apiKey", event.target.value)} placeholder={provider?.hasApiKey ? "已保存，留空保持不变" : "输入 API Key"} />
+            <Button size="icon" variant="ghost" disabled={saving} className="absolute inset-y-0 right-1 my-auto"
+              aria-label={showKey ? "隐藏 API Key" : "显示 API Key"} onClick={() => setShowKey(value => !value)}>
+              {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
+            </Button>
+          </div>
         </div>
         <div className="flex flex-col gap-2">
           <Label htmlFor="harness-website">官网</Label>
@@ -135,8 +146,8 @@ export function HarnessProviderEditor({ provider, onSave, onCancel }: Props) {
           <Checkbox id="harness-enabled" checked={draft.enabled} disabled={saving} onCheckedChange={checked => update("enabled", checked === true)} />启用此供应商
         </Label>
       </div>
-      <div className="flex justify-end gap-2 border-t border-border-theme px-6 py-4">
-        <Button variant="outline" disabled={saving || uploading} onClick={onCancel}>取消</Button>
+      <div className="flex justify-end gap-2 px-6 pb-6">
+        <Button variant="ghost" disabled={saving || uploading} onClick={onCancel}>取消</Button>
         <Button type="submit" disabled={saving || uploading || !draft.channel.trim() || !draft.modelUrl.trim()}>{saving ? "保存中" : "保存"}</Button>
       </div>
     </form>

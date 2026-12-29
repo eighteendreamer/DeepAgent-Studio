@@ -1,6 +1,6 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Boxes, ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
+import { ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Input } from "../shadcn/input";
@@ -46,13 +46,20 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   onEdit: (model: HarnessModelView) => void;
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
+  const capability = modelCapabilitySummary(model);
   return <div data-app-surface="card" data-model-name={model.modelName} className="models-table-line items-center border-b border-border-theme py-3">
-    <div className="min-w-0"><HoverInfo content={model.displayName}><div className="truncate text-[13px] font-medium">{model.displayName}</div></HoverInfo></div>
-    <HoverInfo content={modelCapabilitySummary(model)}><span className="models-table-capability truncate text-xs text-text-secondary">{modelCapabilitySummary(model)}</span></HoverInfo>
+    <HoverInfo content={model.displayName}>
+      <div className="min-w-0 truncate text-[13px] font-medium">{model.displayName}</div>
+    </HoverInfo>
+    <HoverInfo content={capability}>
+      <span className="models-table-capability truncate text-xs text-text-secondary">{capability}</span>
+    </HoverInfo>
     <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString()}</span>
     <div className="flex items-center justify-end gap-2">
       <Checkbox aria-label={`激活 ${model.modelName}`} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
-      <Button variant="ghost" size="icon" className="size-7" aria-label={`编辑 ${model.modelName}`} onClick={() => onEdit(model)}><Pencil className="size-3.5" /></Button>
+      <HoverInfo content="编辑模型">
+        <Button variant="ghost" size="icon" aria-label={`编辑 ${model.modelName}`} onClick={() => onEdit(model)}><Pencil size={16} /></Button>
+      </HoverInfo>
     </div>
   </div>;
 });
@@ -210,10 +217,8 @@ export function ModelsSettings() {
   const renderModel = useCallback((model: HarnessModelView) => <ModelRow model={model} onEdit={editModel} onToggle={toggleActive} />, [editModel, toggleActive]);
 
   return (
-    <div className="models-settings-page models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-5 overflow-hidden">
-      <div className="flex shrink-0 items-center justify-between gap-3">
-        <div data-settings-copy className="flex items-center gap-2.5"><Boxes className="size-5 text-text-secondary" aria-hidden /><h2 className="text-lg font-semibold">模型</h2></div>
-      </div>
+    <div className="models-settings-page models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-6 overflow-hidden">
+      <h1 data-settings-copy className="shrink-0">模型</h1>
       {error && <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       <div className="models-settings-layout grid min-h-0 min-w-0 flex-1 overflow-hidden">
         <aside aria-label="供应商" className="models-settings-providers flex min-h-0 min-w-0 flex-col border-r border-border-theme">
@@ -225,11 +230,11 @@ export function ModelsSettings() {
               </Button>
             </HoverInfo>
           </div>
-          <div data-provider-scroll className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto overscroll-contain">
+          <div data-provider-scroll className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain">
           {providers.map(provider => (
             <Button key={provider.id} data-app-surface="card" variant="ghost" aria-label={`选择供应商 ${provider.channel}`} aria-pressed={provider.id === selectedId}
               onClick={() => selectProvider(provider)} disabled={busy}
-              className={`h-auto min-w-0 shrink-0 justify-start gap-2.5 rounded-xl px-2 py-3 text-left ${provider.id === selectedId ? "bg-elevated-bg text-text-base shadow-sm" : "hover:bg-hover-bg"}`}>
+              className={`h-auto min-w-0 shrink-0 justify-start gap-2.5 rounded-[12px] px-2 py-3 text-left ${provider.id === selectedId ? "bg-hover-bg text-text-base" : "hover:bg-hover-bg"}`}>
               <ProviderLogo logo={provider.logo} name={provider.channel} className="size-8 rounded-lg" />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-[13px] font-medium text-text-base">{provider.channel}</span>
@@ -247,8 +252,10 @@ export function ModelsSettings() {
                 <h3 className="truncate text-base font-semibold">{selected.channel}</h3>
                 <div className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary"><span className={`size-1.5 rounded-full ${selected.enabled && selected.hasApiKey ? "bg-emerald-500" : "bg-gray-400"}`} />{!selected.enabled ? "已停用" : selected.hasApiKey ? "已配置密钥" : "未配置密钥"}</div>
               </div>
-              <Button variant="outline" size="sm" aria-label="编辑供应商" onClick={() => editProvider(selected)} disabled={busy}>配置</Button>
-              <Button variant="ghost" size="icon" className="size-8 hover:text-red-600" aria-label="删除供应商" onClick={() => setDeleting(true)} disabled={busy}><Trash2 className="size-3.5" /></Button>
+              <Button variant="secondary" className="preference-action" size="sm" aria-label="编辑供应商" onClick={() => editProvider(selected)} disabled={busy}>配置</Button>
+              <HoverInfo content="删除供应商">
+                <Button variant="ghost" size="icon" className="size-8 hover:text-red-600" aria-label="删除供应商" onClick={() => setDeleting(true)} disabled={busy}><Trash2 size={16} /></Button>
+              </HoverInfo>
             </div>
             <div data-app-surface="card" className="mt-3 flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-lg text-xs text-text-secondary">
               <span className="rounded-md bg-hover-bg px-2 py-1">{PROTOCOL_LABEL[selected.protocol]}</span>
@@ -259,12 +266,12 @@ export function ModelsSettings() {
             </div>
             <div data-app-surface="card" className="mt-5 flex shrink-0 items-center justify-between border-t border-border-theme pt-4">
               <h4 className="text-sm font-semibold">模型 <span className="ml-1 font-normal tabular-nums text-text-secondary">{models.filter(model => model.active).length} / {models.length}</span></h4>
-              <Button variant="outline" size="sm" onClick={fetchModels} disabled={busy || fetchingId !== null || !selected.hasApiKey}>
+              <Button variant="secondary" className="preference-action" size="sm" onClick={fetchModels} disabled={busy || fetchingId !== null || !selected.hasApiKey}>
                 <RefreshCw className={`size-3.5 ${fetchingId === selectedId ? "animate-spin" : ""}`} aria-hidden />拉取模型
               </Button>
             </div>
             <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
-            <div data-app-surface="card" className="models-table-header models-table-line mt-4 shrink-0 border-b border-border-theme pb-2 text-xs text-text-secondary">
+            <div data-app-surface="card" className="models-table-header models-table-line mt-4 shrink-0 items-center rounded-[10px] bg-hover-bg py-2 text-xs text-text-secondary">
               <span>模型</span>
               <span className="models-table-capability">能力</span>
               <span className="models-table-output">输出上限</span>
@@ -290,8 +297,8 @@ export function ModelsSettings() {
         </section>
       </div>
       <Dialog open={providerEditorOpen} onOpenChange={setProviderEditorOpen}>
-        <DialogContent className="models-settings-surface max-w-[520px]" aria-labelledby="provider-editor-title" closeOnBackdrop={false}>
-          <DialogHeader><DialogTitle id="provider-editor-title" className="text-base">{providerEditor?.provider ? "编辑供应商" : "添加供应商"}</DialogTitle><DialogCloseIcon aria-label="关闭供应商编辑"><X className="size-4" /></DialogCloseIcon></DialogHeader>
+        <DialogContent className="models-settings-surface max-w-[576px]" aria-labelledby="provider-editor-title" closeOnBackdrop={false}>
+          <DialogHeader className="items-center"><DialogTitle id="provider-editor-title">{providerEditor?.provider ? "编辑供应商" : "添加供应商"}</DialogTitle><DialogCloseIcon aria-label="关闭供应商编辑"><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
           {providerEditor && <HarnessProviderEditor key={providerEditor.provider?.id ?? "new"} provider={providerEditor.provider} onSave={saveProvider} onCancel={() => setProviderEditorOpen(false)} />}
         </DialogContent>
       </Dialog>
@@ -303,8 +310,8 @@ export function ModelsSettings() {
         </DialogContent>
       </Dialog>
       <Dialog open={modelEditorOpen} onOpenChange={setModelEditorOpen}>
-        <DialogContent className="models-settings-surface max-w-[520px]" aria-labelledby="model-editor-title" closeOnBackdrop={false}>
-          <DialogHeader><DialogTitle id="model-editor-title" className="min-w-0 truncate text-base">{editing?.modelName}</DialogTitle><DialogCloseIcon aria-label="关闭模型编辑"><X className="size-4" /></DialogCloseIcon></DialogHeader>
+        <DialogContent className="models-settings-surface max-w-[596px] max-h-[calc(100dvh-32px)]" aria-labelledby="model-editor-title" closeOnBackdrop={false}>
+          <DialogHeader className="items-center"><DialogTitle id="model-editor-title">编辑模型</DialogTitle><DialogCloseIcon aria-label="关闭模型编辑"><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
           {editing && <HarnessModelEditor key={`${editing.providerId}:${editing.modelName}`} model={editing} onCancel={() => setModelEditorOpen(false)} onSave={async input => {
             modelRequests.current.set(input.providerId, (modelRequests.current.get(input.providerId) ?? 0) + 1);
             const saved = await saveHarnessModel(input);

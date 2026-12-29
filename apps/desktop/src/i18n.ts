@@ -33,7 +33,8 @@ async function loadLanguage(language: SupportedLanguage) {
   if (language === FALLBACK_LANGUAGE) return;
   if (i18n.hasResourceBundle(language, "translation")) return;
   const module = await localeLoaders[language]();
-  if (!("advancedConfig" in module.default)) {
+  // A locale can have settings translations but still lack newer onboarding keys.
+  if (language !== "en" && !language.startsWith("zh-")) {
     const { default: en } = await localeLoaders.en();
     i18n.addResourceBundle(language, "translation", { onboarding: en.onboarding, advancedConfig: en.advancedConfig }, true, true);
   }

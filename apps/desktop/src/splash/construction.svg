@@ -1,0 +1,34 @@
+<svg class="opening-whale" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none" aria-hidden="true">
+  <defs>
+    <clipPath id="op-whale-sky"><rect class="op-level" x="-200" y="-512" width="912" height="512"/></clipPath>
+  </defs>
+  <!-- Both circles pass through the start, midpoint and end of the corresponding logo curve.
+       The bright sector uses its fraction of the full circle, so both share one drawing head. -->
+  <g class="op-cuts">
+    <path class="op-guide" pathLength="1" style="--at:25ms;--dur:1310ms;--ease:var(--turn);--out:1870ms;--retreat:670ms" d="M75 203A164.71554 164.71554 0 1 1 400.5834 253.2025A164.71554 164.71554 0 1 1 75 203"/>
+    <path class="op-guide" pathLength="1" style="--at:195ms;--dur:1040ms;--ease:var(--arc);--out:1910ms;--retreat:485ms" d="M212 421A172.55421 172.55421 0 1 1 280.1511 82.6876A172.55421 172.55421 0 1 1 212 421"/>
+    <path class="op-guide" pathLength="1" style="--at:245ms;--dur:1410ms;--ease:var(--cut);--out:1980ms;--retreat:535ms" d="M-719 1410L1531 -840"/>
+    <path class="op-guide" pathLength="1" style="--at:385ms;--dur:1115ms;--ease:var(--sweep);--out:1940ms;--retreat:680ms" d="M1496 -807L-727 1455"/>
+  </g>
+  <g clip-path="url(#op-whale-sky)">
+    <path class="op-edge" pathLength=".270907" style="--at:25ms;--dur:1310ms;--ease:var(--turn)" d="M75 203A164.71554 164.71554 0 0 1 284 70"/>
+    <path class="op-edge" pathLength=".23022" style="--at:195ms;--dur:1040ms;--ease:var(--arc)" d="M212 421A172.55421 172.55421 0 0 1 74 239"/>
+    <path class="op-edge" pathLength="1" style="--at:893ms;--dur:355ms;--ease:var(--flick)" d="M264 427L322 369"/>
+    <path class="op-edge" pathLength="1" style="--at:972ms;--dur:421ms;--ease:var(--turn)" d="M356 353L413 295"/>
+    <g class="whale-outline">
+      <path class="w-arc" pathLength="1" style="--at:665ms;--dur:710ms;--ease:var(--arc)" d="M284 70V82Q148 48 75 203"/>
+      <circle class="w-crown" pathLength="1" style="--at:1040ms;--dur:275ms;--ease:var(--flick)" cx="302" cy="79" r="11.4"/>
+      <path class="w-body" pathLength="1" style="--at:886ms;--dur:1150ms;--ease:var(--sweep)" d="M217 428Q246 428 268 406L309 364L310 344L346 306A12 12 0 1 0 338 303L304 341L304 361C245 323 201 201 96 228C90 277 131 347 183 355C212 357 169 321 186 318C211 311 258 373 292 373C273 396 251 426 212 421"/>
+      <path class="w-body" pathLength="1" style="--at:830ms;--dur:1450ms;--ease:var(--turn)" d="M74 239C83 164 160 117 233 140Q257 131 274 132Q275 136 267 141L259 152C309 184 344 241 368 220Q379 201 367 195C326 169 318 124 341 92C351 115 360 119 374 126Q396 135 393 168C406 129 442 154 469 126C484 178 442 211 408 209Q407 279 380 304L363 323L350 324L323 352L322 369"/>
+      <path class="w-body" pathLength="1" style="--at:1290ms;--dur:310ms;--ease:var(--flick)" d="M264 427Q248 437 217 428"/>
+      <path class="w-tail" pathLength="1" style="--at:1055ms;--dur:845ms;--ease:var(--arc)" d="M274 427L330 369V354L354 330L366 329L405 289A12.6 12.6 0 1 1 413 295"/>
+      <path class="w-tail" pathLength="1" style="--at:1270ms;--dur:730ms;--ease:var(--cut)" d="M356 353H380L404 330A13 13 0 1 1 410 336L384 361H368Q322 417 274 427"/>
+      <path class="w-tail-in" pathLength="1" style="--at:1450ms;--dur:513ms;--ease:var(--sweep)" d="M311 421Q344 406 368 373H386Q359 407 311 421Z"/>
+      <path class="w-fin" pathLength="1" style="--at:1320ms;--dur:695ms;--ease:var(--turn)" d="M269 228C276 213 309 226 320 261C317 273 291 266 290 248Q289 235 275 234Q268 234 269 228Z"/>
+      <circle class="w-node" pathLength="1" style="--at:1760ms;--dur:328ms;--ease:var(--flick)" cx="276" cy="247" r="6"/>
+      <circle class="w-node" pathLength="1" style="--at:1870ms;--dur:260ms;--ease:var(--turn)" cx="348" cy="294" r="5"/>
+      <circle class="w-node" pathLength="1" style="--at:1920ms;--dur:345ms;--ease:var(--sweep)" cx="416" cy="283" r="5"/>
+      <circle class="w-node" pathLength="1" style="--at:2080ms;--dur:239ms;--ease:var(--arc)" cx="414" cy="324" r="5"/>
+    </g>
+  </g>
+</svg>

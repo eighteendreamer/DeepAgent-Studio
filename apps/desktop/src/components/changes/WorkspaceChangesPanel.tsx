@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, ChevronsDownUp, Copy, Ellipsis, ExternalLink, FileCode2, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronRight, ChevronsDownUp, Copy, Ellipsis, ExternalLink, FileCode2, History, RefreshCw } from "lucide-react";
 import { gitDiff, workspaceChangeDiff } from "../../api";
 import { useGitStatus } from "../../hooks/useGitStatus";
 import type { WorkspaceChangeDiff, WorkspaceChangeFile, WorkspaceChangeTurn } from "../../types";
@@ -101,29 +101,36 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const busy = isWorkspace ? git.loading : loading;
   if (remote) return <div className="p-4 text-xs text-text-secondary">当前变更面板仅查看本地项目</div>;
   return <div className="workspace-changes" data-workspace-changes>
-    <div className="flex h-12 shrink-0 items-center gap-2 border-b border-border-theme px-3">
+    <div className="flex h-12 shrink-0 items-center gap-1.5 px-4">
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-7 min-w-0 gap-1.5 px-2 text-xs" aria-label="选择变更范围">
-          <span className="truncate">{scopeLabel}</span><ChevronDown size={12} className="shrink-0" />
+        <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 min-w-0 shrink gap-1.5 rounded-[10px] bg-ui-tint px-2.5 text-[13px]" aria-label="选择变更范围">
+          <History size={16} className="shrink-0 text-text-secondary" /><span className="truncate">{scopeLabel}</span><ChevronDown size={14} className="shrink-0" />
         </Button></DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-[min(420px,70vh)] overflow-y-auto">
+        <DropdownMenuContent reveal="liquid" align="start" className="max-h-[min(420px,70vh)] overflow-y-auto">
           <DropdownMenuItem onSelect={() => changeScope("latest")}>{turns[0]?.running ? "当前轮" : "上一轮"}</DropdownMenuItem>
           {turns.slice(1).map(turn => <DropdownMenuItem key={turn.checkpoint_id} onSelect={() => changeScope(turn.checkpoint_id)}>{scopeDate(turn)}</DropdownMenuItem>)}
           <DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeScope("workspace")}>工作区</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <span className="changes-stats">{knownStats && <><span className="changes-added">+{additions}</span><span className="changes-removed">−{deletions}</span></>}</span>
-      <span className="whitespace-nowrap text-[11px] text-text-secondary">{files.length} 个文件</span>
       <div className="flex-1" />
-      <HoverInfo content="全部折叠"><Button variant="ghost" size="icon" className="size-7" aria-label="全部折叠" onClick={() => setView(v => ({ ...v, expanded: [] }))}><ChevronsDownUp size={14} /></Button></HoverInfo>
-      <HoverInfo content="刷新变更"><Button variant="ghost" size="icon" className="size-7" aria-label="刷新变更" disabled={busy} onClick={refreshAll}><RefreshCw size={14} className={busy ? "animate-spin" : ""} /></Button></HoverInfo>
-      <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-7" aria-label="变更选项"><Ellipsis size={15} /></Button></DropdownMenuTrigger>
-        <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => setView(v => ({ ...v, expanded: files.slice(0, 100).map(f => f.path) }))}>展开前 {Math.min(files.length, 100)} 个文件</DropdownMenuItem>
+      <HoverInfo content="全部折叠"><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="全部折叠" onClick={() => setView(v => ({ ...v, expanded: [] }))}><ChevronsDownUp size={16} /></Button></HoverInfo>
+      <HoverInfo content="刷新变更"><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="刷新变更" disabled={busy} onClick={refreshAll}><RefreshCw size={16} className={busy ? "animate-spin" : ""} /></Button></HoverInfo>
+      <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="变更选项"><Ellipsis size={16} /></Button></DropdownMenuTrigger>
+        <DropdownMenuContent reveal="liquid" align="end"><DropdownMenuItem onSelect={() => setView(v => ({ ...v, expanded: files.slice(0, 100).map(f => f.path) }))}>展开前 {Math.min(files.length, 100)} 个文件</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setView(v => ({ ...v, wrap: !v.wrap }))}>{view.wrap ? "关闭代码换行" : "代码自动换行"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => { void copy(files.map(f => `${f.path} ${f.additions === null ? "未统计" : `+${f.additions} -${f.deletions}`}`).join("\n")); }}>复制变更摘要</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
     </div>
     <div className="changes-file-list" tabIndex={0} role="region" aria-label="文件变更列表" aria-busy={busy}>
+      {files.length > 0 && (
+        <div className="mb-3 flex min-h-7 items-center gap-2.5 text-sm font-medium">
+          <span>{files.length} 个文件</span>
+          {knownStats && <span className="changes-stats">
+            <span className="changes-added theme-diff-added">+{additions}</span>
+            <span className="changes-removed theme-diff-removed">−{deletions}</span>
+          </span>}
+        </div>
+      )}
       {visibleError && <div className="px-4 py-3 text-xs text-red-600" role="alert">{visibleError}<Button variant="ghost" size="sm" onClick={refreshAll}>重试</Button></div>}
       {!isWorkspace && selected && !selected.available && <div className="p-4 text-xs text-text-secondary">该轮次未保存差异快照，可切换到工作区查看当前变更</div>}
       {!visibleError && !busy && !files.length && (!selected || selected.available || isWorkspace) && <div className="p-4 text-xs text-text-secondary">{isWorkspace ? git.changes?.is_repo ? (liveCurrent ? "当前轮暂无文件变更" : "暂无文件变更") : "当前目录不是 Git 仓库" : "暂无已记录的本轮变更"}</div>}
@@ -152,16 +159,16 @@ function ChangeFile({ file, open, onToggle, onOpen, onCopy, wrap, sessionId, che
   return <section className="changes-file" data-expanded={open}>
     <div className="changes-file-header">
       <HoverInfo content={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}><Button variant="ghost" className="changes-file-toggle" onClick={onToggle} aria-expanded={open}>
-        {open ? <ChevronDown size={12} className="shrink-0 text-text-secondary" /> : <ChevronRight size={12} className="shrink-0 text-text-secondary" />}
-        <FileCode2 size={15} className="shrink-0 text-blue-500" />
+        {open ? <ChevronDown size={16} className="shrink-0 text-text-secondary" /> : <ChevronRight size={16} className="shrink-0 text-text-secondary" />}
+        <FileCode2 size={16} className="shrink-0 text-text-secondary" />
         <span className="changes-file-path"><span className="changes-directory"><bdi dir="ltr">{directory}</bdi></span><span className="changes-basename">{name}</span></span>
       </Button></HoverInfo>
-      <span className="changes-stats">{file.additions === null ? <span className="text-text-secondary">未统计</span> : <><span className="changes-added">+{file.additions}</span><span className="changes-removed">−{file.deletions}</span></>}</span>
+      <span className="changes-stats">{file.additions === null ? <span className="text-text-secondary">未统计</span> : <><span className="changes-added theme-diff-added">+{file.additions}</span><span className="changes-removed theme-diff-removed">−{file.deletions}</span></>}</span>
       <div className="changes-file-actions">
-        <Button variant="ghost" size="icon" aria-label={`打开 ${name}`} onClick={onOpen} disabled={file.kind === "deleted"}><ExternalLink size={13} /></Button>
-        <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`${name} 的更多操作`}><Ellipsis size={14} /></Button></DropdownMenuTrigger>
-          <DropdownMenuContent align="end"><DropdownMenuItem onSelect={onOpen} disabled={file.kind === "deleted"}><ExternalLink size={13} className="mr-2" />打开文件</DropdownMenuItem>
-            <DropdownMenuItem onSelect={onCopy}><Copy size={13} className="mr-2" />复制路径</DropdownMenuItem>
+        <Button variant="ghost" size="icon" aria-label={`打开 ${name}`} onClick={onOpen} disabled={file.kind === "deleted"}><ExternalLink size={16} /></Button>
+        <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={`${name} 的更多操作`}><Ellipsis size={16} /></Button></DropdownMenuTrigger>
+          <DropdownMenuContent align="end"><DropdownMenuItem onSelect={onOpen} disabled={file.kind === "deleted"}><ExternalLink size={16} className="mr-2" />打开文件</DropdownMenuItem>
+            <DropdownMenuItem onSelect={onCopy}><Copy size={16} className="mr-2" />复制路径</DropdownMenuItem>
             <DropdownMenuItem onSelect={onToggle}>{open ? "折叠差异" : "展开差异"}</DropdownMenuItem>
           </DropdownMenuContent></DropdownMenu>
       </div>

@@ -1,14 +1,24 @@
 {
   "onboarding": {
     "wizard": "初期設定",
-    "api": "API に接続",
-    "connectTitle": "<provider/> API に接続",
+    "stepLabel": "初期設定 {{step}} / {{total}}",
+    "pauseSlides": "自動再生を停止",
+    "resumeSlides": "自動再生を再開",
+    "openSponsor": "Layso の公式サイトを開く",
+    "sponsor": {
+      "title": "モデルを自由に切り替え",
+      "detail": "LAYSO API キーの設定は一度だけです。",
+      "label": "公式スポンサー"
+    },
+    "api": "モデルに接続",
+    "getKey": "キーを取得",
+    "keyPageFailed": "プロバイダーのページを開けませんでした。",
     "theme": "テーマを選択",
     "themeHint": "アプリの外観を設定します",
     "language": "言語を選択",
     "languageHint": "表示言語を選択してください",
     "install": "サンドボックスのインストール",
-    "installHint": "分離エンジンをインストールすると、自動的に使用されます。",
+    "installHint": "サンドボックスは隔離環境でコマンドを実行します。今はインストールせずに権限を設定することもできます。",
     "permissions": "サンドボックスの権限",
     "permissionsHint": "ツールがファイルを読み書きできる範囲を設定します",
     "mode": "作業モード",
@@ -102,18 +112,29 @@
     "box": "サンドボックス ",
     "builtin": "組み込みの権限チェック",
     "installOnce": "初回のみインストール · 自動使用",
-    "skip": "スキップして後で設定する",
-    "sponsor": "DeepAgent Studio 推奨プロバイダー",
-    "ideas": "アイデアを形に",
-    "ideasHint": "複数のモデルを一つの環境で",
-    "graph": "コードグラフ",
-    "graphHint": "依存関係とコンテキストを把握",
-    "history": "実行履歴",
-    "historyHint": "ツール呼び出しと思考過程を追跡",
-    "sandbox": "サンドボックスと承認",
-    "sandboxHint": "実行とファイル変更の範囲を管理",
-    "features": "DeepAgent Studio の機能",
-    "slide": "{{count}} 枚中 {{index}} 枚目",
+    "skip": "今はスキップ",
+    "features": "機能紹介",
+    "composer": {
+      "title": "対話でコードを変更",
+      "detail": "プロジェクトとモデルを選び、要望を伝えます。",
+      "prompt": "設定画面にダークモードの切り替えを追加して"
+    },
+    "map": {
+      "title": "プロジェクトの構造を把握",
+      "detail": "プロジェクトマップでファイルの依存関係を確認できます。"
+    },
+    "history": {
+      "title": "実行履歴をたどる",
+      "detail": "AI が読み込み、作成、編集したファイルを順に確認できます。",
+      "read": "読込",
+      "create": "作成",
+      "edit": "編集"
+    },
+    "approval": {
+      "title": "コマンドの承認",
+      "detail": "承認が必要なコマンドを確認し、実行するかどうかを決めます。",
+      "request": "テストの実行を許可しますか？"
+    },
     "slideLabel": "{{index}} 枚目を表示、{{title}}",
     "resourceInit": "Initialize system resources",
     "resourceInitHint": "Check and prepare the resources required to run the app.",

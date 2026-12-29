@@ -6,6 +6,7 @@ import {
   LayoutGrid,
   MessageSquare,
   Mic,
+  Monitor,
   Network,
   Puzzle,
   SquareTerminal,
@@ -45,4 +46,19 @@ const LAUNCHER_ICONS: Record<string, LucideIcon> = {
 export function toolIconComponent(type: string, surface: "tab" | "launcher" = "tab"): LucideIcon {
   if (surface === "launcher" && LAUNCHER_ICONS[type]) return LAUNCHER_ICONS[type];
   return TOOL_ICONS[type] ?? Puzzle;
+}
+
+const MENU_ICON_ALIASES: Record<string, LucideIcon> = {
+  folder: FolderOpen,
+  desktop: Monitor,
+  monitor: Monitor,
+  preview: FileText,
+};
+
+/** Resolve plugin-provided names only against the studio's supported icons. */
+export function pluginMenuIcon(name?: string | null, fallback?: string): LucideIcon {
+  const key = name?.trim().toLowerCase().replace(/-/g, "_") ?? "";
+  if (Object.prototype.hasOwnProperty.call(MENU_ICON_ALIASES, key)) return MENU_ICON_ALIASES[key];
+  if (Object.prototype.hasOwnProperty.call(TOOL_ICONS, key)) return TOOL_ICONS[key];
+  return fallback ? toolIconComponent(fallback) : Puzzle;
 }

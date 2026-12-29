@@ -67,7 +67,7 @@ impl FilePanel {
                         p.context_select(index, cx);
                         p.list_focus.focus(w, cx);
                         match action {
-                            Action::Copy(path) => p.copy(path, cx),
+                            Action::Copy(path) => p.copy(path, w, cx),
                             Action::Operation(action) => cx.emit(Requested(action)),
                         }
                     });

@@ -1,6 +1,6 @@
+import { CircleCheck, FileJson, Info } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import {
   getHooksJson,
@@ -248,11 +248,11 @@ function HookList({
               </span>
             )}
           </div>
-          <HoverInfo content={primaryCommand(item.actions)}><span
-            className="min-w-0 truncate font-mono text-[12px] text-text-secondary"
-          >
-            {primaryCommand(item.actions)}
-          </span></HoverInfo>
+          <HoverInfo content={primaryCommand(item.actions)}>
+            <span className="min-w-0 truncate font-mono text-[12px] text-text-secondary">
+              {primaryCommand(item.actions)}
+            </span>
+          </HoverInfo>
           <div className="flex min-w-0 shrink-0 items-center gap-2 max-[560px]:gap-1.5">
             {item.source && (
               <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] ${
@@ -434,38 +434,36 @@ export function HooksSettings() {
         </h1>
         <div className="flex items-center justify-between text-[13px] text-text-secondary">
           <div>
-            {t("settings.hooks.desc")}{" "}
-            <a href="#" className="text-blue-500 hover:underline">
-              {t("settings.hooks.learnMore")}
-            </a>
+            {t("settings.hooks.desc")}
           </div>
         </div>
       </div>
 
-      <div className="max-w-[1000px] border-t border-border-theme pt-4">
-        <div className="mb-2 flex items-center justify-between">
-          <div className="font-mono text-[13px] font-medium text-text-base">
+      <div className="rounded-xl border border-border-theme p-5">
+        <div className="preference-heading-row mb-[18px]">
+          <div className="flex items-center gap-3 font-mono text-base font-semibold text-text-base">
+            <FileJson size={18} aria-hidden />
             {t("settings.hooks.editorTitle")}
           </div>
           <div className="flex items-center gap-2">
             <HoverInfo content={testTarget ? primaryCommand([testTarget.action]) : "没有可测试的 command hook"}><button
               onClick={testFirst}
               disabled={!valid || !testTarget || testStatus === "running"}
-              className="rounded-md border border-border-theme bg-transparent px-2.5 py-1 text-[12px] text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base disabled:opacity-40"
+              className="preference-action disabled:opacity-40"
 
             >
               {testStatus === "running" ? "测试中..." : "测试第一条"}
             </button></HoverInfo>
             <button
               onClick={format}
-              className="rounded-md border border-border-theme px-2.5 py-1 text-[12px] text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base"
+              className="preference-action"
             >
               {t("settings.hooks.format")}
             </button>
             <HoverInfo content={hasInput ? undefined : "输入框仅用于新增：粘贴一段 hooks JSON 后保存，会追加到下方已保存列表"}><button
               onClick={save}
               disabled={!valid || !loaded || !hasInput}
-              className="rounded-md bg-text-base px-3 py-1 text-[12px] text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="ui-button-sm bg-primary px-3 h-8 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-40"
 
             >
               {t("settings.hooks.save")}
@@ -483,34 +481,35 @@ export function HooksSettings() {
             setTestError("");
           }}
           spellCheck={false}
-          rows={16}
+          aria-label={t("settings.hooks.editorTitle")}
+          rows={12}
           placeholder={PLACEHOLDER}
-          className={`w-full resize-y rounded-md border bg-bg-base px-3 py-2 font-mono text-[12px] leading-relaxed text-text-base outline-none transition-colors ${
+          className={`block h-[281px] w-full resize-y rounded-[14px] border bg-hover-bg p-4 font-mono text-[13px] leading-[21px] text-text-base outline-none transition-colors ${
             valid
               ? "border-border-theme focus:border-text-secondary"
               : "border-red-400 focus:border-red-500"
           }`}
         />
 
-        <div className="mt-2 flex items-center justify-between text-[12px]">
+        <div className="mt-[18px] flex items-center justify-between text-[13px] leading-[18px]">
           <div className="text-text-secondary">
             {valid ? (
               <span className="flex items-center gap-1.5">
-                <FontAwesomeIcon icon={["fas", "circle-check"]} className="text-green-500" />
+                <CircleCheck className="size-4 shrink-0 text-green-500" />
                 {t("settings.hooks.actionsRegistered", {
                   count: parsedHooks.actionCount ?? 0,
                 })}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-red-500">
-                <FontAwesomeIcon icon={["fas", "circle-info"]} />
+                <Info className="size-4 shrink-0" />
                 {t("settings.hooks.invalidJson")}
               </span>
             )}
           </div>
           {status === "saved" && (
             <span className="flex items-center gap-1.5 text-green-600">
-              <FontAwesomeIcon icon={["fas", "circle-check"]} />
+              <CircleCheck className="size-4 shrink-0" />
               {t("settings.hooks.saved")}
             </span>
           )}
@@ -539,7 +538,7 @@ export function HooksSettings() {
 
       <div className="mt-5 max-w-[1000px]">
         <div className="mb-2 flex items-center justify-between">
-          <div className="text-[13px] font-medium text-text-base">已配置钩子</div>
+          <h2 className="preference-heading">已配置钩子</h2>
           <div className="flex items-center gap-2 text-[11px] text-text-secondary">
             {(["user", "project", "plugin", "builtin"] as const).map((source) => sourceCounts[source] ? (
               <span key={source}>{sourceLabel(source)} {sourceCounts[source]}</span>

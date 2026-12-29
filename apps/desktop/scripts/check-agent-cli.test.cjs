@@ -102,8 +102,10 @@ test('the settings route is present only while the manager plugin is enabled', (
     const {SettingsSidebar} = loadTypeScript('../src/components/SettingsSidebar.tsx', {
       '../hooks/usePluginContributions': {usePluginContributions: () => enabled ? [{}] : []},
       'react-i18next': {useTranslation: () => ({t: (key, options) => options?.defaultValue ?? key})},
+      './ui/motion': loadTypeScript('../src/components/ui/motion.ts'),
       './ui/SlidingPill': {useSlidingIndicator: () => ({containerRef: null, containerProps: {}, indicatorStyle: {}}), SlidingPill: () => null},
       './settings/settingsCategories': {preloadSettingsCategory: async () => {}},
+      './settings/SettingsSurface.css': {},
       './settings/pluginSettingsPages': {pluginSettingsPages: () => enabled ? [{
         id: 'plugin:subagent-manager@builtin:subagents_settings',
         title: '子代理', category: 'subagents',
@@ -124,6 +126,7 @@ test('disabling the plugin also removes an already visited settings panel', () =
       './settings/PluginSettingsSchemaView': {PluginSettingsSchemaView: () => null},
       './settings/settingsCategories': {preloadSettingsCategory: async () => {}, settingsCategory: id => id,
         settingsCategories: {general: () => 'General', subagents: () => 'Subagents'}},
+      './settings/SettingsSurface.css': {},
       './settings/pluginSettingsPages': {pluginSettingsPages: () => enabled ? [{
         id: 'plugin:subagent-manager@builtin:subagents_settings',
         title: '子代理', category: 'subagents',

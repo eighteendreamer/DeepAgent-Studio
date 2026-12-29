@@ -117,7 +117,7 @@ export default function Toast({ title, description, open = true, onOpenChange, d
       {visible && <motion.div
         key="toast"
         ref={surface}
-        className={styles.toast}
+        className={`ui-overlay ${styles.toast}`}
         role="status"
         aria-live="polite"
         aria-atomic="true"
@@ -133,7 +133,7 @@ export default function Toast({ title, description, open = true, onOpenChange, d
         onDragEnd={handleDragEnd}
       >
         <span className={styles.icon} aria-hidden="true">
-          <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.25} strokeLinecap="round" strokeLinejoin="round">
+          <svg data-line-icon="" width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">
             <motion.path d="M4 12.5l5 5L20 6.5" initial={reduce ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter], delay: .12 }} />
           </svg>
         </span>
@@ -148,7 +148,7 @@ export default function Toast({ title, description, open = true, onOpenChange, d
           aria-label="关闭提示"
           onClick={() => dismiss(0)}
         >
-          <X width={16} height={16} strokeWidth={2} aria-hidden="true" />
+          <X width={16} height={16} aria-hidden="true" />
         </button>
       </motion.div>}
     </AnimatePresence>

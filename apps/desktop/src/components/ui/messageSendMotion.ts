@@ -10,8 +10,8 @@ type PendingSend = {
   composer: HTMLElement;
   root: HTMLDivElement;
   carrier: HTMLDivElement;
-  font: { fontSize: number; lineHeight: number };
   timeout: number;
+  pendingFrame?: number;
   flight?: SendFlight;
   reveal?: () => void;
 };
@@ -38,6 +38,7 @@ export class MessageSendMotion {
     const root = document.createElement("div");
     root.className = "message-send-flight-root";
     root.setAttribute("aria-hidden", "true");
+    root.inert = true;
     const carrier = document.createElement("div");
     carrier.className = "message-send-carrier";
     Object.assign(carrier.style, {
@@ -54,7 +55,6 @@ export class MessageSendMotion {
     content.style.transform = `translateY(${-editor.scrollTop}px)`;
     carrier.append(content); root.append(carrier); document.body.append(root);
     const record: PendingSend = { text: text.trim(), id: null, taken: false, nextFrame: this.frame, source, composer, root, carrier,
-      font: { fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight) },
       timeout: window.setTimeout(() => { if (this.current === record) this.finish(); }, 1800) };
     this.current = record;
   }
@@ -75,18 +75,40 @@ export class MessageSendMotion {
       window.clearTimeout(record.timeout);
       record.timeout = window.setTimeout(() => { if (this.current === record) this.finish(); }, 5000);
       const target = this.targets.get(id);
-      if (target) this.start(record, target);
+      if (target) this.attach(record, id, target);
     } };
   }
 
   register(id: string, target: HTMLElement) {
     this.targets.set(id, target);
-    if (this.current?.id === id && !this.current.flight) this.start(this.current, target);
+    const record = this.current;
+    if (record?.id === id) this.attach(record, id, target);
     return () => {
       if (this.targets.get(id) !== target) return;
       this.targets.delete(id);
-      if (this.current?.id === id) this.finish();
+      // React can replace a ref within the same commit. The next paint checks
+      // the current row by id and ends the flight if it really disappeared.
     };
+  }
+
+  private attach(record: PendingSend, id: string, target: HTMLElement) {
+    this.hideTarget(record, target);
+    if (record.flight || record.pendingFrame !== undefined) return;
+    // A ref fires before the bubble measures its resting height and line clamp.
+    record.pendingFrame = requestAnimationFrame(() => {
+      record.pendingFrame = undefined;
+      if (this.current !== record) return;
+      const target = this.targets.get(id);
+      if (target) this.start(record, id, target);
+      else this.finish();
+    });
+  }
+
+  private hideTarget(record: PendingSend, target: HTMLElement) {
+    record.reveal?.();
+    const previouslyHidden = target.hasAttribute("data-message-send-hidden");
+    record.reveal = () => { if (!previouslyHidden) target.removeAttribute("data-message-send-hidden"); };
+    target.setAttribute("data-message-send-hidden", "");
   }
 
   finish = () => {
@@ -94,24 +116,20 @@ export class MessageSendMotion {
     if (!record) return;
     this.current = null;
     window.clearTimeout(record.timeout);
+    if (record.pendingFrame !== undefined) cancelAnimationFrame(record.pendingFrame);
     record.flight?.cancel();
     record.reveal?.();
     record.root.remove();
     window.removeEventListener("resize", this.finish);
   };
 
-  private start(record: PendingSend, target: HTMLElement) {
+  private start(record: PendingSend, id: string, target: HTMLElement) {
     const end = target.getBoundingClientRect();
     if (!end.width || !end.height || end.bottom < 0 || end.top > window.innerHeight || prefersReducedMotion()) {
       this.finish(); return;
     }
     const style = getComputedStyle(target);
     const paddingX = parseFloat(style.paddingLeft), paddingY = parseFloat(style.paddingTop);
-    // Framer's layout projection writes inline visibility while the textarea
-    // shrinks / timeline scrolls. A scoped CSS attribute must own this handoff.
-    const previouslyHidden = target.hasAttribute("data-message-send-hidden");
-    record.reveal = () => { if (!previouslyHidden) target.removeAttribute("data-message-send-hidden"); };
-    target.setAttribute("data-message-send-hidden", "");
     record.carrier.replaceChildren(...Array.from(target.cloneNode(true).childNodes));
     Object.assign(record.carrier.style, {
       padding: style.padding, fontFamily: style.fontFamily, fontWeight: style.fontWeight,
@@ -125,14 +143,15 @@ export class MessageSendMotion {
     window.addEventListener("resize", this.finish);
     record.flight = playMessageSendFlight({ carrier: record.carrier, composer: record.composer, start,
       getEnd: () => {
-        if (!target.isConnected) return null;
-        const rect = target.getBoundingClientRect();
-        const scroll = target.closest<HTMLElement>("[data-chat-scroll]");
+        const live = this.targets.get(id);
+        if (!live?.isConnected) return null;
+        const rect = live.getBoundingClientRect();
+        const scroll = live.closest<HTMLElement>("[data-chat-scroll]");
         const viewport = scroll?.getBoundingClientRect();
         if (viewport && (rect.bottom < viewport.top || rect.top > viewport.bottom)) return null;
         return { x: rect.left, y: rect.top, width: rect.width, height: rect.height };
       },
-      appearance: { start: record.font, end: {
+      appearance: { end: {
         fontSize: parseFloat(style.fontSize), lineHeight: parseFloat(style.lineHeight),
         background: motionColor(style.backgroundColor),
         radii: [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius, style.borderBottomLeftRadius].map(value => parseFloat(value)),

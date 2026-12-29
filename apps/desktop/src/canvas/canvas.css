@@ -1,0 +1,386 @@
+/* The workflow editor opens in its own dark window. Portals live under body. */
+body:has(.studio-canvas) {
+  --wf-base: #060607;
+  --wf-panel: #18181b;
+  --wf-nav: #0c0c0e;
+  --wf-card: #232325;
+  --wf-control: #27272a;
+  --wf-ink: #fcfcfc;
+  --wf-muted: #9f9fa9;
+  --wf-border: #ffffff14;
+  --wf-accent: #0485f7;
+  --wf-accent-soft: rgb(4 133 247 / 15%);
+  --wf-accent-text: #61a8fb;
+  /* Shared menus and dialogs are portaled outside .studio-canvas. */
+  --theme-bg: var(--wf-panel);
+  --theme-elevated: var(--wf-panel);
+  --theme-fg: var(--wf-ink);
+  --theme-text-secondary: var(--wf-muted);
+  --theme-border: var(--wf-border);
+  --theme-hover: var(--wf-control);
+  --theme-accent: var(--wf-accent);
+  --theme-on-accent: var(--wf-ink);
+  --ui-menu-border: var(--wf-border);
+  color-scheme: dark;
+}
+
+.studio-canvas,
+.wf-floating-layer {
+  color: var(--wf-ink);
+  user-select: none;
+}
+
+body:has(.studio-canvas) :is(input, textarea, pre, [contenteditable], .nowheel) {
+  user-select: text;
+}
+
+body:has(.studio-canvas) .lucide:not([stroke-width="0"]) {
+  stroke-width: 1.8;
+}
+
+.wf-edit-panel {
+  max-width: calc(100vw - 32px);
+  max-height: min(65vh, calc(100vh - 180px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.wf-edit-panel[data-kind="llm"] {
+  max-height: clamp(144px, 100vh - 300px, 517px);
+}
+
+/* 文档的添加操作与字段名称同排，已添加的文件和提示独占一行。 */
+.wf-canvas-field:has(> .wf-documents) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+.wf-canvas-field > .wf-documents { display: contents; }
+.wf-canvas-field > .wf-documents > .wf-add-document {
+  grid-row: 1;
+  grid-column: 2;
+}
+.wf-canvas-field > .wf-documents > div,
+.wf-canvas-field > .wf-documents > p,
+.wf-canvas-field:has(> .wf-documents) > p { grid-column: 1 / -1; }
+
+.wf-node-tools {
+  max-width: calc(100vw - 32px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.studio-canvas .react-flow__handle {
+  display: grid;
+  place-items: center;
+}
+
+.studio-canvas .react-flow__handle::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  border-radius: 50%;
+}
+
+.studio-workflow-canvas .react-flow__edge.selected .react-flow__edge-path {
+  stroke: var(--wf-accent) !important;
+  stroke-width: 2.4;
+}
+
+.wf-port {
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  border-radius: 50%;
+  background: var(--wf-muted);
+  color: white;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--wf-base);
+  transition: width .14s, height .14s, background-color .14s;
+}
+
+.wf-port svg { opacity: 0; }
+.wf-port[data-selected="true"], .react-flow__handle:hover .wf-port { background: var(--wf-accent); }
+.react-flow__handle:hover .wf-port { width: 18px; height: 18px; }
+.react-flow__handle:hover .wf-port svg { opacity: 1; }
+
+.wf-approval .approval-card {
+  border-color: var(--wf-border);
+  background: var(--wf-panel);
+  border-radius: 16px;
+}
+
+.wf-approval .approval-card > div { padding-inline: 18px; }
+.wf-approval .approval-card > div:first-child {
+  justify-content: flex-start;
+  gap: 8px;
+  padding-top: 18px;
+}
+.wf-approval .approval-card > div:first-child .text-text-base {
+  flex: 0 1 auto;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 500;
+}
+.wf-approval .approval-card > div:first-child svg { width: 16px; height: 16px; }
+.wf-approval .approval-card .bg-amber-100 {
+  background: rgb(247 183 80 / 12%);
+  color: #f9cb86;
+  padding: 4px 10px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.wf-approval .approval-card > div:nth-child(2) { padding-block: 12px; }
+.wf-approval .approval-card p { font-size: 16px; line-height: 24px; }
+.wf-approval .approval-card div:has(> pre) {
+  margin-top: 12px;
+  padding: 0;
+  color: var(--wf-muted);
+  background: transparent;
+}
+.wf-approval .approval-card > div:last-child { padding-block: 0 18px; gap: 8px; }
+.wf-approval .approval-card button[aria-haspopup="menu"] {
+  border-radius: 0 24px 24px 0;
+  border-left-color: rgb(255 255 255 / 40%);
+}
+.wf-approval .approval-card button:has(+ [aria-haspopup="menu"]) {
+  border-radius: 24px 0 0 24px;
+  padding-inline: 14px;
+}
+
+@media (max-width: 860px) {
+  .wf-settings > div {
+    flex-direction: column;
+  }
+
+  .wf-settings > div > nav {
+    width: 100% !important;
+    flex-direction: row;
+    overflow-x: auto;
+    border-right: 0 !important;
+    border-bottom: 1px solid var(--wf-border);
+    padding: 6px !important;
+  }
+
+  .wf-settings > div > nav button {
+    flex: 1;
+    justify-content: center;
+    flex-shrink: 0;
+    white-space: nowrap;
+    gap: 4px;
+    padding-inline: 6px;
+  }
+
+  .wf-settings > div > nav + .overflow-y-auto {
+    padding: 18px;
+  }
+}
+
+@media (max-width: 460px) {
+  .wf-settings > div > nav .lucide { display: none; }
+}
+
+.wf-mode,
+.wf-picker-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--wf-control);
+}
+
+.wf-mode {
+  position: absolute;
+  top: 16px;
+  left: 24px;
+  z-index: 9997;
+}
+
+.wf-mode button,
+.wf-picker-tabs button {
+  height: 30px;
+  border-radius: 10px;
+  color: var(--wf-muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: color 100ms ease-out, background-color 100ms ease-out;
+}
+
+.wf-mode button {
+  width: 54px;
+}
+
+.wf-picker-tabs {
+  margin: 7px 12px;
+}
+
+.wf-picker-tabs button {
+  flex: 1;
+}
+
+:is(.wf-mode, .wf-picker-tabs) button:hover {
+  color: var(--wf-ink);
+}
+
+:is(.wf-mode, .wf-picker-tabs) button[aria-pressed="true"] {
+  color: var(--wf-ink);
+  background: var(--wf-panel);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 10%);
+}
+
+.wf-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  justify-content: center;
+  width: 360px;
+  max-width: calc(100% - 32px);
+  min-height: 80px;
+  padding: 12px;
+  border: 1px dashed #ffffff26;
+  border-radius: 16px;
+  background: var(--wf-panel);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.wf-empty[data-mode="professional"] {
+  width: 288px;
+}
+
+.wf-empty span {
+  margin-left: 8px;
+  color: var(--wf-muted);
+  font-weight: 500;
+}
+
+.wf-empty > div:last-child {
+  color: var(--wf-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+
+.wf-picker {
+  max-width: calc(100vw - 16px);
+  overflow: hidden;
+  border-radius: 24px;
+  background: var(--wf-panel);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 28%), inset 0 0 0 1px var(--wf-border);
+}
+
+.wf-picker-heading {
+  display: flex;
+  align-items: center;
+  min-height: 73px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--wf-border);
+}
+
+.wf-picker-section {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--wf-muted);
+}
+
+.node-picker-scroll {
+  scrollbar-width: thin;
+}
+
+body:has(.studio-canvas) :is(button, [role="menuitem"]) {
+  --continuous-corner-scale: 1;
+  corner-shape: round;
+}
+
+body:has(.studio-canvas) button:focus-visible {
+  outline: 2px solid var(--wf-accent-text);
+  outline-offset: -2px;
+}
+
+/* Use the available model panel, independent of the settings navigation position. */
+.wf-model-settings { container: models / inline-size; }
+.wf-model-settings [role="switch"][aria-checked="false"] { background: var(--wf-control); }
+.wf-provider-detail { container: provider / inline-size; }
+.wf-credentials { grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 130px; }
+.wf-model-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, .9fr) minmax(0, 1.15fr) minmax(0, 1.45fr) 92px;
+  gap: 8px;
+}
+.wf-model-filters { max-width: 540px; }
+.wf-model-columns > div:nth-child(2) > span { max-width: 100%; }
+.wf-model-row > div:first-child { overflow: hidden; }
+
+@container provider (max-width: 580px) {
+  .wf-model-id[data-duplicate] { display: none; }
+  .wf-credentials { grid-template-columns: minmax(0, 1fr) 130px; }
+  .wf-credentials > div:first-child { grid-column: 1 / -1; }
+}
+@container provider (max-width: 370px) {
+  .wf-credentials { grid-template-columns: minmax(0, 1fr); }
+  .wf-model-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .wf-model-row > div:first-child { flex: none; }
+  .wf-model-row > div:last-child { justify-content: flex-end; }
+}
+@container models (max-width: 820px) {
+  .wf-provider-detail, .wf-model-assets { padding: 14px; }
+  .wf-model-heading { display: none; }
+  .wf-model-columns {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "identity actions" "provider provider" "description description" "scenarios scenarios";
+  }
+  .wf-model-columns > :first-child { grid-area: identity; }
+  .wf-model-columns > :nth-child(2) { grid-area: provider; }
+  .wf-model-columns > :nth-child(3) { grid-area: description; }
+  .wf-model-columns > :nth-child(4) { grid-area: scenarios; }
+  .wf-model-columns > :last-child { grid-area: actions; }
+}
+@container models (max-width: 720px) {
+  .wf-model-filters { flex-basis: 100%; max-width: none; }
+}
+@container models (max-width: 540px) {
+  .wf-model-settings aside { min-height: 126px; height: 126px; }
+  .wf-model-settings aside > div:last-child { padding-block: 2px; }
+  .wf-model-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .wf-model-filters > :first-child { grid-column: 1 / -1; }
+  .wf-model-filters > button { width: 100%; }
+  .wf-model-metrics > div { padding: 8px; }
+}
+@media (max-width: 1100px), (max-height: 690px) {
+  .wf-model-list { flex: 0 0 auto; }
+  .wf-model-list [role="list"] { flex: none; max-height: 42vh; }
+}
+
+@keyframes wf-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wf-picker,
+  .wf-empty,
+  .wf-edit-panel,
+  .wf-node-tools {
+    animation: wf-appear 120ms ease-out;
+  }
+
+  body:has(.studio-canvas) :is(button, [role="menuitem"]):not([role="switch"]) {
+    transition-property: background-color, color, border-color, opacity;
+    transition-duration: 100ms;
+    transition-timing-function: ease-out;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body:has(.studio-canvas) :is(button, .wf-floating-layer *, .wf-port) {
+    transition: none;
+  }
+}

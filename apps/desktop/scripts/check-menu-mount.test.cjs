@@ -5,15 +5,17 @@ const { createRoot } = require('react-dom/client');
 const { flushSync } = require('react-dom');
 const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 
+const springMotion = loadTypeScript('../src/components/ui/springMotion.ts', {
+  '../settings/interactionPreferences': loadTypeScript('../src/components/settings/interactionPreferences.ts'),
+});
 const { MorphingMenuShell } = loadTypeScript('../src/components/ui/MorphingMenuShell.tsx', {
   '../shadcn/utils': loadTypeScript('../src/components/shadcn/utils.ts'),
   './MorphPanelLayoutContext': loadTypeScript('../src/components/ui/MorphPanelLayoutContext.tsx'),
   './menuSurface.css': {},
   './SpringSurface': loadTypeScript('../src/components/ui/SpringSurface.tsx', {
+    './liquidMenuMotion': loadTypeScript('../src/components/ui/liquidMenuMotion.ts', { './springMotion': springMotion }),
     './menuSurface.css': {},
-    './springMotion': loadTypeScript('../src/components/ui/springMotion.ts', {
-      '../settings/interactionPreferences': loadTypeScript('../src/components/settings/interactionPreferences.ts'),
-    }),
+    './springMotion': springMotion,
   }),
 });
 
@@ -169,9 +171,11 @@ for (const reduced of [false, true]) test('one stationary trigger and one menu s
     assert.equal(panel.getAttribute('aria-hidden'), 'true');
     checkLayers();
     assert.equal(f.animations.length, 2);
-    for (const fade of f.animations) {
+    for (const [index, fade] of f.animations.entries()) {
       assert.equal(fade.node, panel);
-      assert.deepEqual(fade.frames.map(frame => Object.keys(frame)), [['opacity'], ['opacity']]);
+      assert.equal(fade.options.duration, 100);
+      const transforms = ['scale(0.98)', 'scale(1)'];
+      assert.deepEqual(fade.frames.map(frame => frame.transform), index ? transforms.reverse() : transforms);
       assert.equal(fade.options.easing, 'ease-out');
     }
     assert.deepEqual(f.animations.map(a => a.frames.at(-1).opacity), [1, 0]);
@@ -252,7 +256,7 @@ test('content growth flips placement and viewport resize restores the preferred 
   assert.equal(panel.style.bottom, 'auto');
   assert.equal(f.anchor, anchor);
   assert.equal(f.panel, panel);
-  assert.equal(f.animations.length, 1, 'placement changes must not restart the fade');
+  assert.equal(f.animations.length, 1, 'placement changes must not restart the reveal');
 });
 
 test('right-aligned content stays inside the supplied surface as its width shrinks', t => {

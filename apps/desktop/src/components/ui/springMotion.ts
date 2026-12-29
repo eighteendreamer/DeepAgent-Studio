@@ -1,3 +1,5 @@
+import { shouldReduceMotion as prefersReducedMotion } from "../settings/interactionPreferences";
+
 // One motion source for the reference demo and the production UI.
 export const SHARE_MOTION = {
   open: {
@@ -22,9 +24,8 @@ export function springEase(stiffness: number, damping: number, duration: number)
   };
 }
 
-export function prefersReducedMotion() {
-  return typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+export { prefersReducedMotion };
+export { INTERACTION_PREFERENCES_CHANGED } from "../settings/interactionPreferences";
 
 /** GSAP's color parser expects RGB/HSL; themes may resolve to OKLab/color(). */
 export function motionColor(color: string): string {
@@ -40,3 +41,44 @@ export function motionColor(color: string): string {
 }
 
 export const SOFT_SPRING = { stiffness: 360, damping: 34, duration: 0.42 } as const;
+
+export const popupEase = "cubic-bezier(.25,.5,.25,1)";
+export const softEase = "cubic-bezier(.378,.66,.21,1)";
+export type PopupReveal = "menu" | "session" | "notification" | "liquid" | "icon-menu";
+
+// Base UI Menu preset shared by menus, nested panels and dialogs.
+export const panelTiming = { duration: 100, easing: "ease-out" } as const;
+const closed = { opacity: 0, transform: "scale(0.98)" };
+const rest = { opacity: 1, transform: "scale(1)" };
+export type PanelPose = { opacity: number; transform: string };
+
+export function animatePanel(node: HTMLElement, open: boolean, previous?: PanelPose | null) {
+  return node.animate([previous ?? (open ? closed : rest), open ? rest : closed], {
+    ...panelTiming, fill: open ? "backwards" : "both",
+  });
+}
+
+export function createPopupReveal(node: HTMLElement) {
+  let animation: Animation | undefined;
+  const stop = () => {
+    if (!animation) return;
+    animation.onfinish = null;
+    animation.cancel();
+    animation = undefined;
+  };
+
+  const play = (open: boolean, finish: () => void) => {
+    if (prefersReducedMotion()) {
+      stop();
+      if (!open) finish();
+      return;
+    }
+    // Read both values before cancel so rapid reopen starts at the visible frame.
+    const live = animation?.playState === "running" ? getComputedStyle(node) : null;
+    const previous = live && { opacity: Number(live.opacity), transform: live.transform };
+    stop();
+    animation = animatePanel(node, open, previous);
+    if (!open) animation.onfinish = finish;
+  };
+  return { play, stop };
+}

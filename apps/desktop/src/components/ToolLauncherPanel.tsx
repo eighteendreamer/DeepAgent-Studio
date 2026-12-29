@@ -1,11 +1,9 @@
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { useTranslation } from "react-i18next";
 import { useKeyboardBindings } from "../keyboardShortcuts";
 import { toolIconComponent } from "./plugins/toolIconComponents";
 
 export interface ToolLauncherCard {
   id?: string;
-  icon: IconProp;
   title: string;
   desc: string;
   type: string;

@@ -20,6 +20,12 @@ let notify = () => {};
 let releasePending: (() => void) | undefined;
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 mockIPC(async (command, args) => {
+  if (command === "plugin:opener|open_url") {
+    const entry = document.createElement("span");
+    entry.textContent = (args as { url: string }).url;
+    document.querySelector("#opened-urls")!.append(entry);
+    return;
+  }
   if (command === "get_welcome_name") return "程序员Eighteen";
   if (command === "set_window_translucent") return;
   if (command === "harness_providers_list") return registry;
@@ -52,10 +58,21 @@ mockIPC(async (command, args) => {
     return { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." };
   }
   if (command === "onboarding_resources") {
+    const options = new URLSearchParams(location.search);
     return {
       sandbox: { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." },
-      resources: [{ id: "fixture-plugin", kind: "plugin", name: "Fixture plugin", version: "", runtime_id: null }],
+      resources: options.has("ready") ? [] : [
+        { id: "fixture-plugin", kind: "plugin", name: "Fixture plugin", version: "", runtime_id: null },
+        { id: "node", kind: "runtime", name: "Node.js", version: "24", runtime_id: "node" },
+        { id: "python", kind: "runtime", name: "Python", version: "3.13", runtime_id: "python" },
+        { id: "java", kind: "runtime", name: "Java", version: "JDK", runtime_id: "java" },
+      ].filter(resource => !options.has("plugin-only") || resource.kind === "plugin"),
     };
+  }
+  if (command === "initialize_plugin_dependencies") {
+    await delay(600);
+    if (failSave) throw new Error("fixture: plugin initialization failed");
+    return;
   }
   if (command === "set_sandbox_mode") {
     saveCalls++;
@@ -93,6 +110,7 @@ function Verification() {
           <span role="status">连接请求：{connectCalls} · 配置请求：{providerSaves} · 保存请求：{saveCalls} · 完成：{String(complete)}</span>
           <span id="saved-mode" />
           <span id="connected-provider" />
+          <span id="opened-urls" hidden />
         </div>
       </div>
     </ThemeProvider>

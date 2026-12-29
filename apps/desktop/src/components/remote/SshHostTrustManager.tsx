@@ -1,3 +1,4 @@
+import { AlertTriangle, ChevronRight, Info, RefreshCw, ShieldCheck, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { matchesSshRoute, SshRouteLabel } from "./SshProxyFields";
 import { useTranslation } from "react-i18next";
@@ -14,7 +15,7 @@ import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
 import { Label } from "../shadcn/label";
 import {
-  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+  Dialog, DialogCloseIcon, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "../shadcn/dialog";
 
 interface Props {
@@ -118,15 +119,25 @@ function HostTrustPanel({ connection, onClose, onChanged }: Props & { connection
   if (surface === "audit") return <SshHostTrustAuditDialog connection={connection} onBack={backToTrust} />;
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="flex max-h-[85vh] w-[min(620px,calc(100vw-32px))] flex-col overflow-hidden" aria-label={label("title")}>
-        <DialogHeader>
+      <DialogContent className="max-w-[586px] gap-5 p-6 max-sm:p-4" aria-label={label("title")}>
+        <DialogHeader className="items-center p-0">
           <DialogTitle>{label("title")}</DialogTitle>
-          <DialogDescription className="break-all">{connection.host}:{connection.port} · <SshRouteLabel proxy={connection.proxy} jump={connection.jump} /></DialogDescription>
+          <DialogCloseIcon aria-label={label("close")}><X size={16} aria-hidden /></DialogCloseIcon>
         </DialogHeader>
-        <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4 text-[12px]">
+        <div className="min-h-0 space-y-5 overflow-y-auto text-[13px] leading-5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[14px] bg-[color-mix(in_srgb,var(--theme-accent)_14%,transparent)] text-[color:var(--theme-accent)]">
+              <ShieldCheck size={18} strokeWidth={1.8} aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="break-all text-sm font-medium">{connection.host}:{connection.port}</div>
+              <DialogDescription className="m-0 break-all"><SshRouteLabel proxy={connection.proxy} jump={connection.jump} /></DialogDescription>
+            </div>
+            <Button size="icon" variant="ghost" aria-label={label("refresh")} disabled={busy} onClick={() => run("load")}><RefreshCw size={16} aria-hidden /></Button>
+          </div>
           {busy && <p role="status" aria-live="polite">{label("busy")}</p>}
           {error && <p role="alert" className="break-all rounded-lg bg-red-50 p-3 text-red-600">{error}</p>}
-          {!busy && records.length === 0 && <p className="text-text-secondary">{label("empty")}</p>}
+          {!busy && records.length === 0 && <p className="flex gap-2 rounded-[14px] bg-[color-mix(in_srgb,var(--theme-accent)_14%,transparent)] px-3 py-2.5"><Info size={16} className="mt-0.5 shrink-0" aria-hidden />{label("empty")}</p>}
           {records.map((record) => (
             <section key={record.fingerprint} className="space-y-1.5 rounded-xl border border-border-theme p-3">
               <div className="flex items-center justify-between gap-3">
@@ -181,16 +192,25 @@ function HostTrustPanel({ connection, onClose, onChanged }: Props & { connection
               </div>
             </section>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setSurface("rotation")}>{label("rotation")}</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => setSurface("audit")}>{label("audit")}</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => run("preview")}>{label("preview")}</Button>
-            <Button size="sm" variant="outline" disabled={busy} onClick={() => run("preview_file")}>{label("previewFile")}</Button>
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => run("load")}>{label("refresh")}</Button>
+          <div className="divide-y divide-border-theme">
+            {([
+              ["rotation", () => setSurface("rotation")],
+              ["audit", () => setSurface("audit")],
+              ["preview", () => run("preview")],
+              ["previewFile", () => run("preview_file")],
+            ] as const).map(([key, onClick]) => (
+              <div key={key} className="py-1">
+                <Button variant="ghost" disabled={busy} onClick={onClick} className="h-auto min-h-[42px] w-full justify-between px-2 text-left">
+                  {label(key)}<ChevronRight size={16} className="shrink-0 text-text-secondary" aria-hidden />
+                </Button>
+              </div>
+            ))}
           </div>
-          <p className="text-text-secondary">{label("sessionWarning")}</p>
+          <p className="flex gap-2 rounded-[14px] bg-amber-500/15 p-3 text-amber-800 dark:text-amber-300">
+            <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />{label("sessionWarning")}
+          </p>
         </div>
-        <DialogFooter><Button variant="outline" onClick={onClose}>{label("close")}</Button></DialogFooter>
+        <DialogFooter className="p-0"><Button variant="secondary" onClick={onClose}>{label("close")}</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

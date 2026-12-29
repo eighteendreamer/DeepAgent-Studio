@@ -18,6 +18,7 @@ import type {
 import {
   LEGACY_THEME_STORAGE_KEY,
   THEME_STORAGE_KEY,
+  composerGardens,
 } from "./themeTypes";
 
 function defaultPalette(variant: ThemeVariant): ThemePalette {
@@ -27,6 +28,7 @@ function defaultPalette(variant: ThemeVariant): ThemePalette {
 
 function defaultPreferences(): ThemePreferences {
   return {
+    composerGarden: "off",
     separateThemeModes: true,
     uiFont: "system",
     uiFontStyle: "normal",
@@ -171,6 +173,7 @@ export function migrateThemeState(input: unknown): PersistedThemeStateV2 {
       preferences: {
         ...defaultPreferences(),
         ...preferences,
+        composerGarden: composerGardens.find(id => id === preferences.composerGarden) ?? "off",
         uiFont: resolveFont("ui", state.preferences?.uiFont).id,
         contentFont: resolveFont("ui", state.preferences?.contentFont).id,
         codeFont: resolveFont("code", state.preferences?.codeFont).id,
