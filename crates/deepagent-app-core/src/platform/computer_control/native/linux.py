@@ -194,6 +194,8 @@ def run(req):
         return dict(ready=True, foreground=False)
     if req["action"] == "windows":
         return dict(windows=[info for _, info in windows(desktop, req)][:256])
+    if req["action"] == "restore":
+        raise ValueError("Linux window restore requires a window-manager integration")
     if wayland and req["action"] != "observe":
         raise ValueError("Wayland observation only")
     window, info = next((node, info) for node, info in windows(desktop, req)

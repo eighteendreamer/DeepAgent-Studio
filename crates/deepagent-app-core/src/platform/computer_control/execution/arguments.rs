@@ -30,6 +30,7 @@ pub(super) struct ComputerCall {
     pub direction: Option<String>,
     pub amount: Option<u64>,
     pub screenshot: Option<bool>,
+    pub executable: Option<String>,
 }
 
 impl ComputerCall {
@@ -46,6 +47,25 @@ impl ComputerCall {
                 action: "windows".into(),
                 ..Default::default()
             };
+            return Ok(());
+        }
+        if self.action == "launch" {
+            if !grant.control {
+                return Err(CoreError::invalid(
+                    "launch requires computer control authorization",
+                ));
+            }
+            let executable = self
+                .executable
+                .as_deref()
+                .map(str::trim)
+                .unwrap_or_default();
+            if executable.is_empty() || executable.len() > 4096 || executable.contains('\0') {
+                return Err(CoreError::invalid(
+                    "launch requires an executable path or application name",
+                ));
+            }
+            self.executable = Some(executable.to_string());
             return Ok(());
         }
         self.element_token = self.element_token.take().filter(|s| !s.is_empty());
@@ -75,6 +95,7 @@ impl ComputerCall {
             ));
         }
         if self.action != "windows"
+            && self.action != "launch"
             && (self.pid.is_none_or(|pid| pid == 0) || self.window_id.is_none_or(|id| id == 0))
         {
             return Err(CoreError::invalid(
@@ -93,7 +114,10 @@ impl ComputerCall {
         Ok(())
     }
     pub(super) fn mutates(&self) -> bool {
-        matches!(self.action.as_str(), "click" | "type" | "key" | "scroll")
+        matches!(
+            self.action.as_str(),
+            "click" | "type" | "key" | "scroll" | "launch" | "restore"
+        )
     }
     pub(super) fn remote_name(&self) -> Result<&'static str> {
         match self.action.as_str() {
@@ -103,6 +127,8 @@ impl ComputerCall {
             "type" => Ok("type_text"),
             "key" => Ok("press_key"),
             "scroll" => Ok("scroll"),
+            "launch" => Ok("launch_application"),
+            "restore" => Ok("restore_window"),
             _ => Err(CoreError::invalid("unsupported computer action")),
         }
     }
@@ -241,13 +267,14 @@ impl ComputerCall {
     pub(super) fn schema(grant: &ComputerGrant, images: bool) -> serde_json::Value {
         let actions = if grant.control {
             vec![
-                "windows", "observe", "click", "type", "key", "scroll", "end",
+                "windows", "observe", "click", "type", "key", "scroll", "launch", "restore", "end",
             ]
         } else {
             vec!["windows", "observe", "end"]
         };
         let mut schema = json!({"type":"object","required":["action"],"additionalProperties":false,"properties":{
             "action":{"type":"string","enum":actions},"pid":{"type":"integer","minimum":1},"window_id":{"type":"integer","minimum":1},
+            "executable":{"type":"string","description":"Application executable path or platform application name for launch. Arguments and shell commands are not accepted."},
             "element_token":{"type":"string"},"capture_id":{"type":"string"},"x":{"type":"number"},"y":{"type":"number"},
             "text":{"type":"string","maxLength":16000},"key":{"type":"string"},"direction":{"type":"string","enum":["up","down","left","right"]},
             "amount":{"type":"integer","minimum":1,"maximum":MAX_SCROLL_AMOUNT}}});

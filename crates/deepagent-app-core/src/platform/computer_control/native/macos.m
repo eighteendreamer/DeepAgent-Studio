@@ -106,6 +106,14 @@ static NSDictionary *action(NSDictionary *req, AXUIElementRef app, AXUIElementRe
     pid_t pid = [req[@"pid"] intValue];
     if (!owned(pid) || ![windowID(win,pid) isEqual:req[@"window_id"]] || expired(r)) return nil;
     NSString *op = req[@"action"];
+    if ([op isEqual:@"restore"]) {
+        if ([readAX(win, kAXMinimizedAttribute) boolValue] &&
+            AXUIElementSetAttributeValue(win, kAXMinimizedAttribute, kCFBooleanFalse) == kAXErrorSuccess) {
+            AXUIElementPerformAction(win, kAXRaiseAction);
+            return @{@"route":@"ax_restore", @"effect":@"restored"};
+        }
+        return nil;
+    }
     if ([req[@"delivery_mode"] isEqual:@"background"]) {
         Boolean writable = false;
         if ([op isEqual:@"click"] && !expired(r)) {
@@ -200,13 +208,16 @@ static NSDictionary *run(NSDictionary *req, Request *r) {
             if (CFGetTypeID((__bridge CFTypeRef)w) != AXUIElementGetTypeID()) continue;
             AXUIElementRef win = (__bridge AXUIElementRef)w;
             NSNumber *wid = windowID(win,pid);
-            if (!wid || [readAX(win,kAXMinimizedAttribute) boolValue]) continue;
-            if (list) [windows addObject:@{@"pid":@(pid),@"window_id":wid,@"title":label(win,kAXTitleAttribute)}];
+            if (!wid) continue;
+            if (list) [windows addObject:@{@"pid":@(pid),@"window_id":wid,@"title":label(win,kAXTitleAttribute),
+                @"minimized":@([readAX(win,kAXMinimizedAttribute) boolValue])}];
             else if ([wid isEqual:req[@"window_id"]]) [matches addObject:w];
         }
         if (list) continue;
         if (matches.count != 1 || expired(r)) return nil;
         AXUIElementRef win = (__bridge AXUIElementRef)matches.firstObject;
+        if ([req[@"action"] isEqual:@"restore"])
+            return action(req, app, win, win, r);
         BOOL observe = [req[@"action"] isEqual:@"observe"];
         NSMutableDictionary *targets = [NSMutableDictionary dictionary];
         NSMutableArray *elements = [NSMutableArray array];

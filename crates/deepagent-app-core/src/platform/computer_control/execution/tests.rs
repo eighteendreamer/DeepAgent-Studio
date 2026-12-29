@@ -473,6 +473,21 @@ async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
     assert!(state.admit(&call).is_err());
 }
 
+#[tokio::test]
+async fn launch_and_restore_are_control_actions_with_explicit_targets() {
+    let (_root, _host, tool) = fixture();
+    let schema = tool.descriptor().parameters;
+    let actions = schema["properties"]["action"]["enum"].as_array().unwrap();
+    assert!(actions.iter().any(|action| action == "launch"));
+    assert!(actions.iter().any(|action| action == "restore"));
+    assert!(tool
+        .validate_input(json!({"action":"launch", "executable":"notepad.exe"}))
+        .is_ok());
+    assert!(tool
+        .validate_input(json!({"action":"restore", "pid":123, "window_id":456}))
+        .is_ok());
+}
+
 #[test]
 fn uncertain_input_is_never_reported_as_confirmed_or_retried() {
     for effect in [

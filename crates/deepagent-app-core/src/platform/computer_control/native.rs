@@ -6,6 +6,130 @@ pub(super) mod system;
 pub(super) use browser::{validate_browser_application, BrowserProcess};
 pub(super) use emergency::EmergencyStop;
 
+/// Start one local application without invoking a shell. The caller still
+/// performs the run authorization check before reaching this function.
+pub(super) fn launch_application(
+    executable: &str,
+    allowed_executable: Option<&Path>,
+) -> Result<serde_json::Value> {
+    let executable = executable.trim();
+    if executable.is_empty() || executable.contains('\0') {
+        return Err(CoreError::invalid(
+            "launch requires an executable path or application name",
+        ));
+    }
+    #[cfg(windows)]
+    let program = resolve_windows_executable(executable)?;
+    #[cfg(not(windows))]
+    let program = PathBuf::from(executable);
+    #[cfg(not(windows))]
+    let display_program = {
+        #[cfg(target_os = "macos")]
+        if program
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+            || !program.is_file()
+        {
+            PathBuf::from(executable)
+        } else {
+            program.clone()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            if program.components().count() > 1 && !program.is_file() {
+                return Err(CoreError::invalid("application executable was not found"));
+            }
+            program.clone()
+        }
+    };
+    #[cfg(windows)]
+    let display_program = program.clone();
+    if let Some(allowed) = allowed_executable {
+        let requested = if display_program.exists() {
+            display_program
+                .canonicalize()
+                .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?
+        } else {
+            display_program.clone()
+        };
+        let allowed = allowed
+            .canonicalize()
+            .map_err(|e| CoreError::invalid(format!("authorized application: {e}")))?;
+        if requested != allowed {
+            return Err(CoreError::invalid(
+                "application is outside the authorized computer-control scope",
+            ));
+        }
+    }
+    #[cfg(target_os = "macos")]
+    let child = if program
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("app"))
+        || !program.is_file()
+    {
+        std::process::Command::new("/usr/bin/open")
+            .args(["-a", executable])
+            .spawn()
+    } else {
+        std::process::Command::new(&program).spawn()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let child = std::process::Command::new(&program).spawn();
+    let child =
+        child.map_err(|e| CoreError::invalid(format!("unable to launch application: {e}")))?;
+    Ok(serde_json::json!({
+        "effect": "launched",
+        "executable": display_program.to_string_lossy(),
+        "pid": child.id(),
+        "next": "call windows, then observe the returned pid and window_id"
+    }))
+}
+
+#[cfg(windows)]
+fn resolve_windows_executable(executable: &str) -> Result<PathBuf> {
+    let candidate = PathBuf::from(executable);
+    let path = if candidate.components().count() > 1 || candidate.is_absolute() {
+        candidate
+    } else {
+        let mut found = None;
+        let directories = std::env::var_os("PATH")
+            .map(|value| std::env::split_paths(&value).collect::<Vec<_>>())
+            .unwrap_or_default();
+        for directory in directories {
+            let path = directory.join(executable);
+            if path.is_file() {
+                found = Some(path);
+                break;
+            }
+            if path.extension().is_none() {
+                let path = path.with_extension("exe");
+                if path.is_file() {
+                    found = Some(path);
+                    break;
+                }
+            }
+        }
+        found.ok_or_else(|| CoreError::invalid("application executable was not found"))?
+    };
+    let path = path
+        .canonicalize()
+        .map_err(|e| CoreError::invalid(format!("application executable: {e}")))?;
+    validate_application(&path)?;
+    Ok(path)
+}
+
+#[cfg(windows)]
+pub(super) fn restore_window(pid: u32, window_id: u64) -> Result<serde_json::Value> {
+    windows::restore_window(pid, window_id)
+}
+
+#[cfg(not(windows))]
+pub(super) fn restore_window(_: u32, _: u64) -> Result<serde_json::Value> {
+    Err(CoreError::invalid(
+        "restoring minimized windows is unavailable on this accessibility session",
+    ))
+}
+
 #[cfg(windows)]
 mod security;
 

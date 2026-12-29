@@ -404,6 +404,32 @@ impl RunLease {
                 "application is authorized for observation only",
             ));
         }
+        if call.action == "launch" {
+            let executable = call
+                .executable
+                .as_deref()
+                .expect("validated launch executable");
+            let allowed = (!self.grant.identity().all_applications)
+                .then(|| PathBuf::from(&self.grant.identity().executable));
+            let value = tokio::task::spawn_blocking({
+                let executable = executable.to_string();
+                move || native::launch_application(&executable, allowed.as_deref())
+            })
+            .await
+            .map_err(|e| CoreError::other(format!("application launch task: {e}")))??;
+            self.current()?;
+            return Ok(ToolOutput::success(json!({"structuredContent":value})));
+        }
+        if call.action == "restore" && self.binary.is_some() {
+            let pid = call.pid.expect("validated restore pid");
+            let window_id = call.window_id.expect("validated restore window");
+            self.check_identity(Some(pid), Some(window_id)).await?;
+            let value = tokio::task::spawn_blocking(move || native::restore_window(pid, window_id))
+                .await
+                .map_err(|e| CoreError::other(format!("window restore task: {e}")))??;
+            self.current()?;
+            return Ok(ToolOutput::success(json!({"structuredContent":value})));
+        }
         let observed = self
             .observed_window
             .lock()
@@ -610,7 +636,7 @@ impl Tool for ComputerTool {
             } else if grant.foreground {
                 "Start with background click or type at caret. For refused input, key or scroll, re-observe and explicitly use foreground with state_id on the active window. X11 text uses background only. Never replay uncertain input."
             } else {
-                "Only background accessibility click and type at caret are authorized. Key and scroll require foreground authorization."
+                "Only background accessibility click and type at caret are authorized. Key and scroll require foreground authorization. Use launch with an executable path to start an app, then windows and observe. Use restore on a minimized window before observing it."
             };
             return ToolDescriptor { name:"computer".into(), description:format!("Use {} on open local applications. List windows, then observe an exact pid/window_id. Each input requires an element_token from a new observation. No coordinates or screenshots. Verify post_action. {instructions} Use end when finished.",grant.provider),
                 parameters:system::schema(grant), risk:if grant.foreground { RiskLevel::High } else { RiskLevel::Medium }, required_permissions:permissions };
@@ -630,7 +656,7 @@ impl Tool for ComputerTool {
         } else {
             "Background only. On background_unavailable explain that foreground collaboration requires separate authorization in Computer Control settings."
         };
-        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. First list windows, then observe the exact window; use fresh references and verify after every action. {observation} {delivery} Check post_action for evidence. Each input consumes the observation. Only already-open windows are available. Use end when finished."),
+        ToolDescriptor { name: "computer".into(), description: format!("Control {target} under the active permission policy. Use launch with an executable path or application name to start an app without a shell. Use windows to discover its pid and window_id, restore to unminimize it, then observe the exact window before input. {observation} {delivery} Check post_action for evidence. Each input consumes the observation. Use end when finished."),
             parameters: ComputerCall::schema(self.0.grant.identity(), self.0.images), risk: if self.0.grant.identity().foreground { RiskLevel::High } else { RiskLevel::Medium }, required_permissions: permissions }
     }
     fn validate_input(&self, arguments: serde_json::Value) -> Result<serde_json::Value> {

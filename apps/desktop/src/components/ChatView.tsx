@@ -630,7 +630,7 @@ export function UserTurn({
   };
 
   return (
-    <div className="chat-content-width flex flex-col items-end mb-8 w-full mx-auto group">
+    <div className="flex flex-col items-end mb-8 w-full max-w-4xl mx-auto group">
       {editing ? (
         <div className="w-full max-w-[80%] rounded-2xl rounded-tr-sm bg-sidebar-bg px-4 py-3">
           <textarea
@@ -1354,33 +1354,27 @@ export function ChatView({
             style={{ maxHeight: question ? undefined : "min(440px, calc(100% - 48px))" }}
           >
             {question ? (
-              <div className="chat-content-width w-full">
-                <AskUserQuestionCard
-                  key={question.question_id}
-                  request={question}
-                  queueCount={questionQueueCount}
-                  onAnswer={(req, answers) => onQuestionAnswer?.(req, answers)}
-                  onDecline={(req) => onQuestionAnswer?.(req, null)}
-                />
-              </div>
+              <AskUserQuestionCard
+                key={question.question_id}
+                request={question}
+                queueCount={questionQueueCount}
+                onAnswer={(req, answers) => onQuestionAnswer?.(req, answers)}
+                onDecline={(req) => onQuestionAnswer?.(req, null)}
+              />
             ) : approval ? (
-              <div className="chat-content-width w-full">
-                <ApprovalDialog
-                  key={approval.call_id}
-                  request={approval}
-                  queueCount={approvalQueueCount}
-                  onApprove={(req, scope) => onApprovalDecision?.(req, true, scope)}
-                  onReject={(req) => onApprovalDecision?.(req, false)}
-                />
-              </div>
+              <ApprovalDialog
+                key={approval.call_id}
+                request={approval}
+                queueCount={approvalQueueCount}
+                onApprove={(req, scope) => onApprovalDecision?.(req, true, scope)}
+                onReject={(req) => onApprovalDecision?.(req, false)}
+              />
             ) : (
-              <div className="chat-content-width w-full">
-                <PlanReviewActions
-                  onAccept={onConfirmPlan}
-                  onDismiss={onDismissPlanReview}
-                  onRevise={onRevisePlan}
-                />
-              </div>
+              <PlanReviewActions
+                onAccept={onConfirmPlan}
+                onDismiss={onDismissPlanReview}
+                onRevise={onRevisePlan}
+              />
             )}
           </div>
         )}
@@ -1388,7 +1382,7 @@ export function ChatView({
         <SessionUsageBar sessionId={sessionId ?? null} />
 
         <div className="absolute bottom-6 left-0 w-full px-6 flex justify-center">
-          <div ref={composerFrameRef} className={`chat-content-width w-full relative${planReviewVisible ? " invisible" : ""}`}>
+          <div ref={composerFrameRef} className={`w-full max-w-4xl relative${planReviewVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
               runActive={busy}

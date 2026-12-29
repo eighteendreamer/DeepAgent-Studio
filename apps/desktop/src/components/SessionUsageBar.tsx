@@ -115,7 +115,7 @@ export function SessionUsageBar({ sessionId }: Props) {
 
   return (
     <div className="absolute bottom-0 left-0 right-0 flex items-center justify-center px-6 text-[11px] text-text-secondary tabular-nums" style={{ height: '24px' }}>
-      <div className="chat-content-width flex items-center justify-evenly gap-4 w-full">
+      <div className="flex items-center justify-evenly gap-4 max-w-4xl w-full">
         {summary && (
           <>
             <span className="text-text-tertiary">

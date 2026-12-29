@@ -14,7 +14,7 @@ use windows_sys::Win32::{
         },
         WindowsAndMessaging::{
             EnumChildWindows, EnumWindows, GetClassNameW, GetWindowRect, GetWindowTextW,
-            GetWindowThreadProcessId, IsIconic, IsWindowVisible,
+            GetWindowThreadProcessId, IsIconic, IsWindowVisible, ShowWindow, SW_RESTORE,
         },
     },
 };
@@ -23,6 +23,20 @@ fn class_is(window: HWND, expected: &str) -> bool {
     let mut buffer = [0u16; 256];
     let length = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
     length > 0 && String::from_utf16_lossy(&buffer[..length as usize]) == expected
+}
+
+pub(in crate::computer_control) fn restore_window(pid: u32, window_id: u64) -> Result<Value> {
+    let window = window_id as usize as HWND;
+    let mut owner = 0;
+    if unsafe { GetWindowThreadProcessId(window, &mut owner) } == 0 || owner != pid {
+        return Err(CoreError::invalid(
+            "computer target window is unavailable or belongs to another process",
+        ));
+    }
+    if unsafe { IsIconic(window) } != 0 {
+        unsafe { ShowWindow(window, SW_RESTORE) };
+    }
+    Ok(json!({"effect":"restored", "pid":pid, "window_id":window_id, "minimized":false}))
 }
 
 fn authorized_window(owner: u32, window_id: u64, allowed: Option<&[u32]>) -> Option<(u32, HWND)> {

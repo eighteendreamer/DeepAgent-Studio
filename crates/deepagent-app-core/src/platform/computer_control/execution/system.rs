@@ -5,6 +5,14 @@ use super::*;
 pub(super) struct SystemBackend<'a>(pub &'a RunLease);
 
 pub(super) fn validate(call: &ComputerCall, grant: &ComputerGrant) -> Result<()> {
+    if matches!(call.action.as_str(), "launch" | "restore") {
+        if !grant.control {
+            return Err(CoreError::invalid(
+                "computer control authorization is required",
+            ));
+        }
+        return Ok(());
+    }
     if !call.mutates() {
         return Ok(());
     }

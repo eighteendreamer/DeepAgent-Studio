@@ -24,6 +24,12 @@ const { chatMessagesToBlocks } = load(timeline + "chatMessageMapper.ts");
 const { groupTurns, stableTurnKey } = load(timeline + "groupTurns.ts");
 const { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } = load(timeline + "orderedToolParts.ts");
 
+test("tool request and result cards keep a compact scrollable height", () => {
+  const source = fs.readFileSync(path.join(root, timeline + "ProcessToolRow.tsx"), "utf8");
+  assert.ok((source.match(/className=\"max-h-40\"/g) || []).length >= 4,
+    "request and result code blocks should use the compact half-height limit");
+});
+
 // Render the shipped turn layout, including its actual child order and keyed
 // parents. Leaf components stand in for syntax highlighting, not for layout.
 function drawTurn(turn, processing = true, expanded = true, options = {}) {

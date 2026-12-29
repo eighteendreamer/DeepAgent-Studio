@@ -4,12 +4,6 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Keep the main conversation column aligned across the timeline, composer and usage bar. */
-.chat-content-width {
-  width: 80%;
-  max-width: none;
-}
-
 /* Side chat follows the pane width and uses the conversation measure when space allows. */
 .side-chat-content-width {
   width: min(100%, 752px);

@@ -62,11 +62,11 @@ function StandardToolRow({ tool }: { tool: ToolCall }) {
     <CollapseBlurPanel open={open && canOpen} innerClassName="ml-5 mt-1 mb-2 min-w-0">
       {open && browser && <div className="mb-2 flex min-w-0 flex-col gap-2" data-browser-tool-details>
         <CodeBlock size="sm"><CodeBlockHeader><CodeBlockTitle>请求参数</CodeBlockTitle></CodeBlockHeader>
-          <CodeBlockContent wrap aria-label="浏览器请求参数">{tool.args || "{}"}</CodeBlockContent>
+          <CodeBlockContent className="max-h-40" wrap aria-label="浏览器请求参数">{tool.args || "{}"}</CodeBlockContent>
         </CodeBlock>
         {tool.status !== "running" && <CodeBlock size="sm" variant={tool.status === "error" ? "destructive" : "default"}>
           <CodeBlockHeader><CodeBlockTitle>返回结果</CodeBlockTitle></CodeBlockHeader>
-          <CodeBlockContent wrap aria-label="浏览器返回结果">{summary.raw || status.label}</CodeBlockContent>
+          <CodeBlockContent className="max-h-40" wrap aria-label="浏览器返回结果">{summary.raw || status.label}</CodeBlockContent>
         </CodeBlock>}
       </div>}
       {open && (images.length ? <div className="flex flex-wrap gap-2">
@@ -105,12 +105,12 @@ function ToolDetail({ summary, tool }: { summary: ToolPresentation; tool: ToolCa
     </CodeBlock>}
     {!specialized && summary.kind !== "change" && <>
       <CodeBlock size="sm"><CodeBlockHeader><CodeBlockTitle>请求参数</CodeBlockTitle></CodeBlockHeader>
-        <CodeBlockContent wrap>{tool.args || "{}"}</CodeBlockContent></CodeBlock>
+        <CodeBlockContent className="max-h-40" wrap>{tool.args || "{}"}</CodeBlockContent></CodeBlock>
     </>}
     {summary.matches.length > 0 ? <CodeBlock size="sm"><CodeBlockContent>{summary.matches.join("\n")}</CodeBlockContent></CodeBlock>
       : !specialized && summary.raw && <CodeBlock size="sm" variant={tool.status === "error" ? "destructive" : "default"}>
         <CodeBlockHeader><CodeBlockTitle>返回结果</CodeBlockTitle></CodeBlockHeader>
-        <CodeBlockContent wrap>{summary.kind === "change" && summary.description ? summary.description : summary.raw}</CodeBlockContent></CodeBlock>}
+        <CodeBlockContent className="max-h-40" wrap>{summary.kind === "change" && summary.description ? summary.description : summary.raw}</CodeBlockContent></CodeBlock>}
   </div>;
 }
 
