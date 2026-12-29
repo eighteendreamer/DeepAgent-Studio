@@ -2851,6 +2851,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "Անավարտ",
+    "ai_review_off_unsupported": "ԱԲ ստուգումը չի ավարտվել։ Ընտրեք այլ մոդել, որը թույլ է տալիս անջատել տրամաբանման ռեժիմը։",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

@@ -2947,6 +2947,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "未完成",
+    "ai_review_off_unsupported": "AI 複審未完成。目前的模型不支援關閉推理，請更換複審模型。",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

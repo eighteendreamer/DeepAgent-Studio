@@ -2650,6 +2650,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "Incomplete",
+    "ai_review_off_unsupported": "AI review could not finish. The current model cannot disable reasoning. Choose another review model.",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

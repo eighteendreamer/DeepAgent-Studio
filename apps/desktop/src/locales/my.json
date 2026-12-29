@@ -2851,6 +2851,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "မပြီးဆုံးပါ",
+    "ai_review_off_unsupported": "AI စစ်ဆေးမှု မပြီးဆုံးပါ။ ကျိုးကြောင်းဆင်ခြင်မှုကို ပိတ်နိုင်သည့် အခြားမော်ဒယ်ကို ရွေးပါ။",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

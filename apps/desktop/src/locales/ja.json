@@ -2851,6 +2851,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "未完了",
+    "ai_review_off_unsupported": "AI レビューを完了できませんでした。推論を無効にできる別のモデルを選択してください。",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

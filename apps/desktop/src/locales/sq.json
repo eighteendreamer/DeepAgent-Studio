@@ -2851,6 +2851,8 @@
     "ai_review_running": "Reviewing...",
     "ai_review_passed": "PASSED",
     "ai_review_failed": "FAILED",
+    "ai_review_incomplete": "I papërfunduar",
+    "ai_review_off_unsupported": "Verifikimi me IA nuk përfundoi. Zgjidhni një model tjetër që lejon çaktivizimin e arsyetimit.",
     "ai_review_show_details": "Show details",
     "ai_review_hide_details": "Hide details",
     "ai_review_error": "AI review failed: {{error}}",

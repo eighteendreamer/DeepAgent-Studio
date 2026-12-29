@@ -2650,6 +2650,8 @@
     "ai_review_running": "审查中…",
     "ai_review_passed": "通过",
     "ai_review_failed": "未通过",
+    "ai_review_incomplete": "未完成",
+    "ai_review_off_unsupported": "AI 复审未完成。当前模型不支持关闭推理，请更换复审模型。",
     "ai_review_show_details": "查看详情",
     "ai_review_hide_details": "隐藏详情",
     "ai_review_error": "AI 审查失败：{{error}}",
