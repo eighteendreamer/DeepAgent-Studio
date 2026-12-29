@@ -251,6 +251,26 @@ pub fn shortcuts(root: &Path, desktop: bool, menu: bool) -> Result<(), String> {
     .map_err(|_| "快捷方式线程意外退出".to_string())?
 }
 
+/// Remove only the shortcuts that still point at this installation.
+///
+/// The custom installer creates these links after NSIS has finished, so NSIS
+/// does not know that it owns them. A same-named link targeting another
+/// installation or application is left untouched.
+pub fn remove_shortcuts(root: &Path) -> Result<(), String> {
+    let root = root.to_path_buf();
+    std::thread::spawn(move || {
+        let paths = [FOLDERID_Desktop, FOLDERID_Programs]
+            .into_iter()
+            .map(|folder| {
+                known_folder(&folder).map(|path| path.join(format!("{}.lnk", crate::PRODUCT)))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        remove_shortcuts_at(&root, paths)
+    })
+    .join()
+    .map_err(|_| "快捷方式清理线程意外退出".to_string())?
+}
+
 fn shortcuts_at(root: &Path, paths: Vec<(PathBuf, bool)>) -> Result<(), String> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED)
@@ -300,6 +320,51 @@ fn shortcuts_at(root: &Path, paths: Vec<(PathBuf, bool)>) -> Result<(), String> 
     Ok(())
 }
 
+fn remove_shortcuts_at(root: &Path, paths: Vec<PathBuf>) -> Result<(), String> {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED)
+            .ok()
+            .map_err(|e| e.to_string())?;
+        struct Apartment;
+        impl Drop for Apartment {
+            fn drop(&mut self) {
+                unsafe {
+                    CoUninitialize();
+                }
+            }
+        }
+        let _apartment = Apartment;
+        let target = root.join(crate::MAIN_EXE).to_string_lossy().to_string();
+        for path in paths {
+            if !path.exists() {
+                continue;
+            }
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| e.to_string())?;
+            let persist: IPersistFile = link.cast().map_err(|e| e.to_string())?;
+            if persist
+                .Load(PCWSTR(wide(&path).as_ptr()), STGM_READ)
+                .is_err()
+            {
+                // A malformed or foreign shell link is not ours to remove.
+                continue;
+            }
+            let mut current = [0_u16; 1024];
+            if link.GetPath(&mut current, std::ptr::null_mut(), 0).is_err() {
+                continue;
+            }
+            let n = current
+                .iter()
+                .position(|c| *c == 0)
+                .unwrap_or(current.len());
+            if String::from_utf16_lossy(&current[..n]).eq_ignore_ascii_case(&target) {
+                fs::remove_file(&path).map_err(|e| e.to_string())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,6 +381,32 @@ mod tests {
         assert!(link.exists());
         shortcuts_at(&root, vec![(link.clone(), false)]).unwrap();
         assert!(!link.exists());
+    }
+
+    #[test]
+    fn shortcut_cleanup_leaves_a_foreign_target_untouched() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("Deep Agent 深海");
+        let other = temp.path().join("Other App");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(&other).unwrap();
+        fs::write(root.join(crate::MAIN_EXE), b"not executed").unwrap();
+        fs::write(other.join(crate::MAIN_EXE), b"not executed").unwrap();
+        let owned = temp.path().join("owned.lnk");
+        let foreign = temp.path().join("foreign.lnk");
+        let malformed = temp.path().join("malformed.lnk");
+        shortcuts_at(&root, vec![(owned.clone(), true)]).unwrap();
+        shortcuts_at(&other, vec![(foreign.clone(), true)]).unwrap();
+        fs::write(&malformed, b"not a shell link").unwrap();
+
+        remove_shortcuts_at(
+            &root,
+            vec![owned.clone(), foreign.clone(), malformed.clone()],
+        )
+        .unwrap();
+        assert!(!owned.exists());
+        assert!(foreign.exists());
+        assert!(malformed.exists());
     }
     #[test]
     fn missing_zero_and_malformed_runtime_versions_are_not_installed() {

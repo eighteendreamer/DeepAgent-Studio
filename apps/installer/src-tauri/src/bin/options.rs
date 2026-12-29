@@ -5,10 +5,11 @@ fn main() {
     {
         let args = std::env::args().skip(1).collect::<Vec<_>>();
         let result = if args.len() == 2 && args[0] == "uninstall" {
-            deepagent_installer::platform::destination(&args[1]).and_then(|_| {
+            deepagent_installer::platform::destination(&args[1]).and_then(|directory| {
+                deepagent_installer::platform::remove_shortcuts(&directory)?;
                 deepagent_installer::options::cleanup(
                     &deepagent_installer::platform::UserRegistry,
-                    &args[1],
+                    directory.to_string_lossy().as_ref(),
                 )
             })
         } else {
