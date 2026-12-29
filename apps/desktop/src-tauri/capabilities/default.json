@@ -27,7 +27,10 @@
     "dialog:allow-open",
     "dialog:allow-save",
     "opener:default",
-    "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [{ "path": "$HOME/.deepagent/files/recordings/**" }]
+    },
     { "identifier": "opener:allow-open-url", "allow": [{ "url": "ms-settings:privacy-microphone" }] },
     "updater:default",
     "decorum:allow-show-snap-overlay"

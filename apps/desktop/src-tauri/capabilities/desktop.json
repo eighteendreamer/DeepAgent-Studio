@@ -30,7 +30,10 @@
     "core:webview:allow-webview-show",
     "dialog:allow-open",
     "dialog:allow-save",
-    "opener:allow-open-path",
+    {
+      "identifier": "opener:allow-open-path",
+      "allow": [{ "path": "$HOME/.deepagent/files/recordings/**" }]
+    },
     "updater:default",
     "decorum:allow-show-snap-overlay"
   ]
