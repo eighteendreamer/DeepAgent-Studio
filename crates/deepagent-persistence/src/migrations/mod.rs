@@ -595,6 +595,18 @@ const MIGRATIONS: &[&str] = &[
         model_count     INTEGER NOT NULL
     );
     "#,
+    // V34: persisted meeting minutes generated from local recordings.
+    r#"
+    CREATE TABLE IF NOT EXISTS meeting_minutes (
+        recording_path TEXT PRIMARY KEY NOT NULL,
+        transcript     TEXT NOT NULL,
+        markdown       TEXT NOT NULL,
+        created_at     INTEGER NOT NULL,
+        updated_at     INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_meeting_minutes_updated_at
+        ON meeting_minutes(updated_at DESC);
+    "#,
 ];
 
 #[path = "timestamps.rs"]

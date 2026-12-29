@@ -8302,6 +8302,23 @@ async fn speech_generate_meeting_minutes(
         .map_err(|e| e.to_string())
 }
 
+/// Persist generated meeting minutes with the source transcript.
+#[tauri::command]
+async fn speech_save_meeting_minutes(
+    state: State<'_, AppState>,
+    recording_path: String,
+    transcript: String,
+    markdown: String,
+) -> Result<(), String> {
+    let speech = state.speech.clone();
+    run_blocking(move || {
+        speech
+            .save_meeting_minutes(&recording_path, &transcript, &markdown)
+            .map_err(|error| error.to_string())
+    })
+    .await
+}
+
 // ---- office documents (office-agent: read + generate) ---------------------
 
 /// Read readable text from an office/text file (Tier C, pure Rust).
@@ -8344,6 +8361,24 @@ fn office_export_minutes_docx(
         .office
         .create_docx_from_markdown(&markdown, Some("会议纪要"), &out)
         .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Export Markdown meeting-minutes to a `.md` file in the recordings folder.
+#[tauri::command]
+fn office_export_minutes_markdown(
+    state: State<'_, AppState>,
+    markdown: String,
+) -> Result<String, String> {
+    let dir = state.recording.recordings_dir().to_path_buf();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let path = dir.join(format!("{stamp}_会议纪要.md"));
+    let out = path.to_string_lossy().into_owned();
+    std::fs::write(&path, markdown).map_err(|e| e.to_string())?;
     Ok(out)
 }
 
@@ -9420,6 +9455,7 @@ pub fn run() {
                 deepagent_app_core::speech_service::default_engine(),
                 runtime.clone(),
                 chat.clone(),
+                service.shared_database(),
             ));
             let live_speech = Arc::new(deepagent_app_core::speech_service::LiveTranscriptionWorker::new(
                 speech.clone(),
@@ -10104,9 +10140,11 @@ pub fn run() {
             speech_speaker_installed,
             speech_speaker_segmentation_installed,
             speech_generate_meeting_minutes,
+            speech_save_meeting_minutes,
             office_read_text,
             office_create_docx_from_markdown,
             office_export_minutes_docx,
+            office_export_minutes_markdown,
             mobile_backend_status,
             mobile_list_devices,
             mobile_device_info,

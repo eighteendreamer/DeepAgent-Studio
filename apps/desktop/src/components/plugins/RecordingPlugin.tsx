@@ -7,12 +7,14 @@ import {
   audioStartRecording,
   audioStopRecording,
   officeExportMinutesDocx,
+  officeExportMinutesMarkdown,
   sendToChat,
   speechEngineInstalled,
   speechExportTranscript,
   speechGenerateMeetingMinutes,
   speechLiveTranscriptSubscribe,
   speechModelInstalled,
+  speechSaveMeetingMinutes,
   speechSpeakerInstalled,
   speechSpeakerSegmentationInstalled,
   speechTranscribeFile,
@@ -20,6 +22,7 @@ import {
 } from "../../api";
 import type { PluginDefinition } from "./pluginTypes";
 import { recordingFailure } from "./recordingFailure";
+import { message } from "../message";
 import { Button } from "../shadcn/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../shadcn/collapsible";
 import {
@@ -42,6 +45,10 @@ function speakerLabel(segment: TranscriptSegment, _index: number): string {
 
 function openResources() {
   window.dispatchEvent(new CustomEvent(OPEN_RESOURCES_EVENT));
+}
+
+function fileName(path: string): string {
+  return path.split(/[\\/]/).pop() || path;
 }
 
 export function RecordingPlugin() {
@@ -94,7 +101,15 @@ export function RecordingPlugin() {
   const guard = async (action: () => Promise<void>) => {
     setBusy(true);
     setError(null);
-    try { await action(); } catch (e) { setError(String(e)); } finally { setBusy(false); }
+    try {
+      await action();
+    } catch (e) {
+      const failure = recordingFailure(e);
+      setError(failure.detail);
+      message.error(failure.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const start = () => guard(async () => {
@@ -118,32 +133,52 @@ export function RecordingPlugin() {
 
   const runMinutes = () => guard(async () => {
     const text = (segments ?? []).map(segment => segment.text).join("\n").trim();
-    if (!text) return;
+    if (!text) {
+      message.warning("没有可整理的转写内容");
+      return;
+    }
     setGeneratingMinutes(true);
-    try { setMinutes(await speechGenerateMeetingMinutes(text)); }
+    try {
+      const result = await speechGenerateMeetingMinutes(text);
+      if (!session?.audio_path) throw new Error("录音文件不存在，无法保存会议纪要");
+      await speechSaveMeetingMinutes(session.audio_path, text, result);
+      setMinutes(result);
+      message.success("会议纪要已生成");
+    }
     finally { setGeneratingMinutes(false); }
   });
 
   const exportTranscript = (format: string) => guard(async () => {
     if (!session?.audio_path) return;
-    await speechExportTranscript(session.audio_path, format);
+    const output = await speechExportTranscript(session.audio_path, format);
+    message.success(`${format.toUpperCase()} 已导出：${fileName(output)}`);
   });
 
   const exportWord = () => guard(async () => {
     if (!minutes) return;
-    await officeExportMinutesDocx(minutes);
+    const output = await officeExportMinutesDocx(minutes);
+    message.success(`Word 已导出：${fileName(output)}`);
+  });
+
+  const exportMinutesMarkdown = () => guard(async () => {
+    if (!minutes) return;
+    const output = await officeExportMinutesMarkdown(minutes);
+    message.success(`Markdown 已导出：${fileName(output)}`);
   });
 
   const sendTranscript = () => {
     const text = (segments ?? []).map(segment => segment.text).join("\n").trim();
-    if (text) sendToChat(`<office-context>\n类型: 录音转写\n内容:\n${text}\n</office-context>`);
+    if (text) {
+      sendToChat(`<office-context>\n类型: 录音转写\n内容:\n${text}\n</office-context>`);
+      message.success("转写内容已发送到对话");
+    }
   };
 
   const failure = error ? recordingFailure(error) : null;
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white">
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-8 py-10">
         {!isDone ? (
           <div className={`flex flex-1 flex-col items-center justify-center ${isActive ? "justify-start pt-16" : ""}`}>
@@ -166,8 +201,8 @@ export function RecordingPlugin() {
         ) : (
           <div className="flex flex-col gap-6">
             <div className="flex items-center justify-between"><div><div className="text-lg font-semibold">录音转写</div><div className="text-xs text-text-secondary">{formatDuration(elapsedMs)}</div></div><Button variant="outline" onClick={start} disabled={busy}><Mic className="mr-2 h-4 w-4" />新建录音</Button></div>
-            {transcribing ? <div className="flex items-center gap-2 text-sm text-text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" />正在整理转写</div> : <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">转写文本</div><div className="flex items-center gap-3"><button type="button" className="text-sm text-primary" onClick={sendTranscript}>发送到对话</button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Download className="h-4 w-4" />导出<ChevronDown className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" className="min-w-36">{["json", "txt", "md", "srt", "vtt"].map(format => <DropdownMenuItem key={format} onSelect={() => void exportTranscript(format)}>导出 {format.toUpperCase()}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div></div><div className="max-h-96 overflow-y-auto">{(segments ?? []).map((segment, i) => <div key={i} className="mb-3 text-sm"><div className="mb-1 text-xs text-text-secondary"><span className="mr-3 font-mono">{formatDuration(segment.start_ms)}</span>{speakerLabel(segment, i)}</div>{segment.text}</div>)}</div></div>}
-            {minutes && <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">会议纪要</div><Button variant="outline" size="sm" onClick={exportWord}>导出 Word</Button></div><pre className="whitespace-pre-wrap text-sm font-sans">{minutes}</pre></div>}
+            {transcribing ? <div className="flex items-center gap-2 text-sm text-text-secondary"><LoaderCircle className="h-4 w-4 animate-spin" />正在整理转写</div> : <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">转写文本</div><div className="flex shrink-0 items-center gap-3"><button type="button" className="text-sm text-primary" onClick={sendTranscript}>发送到对话</button><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Download className="h-4 w-4" />导出<ChevronDown className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={6} motionTone="compact" className="min-w-36">{["json", "txt", "md", "srt", "vtt"].map(format => <DropdownMenuItem key={format} onSelect={() => void exportTranscript(format)}>导出 {format.toUpperCase()}</DropdownMenuItem>)}</DropdownMenuContent></DropdownMenu></div></div><div className="max-h-96 overflow-y-auto" style={{ scrollbarGutter: "stable" }}>{(segments ?? []).map((segment, i) => <div key={i} className="mb-3 break-words text-sm"><div className="mb-1 text-xs text-text-secondary"><span className="mr-3 font-mono">{formatDuration(segment.start_ms)}</span>{speakerLabel(segment, i)}</div>{segment.text}</div>)}</div></div>}
+            {minutes && <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">会议纪要</div><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Download className="h-4 w-4" />导出<ChevronDown className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={6} motionTone="compact" className="min-w-40"><DropdownMenuItem onSelect={exportWord}>导出 Word</DropdownMenuItem><DropdownMenuItem onSelect={exportMinutesMarkdown}>导出 Markdown</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div><pre className="whitespace-pre-wrap text-sm font-sans">{minutes}</pre></div>}
           </div>
         )}
         {failure && <div role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600"><p>{failure.message}</p>{failure.permissionDenied && <Collapsible className="mt-2"><CollapsibleTrigger>错误详情</CollapsibleTrigger><CollapsibleContent className="break-all pt-2">{failure.detail}</CollapsibleContent></Collapsible>}</div>}

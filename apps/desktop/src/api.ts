@@ -3841,6 +3841,18 @@ export async function speechGenerateMeetingMinutes(transcript: string): Promise<
   throw new Error("meeting minutes requires the desktop app");
 }
 
+export async function speechSaveMeetingMinutes(
+  recordingPath: string,
+  transcript: string,
+  markdown: string,
+): Promise<void> {
+  const invoke = getInvoke();
+  if (invoke) {
+    return invoke<void>("speech_save_meeting_minutes", { recordingPath, transcript, markdown });
+  }
+  throw new Error("meeting minutes persistence requires the desktop app");
+}
+
 // ---- office documents (office-agent) --------------------------------------
 
 /** Read readable text from an office/text file (Tier C, pure Rust). */
@@ -3867,6 +3879,12 @@ export async function officeExportMinutesDocx(markdown: string): Promise<string>
   const invoke = getInvoke();
   if (invoke) return invoke<string>("office_export_minutes_docx", { markdown });
   throw new Error("minutes export requires the desktop app");
+}
+
+export async function officeExportMinutesMarkdown(markdown: string): Promise<string> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<string>("office_export_minutes_markdown", { markdown });
+  throw new Error("minutes Markdown export requires the desktop app");
 }
 
 // ---- managed runtimes (office-agent) --------------------------------------

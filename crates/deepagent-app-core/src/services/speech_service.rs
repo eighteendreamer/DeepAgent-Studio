@@ -15,6 +15,7 @@ use std::sync::{mpsc, Arc};
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::ReasoningEffort;
+use deepagent_persistence::Database;
 
 use crate::chat_service::ChatService;
 use crate::dto::{LiveTranscriptUpdateDto, TranscriptDocumentDto, TranscriptSegmentDto};
@@ -246,6 +247,7 @@ pub struct SpeechService {
     engine: Arc<dyn TranscriptionEngine>,
     runtime: Arc<RuntimeService>,
     chat: Arc<ChatService>,
+    database: Arc<Database>,
 }
 
 impl SpeechService {
@@ -255,11 +257,13 @@ impl SpeechService {
         engine: Arc<dyn TranscriptionEngine>,
         runtime: Arc<RuntimeService>,
         chat: Arc<ChatService>,
+        database: Arc<Database>,
     ) -> Self {
         Self {
             engine,
             runtime,
             chat,
+            database,
         }
     }
 
@@ -464,6 +468,34 @@ impl SpeechService {
                 |_tok| {},
             )
             .await
+    }
+
+    /// Persist the generated minutes and its source transcript in the shared
+    /// SQLite database. The recording path is the stable identity because a
+    /// recording can be regenerated without creating duplicate rows.
+    pub fn save_meeting_minutes(
+        &self,
+        recording_path: &str,
+        transcript: &str,
+        markdown: &str,
+    ) -> Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_millis() as i64)
+            .unwrap_or_default();
+        self.database
+            .with_conn(|connection| {
+                connection
+                    .execute(
+                        "INSERT INTO meeting_minutes (recording_path, transcript, markdown, created_at, updated_at)\
+                         VALUES (?1, ?2, ?3, ?4, ?4)\
+                         ON CONFLICT(recording_path) DO UPDATE SET transcript = excluded.transcript,\
+                         markdown = excluded.markdown, updated_at = excluded.updated_at",
+                        rusqlite::params![recording_path, transcript, markdown, now],
+                    )
+                    .map_err(|error| CoreError::Persistence(error.to_string()))?;
+                Ok(())
+            })
     }
 }
 
