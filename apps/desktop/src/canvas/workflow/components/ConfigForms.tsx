@@ -433,7 +433,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         <HoverInfo content="放大编辑"><button
           type="button"
           onClick={() => setExpanded(true)}
-          className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-[10px] text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+          className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
 
         >
           <Maximize2 className="h-4 w-4" />
@@ -649,7 +649,7 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
             type="button"
 
             onClick={() => setExpanded(true)}
-            className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-[10px] text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+            className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
           >
             <Maximize2 className="h-4 w-4" />
           </button></HoverInfo>

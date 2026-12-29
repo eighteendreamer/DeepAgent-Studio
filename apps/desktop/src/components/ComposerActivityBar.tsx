@@ -33,6 +33,7 @@ const triggerClass = "h-8 gap-1.5 rounded-none px-2 text-[11px] font-normal text
 /** Presentation only: data is supplied by the chat view, never fetched here. */
 export function ComposerActivityBar({ runActive, todos, changes, gitLoading = false, gitError, onOpenChanges, changesOpen = false }: Props) {
   const barRef = useRef<HTMLDivElement>(null);
+  const todoButton = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState<"todos" | null>(null);
   const completed = todos.filter((todo) => todo.status === "completed").length;
   const additions = changes.reduce((sum, file) => sum + (file.statsAvailable === true ? file.additions : 0), 0);
@@ -50,12 +51,12 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
     <div className="mb-2.5 flex justify-center">
       <div ref={barRef} role="group" aria-label="任务进度与文件变更" className="flex max-w-full items-center overflow-hidden rounded-full border border-border-theme bg-elevated-bg shadow-[0_2px_8px_rgb(0,0,0,0.035)]">
         {showTodos && <Popover open={active === "todos"} onOpenChange={(open) => setActive((current) => open ? "todos" : current === "todos" ? null : current)}>
-          <PopoverTrigger render={<Button variant="ghost" className={triggerClass} />} aria-label={`待办，已完成 ${completed} 项，共 ${todos.length} 项`}>
+          <PopoverTrigger ref={todoButton} render={<Button variant="ghost" className={triggerClass} />} aria-label={`待办，已完成 ${completed} 项，共 ${todos.length} 项`}>
             <ListTodo size={13} className="hidden sm:block" />
             <span>待办 <span className="ml-1 tabular-nums">{completed}/{todos.length}</span></span>
-            <ChevronUp size={12} className={cn("hidden opacity-60 transition-transform sm:block", active === "todos" && "rotate-180")} />
+            <ChevronUp size={12} className="hidden opacity-60 sm:block" />
           </PopoverTrigger>
-          <PopoverContent motionTone="compact" reveal="todos" side="top" anchor={barRef} className="w-[460px] max-w-[calc(100vw-32px)] overflow-hidden">
+          <PopoverContent motionTone="compact" liquidFrom={todoButton} side="top" anchor={barRef} className="w-[460px] max-w-[calc(100vw-32px)] overflow-hidden">
             <PopoverTitle className="sr-only">待办清单</PopoverTitle>
             <div className="max-h-[min(340px,calc(100dvh-280px))] overflow-y-auto overscroll-contain p-1.5">
               <ItemGroup aria-label="待办清单">

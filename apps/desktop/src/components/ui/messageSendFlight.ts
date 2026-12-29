@@ -1,15 +1,16 @@
 import gsap from "gsap";
-import { continuousRadius } from "../../theme/continuousCorners";
-import { SHARE_MOTION, springEase } from "./springMotion";
+import { cubicBezier } from "framer-motion";
+import { clamp, messagePath, messageSpring, mix } from "./messageMotion";
+import { prefersReducedMotion } from "./springMotion";
 
 export type SendBox = { x: number; y: number; width: number; height: number };
 export type SendFlight = { finish: () => void; cancel: () => void };
 type Appearance = { fontSize: number; lineHeight: number; radii: number[]; background: string };
-const mix = (a: number, b: number, p: number) => a + (b - a) * p;
-const clamp = (p: number) => Math.max(0, Math.min(1, p));
 
-/** The approved F preview: gentle preload, the model menu's two spring axes,
- * and one small arrival overshoot. Preview and production share this timeline. */
+const gather = cubicBezier(0, 0, .58, 1);
+const compression = cubicBezier(.4, 0, .2, 1);
+const rebound = messageSpring(.455, .55, .718);
+
 export function playMessageSendFlight({
   carrier, composer, start, getEnd, appearance, boundsWidth = window.innerWidth, onFinish,
 }: {
@@ -17,67 +18,77 @@ export function playMessageSendFlight({
   composer: HTMLElement;
   start: SendBox;
   getEnd: () => SendBox | null;
-  appearance: { start?: Partial<Appearance>; end: Appearance };
+  appearance: { end: Appearance };
   boundsWidth?: number;
   onFinish: () => void;
 }): SendFlight & { timeline: gsap.core.Timeline } {
-  const progress = { width: 0, height: 0, squash: 1 };
-  const axes = SHARE_MOTION.open;
-  const from = { fontSize: appearance.end.fontSize, lineHeight: appearance.end.lineHeight,
-    radii: Array(4).fill(continuousRadius(9)) as number[], ...appearance.start };
-  const background = gsap.utils.interpolate("rgba(239,241,244,0)", appearance.end.background);
-  const originalTransition = composer.style.transition;
-  const originalTransform = composer.style.transform;
-  const originalOrigin = composer.style.transformOrigin;
+  const destination = getEnd();
   let finished = false;
   const finish = () => {
     if (finished) return;
     finished = true;
     timeline.kill();
-    gsap.set(composer, { clearProps: "transform,transformOrigin" });
-    composer.style.transform = originalTransform;
-    composer.style.transformOrigin = originalOrigin;
-    composer.style.transition = originalTransition;
     onFinish();
   };
+  const timeline = gsap.timeline({ onComplete: finish });
+  const flight = { timeline, finish: () => { timeline.progress(1); finish(); }, cancel: finish };
+  if (!destination || prefersReducedMotion()) {
+    finish();
+    return flight;
+  }
+
+  const end = destination;
+  const { fontSize, lineHeight, radii, background } = appearance.end;
+  const emerge = end.height > start.height + 10;
+  const startWidth = !emerge && end.height < 2 * lineHeight + 18 ? Math.max(start.width, end.width) : end.width;
+  const startX = Math.max(0, Math.min(start.x, boundsWidth - end.width - 3));
+  const path = messagePath(end.x - startX, end.y - start.y);
+  const duration = emerge ? path.duration : 900;
+  const flash = document.documentElement.classList.contains("dark") ? .35 : .7;
+  const toolbar = composer.querySelector(".composer-toolbar")?.getBoundingClientRect().top;
+  const radius = radii.map(value => value + "px").join(" ");
+
+  // Keep line breaks and chips fixed as the outer surface gathers.
+  const content = document.createElement("div");
+  content.append(...Array.from(carrier.childNodes));
+  Object.assign(content.style, {
+    width: end.width + "px", boxSizing: "border-box", padding: carrier.style.padding,
+    fontSize: fontSize + "px", lineHeight: lineHeight + "px",
+  });
+  carrier.append(content);
+  Object.assign(carrier.style, {
+    padding: "0px", height: end.height + "px", borderRadius: radius,
+    transformOrigin: `${end.width / 2}px ${end.height / 2}px`,
+  });
+
+  const clock = { ms: 0 };
+  let lastPaint = 0;
   const paint = () => {
-    const end = getEnd();
-    if (!end) { finish(); return; }
-    const p = progress.height, bounded = clamp(p), widthP = progress.width;
-    const width = mix(start.width, end.width, clamp(widthP));
-    const height = mix(start.height, end.height, bounded);
-    const centerX = mix(start.x + start.width/2, end.x + end.width/2, widthP) + 8 * Math.sin(Math.PI * bounded);
-    const centerY = mix(start.y + start.height/2, end.y + end.height/2, p);
-    // Compress the settled layout rather than rewrapping its last character
-    // into a clipped extra line when the spring passes the final width.
-    const springX = Math.max(24, mix(start.width, end.width, widthP)) / width;
-    const springY = Math.max(24, mix(start.height, end.height, p)) / height;
-    const lag = Math.max(-.15, Math.min(.4, widthP - p));
-    const arrival = Math.max(0, p - 1);
-    const radii = from.radii.map((radius, index) => mix(radius, appearance.end.radii[index], bounded));
-    gsap.set(carrier, {
-      x: Math.max(3, Math.min(centerX - width/2, boundsWidth - width - 3)),
-      y: centerY - height/2, width, height,
-      scaleX: springX * (1 + (1-progress.squash)*.15 - lag*.035 + arrival*.45),
-      scaleY: springY * progress.squash * (1 + lag*.07 - arrival*.3),
-      borderRadius: radii.map(radius => `${radius}px`).join(" "),
-      backgroundColor: background(clamp(widthP * 5)),
-      fontSize: mix(from.fontSize, appearance.end.fontSize, bounded),
-      lineHeight: `${mix(from.lineHeight, appearance.end.lineHeight, bounded)}px`,
+    const live = getEnd();
+    if (!live || prefersReducedMotion()) { finish(); return; }
+    // Loading a new transcript can block the first GSAP tick. Preserve the
+    // launch instead of skipping directly to the middle of the curve.
+    if (lastPaint < path.duration && clock.ms - lastPaint > 1000 / 30 && clock.ms < duration) {
+      timeline.time((lastPaint + 1000 / 30) / 1000, true);
+    }
+    const { ms } = clock;
+    lastPaint = ms;
+    const offset = path.at(ms);
+    // The timeline may scroll or collapse an editor while the message is in flight.
+    const x = startX + offset.x + (live.x - end.x) * offset.progress;
+    const y = start.y + offset.y + (live.y - end.y) * offset.progress;
+    const amount = ms < 182 ? compression(ms / 182) : 1 - rebound(clamp((ms - 182) / 718));
+    const scale = emerge ? 1 : 1 - .20 * Math.min(1, 48 / end.height) * amount;
+    const wash = emerge ? 0 : flash * (1 - compression(clamp(ms / 585)));
+    const crop = toolbar == null ? 0 : Math.max(0, y + end.height - toolbar + 2) * (1 - offset.progress);
+    Object.assign(carrier.style, {
+      transform: `translate3d(${x}px,${y}px,0) scale(${scale})`,
+      width: mix(startWidth, end.width, gather(clamp(ms / 130))) + "px",
+      backgroundColor: wash ? `color-mix(in srgb, white ${wash * 100}%, ${background})` : background,
+      clipPath: crop ? `inset(0 0 ${crop}px 0 round ${radius})` : "none",
     });
   };
-  const timeline = gsap.timeline({ onComplete: finish });
-  composer.style.transition = "none";
   paint();
-  timeline.to(composer, { scaleY: .975, y: 1.5, duration: .09, transformOrigin: "50% 100%" }, 0);
-  timeline.to(composer, { scaleY: 1, y: 0, duration: axes.height.duration,
-    ease: springEase(axes.height.stiffness, axes.height.damping, axes.height.duration) }, .09);
-  timeline.to(progress, { squash: .94, duration: .09, ease: "power2.in", onUpdate: paint }, 0);
-  timeline.to(progress, { squash: 1, duration: .22, ease: "power2.out", onUpdate: paint }, .09);
-  for (const axis of ["width", "height"] as const) {
-    const motion = axes[axis];
-    timeline.to(progress, { [axis]: 1, duration: motion.duration,
-      ease: springEase(motion.stiffness, motion.damping, motion.duration), onUpdate: paint }, .08 + motion.delay);
-  }
-  return { timeline, finish: () => { timeline.progress(1); finish(); }, cancel: finish };
+  if (!finished) timeline.to(clock, { ms: duration, duration: duration / 1000, ease: "none", onUpdate: paint });
+  return flight;
 }

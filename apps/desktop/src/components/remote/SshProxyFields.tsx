@@ -97,7 +97,7 @@ export function SshProxyFields({ value, onChange }: { value: SshProxyForm; onCha
             onChange={event => identity({ username: event.target.value })} autoComplete="off" />
           <PasswordField id={`${id}-password`} label={label("password")} value={value.password}
             onChange={event => onChange({ ...value, password: event.target.value, clearPassword: false })}
-            placeholder={value.hasPassword ? t("settings.connections.savedCredential") : undefined} autoComplete="new-password" />
+            placeholder={t(value.hasPassword ? "settings.connections.savedCredential" : "settings.connections.editor.passwordPlaceholder")} autoComplete="new-password" />
         </div>
         {value.hasPassword && <Button variant="ghost" size="sm"
           onClick={() => onChange({ ...value, password: "", hasPassword: false, clearPassword: true })}>

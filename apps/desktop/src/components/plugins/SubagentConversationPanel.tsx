@@ -33,6 +33,7 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
   const title = current.description || current.agent_type;
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLHeadingElement>(null);
+  const switchRef = useRef<HTMLButtonElement>(null);
   const scrollByKey = useRef(new Map<string, number>());
 
   useEffect(() => {
@@ -91,8 +92,8 @@ export function SubagentConversationPanel({ sessionId, agent, agents, visible, o
     <section data-subagent-conversation data-app-surface="workspace" className="flex h-full min-h-0 min-w-0 flex-col bg-bg-base">
       <header className="flex min-h-[43px] min-w-0 items-center gap-1.5 border-b border-border-theme px-3.5">
         <HoverInfo content={title}><h2 ref={headerRef} tabIndex={-1} className="min-w-0 truncate text-sm font-semibold text-text-base outline-none">{title}</h2></HoverInfo>
-        {agents.length > 1 && <DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="icon" className="size-[26px] hover:bg-hover-bg" />} aria-label={t("subagent.switch", { defaultValue: "Switch subagent" })}>
+        {agents.length > 1 && <DropdownMenu liquidFrom={switchRef}>
+          <DropdownMenuTrigger ref={switchRef} render={<Button variant="ghost" size="icon" className="size-[26px]" />} aria-label={t("subagent.switch", { defaultValue: "Switch subagent" })}>
             <ChevronDown size={14} />
           </DropdownMenuTrigger>
           <DropdownMenuContent className="max-w-[min(300px,90vw)] min-w-52">

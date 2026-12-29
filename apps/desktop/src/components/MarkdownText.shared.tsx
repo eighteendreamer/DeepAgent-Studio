@@ -87,7 +87,7 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
         </Button>;
       }
       return !isInlineCode ? (
-        <CodeSurface language={language}>
+        <CodeSurface language={language} content={content}>
           <Suspense fallback={<pre className="m-0 whitespace-pre bg-transparent p-0 font-mono text-text-base">{content}</pre>}>
             <SyntaxHighlightedCode language={language} content={content} />
           </Suspense>

@@ -1,3 +1,4 @@
+import styles from "./SshConnectionDialog.module.css";
 import { CircleHelp } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -113,13 +114,13 @@ function AgentIdentityForm({ provider }: { provider: SshAgentProvider }) {
       <SshFileInput id={`${id}-key`} kind="identity" disabled={busy} value={path} placeholder={label("key")}
         onChange={next => { reset(); setPath(next); setPassphrase(""); }} />
     </div>
-    <div className="grid grid-cols-2 gap-2.5">
-      <PasswordField label={label("passphrase")} disabled={busy} autoComplete="new-password" value={passphrase}
+    <div className="grid grid-cols-2 gap-3">
+      <PasswordField label={label("passphrase")} placeholder={t("settings.connections.editor.passphrasePlaceholder")} disabled={busy} autoComplete="new-password" value={passphrase}
         onChange={event => { reset(); setPassphrase(event.target.value); }} />
       <Input label={label("lifetime")} disabled={busy} type="number" min={1} max={86400} value={lifetime}
         onChange={event => { setAuthorized(false); setLifetime(event.target.value); }} />
     </div>
-    <Button type="button" variant="secondary" disabled={busy || !path.trim() || !validLifetime} onClick={async () => {
+    <Button type="button" variant="secondary" size="sm" className={styles.outlineAction} disabled={busy || !path.trim() || !validLifetime} onClick={async () => {
       setBusy(true); setStatus(""); setAuthorized(false);
       try { setIdentity(await sshPreviewAgentIdentity(request())); } catch (error) { setIdentity(null); setStatus(String(error)); } finally { setBusy(false); }
     }}>{label("preview")}</Button>

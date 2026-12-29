@@ -1,11 +1,21 @@
+import { useContext, type RefObject } from "react";
 import { Menu as MenuPrimitive } from "@base-ui/react/menu";
 import { Check } from "lucide-react";
 import { cn } from "./utils";
+import { SpringPopupContext, SpringSurface, usePopupMotionRoot } from "../ui/SpringSurface";
 
 // shadcn Base UI composition: https://ui.shadcn.com/docs/components/base/dropdown-menu
 // Kept separate from the existing Radix API, whose callers use asChild/onSelect.
-function DropdownMenu(props: MenuPrimitive.Root.Props) {
-  return <MenuPrimitive.Root {...props} />;
+function DropdownMenu({ actionsRef, onOpenChange, liquidFrom, ...props }: MenuPrimitive.Root.Props & {
+  liquidFrom?: RefObject<HTMLElement | null>;
+}) {
+  const motion = usePopupMotionRoot(liquidFrom ? actionsRef : undefined, liquidFrom);
+  return <SpringPopupContext.Provider value={liquidFrom ? motion.context : null}>
+    <MenuPrimitive.Root {...props} actionsRef={liquidFrom ? motion.actionsRef : actionsRef} onOpenChange={(open, details) => {
+      onOpenChange?.(open, details);
+      if (liquidFrom) motion.onChange(open, details);
+    }} />
+  </SpringPopupContext.Provider>;
 }
 
 function DropdownMenuTrigger(props: MenuPrimitive.Trigger.Props) {
@@ -17,12 +27,15 @@ function DropdownMenuContent({
   className, ...props
 }: MenuPrimitive.Popup.Props & Pick<MenuPrimitive.Positioner.Props,
   "align" | "alignOffset" | "side" | "sideOffset">) {
+  const anchor = useContext(SpringPopupContext)?.liquidFrom;
   return (
     <MenuPrimitive.Portal>
       <MenuPrimitive.Positioner className="isolate z-[20000] outline-none"
         align={align} alignOffset={alignOffset} side={side} sideOffset={sideOffset}>
         <MenuPrimitive.Popup data-slot="dropdown-menu-content"
+          render={anchor ? <SpringSurface reveal="liquid" anchor={anchor} /> : undefined}
           className={state => cn(
+            !anchor && "ui-popup",
             "ui-menu-surface min-w-[var(--anchor-width)] max-h-[var(--available-height)] origin-[var(--transform-origin)] overflow-y-auto rounded-xl bg-elevated-bg p-1.5 text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.10)] outline-none",
             typeof className === "function" ? className(state) : className,
           )} {...props} />

@@ -10,6 +10,7 @@ import type {
   PluginType,
 } from "./pluginTypes";
 import type { PluginApp, PluginSummary } from "../../types";
+import { pluginMenuIcon } from "./toolIconComponents";
 import { WorkspacePlaceholder } from "../WorkspacePlaceholder";
 
 const FilesPlugin = lazy(() => import("./FilesPlugin").then((m) => ({ default: m.FilesPlugin })));
@@ -62,7 +63,7 @@ export type {
 
 export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
-    type: "changes", icon: ["fas", "code-compare"], titleKey: "changes", descKey: "changesDesc",
+    type: "changes", titleKey: "changes", descKey: "changesDesc",
     fallbackTitle: "变更", fallbackDesc: "查看文件差异",
     render: ({ tab, sessionId, changesProjectPath, changesRevision, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
       <WorkspaceChangesPanel key={`${sessionId}:${changesProjectPath}:${envMode}`} sessionId={sessionId}
@@ -72,7 +73,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "mobile_preview",
-    icon: ["fas", "mobile-screen-button"],
     titleKey: "mobile_preview", descKey: "mobilePreviewDesc",
     fallbackTitle: "移动端预览", fallbackDesc: "预览移动端应用",
     getTabTitle: ({ t }) => t?.("chatView.tools.mobile_preview", { defaultValue: "移动端预览" }) || "移动端预览",
@@ -80,7 +80,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "utilities",
-    icon: ["fas", "puzzle-piece"],
     titleKey: "utilities", descKey: "utilitiesDesc",
     fallbackTitle: "小工具", fallbackDesc: "实用工具工作区",
     getTabTitle: ({ t }) => t?.("chatView.tools.utilities", { defaultValue: "小工具" }) || "小工具",
@@ -88,7 +87,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "files",
-    icon: ["far", "folder-open"],
     titleKey: "files",
     descKey: "filesDesc",
     fallbackTitle: "Files",
@@ -99,7 +97,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "chat",
-    icon: ["far", "comment-dots"],
     titleKey: "chat",
     descKey: "chatDesc",
     fallbackTitle: "Side Chat",
@@ -114,7 +111,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "browser",
-    icon: ["fas", "globe"],
     titleKey: "browser",
     descKey: "browserDesc",
     fallbackTitle: "Browser",
@@ -127,7 +123,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "terminal",
-    icon: ["fas", "terminal"],
     titleKey: "terminal",
     descKey: "terminalDesc",
     fallbackTitle: "Terminal",
@@ -147,7 +142,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "project_map",
-    icon: ["fas", "share-nodes"],
     titleKey: "project_map",
     descKey: "projectMapDesc",
     fallbackTitle: "Project Map",
@@ -158,7 +152,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "recording",
-    icon: ["fas", "microphone"],
     titleKey: "recording",
     descKey: "recordingDesc",
     fallbackTitle: "Recording",
@@ -168,7 +161,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "file_preview",
-    icon: ["far", "file-lines"],
     titleKey: "filePreview",
     descKey: "filePreviewDesc",
     fallbackTitle: "File Preview",
@@ -197,38 +189,13 @@ const BUILTIN_COMPONENT_TYPES: Record<string, PluginType> = {
   file_preview: "file_preview",
 };
 
-const PLUGIN_APP_ICON_MAP: Record<string, PluginToolCard["icon"]> = {
-  files: ["far", "folder"],
-  folder: ["far", "folder"],
-  chat: ["far", "comments"],
-  browser: ["fas", "arrow-pointer"],
-  desktop: ["fas", "desktop"],
-  terminal: ["fas", "terminal"],
-  project_map: ["fas", "diagram-project"],
-  "project-map": ["fas", "diagram-project"],
-  recording: ["fas", "microphone"],
-  file_preview: ["far", "file-lines"],
-  "file-preview": ["far", "file-lines"],
-  preview: ["far", "file-lines"],
-};
-
 export function getPluginDefinition(type: PluginType): PluginDefinition | null {
   return PLUGIN_DEFINITION_MAP.get(type) ?? null;
 }
 
-function pluginAppPresentation(component: string, icon?: string | null) {
+function pluginAppType(component: string) {
   const name = component.trim().toLowerCase().replace(/^builtin[:.]/, "");
-  const definition = getPluginDefinition(BUILTIN_COMPONENT_TYPES[name]);
-  if (!definition) return null;
-  return {
-    type: definition.type,
-    icon: pluginAppIcon(icon || name) ?? definition.icon,
-  };
-}
-
-function pluginAppIcon(icon?: string | null) {
-  const key = icon?.trim().toLowerCase() ?? "";
-  return Object.prototype.hasOwnProperty.call(PLUGIN_APP_ICON_MAP, key) ? PLUGIN_APP_ICON_MAP[key] : undefined;
+  return getPluginDefinition(BUILTIN_COMPONENT_TYPES[name])?.type;
 }
 
 export function pluginAppToToolCard(app: PluginApp): PluginToolCard | null {
@@ -237,14 +204,14 @@ export function pluginAppToToolCard(app: PluginApp): PluginToolCard | null {
     return null;
   }
 
-  const presentation = pluginAppPresentation(app.component, app.icon);
-  if (!presentation) return null;
+  const type = pluginAppType(app.component);
+  if (!type) return null;
   return {
     id: `plugin-app:${app.plugin_id}:${app.id}`,
     pluginId: app.plugin_id,
     pluginAppId: app.id,
     component: app.component,
-    ...presentation,
+    type,
     title: app.title,
     desc: app.description || `${app.plugin_name} plugin app`,
   };
@@ -259,15 +226,15 @@ export function pluginMoreMenuPages(plugins: PluginSummary[]): PluginMenuPage[] 
       if (page.entry.kind === "settings_schema") {
         return [{
           ...base,
-          icon: pluginAppIcon(page.icon) ?? ["fas", "puzzle-piece"],
+          icon: pluginMenuIcon(page.icon),
           kind: "settings_schema",
           pluginId: plugin.id,
           contributionId: page.id,
         }];
       }
-      const presentation = pluginAppPresentation(page.entry.binding, page.icon);
-      if (!presentation) return [];
-      return [{ ...base, kind: "host_component", ...presentation }];
+      const type = pluginAppType(page.entry.binding);
+      if (!type) return [];
+      return [{ ...base, kind: "host_component", type, icon: pluginMenuIcon(page.icon, type) }];
     });
   });
 }
@@ -298,7 +265,6 @@ export function createPluginTab(
     id: options.id ?? `${type}-${Date.now()}`,
     type,
     title,
-    icon: definition?.icon ?? ["far", "square"],
     url: options.url,
     filePath: options.filePath,
     fileLine: options.fileLine,

@@ -1,4 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
+import { SegmentedControl } from "./SegmentedControl";
 import { DictationSettingsSection } from "./DictationSettingsSection";
 import { NotificationSettingsSection } from "./NotificationSettingsSection";
 import { OPEN_TARGET_OPTIONS, OpenTargetIcon } from "../openTargets";
@@ -27,28 +28,10 @@ import {
 import type { OutputStyle } from "../../api";
 import type { ExecutionFeatures } from "../../types";
 
-function SegmentedControl({ options, value, onChange }: { options: { label: string, value: string }[], value: string, onChange: (val: string) => void }) {
-  return (
-    <div className="inline-flex shrink-0 items-center gap-0.5 rounded-[14px] bg-ui-tint p-1">
-      {options.map((opt) => (
-        <button
-          type="button"
-          aria-pressed={value === opt.value}
-          key={opt.value}
-          onClick={() => onChange(opt.value)}
-          className={`px-3.5 py-1.5 text-[12px] font-medium leading-none whitespace-nowrap transition-colors duration-100 ease-out rounded-[10px] ${value === opt.value ? 'bg-elevated-bg shadow-[0_1px_2px_rgb(0,0,0,0.1)] text-text-base' : 'text-text-secondary hover:text-text-base'}`}
-        >
-          {opt.label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 type TargetOption = (typeof OPEN_TARGET_OPTIONS)[number];
 type PreferenceOption = { title: string; description?: string } | TargetOption;
 
-const preferenceTrigger = "inline-flex h-9 min-w-0 items-center gap-2 rounded-[12px] bg-ui-tint px-3 text-[13px] font-medium text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint-strong aria-expanded:bg-ui-tint-strong";
+const preferenceTrigger = "preference-field inline-flex min-w-0 items-center gap-2 rounded-[12px] bg-ui-tint px-3 text-[13px] font-medium text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint-strong aria-expanded:bg-ui-tint-strong";
 
 function PreferenceDropdown({
   options,
@@ -64,10 +47,10 @@ function PreferenceDropdown({
   const selected = options.find(option => option.title === selectedTitle) ?? options[0];
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger className={`${preferenceTrigger} w-[200px]`}>
+      <DropdownMenuTrigger className={preferenceTrigger}>
         {"logoUrl" in selected && <OpenTargetIcon src={selected.logoUrl} />}
         <span className="truncate">{selected.title}</span>
-        <ChevronDown className="ml-auto text-text-secondary" size={16} />
+        <ChevronDown className="ml-auto text-text-secondary" size={14} />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" sideOffset={4} collisionPadding={12} motionTone="compact"
         className={`${dropdownWidth} max-h-[min(352px,var(--radix-dropdown-menu-content-available-height))] max-w-[calc(100vw-24px)] overflow-y-auto`}>
@@ -109,9 +92,9 @@ function SearchableDropdown({
       if (open) setSearch("");
       setIsOpen(open);
     }}>
-      <PopoverTrigger className={`${preferenceTrigger} w-[200px]`}>
+      <PopoverTrigger className={preferenceTrigger}>
         <span className="truncate">{selectedTitle}</span>
-        <ChevronDown className="ml-auto text-text-secondary" size={16} />
+        <ChevronDown className="ml-auto text-text-secondary" size={14} />
       </PopoverTrigger>
       <PopoverContent align="end" sideOffset={4} motionTone="compact" initialFocus={searchRef} aria-label="搜索语言"
         className="flex max-h-[min(320px,var(--available-height))] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-1.5 p-1.5">
@@ -409,40 +392,37 @@ export function GeneralSettings() {
       {/* Section: 权限 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.permissions.title")}</h2>
-        <div data-app-surface="card" className="preference-card permission-choices bg-white">
-          <div className="flex items-start justify-between p-4 border-b border-border-theme">
-            <div className="pr-8">
+        <div data-app-surface="card" className="preference-card preference-control-list">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.default")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 {t("settings.general.permissions.defaultDesc")}
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch aria-label={t("settings.general.permissions.default")} checked={permDefault} onChange={() => togglePerm("default", !permDefault)} />
-            </div>
+            <ToggleSwitch aria-label={t("settings.general.permissions.default")} checked={permDefault} onChange={() => togglePerm("default", !permDefault)} />
           </div>
 
-          <div className="flex items-start justify-between p-4 border-b border-border-theme">
-            <div className="pr-8">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.auto")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 {t("settings.general.permissions.autoDesc")}
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch aria-label={t("settings.general.permissions.auto")} checked={permAuto} onChange={() => togglePerm("auto", !permAuto)} />
-            </div>
+            <ToggleSwitch aria-label={t("settings.general.permissions.auto")} checked={permAuto} onChange={() => togglePerm("auto", !permAuto)} />
           </div>
 
-          <div className="flex items-start justify-between p-4">
-            <div className="pr-8">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.permissions.full")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 {t("settings.general.permissions.fullDesc")}
               </div>
             </div>
-            <div className="pt-1">
-              <span className="preference-tag mr-3 bg-red-500/10 text-red-600 dark:text-red-400">高风险</span><ToggleSwitch aria-label={t("settings.general.permissions.full")} checked={permFull} onChange={() => togglePerm("full", !permFull)} />
+            <div className="flex shrink-0 items-center gap-3">
+              <span className="preference-tag bg-red-500/10 text-red-600 dark:text-red-400">高风险</span>
+              <ToggleSwitch aria-label={t("settings.general.permissions.full")} checked={permFull} onChange={() => togglePerm("full", !permFull)} />
             </div>
           </div>
         </div>
@@ -502,69 +482,61 @@ export function GeneralSettings() {
         <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
           选入式安全岗哨，默认关闭。均为“宁可漏过不可误杀”的建议性机制（fail-open，不会阻断 run）。开启后会在相应时机额外调用一次轻量模型判定。
         </div>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-start justify-between p-4 border-b border-border-theme">
-            <div className="pr-8">
+        <div className="preference-card preference-control-list">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">停滞/假完成检测</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 终答时审查是否“只声称完成但无实际证据”，命中时注入一次建议提醒让模型继续。
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch
-                aria-label="停滞/假完成检测"
-                checked={execFeatures.stall_detector}
-                onChange={() => toggleExecFeature("stall_detector")}
-              />
-            </div>
+            <ToggleSwitch
+              aria-label="停滞/假完成检测"
+              checked={execFeatures.stall_detector}
+              onChange={() => toggleExecFeature("stall_detector")}
+            />
           </div>
 
-          <div className="flex items-start justify-between p-4 border-b border-border-theme">
-            <div className="pr-8">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">命令注入检测（LLM）</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 对结构可疑的 shell 命令做一次模型复审，疑似注入/渗出时升级为人工审批。
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch
-                aria-label="命令注入检测（LLM）"
-                checked={execFeatures.command_guard}
-                onChange={() => toggleExecFeature("command_guard")}
-              />
-            </div>
+            <ToggleSwitch
+              aria-label="命令注入检测（LLM）"
+              checked={execFeatures.command_guard}
+              onChange={() => toggleExecFeature("command_guard")}
+            />
           </div>
 
-          <div className="flex items-start justify-between p-4 border-b border-border-theme">
-            <div className="pr-8">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">项目信任网关</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 未信任的项目目录下，即使是白名单命令也将 bash/shell 升级为人工审批。
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch
-                aria-label="项目信任网关"
-                checked={execFeatures.project_trust}
-                onChange={() => toggleExecFeature("project_trust")}
-              />
-            </div>
+            <ToggleSwitch
+              aria-label="项目信任网关"
+              checked={execFeatures.project_trust}
+              onChange={() => toggleExecFeature("project_trust")}
+            />
           </div>
 
-          <div className="flex items-start justify-between p-4">
-            <div className="pr-8">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">对抗式目标验证</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 任务改动文件并声称完成后，由一个只读“怀疑者面板”审核目标是否真正达成（多数驳回）。
               </div>
             </div>
-            <div className="pt-1">
-              <ToggleSwitch
-                aria-label="对抗式目标验证"
-                checked={execFeatures.adversarial_verify}
-                onChange={() => toggleExecFeature("adversarial_verify")}
-              />
-            </div>
+            <ToggleSwitch
+              aria-label="对抗式目标验证"
+              checked={execFeatures.adversarial_verify}
+              onChange={() => toggleExecFeature("adversarial_verify")}
+            />
           </div>
         </div>
 
@@ -604,30 +576,32 @@ export function GeneralSettings() {
         <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
           内置系统提示风格，切换后自下一次会话生效（注入稳定可缓存的风格块）。
         </div>
-        <div className="border border-border-theme rounded-xl bg-white p-4 flex items-center justify-between">
-          <div className="pr-8">
-            <div className="text-[14px] font-medium text-text-base mb-1">回复风格</div>
-            <div className="text-[12px] text-text-secondary leading-relaxed">
-              默认：由基座提示词控制；解释型：边交付边补“为何”洞见；学习型：教学式讲解概念与思路。
+        <div className="preference-card preference-control-list">
+          <div className="preference-row justify-between">
+            <div>
+              <div className="text-[14px] font-medium text-text-base mb-1">回复风格</div>
+              <div className="text-[12px] text-text-secondary leading-relaxed">
+                默认：由基座提示词控制；解释型：边交付边补“为何”洞见；学习型：教学式讲解概念与思路。
+              </div>
             </div>
+            <SegmentedControl label="回复风格"
+              options={[
+                { label: "默认", value: "default" },
+                { label: "解释型", value: "explanatory" },
+                { label: "学习型", value: "learning" },
+              ]}
+              value={outputStyle}
+              onChange={changeOutputStyle}
+            />
           </div>
-          <SegmentedControl
-            options={[
-              { label: "默认", value: "default" },
-              { label: "解释型", value: "explanatory" },
-              { label: "学习型", value: "learning" },
-            ]}
-            value={outputStyle}
-            onChange={(val) => changeOutputStyle(val as OutputStyle)}
-          />
         </div>
       </div>
 
       {/* Section: 常规 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.generalSection.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+        <div className="preference-card preference-control-list">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.defaultTarget")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.defaultTargetDesc")}</div>
@@ -639,7 +613,7 @@ export function GeneralSettings() {
             />
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.agentEnv")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.agentEnvDesc")}</div>
@@ -651,7 +625,7 @@ export function GeneralSettings() {
             />
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.shell")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.shellDesc")}</div>
@@ -667,7 +641,7 @@ export function GeneralSettings() {
             />
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.language")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.languageDesc")}</div>
@@ -679,7 +653,7 @@ export function GeneralSettings() {
             />
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.longText")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.longTextDesc")}</div>
@@ -691,38 +665,35 @@ export function GeneralSettings() {
               : <span role="status" className="text-xs text-text-secondary">{composerPreferences.error ? "加载失败" : "加载中…"}</span>}
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
-            <div className="pr-4">
+          <div className="preference-row justify-between">
+            <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.followUp")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
                 {t("settings.general.generalSection.followUpDesc")}
               </div>
             </div>
-            <div role="group" aria-label={t("settings.general.generalSection.followUp")} className="inline-flex shrink-0 gap-0.5 rounded-[14px] bg-ui-tint p-1">
-              {(["queue", "guide"] as const).map(value => <Button key={value} variant="ghost" size="sm"
-                aria-pressed={composerPreferences.ready && composerPreferences.preferences.follow_up_behavior === value}
-                disabled={!composerPreferences.ready || composerPreferences.saving}
-                className="rounded-[10px] aria-pressed:bg-elevated-bg aria-pressed:shadow-sm"
-                onClick={() => saveComposerPreference({ follow_up_behavior: value })}>
-                {t(`settings.general.generalSection.${value}`)}
-              </Button>)}
+            <SegmentedControl label={t("settings.general.generalSection.followUp")}
+              options={(["queue", "guide"] as const).map(value => ({ value, label: t(`settings.general.generalSection.${value}`) }))}
+              value={composerPreferences.ready ? composerPreferences.preferences.follow_up_behavior : undefined}
+              disabled={!composerPreferences.ready || composerPreferences.saving}
+              onChange={value => saveComposerPreference({ follow_up_behavior: value })}>
               {composerPreferences.status === "unsupported" ? <span className="px-2 text-xs text-text-secondary">重启应用后可用</span> : composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences(true).catch(() => {})}>重试</Button>}
-            </div>
+            </SegmentedControl>
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.codeReview")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.codeReviewDesc")}</div>
             </div>
-            <SegmentedControl
+            <SegmentedControl label={t("settings.general.generalSection.codeReview")}
               options={[{label: t("settings.general.generalSection.inline"), value: 'inline'}, {label: t("settings.general.generalSection.split"), value: 'split'}]}
               value={codeReviewView}
-              onChange={(val) => setCodeReviewView(val as "inline" | "split")}
+              onChange={setCodeReviewView}
             />
           </div>
 
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.suggestions")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.suggestionsDesc")}</div>
@@ -730,12 +701,12 @@ export function GeneralSettings() {
             <ToggleSwitch aria-label={t("settings.general.generalSection.suggestions")} checked={suggestPrompt} onChange={() => setSuggestPrompt(!suggestPrompt)} />
           </div>
 
-          <div className="flex items-center justify-between p-4">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.import")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.importDesc")}</div>
             </div>
-            <button type="button" className="preference-action ml-4">
+            <button type="button" className="preference-action">
               {t("settings.general.generalSection.importBtn")}
             </button>
           </div>
@@ -745,8 +716,8 @@ export function GeneralSettings() {
       {/* Section: 弹出窗口 */}
       <div className="mb-12 max-w-[700px]">
         <h2 className="text-[15px] font-medium text-text-base mb-4">{t("settings.general.popup.title")}</h2>
-        <div className="border border-border-theme rounded-xl overflow-hidden bg-white shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
-          <div className="flex items-center justify-between p-4 border-b border-border-theme">
+        <div className="preference-card preference-control-list">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.popup.shortcut")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.popup.shortcutDesc")}</div>
@@ -756,14 +727,12 @@ export function GeneralSettings() {
               <button type="button" className="preference-action">{t("settings.general.popup.set")}</button>
             </div>
           </div>
-          <div className="flex items-center justify-between p-4">
+          <div className="preference-row justify-between">
             <div>
               <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.popup.noProject")}</div>
               <div className="text-[12px] text-text-secondary">{t("settings.general.popup.noProjectDesc")}</div>
             </div>
-            <div>
-              <ToggleSwitch aria-label={t("settings.general.popup.noProject")} checked={noProjectChat} onChange={() => setNoProjectChat(!noProjectChat)} />
-            </div>
+            <ToggleSwitch aria-label={t("settings.general.popup.noProject")} checked={noProjectChat} onChange={() => setNoProjectChat(!noProjectChat)} />
           </div>
         </div>
       </div>

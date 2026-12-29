@@ -1,3 +1,4 @@
+import { CircleCheck, ExternalLink, Info, X } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 // SkillsMarketProviderConfig — gear-button popover that lets users configure
 // the SkillsMP API key, test the connection, and clear a saved key (R9.2,
@@ -16,8 +17,8 @@ import { HoverInfo } from "../ui/HoverInfo";
 //   - The "Save" path calls `skillMarketSetApiKey` with the user-typed value
 //     and then immediately clears the draft so the input is empty after save.
 
-import { useEffect, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { SpringSurface } from "../ui/SpringSurface";
 import { useTranslation } from "react-i18next";
 import type { ApiKeyInfo, SkillsMpKeySource, TestKeyResult } from "../../types";
 import {
@@ -31,7 +32,7 @@ import { Input } from "../shadcn/input";
 import { Button } from "../shadcn/button";
 
 export interface SkillsMarketProviderConfigProps {
-  /** When true, the popover is mounted and visible. */
+  trigger: RefObject<HTMLButtonElement | null>;
   open: boolean;
   /** Called when the popover should close (close button, click-outside,
    *  Escape key). */
@@ -39,11 +40,13 @@ export interface SkillsMarketProviderConfigProps {
 }
 
 export function SkillsMarketProviderConfig({
+  trigger,
   open,
   onClose,
 }: SkillsMarketProviderConfigProps) {
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const [present, setPresent] = useState(open);
 
   const [keyInfo, setKeyInfo] = useState<ApiKeyInfo | null>(null);
   const [keyDraft, setKeyDraft] = useState("");
@@ -64,6 +67,7 @@ export function SkillsMarketProviderConfig({
       setInlineError(null);
       return;
     }
+    setPresent(true);
     let cancelled = false;
     void skillMarketGetApiKey()
       .then((info) => {
@@ -87,7 +91,7 @@ export function SkillsMarketProviderConfig({
     function onMouseDown(e: MouseEvent) {
       const root = rootRef.current;
       if (!root) return;
-      if (e.target instanceof Node && !root.contains(e.target)) {
+      if (e.target instanceof Node && !root.contains(e.target) && !trigger.current?.contains(e.target)) {
         onClose();
       }
     }
@@ -100,9 +104,9 @@ export function SkillsMarketProviderConfig({
       document.removeEventListener("mousedown", onMouseDown);
       document.removeEventListener("keydown", onKey);
     };
-  }, [open, onClose]);
+  }, [open, onClose, trigger]);
 
-  if (!open) return null;
+  if (!open && !present) return null;
 
   // ------------------------------------------------------------------
   // Actions.
@@ -181,12 +185,16 @@ export function SkillsMarketProviderConfig({
   const hasCustomKey = keyInfo?.has_user_key === true;
 
   return (
-    <div
+    <SpringSurface
       ref={rootRef}
+      reveal="liquid"
+      anchor={trigger}
+      data-state={open ? "open" : "closed"}
+      onMotionExit={() => setPresent(false)}
       role="dialog"
       data-app-surface="popover"
       aria-label={t("skillsmp.title")}
-      className="absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100cqw-2rem)] bg-elevated-bg rounded-xl shadow-md border border-border-theme p-4"
+      className="popover-menu absolute right-0 top-full mt-2 z-30 w-80 max-w-[calc(100cqw-2rem)] bg-elevated-bg rounded-xl shadow-md border border-border-theme p-4"
     >
       {/* Header */}
       <div className="flex items-start justify-between mb-2">
@@ -204,7 +212,7 @@ export function SkillsMarketProviderConfig({
 
           aria-label={t("skillsmp.close")}
         >
-          <FontAwesomeIcon icon={["fas", "xmark"]} className="text-xs" />
+          <X className="size-4" />
         </Button></HoverInfo>
       </div>
 
@@ -250,7 +258,7 @@ export function SkillsMarketProviderConfig({
           className="text-[11px] text-blue-600 hover:underline inline-flex items-center gap-1"
         >
           {t("skillsmp.get_api_key")}
-          <FontAwesomeIcon icon={["fas", "arrow-up-right-from-square"]} className="text-[9px]" />
+          <ExternalLink className="size-3 shrink-0" />
         </a>
         <a
           href="https://skillsmp.com/docs/api"
@@ -259,7 +267,7 @@ export function SkillsMarketProviderConfig({
           className="text-[11px] text-blue-600 hover:underline inline-flex items-center gap-1"
         >
           {t("skillsmp.view_docs")}
-          <FontAwesomeIcon icon={["fas", "arrow-up-right-from-square"]} className="text-[9px]" />
+          <ExternalLink className="size-3 shrink-0" />
         </a>
       </div>
 
@@ -301,7 +309,7 @@ export function SkillsMarketProviderConfig({
           {clearing ? t("skillsmp.clearing") : t("skillsmp.clear_key")}
         </Button>
       )}
-    </div>
+    </SpringSurface>
   );
 }
 
@@ -351,7 +359,7 @@ function TestResultBanner({
   if (result.ok) {
     return (
       <div className="mt-3 text-[11px] text-green-700 bg-green-50 border border-green-200 rounded-md px-2 py-1.5">
-        <FontAwesomeIcon icon={["fas", "circle-check"]} className="mr-1.5" />
+        <CircleCheck className="mr-1.5 inline-block size-4 shrink-0" />
         {t("skillsmp.test_ok")}
         {result.daily_remaining !== null && (
           <span className="ml-1.5 text-text-secondary">
@@ -363,7 +371,7 @@ function TestResultBanner({
   }
   return (
     <div className="mt-3 text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-2 py-1.5">
-      <FontAwesomeIcon icon={["fas", "circle-info"]} className="mr-1.5" />
+      <Info className="mr-1.5 inline-block size-4 shrink-0" />
       {t("skillsmp.test_failed")}
       {result.error && (
         <span className="ml-1.5 text-text-secondary break-words">

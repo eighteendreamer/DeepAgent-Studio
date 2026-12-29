@@ -20,7 +20,7 @@ const variantClasses: Record<ButtonVariant, string> = {
 
 const sizeClasses: Record<ButtonSize, string> = {
   default: "h-9 rounded-[24px] px-4 py-2 text-sm",
-  sm: "h-8 rounded-[24px] px-3 text-sm",
+  sm: "ui-button-sm h-8 px-3 text-sm",
   icon: "ui-icon-button size-8 p-0",
 };
 
@@ -31,11 +31,13 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       ref={ref}
       type={type}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center gap-2 font-medium outline-none transition-colors duration-100 ease-out focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)] focus-visible:ring-offset-1 motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-45",
-        variantClasses[variant],
+        "inline-flex shrink-0 items-center justify-center gap-2 align-middle font-medium outline-none transition-colors duration-100 ease-out focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)] focus-visible:ring-offset-1 motion-reduce:transition-none disabled:pointer-events-none disabled:opacity-50",
+        variant === "ghost" && size === "icon"
+          ? "text-text-secondary enabled:hover:text-text-base focus-visible:text-text-base"
+          : variantClasses[variant],
         sizeClasses[size],
-        variant === "ghost" && size !== "icon" && "rounded-xl",
-        variant === "ghost" && size === "icon" && "text-text-secondary hover:text-text-base focus-visible:text-text-base",
+        variant === "ghost" && size === "default" && "rounded-xl",
+        size === "icon" && variant !== "ghost" && "ui-icon-filled",
         className,
       )}
       {...props}

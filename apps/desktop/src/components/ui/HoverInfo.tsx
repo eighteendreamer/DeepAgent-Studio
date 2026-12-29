@@ -8,6 +8,7 @@ interface HoverInfoProps {
   content: ReactNode;
   children: ReactElement;
   side?: "top" | "right" | "bottom" | "left";
+  suspended?: boolean;
 }
 
 type HintPayload = { content: ReactNode; side?: HoverInfoProps["side"] };
@@ -20,9 +21,10 @@ const HoverInfoGroupContext = createContext<{
 
 /** One information surface for one navigation/toolbar region. First hover waits;
  * sibling triggers update the existing payload and anchor without reopening it. */
-export function HoverInfoGroup({ children, side, delay = NAVIGATION_MOTION.tooltipDelay, closeDelay = 0, passive = false, dismissKey }: {
+export function HoverInfoGroup({ children, side, anchor, delay = NAVIGATION_MOTION.tooltipDelay, closeDelay = 0, passive = false, dismissKey }: {
   children: ReactElement<HTMLAttributes<HTMLElement>>;
   side?: HoverInfoProps["side"];
+  anchor?: React.RefObject<HTMLElement | null>;
   delay?: number;
   closeDelay?: number;
   /** Keep pointer and wheel events on the underlying list, including between rows. */
@@ -66,17 +68,18 @@ export function HoverInfoGroup({ children, side, delay = NAVIGATION_MOTION.toolt
       }
       setOpen(next);
     }}>
-      {({ payload }) => <>{region}<HoverCardContent side={payload?.side ?? side} continuous passive={passive}>{payload?.content}</HoverCardContent></>}
+      {({ payload }) => <>{region}<HoverCardContent anchor={anchor} side={payload?.side ?? side} continuous passive={passive}>{payload?.content}</HoverCardContent></>}
     </HoverCard>
   </HoverInfoGroupContext.Provider>;
 }
 
 /** A short, non-underlined information card for an existing UI trigger. */
-export function HoverInfo({ content, children, side }: HoverInfoProps) {
+export function HoverInfo({ content, children, side, suspended }: HoverInfoProps) {
   const menuOpen = useContext(MenuTriggerOpenContext);
+  const hidden = menuOpen || suspended;
   const group = useContext(HoverInfoGroupContext);
   const [open, setOpen] = useState(false);
-  useEffect(() => { if (menuOpen) { setOpen(false); group?.dismiss(); } }, [menuOpen, group]);
+  useEffect(() => { if (hidden) { setOpen(false); group?.dismiss(); } }, [hidden, group]);
   if (content == null || content === "") return children;
   const disabled = isValidElement<{ disabled?: boolean; className?: string }>(children)
     && children.props.disabled === true;
@@ -103,13 +106,13 @@ export function HoverInfo({ content, children, side }: HoverInfoProps) {
     delay={group.delay}
     closeDelay={group.closeDelay}
     aria-label={ariaLabel}
-    data-hover-info-disabled={menuOpen || undefined}
+    data-hover-info-disabled={hidden || undefined}
     className="!no-underline hover:!no-underline"
   />;
 
   return (
-    <HoverCard open={open && !menuOpen} onOpenChange={(next, details) => {
-      if (details.reason === "trigger-press" || (next && menuOpen)) details.cancel();
+    <HoverCard open={open && !hidden} onOpenChange={(next, details) => {
+      if (details.reason === "trigger-press" || (next && hidden)) details.cancel();
       else setOpen(next);
     }}>
       <HoverCardTrigger

@@ -70,7 +70,13 @@ async function checkPrompt(page) {
   await page.getByText("文本", { exact: true }).first().click();
   await page.getByText("自己编写内容", { exact: true }).click();
   await page.locator(".react-flow__node").first().click();
-  await page.getByRole("button", { name: "放大编辑", exact: true }).click();
+  const expand = page.getByRole("button", { name: "放大编辑", exact: true });
+  await expand.hover();
+  assert.deepEqual(await expand.evaluate(el => {
+    const bg = getComputedStyle(el, "::before");
+    return [bg.width, bg.height, bg.borderRadius, bg.backgroundColor];
+  }), ["28px", "28px", "6px", "rgba(252, 252, 252, 0.12)"], "画布工具栏沿用深色悬停底");
+  await expand.click();
   const dialog = page.getByRole("dialog");
   const editor = dialog.getByLabel("提示词", { exact: true });
   await editor.fill("中文输入");
@@ -78,7 +84,7 @@ async function checkPrompt(page) {
   assert.ok(await dialog.isVisible(), "确认拼音时不能执行节点");
   await editor.press("Escape");
   await dialog.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "放大编辑", exact: true }).click();
+  await expand.click();
   assert.equal(await editor.inputValue(), "中文输入", "收起编辑后应保留草稿");
 }
 

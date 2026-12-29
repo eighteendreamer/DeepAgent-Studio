@@ -26,23 +26,66 @@
 }
 .spring-surface[data-opening-pointer] [role^="menuitem"] { pointer-events: none; }
 
-.notification-choices [role="menuitem"][data-highlighted] { background-color: transparent; }
-.notification-highlight { border-radius: var(--ui-interactive-radius); }
+/* Hide the first layout pass, then let the card's Web Animation take over. */
+.spring-surface[data-liquid-motion="opening"] { opacity: 0; }
+.liquid-menu-pull {
+  position: fixed;
+  z-index: 20002;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 5px rgb(0 0 0 / 12%)) drop-shadow(0 0 1px var(--ui-menu-border));
+}
+
+/* Native CSS popups use the same timing and end poses as animatePanel. */
+:root {
+  --ui-popup-timing: 100ms ease-out;
+  --ui-popup-scale: .98;
+  --ui-popup-in: ui-popup-in var(--ui-popup-timing);
+  --ui-popup-out: ui-popup-out var(--ui-popup-timing) both;
+}
+@keyframes ui-popup-in { from { opacity: 0; scale: var(--ui-popup-scale); } }
+@keyframes ui-popup-out { to { opacity: 0; scale: var(--ui-popup-scale); } }
+
+/* Placement engines update their origin after collision detection. Keep
+   placement separate from the animation so a flip never replays it. */
+:is(.spring-surface, .popup-page, .floating-menu-panel, .popover-menu) {
+  --popup-origin: center top;
+  transform-origin: var(--radix-popper-transform-origin, var(--transform-origin, var(--popup-origin)));
+}
+.popover-menu { --popup-origin: right top; }
+.floating-menu-panel[data-composer-suggest] { --popup-origin: center bottom; }
+:is(.spring-surface, .popup-page)[data-side="top"] { --popup-origin: center bottom; }
+:is(.spring-surface, .popup-page)[data-side="right"] { --popup-origin: left 18px; }
+:is(.spring-surface, .popup-page)[data-side="left"] { --popup-origin: right 18px; }
+:is(.popover-menu, .floating-menu-panel):not(.spring-surface) { animation: var(--ui-popup-in); }
+:is(.popover-menu, .floating-menu-panel):not(.spring-surface)[data-state="closed"] {
+  animation: var(--ui-popup-out);
+  pointer-events: none;
+}
+.spring-surface, .spring-surface .floating-menu-panel {
+  animation: none !important;
+  transition: none;
+}
+
+/* Base UI retains these nodes while CSS transitions run. */
+.ui-popup, .ui-popup-shade { transition: opacity var(--ui-popup-timing); }
+.ui-popup {
+  transform-origin: var(--transform-origin, center);
+  transition-property: opacity, scale;
+}
+:is(.ui-popup, .ui-popup-shade):is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.ui-popup:is([data-starting-style], [data-ending-style]) { scale: var(--ui-popup-scale); }
+:root[data-reduce-motion="true"] {
+  --ui-popup-timing: 0ms linear;
+  --ui-popup-in: none;
+  --ui-popup-out: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduce-motion="false"]) {
+    --ui-popup-timing: 0ms linear;
+    --ui-popup-in: none;
+    --ui-popup-out: none;
+  }
+}
+
 .notification-trigger[aria-expanded="true"] > svg { transform: rotate(180deg); }
-html:not([data-reduce-motion="true"]) .notification-trigger > svg {
-  transition: transform 189.1ms cubic-bezier(.25,.5,.25,1);
-}
-html:not([data-reduce-motion="true"]) .notification-highlight {
-  transition: transform 243.2ms cubic-bezier(.22,.91,.25,1.1);
-}
-html:not([data-reduce-motion="true"]) .session-menu-icon {
-  transition: opacity 189.1ms ease, transform 189.1ms cubic-bezier(.25,.5,.25,1);
-}
-html:not([data-reduce-motion="true"]) .notification-trigger[aria-expanded="true"] > svg,
-html:not([data-reduce-motion="true"]) [aria-expanded="true"] > .session-menu-icon {
-  transition-duration: 305ms;
-}
-html:not([data-reduce-motion="true"]) [aria-expanded="true"] > .session-menu-icon {
-  opacity: .62;
-  transform: scale(.85);
-}
+.notification-trigger > svg { transition: transform var(--ui-popup-timing); }

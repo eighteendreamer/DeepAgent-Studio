@@ -1,5 +1,4 @@
 import { useState, type ReactNode } from "react";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import { Bot, Plus, X } from "lucide-react";
 import { HoverInfo } from "./ui/HoverInfo";
 import { Button } from "./shadcn/button";
@@ -12,7 +11,6 @@ export type SidebarHeaderTab = {
   id: string;
   type: string;
   title: string;
-  icon: IconProp;
   subagent?: unknown;
 };
 
@@ -22,8 +20,8 @@ interface Props {
   onSelectTab: (id: string) => void;
   onCloseTab: (id: string) => void;
   onShowLauncher?: () => void;
-  availablePlugins?: { id?: string; type: string; icon: IconProp; title: string; desc: string }[];
-  onSelectPlugin?: (plugin: { id?: string; type: string; icon: IconProp; title: string; desc: string }) => void;
+  availablePlugins?: { id?: string; type: string; title: string; desc: string }[];
+  onSelectPlugin?: (plugin: { id?: string; type: string; title: string; desc: string }) => void;
   extraActions?: ReactNode;
   reserveRightActionsSpace?: boolean;
   className?: string;
@@ -81,8 +79,8 @@ export function SidebarPluginHeader({
   return (
     <div data-app-surface="card" className={`studio-workbench-tabs min-w-0 max-w-full bg-bg-base ${className}`.trim()}>
       <div
-        className={`grid h-8 min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-1 ${
-          reserveRightActionsSpace ? "pl-4 pr-[88px]" : "px-3"
+        className={`grid min-w-0 max-w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-1 ${
+          reserveRightActionsSpace ? "studio-workbench-tab-row pl-4 pr-[88px]" : "h-8 px-3"
         }`}
       >
         <div className="min-w-0 flex-1 overflow-hidden">
@@ -105,9 +103,9 @@ export function SidebarPluginHeader({
                       data-workbench-tab={tab.type}
                       aria-pressed={active}
                       onClick={() => onSelectTab(tab.id)}
-                      className={`flex h-full min-w-0 items-center gap-[5px] rounded-[inherit] text-[13px] font-medium text-text-base focus-visible:-outline-offset-2 ${compact ? "w-8 justify-center" : "pl-[7px] pr-1"}`}
+                      className={`flex h-full min-w-0 items-center gap-[5px] rounded-[inherit] text-[13px] font-medium text-text-base focus-visible:-outline-offset-2 ${compact ? "w-8 justify-center" : "pl-[7px] pr-[3px]"}`}
                     >
-                      <Icon className="size-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      <Icon className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
                       <span className={compact ? "sr-only" : "truncate"}>{title}</span>
                     </button>
                   </HoverInfo>
@@ -119,7 +117,7 @@ export function SidebarPluginHeader({
                     onClick={() => onCloseTab(tab.id)}
                     className={`group/close flex size-5 shrink-0 items-center justify-center rounded-[6px] text-text-base transition-colors hover:bg-ui-tint-strong focus-visible:bg-ui-tint-strong focus-visible:-outline-offset-2 ${reserveRightActionsSpace ? "mr-[5px]" : "mr-[3px]"}`}
                   >
-                    <X className="size-3.5 text-text-secondary group-hover/close:text-text-base" strokeWidth={1.8} aria-hidden="true" />
+                    <X className="size-4 text-text-secondary group-hover/close:text-text-base" strokeWidth={1.8} aria-hidden="true" />
                   </button>}
                 </div>
               );
@@ -136,12 +134,7 @@ export function SidebarPluginHeader({
                 aria-label={t("chatView.openTools", { defaultValue: "Open tools" })}
                 type="button"
                 onClick={!availablePlugins?.length ? () => onShowLauncher?.() : undefined}
-
-                className={`flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-[10px] transition-colors ${
-                  isMenuOpen
-                    ? "bg-hover-bg text-text-base"
-                    : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
-                }`}
+                className="aria-expanded:text-text-base"
               >
                 <Plus className="h-4 w-4" strokeWidth={1.8} aria-hidden="true" />
               </Button>

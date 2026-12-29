@@ -191,7 +191,7 @@ export function BrowserAnnotation({ capture, tabId, sessionId, selectionOnly, on
       </Button> : !selectionOnly && !drag && <Button variant="ghost" size="sm" disabled={!ratio} onClick={() => setRegion(full)}>
         <Scan size={15} />{t("settings.browser.viewport")}
       </Button>}
-      <Button variant="ghost" size="icon" className="size-7 rounded-full" onClick={onClose}
+      <Button variant="ghost" size="icon" className="size-7" onClick={onClose}
         title={t("settings.browser.cancel")} aria-label={t("settings.browser.cancel")}><X size={17} /></Button>
     </div>
     <div ref={stage} tabIndex={-1} data-annotation-stage=""
@@ -245,7 +245,7 @@ export function BrowserAnnotation({ capture, tabId, sessionId, selectionOnly, on
             <kbd className="truncate pl-1 font-sans text-[11px] text-text-secondary">
               {/Mac/.test(navigator.platform) ? "⌘ Enter" : "Ctrl + Enter"}
             </kbd>
-            <Button size="sm" className="h-7 gap-1 rounded-full bg-blue-600 px-3 text-white" disabled={busy}
+            <Button size="sm" className="h-7 gap-1 bg-blue-600 px-3 text-white" disabled={busy}
               onClick={() => void attach()}><Plus size={14} />{t("settings.browser.attach")}</Button>
           </div>
         </div>

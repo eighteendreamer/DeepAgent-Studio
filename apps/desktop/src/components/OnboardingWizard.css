@@ -238,9 +238,11 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .onboarding-arc .onboarding-choice-surface { transition: opacity 100ms ease-out; }
-  .onboarding-provider-overlay, .onboarding-provider-sheet { animation: onboarding-dim 120ms ease-out; }
-  .onboarding-provider-overlay[data-state="closed"], .onboarding-provider-sheet[data-state="closed"] {
-    animation: onboarding-undim 100ms ease-in;
+  .onboarding-provider-sheet { animation: var(--ui-popup-in); }
+  .onboarding-provider-sheet[data-state="closed"] { animation: var(--ui-popup-out); }
+  .onboarding-provider-overlay { animation: onboarding-dim var(--ui-popup-timing); }
+  .onboarding-provider-overlay[data-state="closed"] {
+    animation: onboarding-undim var(--ui-popup-timing);
   }
 }
 @keyframes onboarding-dim { from { opacity: 0; } }

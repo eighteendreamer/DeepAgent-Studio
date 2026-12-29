@@ -24,7 +24,7 @@
 .primary:active:not(:disabled) { opacity: .84; }
 .secondary:active:not(:disabled), .ghost:active:not(:disabled) { color: var(--foreground); background: var(--surface-muted); }
 .danger:active:not(:disabled) { border-color: var(--danger); background: var(--surface-muted); }
-.sm { min-height: var(--control-height-sm); border-radius: calc(var(--radius-control) - 2px); padding-inline: var(--space-3); font-size: var(--text-sm); }
+.sm { min-height: var(--control-height-sm); border-radius: var(--ui-small-button-radius, 8px); padding-inline: var(--space-3); font-size: var(--text-sm); }
 .md { min-height: var(--control-height-md); }
 .lg { min-height: var(--control-height-lg); border-radius: calc(var(--radius-control) + 2px); padding-inline: var(--space-5); font-size: var(--text-sm); }
 /* On touch screens small buttons keep a 44px tap target without growing visually. */

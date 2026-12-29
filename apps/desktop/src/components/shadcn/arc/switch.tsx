@@ -3,10 +3,11 @@
 // Adapted from https://uiarc.dev/r/switch.json (MIT; see ./LICENSE).
 // Uses the existing Radix, Framer Motion and application theme tokens.
 
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ComponentPropsWithoutRef, ElementRef } from "react";
 import { Switch as SwitchPrimitive } from "radix-ui";
-import { animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
+import { animate, motion, useMotionValue } from "framer-motion";
+import { shouldReduceMotion, subscribeInteractionPreferences } from "../../settings/interactionPreferences";
 import type { Transition } from "framer-motion";
 import { motionTokens } from "./motion-tokens";
 import styles from "./switch.module.css";
@@ -16,9 +17,8 @@ export interface SwitchProps extends ComponentPropsWithoutRef<typeof SwitchPrimi
   label?: string;
 }
 
-/** Track inner width (40 - 4 padding) minus the 16px thumb; keep in sync with switch.module.css. */
-const size = 16;
-const travel = 20;
+const thumbWidth = 22;
+const travel = 40 - 2 * 2 - thumbWidth; // Keep 2px of track visible at both ends.
 /** How far the thumb widens toward the other side while pressed. */
 const stretch = 5;
 /** Critically damped: the thumb lands on its end without overshooting the state it reports. */
@@ -28,7 +28,7 @@ export const Switch = forwardRef<ElementRef<typeof SwitchPrimitive.Root>, Switch
   { label, className, checked, defaultChecked, onCheckedChange, onPointerDown, onPointerUp, onPointerLeave, onPointerCancel, onKeyDown, onKeyUp, onBlur, ...props },
   ref,
 ) {
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useSyncExternalStore(subscribeInteractionPreferences, shouldReduceMotion);
   const [internal, setInternal] = useState(defaultChecked ?? false);
   const [pressed, setPressed] = useState(false);
   const on = checked ?? internal;
@@ -38,6 +38,7 @@ export const Switch = forwardRef<ElementRef<typeof SwitchPrimitive.Root>, Switch
   // A pointer or Space press already stretched the thumb, so its release should not add a second stretch on top.
   const releasedAt = useRef(-Infinity);
   useEffect(() => {
+    if (reduceMotion) scaleX.set(1);
     if (shown.current === on) return;
     shown.current = on;
     const fromPress = performance.now() - releasedAt.current < 250;
@@ -67,7 +68,7 @@ export const Switch = forwardRef<ElementRef<typeof SwitchPrimitive.Root>, Switch
     >
       <span className={styles.track}>
         {/* The thumb stretches like a held finger and keeps its far edge anchored, then travels on a spring. */}
-        <motion.span className={styles.thumb} style={{ scaleX }} initial={false} animate={{ x: on ? travel - extra : 0, width: size + extra }} transition={reduceMotion ? { duration: 0 } : { x: glide, width: motionTokens.spring.snappy }} />
+        <motion.span className={`ui-switch-thumb ${styles.thumb}`} style={{ scaleX }} initial={false} animate={{ x: on ? travel - extra : 0, width: thumbWidth + extra }} transition={reduceMotion ? { duration: 0 } : { x: glide, width: motionTokens.spring.snappy }} />
       </span>
       {label ? <span className={styles.label}>{label}</span> : null}
     </SwitchPrimitive.Root>

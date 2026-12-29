@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { sshListConnections, terminalCwd, type SshConnection } from "../../api";
 import { filePanelList } from "../../fileWorkspaceApi";
 import { writeClipboardText } from "../../clipboard";
+import { message } from "../message";
 import { observeRemoteTransfers } from "../../remoteTransferObserver";
 import { isTransferRequest, operationConnections, type TransferTask } from "../../remoteTransfersApi";
 import { Button } from "../shadcn/button";
@@ -221,10 +222,9 @@ function FilePanel({ side, endpoint, destination, onSelection, onOpenTerminal, o
   const selection = listing?.entries.filter(entry => selected.includes(entry.path)) ?? [];
   const terminalPath = busy ? undefined : listing?.path;
   const isFavorite = !!listing && favorites.includes(listing.path);
-  const act = (work: Promise<unknown>) => { void work.catch(error => setError(String(error))); };
   const step = (delta: number) => { const next = stepDirectory(history, delta); const path = next.paths[next.index]; if (path) void load(path, next); };
-  const copyNames = () => act(writeClipboardText(selection.map(entry => entry.name).join("\n")));
-  const copyPaths = () => act(writeClipboardText(selection.map(entry => entry.path).join("\n")));
+  const copyNames = () => void message.copy("name", () => writeClipboardText(selection.map(entry => entry.name).join("\n")));
+  const copyPaths = () => void message.copy("path", () => writeClipboardText(selection.map(entry => entry.path).join("\n")));
   const openEntry = (entry: FilePanelEntry) => {
     if (entry.isSymlink) return;
     if (entry.isDir) void load(entry.path);

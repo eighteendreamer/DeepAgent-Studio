@@ -43,32 +43,32 @@ export function BrowserProfile() {
       <h2 className="preference-heading mb-3">{label("profileTitle")}</h2>
       {profile && <span className="text-xs text-text-secondary">WebView2 {profile.version}</span>}
     </div>
-    <div className="preference-card">
+    <fieldset disabled={busy} aria-busy={busy} className="preference-card preference-save-group">
       {(["password_autosave", "autofill"] as const).map(action =>
         <div className={row} key={action}>
           <div>{label(action)}<p className="mt-1 text-xs text-text-secondary">
             {label(profile?.[action] == null ? "profileUnavailable" : action + "Hint")}
           </p></div>
-          <ToggleSwitch aria-label={label(action)} checked={!!profile?.[action]} disabled={busy || profile?.[action] == null}
+          <ToggleSwitch aria-label={label(action)} checked={!!profile?.[action]} disabled={profile?.[action] == null}
             onChange={() => void apply({ action, enabled: !profile?.[action] })} />
         </div>)}
       <div className={row + " flex-wrap"}>
         <div className="min-w-[12rem] flex-1">{label("extensions")}
           <p className="mt-1 text-xs text-text-secondary">{label(profile?.extensions ? "extensionsHint" : "profileUnavailable")}</p>
         </div>
-        <Button variant="secondary" size="sm" disabled={busy || !profile?.extensions}
+        <Button variant="secondary" size="sm" disabled={!profile?.extensions}
           onClick={() => void apply({ action: "install", english: !i18n.language.startsWith("zh") })}>
           <Puzzle size={15} />{label("installExtension")}
         </Button>
       </div>
       {profile?.extensions?.map(item => <div key={item.id} className={row}>
         <div className="min-w-0 flex-1 break-all">{item.name}<p className="text-xs text-text-secondary">{item.id}</p></div>
-        <ToggleSwitch aria-label={item.name} checked={item.enabled} disabled={busy}
+        <ToggleSwitch aria-label={item.name} checked={item.enabled}
           onChange={() => void apply({ action: "toggle", id: item.id, enabled: !item.enabled })} />
-        <Button variant="ghost" size="icon" disabled={busy} aria-label={label("remove") + " " + item.name}
+        <Button variant="ghost" size="icon" aria-label={label("remove") + " " + item.name}
           onClick={() => setRemove(item)}><Trash2 size={16} /></Button>
       </div>)}
-    </div>
+    </fieldset>
     {error && <div role="alert" className="flex items-center gap-3 break-all text-xs text-destructive">
       {error}<Button size="sm" variant="secondary" disabled={busy} onClick={() => void apply({action:"read"})}>{label("reload")}</Button>
     </div>}

@@ -1,7 +1,6 @@
-import { FileJson } from "lucide-react";
+import { CircleCheck, FileJson, Info } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useMemo, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import {
   getHooksJson,
@@ -464,7 +463,7 @@ export function HooksSettings() {
             <HoverInfo content={hasInput ? undefined : "输入框仅用于新增：粘贴一段 hooks JSON 后保存，会追加到下方已保存列表"}><button
               onClick={save}
               disabled={!valid || !loaded || !hasInput}
-              className="rounded-full bg-primary px-3 h-8 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-40"
+              className="ui-button-sm bg-primary px-3 h-8 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-40"
 
             >
               {t("settings.hooks.save")}
@@ -496,21 +495,21 @@ export function HooksSettings() {
           <div className="text-text-secondary">
             {valid ? (
               <span className="flex items-center gap-1.5">
-                <FontAwesomeIcon icon={["fas", "circle-check"]} className="text-green-500" />
+                <CircleCheck className="size-4 shrink-0 text-green-500" />
                 {t("settings.hooks.actionsRegistered", {
                   count: parsedHooks.actionCount ?? 0,
                 })}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-red-500">
-                <FontAwesomeIcon icon={["fas", "circle-info"]} />
+                <Info className="size-4 shrink-0" />
                 {t("settings.hooks.invalidJson")}
               </span>
             )}
           </div>
           {status === "saved" && (
             <span className="flex items-center gap-1.5 text-green-600">
-              <FontAwesomeIcon icon={["fas", "circle-check"]} />
+              <CircleCheck className="size-4 shrink-0" />
               {t("settings.hooks.saved")}
             </span>
           )}

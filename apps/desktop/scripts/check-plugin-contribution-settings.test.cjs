@@ -13,6 +13,7 @@ const { pluginSettingsPages } = loadTypeScript('../src/components/settings/plugi
 });
 const { pluginMoreMenuPages, pluginAppToToolCard } = loadTypeScript('../src/components/plugins/pluginRegistry.tsx', {
   '../WorkspacePlaceholder': { WorkspacePlaceholder: () => null },
+  './toolIconComponents': loadTypeScript('../src/components/plugins/toolIconComponents.ts'),
 });
 const contribution = {
   kind: 'page',
@@ -84,6 +85,15 @@ test('More lists only available, enabled pages declared for that menu', () => {
     { id: 'plugin:contract-demo@personal:files_more', title: 'Workspace files', kind: 'host_component' },
     { id: 'plugin:contract-demo@personal:options_more', title: 'Workspace options', kind: 'settings_schema' },
   ]);
+  const icons = require("lucide-react");
+  const menuIcon = (entry, icon) => pluginMoreMenuPages([{ ...plugin, contributions: [
+    { ...contribution, placement: 'more_menu', entry, icon },
+  ] }])[0].icon;
+  const files = { kind: 'host_component', binding: 'builtin.files' };
+  assert.equal(menuIcon(files, 'monitor'), icons.Monitor);
+  assert.equal(menuIcon(files, 'project-map'), icons.Network);
+  assert.equal(menuIcon(files, 'constructor'), icons.FolderOpen);
+  assert.equal(menuIcon({ kind: 'settings_schema', path: './settings.json' }, 'unknown'), icons.Puzzle);
   assert.deepEqual(pluginMoreMenuPages([{ ...plugin, enabled: false }, { ...plugin, available: false }]), []);
   assert.equal(pluginSettingsPages([plugin]).length, 0, 'More and right sidebar pages do not appear in settings');
   assert.equal(pluginAppToToolCard({ placement: 'more-menu', component: 'builtin:files' }), null);

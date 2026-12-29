@@ -1,3 +1,4 @@
+import type { RefObject } from "react";
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 
 import { cn } from "./utils";
@@ -19,18 +20,22 @@ function HoverCardTrigger<Payload = unknown>(props: PreviewCardPrimitive.Trigger
 
 function HoverCardContent({
   className,
+  anchor,
   side = "bottom",
   align = "center",
   sideOffset = 6,
   alignOffset = 0,
   motionTone = "hint",
+  liquidFrom,
   continuous = false,
   passive = false,
   ...props
-}: PreviewCardPrimitive.Popup.Props & { motionTone?: "hint" | "menu"; continuous?: boolean; passive?: boolean } &
-  Pick<PreviewCardPrimitive.Positioner.Props, "side" | "align" | "sideOffset" | "alignOffset">) {
+}: PreviewCardPrimitive.Popup.Props & {
+  motionTone?: "hint" | "menu"; continuous?: boolean; passive?: boolean; liquidFrom?: RefObject<HTMLElement | null>;
+} &
+  Pick<PreviewCardPrimitive.Positioner.Props, "anchor" | "side" | "align" | "sideOffset" | "alignOffset">) {
   const popup = <PreviewCardPrimitive.Popup
-    render={<SpringSurface motionTone={motionTone} />}
+    render={<SpringSurface motionTone={motionTone} reveal={liquidFrom ? "liquid" : undefined} anchor={liquidFrom} />}
     data-slot="hover-card-content"
     data-hover-info-continuous={continuous || undefined}
     className={cn(
@@ -42,6 +47,7 @@ function HoverCardContent({
   return (
     <PreviewCardPrimitive.Portal data-slot="hover-card-portal">
       <PreviewCardPrimitive.Positioner
+        anchor={anchor}
         side={side}
         align={align}
         sideOffset={sideOffset}

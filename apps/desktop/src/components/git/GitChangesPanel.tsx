@@ -322,7 +322,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
         {onClose && (
           <button
             type="button"
-            className="inline-flex items-center justify-center h-7 w-7 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
+            className="ui-icon-button inline-flex size-7 text-text-secondary hover:text-text-base"
             onClick={onClose}
             aria-label={t("git.closeChanges")}
           >
@@ -360,7 +360,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          className="h-8 rounded-xl px-2 text-xs text-text-secondary transition-colors hover:bg-ui-tint hover:text-text-base"
+                          className="ui-button-sm h-8 px-2 text-xs text-text-secondary transition-colors hover:bg-ui-tint hover:text-text-base"
                           onClick={() => toggleAllGroupFiles(group.id, groupFiles)}
                         >
                           {selectedInGroup.length === groupFiles.length ? t("git.deselectAll") : t("git.selectAll")}
@@ -369,7 +369,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
                           <button
                             type="button"
                             disabled={busyAction !== null || selectedInGroup.length === 0}
-                            className="h-8 rounded-full bg-hover-bg px-3 text-xs text-text-base transition-colors hover:bg-ui-tint-strong disabled:opacity-50"
+                            className="ui-button-sm h-8 bg-hover-bg px-3 text-xs text-text-base transition-colors hover:bg-ui-tint-strong disabled:opacity-50"
                             onClick={() => stageSelectedFiles(selectedInGroup)}
                           >
                             <SelectionCount label={t("git.stageSelected", { count: selectedInGroup.length })} count={selectedInGroup.length} />
@@ -379,7 +379,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
                           <button
                             type="button"
                             disabled={busyAction !== null || selectedInGroup.length === 0}
-                            className="h-8 rounded-full bg-hover-bg px-3 text-xs text-text-base transition-colors hover:bg-ui-tint-strong disabled:opacity-50"
+                            className="ui-button-sm h-8 bg-hover-bg px-3 text-xs text-text-base transition-colors hover:bg-ui-tint-strong disabled:opacity-50"
                             onClick={() => unstageSelectedFiles(selectedInGroup)}
                           >
                             <SelectionCount label={t("git.unstageSelected", { count: selectedInGroup.length })} count={selectedInGroup.length} />

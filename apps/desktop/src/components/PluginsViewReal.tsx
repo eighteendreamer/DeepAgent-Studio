@@ -499,7 +499,7 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             <DropdownMenu>
               <HoverInfo content="添加插件">
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className={`${toolbarIconBtn} data-[state=open]:bg-[color-mix(in_srgb,var(--theme-accent)_15%,transparent)]`} aria-label="添加插件">
+                  <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label="添加插件">
                     <Plus className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>

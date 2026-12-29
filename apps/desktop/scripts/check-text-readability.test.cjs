@@ -109,7 +109,7 @@ test("ghost text buttons are readable without hover while icon and disabled sema
   assert.doesNotMatch(text, /(?: |\")text-text-secondary(?: |\")/);
   const icon = renderToStaticMarkup(React.createElement(Button, { variant: "ghost", size: "icon", disabled: true, "aria-label": "图标" }));
   assert.match(icon, /disabled=""/);
-  assert.match(icon, /disabled:opacity-45/);
+  assert.match(icon, /disabled:opacity-50/);
   assert.match(icon, /(?: |\")text-text-secondary(?: |\")/);
 });
 

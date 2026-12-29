@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Archive, ChevronDown, Ellipsis, Layers, Pencil, Pin, SquarePen, X } from "lucide-react";
+import { Archive, ChevronDown, Ellipsis, Layers, Pencil, SquarePen, X } from "lucide-react";
 import type { SidebarSection } from "../types";
 import { message } from "./message";
 import { changeSidebarPreferences } from "./sidebarPreferences";
@@ -24,7 +24,7 @@ interface Props {
   children: ReactNode;
 }
 
-const actionClass = "sidebar-action-button hover:bg-sidebar-highlight";
+const actionClass = "sidebar-action-button";
 const iconClass = "h-3.5 w-3.5 shrink-0 text-text-secondary";
 
 /** Custom sections share the top-level heading style and project-row actions. */
@@ -41,7 +41,7 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
   };
   const confirm = (action: "archive" | "remove") => { openingDialog.current = true; setError(""); setConfirmation(action); };
   return <Collapsible className="sidebar-custom-section flex flex-col" open={!collapsed} onOpenChange={onToggle}>
-    <div data-custom-contextmenu="1" className="sidebar-section-heading group mb-1 flex min-w-0 items-center justify-between px-2"
+    <div data-custom-contextmenu="1" className="sidebar-section-heading group mb-1 flex min-w-0 items-center justify-between px-2.5"
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); setMenuOpen(true); }}>
       <CollapsibleTrigger render={<Button variant="ghost" className="sidebar-section-trigger" />}>
         <span className="truncate">{section.name}</span>
@@ -60,9 +60,9 @@ export function SidebarSectionGroup({ section, collapsed, sessionCount, onToggle
               <Button variant="ghost" size="icon" className={actionClass} aria-label={`${section.name}：分区选项`}><Ellipsis className="h-4 w-4"/></Button>
             </DropdownMenuTrigger></HoverInfo>
           </MenuTriggerOpenContext.Provider>
-          <DropdownMenuContent reveal="menu" align="end" className="w-48" data-custom-contextmenu="1"
+          <DropdownMenuContent reveal="liquid" align="end" className="w-48" data-custom-contextmenu="1"
             onCloseAutoFocus={(event) => { if (openingDialog.current) { event.preventDefault(); openingDialog.current = false; } }}>
-            <DropdownMenuItem className="gap-2" onSelect={togglePin}><Pin className={iconClass}/>{section.pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
+            <DropdownMenuItem className="gap-2" onSelect={togglePin}><PinThumbtackIcon pinned={!!section.pinned} className={iconClass}/>{section.pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
             <DropdownMenuItem className="gap-2" onSelect={() => { openingDialog.current = true; setRenaming(true); }}><Pencil className={iconClass}/>重命名</DropdownMenuItem>
             <DropdownMenuItem className="gap-2" onSelect={() => { openingDialog.current = true; onAddSection(); }}><Layers className={iconClass}/>添加分区</DropdownMenuItem>
             <DropdownMenuSeparator/>

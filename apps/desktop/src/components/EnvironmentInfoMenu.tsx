@@ -44,10 +44,10 @@ export function EnvironmentInfoMenu({ onOpenChange, children, ...content }: Envi
         </HoverInfo>
       </MenuTriggerOpenContext.Provider>
       <DropdownMenuContent
+        reveal="liquid"
         align="end"
-        alignOffset={-128}
         sideOffset={8}
-        collisionPadding={8}
+        collisionPadding={{ top: 8, right: 20, bottom: 8, left: 20 }}
         className="w-[240px] p-0"
       >
         <EnvironmentInfoMenuContent {...content} />

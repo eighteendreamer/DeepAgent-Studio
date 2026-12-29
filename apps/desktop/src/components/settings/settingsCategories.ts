@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
 import { deferredPage } from "../DeferredPage";
-import type { Project } from "../../types";
+import type { ContextUsageSnapshot, Project } from "../../types";
 
 const loaders = {
   usage: () => import("./UsageSettings").then(module => ({ default: module.UsageSettings })),
@@ -39,6 +39,7 @@ export function preloadSettingsCategory(id: string) {
 }
 
 export type SettingsCategoryProps = {
+  contextUsage?: ContextUsageSnapshot | null;
   onOpenResources?: () => void;
   projects?: Project[];
   onAddProject?: (path: string) => Promise<void>;

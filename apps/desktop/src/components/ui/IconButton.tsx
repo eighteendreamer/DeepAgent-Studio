@@ -14,8 +14,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
         className={cn(
           "ui-icon-button flex size-8 shrink-0 items-center justify-center text-text-secondary",
           MOTION.fast,
-          "hover:bg-ui-tint hover:text-text-base",
-          "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent",
+          "enabled:hover:text-text-base disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...rest}

@@ -1,103 +1,173 @@
 @import "../theme/fonts/fonts.css";
 
-:root {
-  --snow: oklch(0.9911 0 0);
-  --accent: oklch(0.6204 0.195 253.83);
-  --ease-in-out-cubic: cubic-bezier(.645, .045, .355, 1);
-  --cycle: 1.72s;
-  color: oklch(0.2103 0.0059 285.89);
-  /* The native window floats directly over the user's desktop. */
-  text-shadow: 0 0 2px rgb(255 255 255 / .85), 0 0 8px rgb(255 255 255 / .45);
-}
-
-:root[data-theme="dark"] {
-  color: var(--snow);
-  text-shadow: 0 0 2px rgb(0 0 0 / .85), 0 1px 8px rgb(0 0 0 / .45);
-}
-
-#root {
+.studio-opening {
+  --paper: #fafbfe;
+  --ink: #3455f5;
+  --type: #121827;
+  --rule: #5776b0;
+  --flight: 1280ms;
+  --fill-at: 2700ms;
+  --settle: 1800ms;
+  --sweep: cubic-bezier(.68, .015, .25, 1);
+  --arc: cubic-bezier(.34, .015, .16, 1);
+  --cut: cubic-bezier(.73, .03, .32, 1);
+  --turn: cubic-bezier(.47, .005, .42, .99);
+  --flick: cubic-bezier(.22, .04, .12, 1);
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
   display: grid;
   place-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  user-select: none;
+  -webkit-app-region: no-drag;
 }
 
-.splash-brand {
-  pointer-events: none;
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: .389em;
-  font: 620 clamp(20px, 8.2vw, 36px)/1.12 "DeepAgent Inter", "Segoe UI", sans-serif;
-  letter-spacing: -.042em;
-  white-space: pre;
+.studio-opening[data-theme="dark"] {
+  --paper: #12141b;
+  --ink: #b0bcff;
+  --type: #f4f6ff;
+  --rule: #a0b8ef;
 }
 
-.splash-mark {
-  position: relative;
-  width: 1.55556em;
-  height: 1.55556em;
-}
-
-.splash-mark img,
-.splash-mark svg {
+.opening-paper {
   position: absolute;
   inset: 0;
+  background: var(--paper);
+}
+
+.opening-board {
+  width: min(76vw, 144vh);
+  aspect-ratio: 1015 / 156;
+  position: relative;
+  pointer-events: none;
+}
+
+.opening-board svg, .opening-mark {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
+  overflow: visible;
 }
 
-.splash-word span {
-  display: inline-block;
-  opacity: 0;
+.opening-board .opening-whale, .opening-mark {
+  width: auto;
+  aspect-ratio: 1;
 }
 
-.splash-mark svg {
-  opacity: 0;
-  mask: url("/logo.png") center / contain no-repeat;
+.opening-board .opening-word {
+  left: auto;
+  width: 82.483%;
 }
 
-.splash-status {
-  display: none;
+.opening-word {
+  font: 620 100px "DeepAgent Inter", sans-serif;
+  letter-spacing: -2.5px;
+  font-optical-sizing: none;
+  text-rendering: geometricPrecision;
+}
+
+.opening-type-ink { fill: var(--type); }
+
+.opening-whale { --hair: 1.7; }
+.opening-word  { --hair: .52; }
+
+.whale-outline,
+.opening-type-lines {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: var(--hair);
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+  shape-rendering: geometricPrecision;
+}
+
+.is-drawing .whale-outline > *,
+.is-drawing .opening-type-lines path {
+  /* A small overshoot closes the seam. A longer gap keeps the first frame blank. */
+  stroke-dasharray: 1.001 2;
+  stroke-dashoffset: 1.003;
+  animation: opening-trace var(--dur) var(--at) var(--ease) both;
+}
+
+.opening-word .op-construct { display: none; }
+.is-drawing .opening-word .op-construct { display: inline; }
+
+.is-drawing .op-guide, .is-drawing .op-edge {
+  fill: none;
+  stroke-width: var(--hair);
+  stroke-linecap: butt;
+  stroke-dasharray: 1.001 2;
+  stroke-dashoffset: 1.003;
+}
+.is-drawing .op-guide {
+  stroke: color-mix(in srgb, var(--ink) 29%, var(--paper));
+  animation: opening-trace var(--dur) var(--at) var(--ease) both,
+    opening-retract var(--retreat) var(--out) cubic-bezier(.56, .02, .17, 1) forwards;
+}
+.is-drawing .op-edge {
+  stroke: var(--ink);
+  animation: opening-trace var(--dur) var(--at) var(--ease) both;
+}
+
+.op-level { transform-box: view-box; transform: translateY(100%); }
+.is-drawing .op-level {
+  animation: opening-pour-level var(--settle) var(--fill-at) both;
+}
+.is-drawing .opening-type-ink { clip-path: url(#op-ink-pour); }
+.is-drawing .opening-mark {
+  animation: opening-pour-mark var(--settle) var(--fill-at) both;
+}
+
+.opening-status {
   position: absolute;
-  top: calc(100% + 20px);
-  width: 100%;
-  text-align: center;
-  font: 500 14px/20px system-ui, sans-serif;
-  letter-spacing: normal;
+  top: calc(50% + min(10vw, 18vh, 165px));
+  font: 14px/1.5 system-ui, sans-serif;
+  color: var(--rule);
 }
 
-@media (prefers-reduced-motion: no-preference) {
-  .waiting svg {
-    opacity: 1;
-    transition: opacity 160ms cubic-bezier(0, 0, .2, 1);
-  }
-  .waiting .arc {
-    animation: lightwave var(--cycle) var(--ease-in-out-cubic) infinite;
-  }
-  .waiting .spark {
-    transform-origin: 302px 79px;
-    animation: ripple var(--cycle) ease infinite;
-  }
-  .waiting .shine {
-    animation: shine var(--cycle) var(--ease-in-out-cubic) infinite;
-  }
+[data-opening-target] { visibility: hidden; }
+
+.is-flying .opening-board {
+  animation: opening-rise var(--flight) cubic-bezier(.39, .02, .29, 1) both;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .waiting .splash-status { display: block; }
+.is-flying .opening-mark, .is-flying .opening-word {
+  transform-origin: left center;
+  animation: opening-land var(--flight) cubic-bezier(.47, .02, .34, 1) both;
 }
 
-@keyframes lightwave {
-  0% { stroke-dashoffset: .4; }
-  68%, 100% { stroke-dashoffset: -1.02; }
+.is-flying.is-sidebar .opening-studio { animation: opening-clear 420ms ease-in-out both; }
+.is-flying .opening-paper { animation: opening-clear 840ms 210ms ease-in-out both; }
+
+@keyframes opening-trace {
+  from { stroke-dashoffset: 1.003; }
+  to   { stroke-dashoffset: 0; }
 }
 
-@keyframes ripple {
-  0%, 42%, 95%, 100% { opacity: 0; transform: scale(.65); }
-  54% { opacity: 1; transform: scale(1.3); }
-  67% { opacity: .8; transform: scale(.97); }
+@keyframes opening-retract { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -1.003; } }
+
+/* The image and SVG share one waterline. Ease into the baseline, surge through
+   the middle, then slow down over the cap height before the handoff.
+   WebView2 ignores var() in per-keyframe timing functions. */
+@keyframes opening-pour-level {
+  0%        { transform: translateY(90%); animation-timing-function: cubic-bezier(.52, 0, .82, .79); }
+  20%       { transform: translateY(74%); animation-timing-function: cubic-bezier(.62, .21, .2, .88); }
+  54%       { transform: translateY(24%); animation-timing-function: cubic-bezier(.37, .47, .41, 1); }
+  78%       { transform: translateY(10%); }
+  84%, 100% { transform: translateY(0); }
+}
+@keyframes opening-pour-mark {
+  0%        { clip-path: inset(90% 0 0); animation-timing-function: cubic-bezier(.52, 0, .82, .79); }
+  20%       { clip-path: inset(74% 0 0); animation-timing-function: cubic-bezier(.62, .21, .2, .88); }
+  54%       { clip-path: inset(24% 0 0); animation-timing-function: cubic-bezier(.37, .47, .41, 1); }
+  78%       { clip-path: inset(10% 0 0); }
+  84%, 100% { clip-path: inset(0); }
 }
 
-@keyframes shine {
-  0% { transform: translateX(-210px); }
-  69%, 100% { transform: translateX(630px); }
-}
+@keyframes opening-clear { from { opacity: 1; } to { opacity: 0; } }
+@keyframes opening-rise { to { transform: translateY(var(--opening-y)); } }
+@keyframes opening-land { to { transform: translateX(var(--opening-x)) scale(var(--opening-scale)); } }

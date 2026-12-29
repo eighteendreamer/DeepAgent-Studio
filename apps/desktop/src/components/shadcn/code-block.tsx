@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Check, Copy } from "lucide-react";
+import { writeClipboardText } from "../../clipboard";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
 import { Button } from "./button";
 import { cn } from "./utils";
 import { HoverInfo } from "../ui/HoverInfo";
@@ -25,24 +26,16 @@ export function CodeBlockActions({ className, ...props }: React.ComponentProps<"
   return <div data-slot="code-block-actions" className={cn("ml-auto flex shrink-0 items-center gap-2", className)} {...props} />;
 }
 export function CodeBlockCopyButton({ value, className, ...props }: Omit<React.ComponentProps<typeof Button>, "onClick"> & { value: string }) {
-  const [state, setState] = React.useState<"idle" | "copied" | "error">("idle");
-  React.useEffect(() => {
-    if (state === "idle") return;
-    const timer = setTimeout(() => setState("idle"), 2000);
-    return () => clearTimeout(timer);
-  }, [state]);
-  return <>
-    <HoverInfo content={state === "error" ? "复制失败，请重试" : state === "copied" ? "已复制" : "复制代码"}><Button variant="ghost" size="icon" {...props} data-slot="code-block-copy-button"
-      aria-label={state === "copied" ? "已复制" : props["aria-label"] || "复制代码"}
+  const copy = useCopyFeedback();
+  const label = props["aria-label"] || "复制代码";
+  return <HoverInfo content={copy.status || label}>
+    <Button variant="ghost" size="icon" {...props} data-slot="code-block-copy-button"
+      aria-label={label}
       className={cn("h-6 w-6 rounded-md hover:bg-hover-bg", className)}
-      onClick={async () => {
-        try { await navigator.clipboard.writeText(value); setState("copied"); }
-        catch { setState("error"); }
-      }}>{state === "copied" ? <Check size={13} /> : <Copy size={13} />}</Button></HoverInfo>
-    <span aria-live="polite" className={state === "error" ? "text-xs text-red-600 dark:text-red-400" : "sr-only"}>
-      {state === "error" ? "复制失败，请重试" : state === "copied" ? "已复制" : ""}
-    </span>
-  </>;
+      onClick={() => copy.run(() => writeClipboardText(value))}>
+      <CopyIndicator feedback={copy} />
+    </Button>
+  </HoverInfo>;
 }
 export function CodeBlockContent({ className, children, wrap = false, lineNumbers = false, startLine = 1, ...props }:
   React.ComponentProps<"pre"> & { wrap?: boolean; lineNumbers?: boolean; startLine?: number }) {

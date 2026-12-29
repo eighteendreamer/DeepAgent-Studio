@@ -12,7 +12,7 @@ interface Props extends SettingsCategoryProps {
   visible?: boolean;
 }
 
-export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources }: Props) {
+export const SettingsView = memo(function SettingsView({ activeCategoryId, visible = true, onCreatePet, openSshCreateRequest, projects, onAddProject, onOpenResources, contextUsage }: Props) {
   const { t } = useTranslation();
   const plugins = usePluginContributions();
   const pluginPages = pluginSettingsPages(plugins);
@@ -32,6 +32,36 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
   useLayoutEffect(() => {
     viewport.current?.scrollTo(0, 0);
   }, [active]);
+  useEffect(() => {
+    const pane = viewport.current;
+    if (!pane || !visible || activeCategory !== "appearance") return;
+    // During a view transition WebView2 can deliver the wheel to <html> without
+    // scrolling the pane. A native scroll before the next frame takes precedence.
+    let frame = 0;
+    let delta = 0;
+    const cancel = () => {
+      cancelAnimationFrame(frame);
+      frame = delta = 0;
+    };
+    const wheel = (event: WheelEvent) => {
+      if (event.target !== document.documentElement || !document.documentElement.hasAttribute("data-sweep")
+        || event.deltaMode !== WheelEvent.DOM_DELTA_PIXEL || event.ctrlKey || event.shiftKey || event.defaultPrevented || !event.deltaY) return;
+      const { left, right, top, bottom } = pane.getBoundingClientRect();
+      if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) return;
+      delta += event.deltaY;
+      frame ||= requestAnimationFrame(() => {
+        pane.scrollTop += delta;
+        frame = delta = 0;
+      });
+    };
+    window.addEventListener("wheel", wheel, { passive: true });
+    pane.addEventListener("scroll", cancel);
+    return () => {
+      cancel();
+      pane.removeEventListener("scroll", cancel);
+      window.removeEventListener("wheel", wheel);
+    };
+  }, [activeCategory, visible]);
   const split = activeCategory === "models" || activeCategory === "env";
   return (
     <div ref={viewport} data-settings-viewport data-app-surface="workspace"
@@ -47,6 +77,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
                   <PluginSettingsSchemaView page={page} />
                 ) : Category ? (
                   <Category
+                    contextUsage={category === "appearance" ? contextUsage : undefined}
                     categoryTitle={page?.title ?? t(`settings.tabs.${id}`)}
                     onOpenResources={category === "config" || category === "system" ? onOpenResources : undefined}
                     projects={category === "env" ? projects : undefined}

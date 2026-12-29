@@ -2,8 +2,7 @@ import { HoverInfo } from "./ui/HoverInfo";
 import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderPlus, ListOrdered, FolderOpen, PanelLeftClose, SquarePen } from "lucide-react";
+import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderOpen, FolderPlus, ListOrdered, LoaderCircle, PanelLeftClose, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
@@ -127,13 +126,13 @@ function SidebarMoreMenu({ open, onOpenChange, sort, onSort, project }: {
       <HoverInfo content={title} side="top">
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" aria-label={title}
-            className="sidebar-action-button hover:bg-sidebar-highlight data-[state=open]:bg-sidebar-highlight data-[state=open]:text-text-base">
+            className="sidebar-action-button data-[state=open]:text-text-base">
             <Ellipsis className="size-4" />
           </Button>
         </DropdownMenuTrigger>
       </HoverInfo>
     </MenuTriggerOpenContext.Provider>
-    <DropdownMenuContent aria-label={title} motionTone="compact" side="bottom" align="end" sideOffset={6}
+    <DropdownMenuContent reveal="liquid" aria-label={title} motionTone="compact" side="bottom" align="end" sideOffset={6}
       collisionPadding={8} hideWhenDetached
       className={cn("custom-scrollbar max-w-[calc(100vw-16px)] overflow-y-auto overscroll-contain rounded-xl p-1.5 shadow-[0_6px_22px_rgba(0,0,0,0.16)]",
         project ? "w-52" : "w-44")}
@@ -428,15 +427,11 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
         <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at)}`} side="right">
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
           onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
-          className={cn("sidebar-session-trigger h-8 min-w-0 w-full justify-start py-1.5 text-sm font-normal text-text-base hover:!bg-transparent",
+          className={cn("sidebar-session-trigger min-w-0 w-full justify-start py-1.5 text-sm font-normal text-text-base hover:!bg-transparent",
             isTopLevel ? "px-2.5" : "pl-[26px] pr-2.5")}>
         <span className="sidebar-session-content flex min-w-0 flex-1 items-center gap-1.5">
           {isRunning && (
-            <FontAwesomeIcon
-              icon={["fas", "circle-notch"]}
-              spin
-              className="flex-shrink-0 text-[11px] text-blue-500"
-            />
+            <LoaderCircle aria-hidden="true" className="size-3 shrink-0 animate-spin text-blue-500" />
           )}
           {preferences.unread[s.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" aria-label="未读"/>}
           <span className={cn("truncate", preferences.unread[s.id] && "font-medium text-text-base")}>{s.title?.trim() || t("sidebar.newChat")}</span>
@@ -461,7 +456,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onPinSession(s.id, !isPinned); }}
                   className={cn(
-                    "sidebar-action-button hover:bg-sidebar-highlight",
+                    "sidebar-action-button",
                     isPinned ? "text-text-base" : "text-text-secondary",
                   )}
 
@@ -471,7 +466,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
                 <HoverInfo content={t("sidebar.archive")}><Button variant="ghost" size="icon" aria-label={t("sidebar.archive")}
                   type="button"
                   onClick={(e) => { e.stopPropagation(); onArchiveSession(s.id); }}
-                  className="sidebar-action-button text-text-secondary hover:bg-sidebar-highlight"
+                  className="sidebar-action-button text-text-secondary"
 
                 >
                   <Archive className="h-4 w-4 shrink-0" />
@@ -507,7 +502,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       <div key={proj} className="flex flex-col">
         <div
           data-custom-contextmenu="1"
-          className={`sidebar-project-row relative flex items-center px-2 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj ? 'bg-sidebar-highlight text-text-base' : 'text-text-secondary hover:text-text-base'}`}
+          className={`sidebar-project-row relative flex items-center px-2.5 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj ? 'bg-sidebar-highlight text-text-base' : 'text-text-secondary hover:text-text-base'}`}
           data-current-project={nameToPath[proj] === activeProjectPath || undefined}
           data-actions-visible={activeProjectMenu?.project === proj || isProjectPinned}
           onContextMenu={(event) => {
@@ -531,7 +526,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             <HoverInfo content={isProjectPinned ? t("sidebar.unpinProject") : t("sidebar.pinProject")}><Button variant="ghost" size="icon" aria-label={isProjectPinned ? t("sidebar.unpinProject") : t("sidebar.pinProject")}
               type="button"
               className={cn(
-                "sidebar-action-button hover:bg-sidebar-highlight",
+                "sidebar-action-button",
                 isProjectPinned && "text-text-base",
               )}
 
@@ -583,7 +578,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
               }}
             />
             <HoverInfo content={t("sidebar.newChat")}><Button variant="ghost" size="icon" aria-label={t("sidebar.newChat")}
-              className="sidebar-action-button hover:bg-sidebar-highlight"
+              className="sidebar-action-button"
 
               onClick={(e) => {
                 e.stopPropagation();
@@ -619,15 +614,18 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
   return (
     <aside className="app-conversation-sidebar no-select" aria-label={t("sidebar.projectsAndChats")}>
       <div className="app-conversation-sidebar-header">
-        <strong>DeepAgent</strong>
+        <strong className="sidebar-wordmark">
+          <img src="/logo.png" width={28} height={28} alt="" draggable={false} />
+          <span>DeepAgent</span>
+        </strong>
         <HoverInfo content={t("sidebar.collapseSidebar")}><Button variant="ghost" size="icon" className="size-7" onClick={onCollapse}
           aria-label={t("sidebar.collapseSidebar")}>
           <PanelLeftClose className="sidebar-main-icon" />
         </Button></HoverInfo>
       </div>
-      <div className="px-3 pb-1.5">
+      <div className="sidebar-primary-action px-3">
         <Button variant="ghost" aria-current={newChatSelected ? "page" : undefined}
-          className={cn("h-[38px] w-full justify-start gap-2 rounded-xl px-2 text-sm font-medium hover:text-text-base",
+          className={cn("sidebar-create-button w-full justify-start gap-2 px-2.5 py-1.5 text-sm font-medium duration-150 hover:bg-sidebar-highlight hover:text-text-base",
             newChatSelected ? "bg-sidebar-highlight text-text-base" : "text-text-secondary")}
           onClick={() => onNewChat()}>
           <SquarePen className="sidebar-main-icon" />{t("sidebar.newChat")}
@@ -635,9 +633,9 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       </div>
 
       {/* Project / session list */}
-      <div ref={setSessionScroll} className="sidebar-directory min-h-0 flex-1 overflow-y-auto px-3 space-y-1.5 pb-3 custom-scrollbar">
+      <div ref={setSessionScroll} className="sidebar-directory stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto pl-3 space-y-1.5 pb-3 custom-scrollbar">
         {(pinnedProjectEntries.length > 0 || pinnedRecentSessions.length > 0) && <section aria-label={t("sidebar.pinned")}>
-          <div className="sidebar-section-heading mb-1 flex items-center px-2">{t("sidebar.pinned")}</div>
+          <div className="sidebar-section-heading mb-1 flex items-center px-2.5">{t("sidebar.pinned")}</div>
           <div className="space-y-1.5">
             {pinnedProjectEntries.map(([proj, items]) => renderProjectGroup(proj, items))}
             {renderSessionList(pinnedRecentSessions, "pinned", true)}
@@ -664,7 +662,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
               <HoverInfo content={t("sidebar.newProject")}><Button
                 variant="ghost"
                 size="icon"
-                className="sidebar-action-button hover:bg-sidebar-highlight"
+                className="sidebar-action-button"
                 aria-label={t("sidebar.newProject")}
                 onClick={() => {
                   setIsMoreMenuOpen(false);
@@ -708,7 +706,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
                 sort={sortCriterion} onSort={setSortCriterion} />
               <HoverInfo content={t("sidebar.newChat")}><Button variant="ghost" size="icon" aria-label={t("sidebar.newChat")}
                 type="button"
-                className="sidebar-action-button hover:bg-sidebar-highlight"
+                className="sidebar-action-button"
 
                 onClick={() => {
                   onNewChat(null);

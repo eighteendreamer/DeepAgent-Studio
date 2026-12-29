@@ -55,6 +55,5 @@ svg { width: 16px; height: 16px; flex: none; }
 .chevron { width: 14px; height: 14px; margin-left: auto; }
 hr { height: 1px; margin: 5px 4px; border: 0; background: var(--ui-menu-border); }
 @media (prefers-reduced-motion: no-preference) {
-  .panel { animation: reveal 100ms ease-out; }
-  @keyframes reveal { from { opacity: 0; transform: translateY(2px); } }
+  .panel:not(.history) { animation: var(--ui-popup-in); }
 }

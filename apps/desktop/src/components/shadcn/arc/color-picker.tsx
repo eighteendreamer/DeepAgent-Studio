@@ -380,7 +380,7 @@ export function ColorPicker({
       }}>
         <div className={styles.head}>
           <h2>{label}</h2>
-          <button type="button" className={styles.iconButton} aria-label={zh ? "完成" : "Done"} onClick={hide}><Check size={16} strokeWidth={1.8} aria-hidden /></button>
+          <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={zh ? "完成" : "Done"} onClick={hide}><Check size={16} strokeWidth={1.8} aria-hidden /></button>
         </div>
         <div className={styles.body}>
           <div className={styles.area} data-active={active === "area" || undefined} {...areaPad}>
@@ -417,7 +417,7 @@ export function ColorPicker({
                 {formats.map(id => <SelectItem key={id} value={id}>{formatNames[id]}</SelectItem>)}
               </SelectContent>
             </Select>
-            {canPick && <button type="button" className={styles.iconButton} aria-label={zh ? "屏幕取色" : "Pick a color from the screen"} onClick={pickFromScreen}><Pipette size={16} strokeWidth={1.8} aria-hidden /></button>}
+            {canPick && <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={zh ? "屏幕取色" : "Pick a color from the screen"} onClick={pickFromScreen}><Pipette size={16} strokeWidth={1.8} aria-hidden /></button>}
           </div>
           {invalid && <p id={`${uid}-error`} className={styles.error} role="alert">{zh ? "请输入有效的 Hex、RGB、HSL 或 OKLCH 颜色" : "Enter a hex, RGB, HSL, or OKLCH color"}</p>}
 

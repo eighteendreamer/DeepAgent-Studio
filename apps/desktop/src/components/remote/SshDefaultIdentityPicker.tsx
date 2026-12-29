@@ -41,7 +41,7 @@ export function SshDefaultIdentityPicker({ inputId, children, value, onSelect }:
   return <div className="space-y-1.5">
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <Label htmlFor={inputId}>{t("settings.connections.identityFilePath")}</Label>
-      <Button type="button" variant="ghost" size="sm" className="-mr-1 h-6 px-1 py-0" disabled={result.status === "loading"} onClick={discover}>
+      <Button type="button" variant="ghost" size="sm" className="h-6 px-1 py-0" disabled={result.status === "loading"} onClick={discover}>
         {t(result.status === "loading" ? "settings.connections.discoveringIdentities" : "settings.connections.discoverIdentities")}
       </Button>
     </div>

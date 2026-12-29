@@ -15,7 +15,7 @@ type Policy = WorkspaceBrowserSettings["policy"];
 type Entry = { id:string; time:number; status:string; url:string; path?:string };
 type Records = { rows:Entry[]; directory:string|null; directoryAvailable?:boolean; clearProfile:boolean };
 type Kind = "history"|"downloads"|"sites"|"cache";
-export function BrowserData({policy,busy,save,historyAccess}:{policy:Policy;busy:boolean;historyAccess:ReactNode;save:(patch:Partial<Policy>)=>Promise<boolean>}) {
+export function BrowserData({policy,save,historyAccess}:{policy:Policy;historyAccess:ReactNode;save:(patch:Partial<Policy>)=>Promise<boolean>}) {
   const {t}=useTranslation();
   const label=(key:string)=>t("settings.browser."+key);
   const [data,setData]=useState<Records>({rows:[],directory:"",clearProfile:false});
@@ -59,19 +59,19 @@ export function BrowserData({policy,busy,save,historyAccess}:{policy:Policy;busy
     <h2 className="preference-heading mb-3">{label("activity")}</h2>
     <div className="preference-card">
       <div className={row}>{label("historyAccess")}{historyAccess}</div>
-      <div className={row}>{label("selectionOnly")}<ToggleSwitch aria-label={label("selectionOnly")} disabled={busy} checked={policy.selection_only} onChange={()=>void save({selection_only:!policy.selection_only})}/></div>
+      <div className={row}>{label("selectionOnly")}<ToggleSwitch aria-label={label("selectionOnly")} checked={policy.selection_only} onChange={()=>void save({selection_only:!policy.selection_only})}/></div>
       <div className={row}><div className="min-w-0 flex-1">{label("directory")}<p className="break-all text-xs text-text-secondary">{policy.download_dir||data.directory}</p>
         {data.directoryAvailable === false && <p role="alert" className="text-xs text-destructive">{label("directoryUnavailable")}</p>}</div>
         <HoverInfo content={label("directory")}>
-          <Button aria-label={label("directory")} size="icon" className="size-8" variant="secondary" disabled={busy||!native} onClick={async()=>{
+          <Button aria-label={label("directory")} size="icon" className="size-8" variant="secondary" disabled={!native} onClick={async()=>{
             try{const dir=await pickProjectFolder(label("directory"));if(dir)await save({download_dir:dir})}catch(e){setError(String(e))}
           }}><FolderOpen size={16} strokeWidth={1.8}/></Button>
         </HoverInfo>
         <HoverInfo content={label("reset")}>
-          <Button aria-label={label("reset")} size="icon" className="size-8" variant="ghost" disabled={busy||!policy.download_dir} onClick={()=>void save({download_dir:null})}><RotateCcw size={16}/></Button>
+          <Button aria-label={label("reset")} size="icon" className="size-8" variant="ghost" disabled={!policy.download_dir} onClick={()=>void save({download_dir:null})}><RotateCcw size={16}/></Button>
         </HoverInfo>
       </div>
-      <div className={row}>{label("askDestination")}<ToggleSwitch aria-label={label("askDestination")} checked={policy.ask_destination} disabled={busy} onChange={()=>void save({ask_destination:!policy.ask_destination})}/></div>
+      <div className={row}>{label("askDestination")}<ToggleSwitch aria-label={label("askDestination")} checked={policy.ask_destination} onChange={()=>void save({ask_destination:!policy.ask_destination})}/></div>
       <footer className="flex flex-wrap items-center justify-between gap-2 py-3">
         <div className="flex flex-wrap gap-2">{action("history")}{action("downloads")}</div>
         {data.clearProfile && <div className="flex flex-wrap gap-2">{action("sites")}{action("cache")}</div>}

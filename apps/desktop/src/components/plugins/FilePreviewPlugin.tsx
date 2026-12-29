@@ -244,7 +244,6 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
 
 export const filePreviewPluginDefinition: PluginDefinition = {
   type: "file_preview",
-  icon: ["far", "file-lines"],
   titleKey: "file_preview",
   descKey: "filePreviewDesc",
   fallbackTitle: "File Preview",

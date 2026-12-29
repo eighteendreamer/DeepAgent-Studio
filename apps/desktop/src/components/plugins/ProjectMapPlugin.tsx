@@ -16,7 +16,6 @@ export function ProjectMapPlugin({
 
 export const projectMapPluginDefinition: PluginDefinition = {
   type: "project_map",
-  icon: ["fas", "share-nodes"],
   titleKey: "project_map",
   descKey: "projectMapDesc",
   fallbackTitle: "Project Map",

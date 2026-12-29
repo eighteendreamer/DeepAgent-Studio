@@ -4,6 +4,30 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { chromium } = require(process.env.FILES_WORKSPACE_PLAYWRIGHT || 'playwright');
 
+async function checkSwitchPaint(page) {
+  // At 125% the 25px track and the 20px thumb need half-pixel insets.
+  // DOM bounds alone don't expose independent edge rounding in WebView2.
+  const control = page.getByRole('switch', { name: '分别设置浅色和深色模式' });
+  await control.evaluate(node => { node.style.zoom = '1.25'; node.scrollIntoView({block: 'center'}); });
+  try {
+    const track = control.locator(':scope > span').first();
+    const png = await track.screenshot({ animations: 'disabled' });
+    const delta = await page.evaluate(async src => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + src;
+      await image.decode();
+      const ctx = document.createElement('canvas').getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const red = (x, y) => ctx.getImageData(x, y, 1, 1).data[0];
+      const rows = Array.from({ length: image.height }, (_, y) => y).filter(y => red(10, y) < 80);
+      const center = rows[Math.floor(rows.length / 2)];
+      if (rows.length !== 25 || red(34, center) < 245) return Infinity;
+      return Math.abs(red(34, rows[2]) - red(34, rows.at(-3)));
+    }, png.toString('base64'));
+    assert.ok(delta < 10, 'the thumb has equal paint coverage on both edges at 125%');
+  } finally { await control.evaluate(node => node.style.removeProperty('zoom')); }
+}
+
 async function main() {
   const root = path.resolve(__dirname, '..');
   const output = path.join(root, 'target/settings-controls');
@@ -57,6 +81,8 @@ async function main() {
     await page.goto(server.resolvedUrls.local[0] + 'target/settings-controls/index.html', { waitUntil: 'domcontentloaded', timeout: 120000 });
     const accent = page.getByRole('button', { name: '强调色', exact: true });
     await accent.waitFor({ timeout: 60000 });
+    await checkSwitchPaint(page);
+    results.push('appearance switch pixel symmetry at 125%');
     await accent.click();
     const picker = page.getByRole('dialog', { name: '强调色', exact: true });
     await picker.waitFor();

@@ -1,4 +1,4 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { AttachmentIcon } from "../icons";
 import { CircleAlert, Image, LoaderCircle, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -106,7 +106,7 @@ export function ComposerAttachmentList({ attachments, onRemove }: ComposerAttach
                   size="icon"
                   aria-label={t("composer.attachments.removeImage", { name: item.name })}
                   onClick={() => onRemove(item.id)}
-                  className="absolute -right-1 -top-1 z-10 size-6 border-2 border-elevated-bg bg-neutral-600 p-0 text-white opacity-0 transition-opacity hover:bg-neutral-800 hover:text-white group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
+                  className="ui-icon-filled absolute -right-1 -top-1 z-10 size-6 border-2 border-elevated-bg bg-neutral-600 p-0 text-white opacity-0 transition-opacity hover:bg-neutral-800 hover:text-white group-hover/attachment:opacity-100 group-focus-within/attachment:opacity-100 motion-reduce:transition-none [@media(hover:none)]:opacity-100"
                 >
                   <X aria-hidden="true" className="size-4 stroke-[1.8]" />
                 </Button>
@@ -121,7 +121,7 @@ export function ComposerAttachmentList({ attachments, onRemove }: ComposerAttach
             className="flex h-14 max-w-[220px] shrink-0 items-center gap-2 rounded-2xl bg-black/5 px-2 text-left"
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white text-text-secondary">
-              <FontAwesomeIcon icon={["fas", item.kind === "text" ? "file-lines" : "file"]} />
+              <AttachmentIcon kind={item.kind} className="size-4" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="truncate text-[12px] font-medium text-text-base">{item.name}</div>
@@ -139,9 +139,9 @@ export function ComposerAttachmentList({ attachments, onRemove }: ComposerAttach
               type="button"
               aria-label={t("composer.attachments.removeAttachment", { name: item.name })}
               onClick={() => onRemove(item.id)}
-              className="h-6 w-6 rounded-full"
+              className="size-7"
             >
-              <FontAwesomeIcon icon={["fas", "xmark"]} className="text-[11px]" />
+              <X size={16} aria-hidden />
             </IconButton>
           </div></AttachmentMotionItem>
         );

@@ -1,4 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
+import { SpringSurface } from "../ui/SpringSurface";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Popover } from "radix-ui";
@@ -81,6 +82,9 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   titleItems: DropdownItem[]; edit: () => void;
 }) {
   const [panel, setPanel] = useState<"info" | "history" | null>(null);
+  const [presentPanel, setPresentPanel] = useState<typeof panel>(null);
+  const infoButton = useRef<HTMLButtonElement>(null);
+  const historyButton = useRef<HTMLButtonElement>(null);
   const [plugins, setPlugins] = useState<Awaited<ReturnType<typeof listPlugins>>>();
   const file = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
@@ -158,28 +162,34 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   }];
   const questions = [intro[0], ...messages.filter(row => row.role === "user")];
   function popup(id: "info" | "history", label: string, icon: ReactNode, content: ReactNode) {
-    return <Popover.Root open={panel === id} onOpenChange={open =>
-      setPanel(current => open ? id : current === id ? null : current)}>
-      <HoverInfo content={panel === id ? null : label}>
-        <Popover.Trigger asChild>
+    const trigger = id === "info" ? infoButton : historyButton;
+    return <Popover.Root open={panel === id} onOpenChange={open => {
+      if (open) setPresentPanel(id);
+      setPanel(current => open ? id : current === id ? null : current);
+    }}>
+      <HoverInfo content={label} suspended={panel === id}>
+        <Popover.Trigger asChild ref={trigger}>
           <Button variant="ghost" className="ui-icon-button" aria-label={label}>{icon}</Button>
         </Popover.Trigger>
       </HoverInfo>
-      <Popover.Portal>
-        <Popover.Content className="au-panel" data-panel={id} aria-label={label} align="end" sideOffset={6} collisionPadding={10}>
-          <div className="au-row au-panel-heading">{label}
-            <HoverInfo content="关闭菜单">
-              <Popover.Close asChild><Button variant="ghost" className="ui-icon-button" aria-label="关闭菜单"><X/></Button></Popover.Close>
-            </HoverInfo>
-          </div>
-          {content}
+      <Popover.Portal forceMount={presentPanel === id || undefined}>
+        <Popover.Content asChild className="au-panel" data-panel={id} aria-label={label} align="end" sideOffset={6} collisionPadding={10}>
+          <SpringSurface reveal="liquid" anchor={trigger}
+            onMotionExit={() => setPresentPanel(current => current === id ? null : current)}>
+            <div className="au-row au-panel-heading">{label}
+              <HoverInfo content="关闭菜单">
+                <Popover.Close asChild><Button variant="ghost" className="ui-icon-button" aria-label="关闭菜单"><X/></Button></Popover.Close>
+              </HoverInfo>
+            </div>
+            {content}
+          </SpringSurface>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>;
   }
   const header = (
     <div className="au-bar">
-      <Menu label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
+      <Menu liquid label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
       <HoverInfo content={project}><small className="truncate">{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small></HoverInfo>
       <div className="flex-1"/>
       {popup("info", "任务信息", <List/>, <>

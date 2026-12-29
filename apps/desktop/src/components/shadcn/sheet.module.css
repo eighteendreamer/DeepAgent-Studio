@@ -12,7 +12,6 @@
   inset: 0;
   background: rgb(0 0 0 / 20%);
   pointer-events: auto;
-  transition: opacity 180ms ease;
 }
 
 .content {
@@ -29,16 +28,7 @@
   color: var(--theme-fg);
   pointer-events: auto;
   outline: none;
-  transition: transform 200ms cubic-bezier(.2, .8, .2, 1), opacity 180ms ease;
+  --transform-origin: right center;
 }
 
-.content[data-starting-style], .content[data-ending-style] {
-  transform: translateX(100%);
-  opacity: 0;
-}
-
-.backdrop[data-starting-style], .backdrop[data-ending-style] { opacity: 0; }
-
-@media (prefers-reduced-motion: reduce) {
-  .content, .backdrop { transition: none; }
-}
+.content[data-ending-style] { pointer-events: none; }

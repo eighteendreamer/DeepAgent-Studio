@@ -1096,7 +1096,7 @@ export function ModelSettingsTab() {
                                   [selectedProvider.id]: !state[selectedProvider.id],
                                 }))
                               }
-                              className="grid size-8 place-items-center rounded-[10px] text-[var(--wf-muted)] hover:bg-white/10 hover:text-white/80"
+                              className="ui-icon-button grid size-8 place-items-center text-[var(--wf-muted)] hover:text-white/80"
 
                             >
                               {showApiKey[selectedProvider.id] ? (

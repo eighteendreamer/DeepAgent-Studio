@@ -37,10 +37,10 @@ export function CustomizeSidebar({ active, onSelect, onPrepare, onCollapse }: {
   });
   return <WorkspaceSidebar title={t("sidebar.customize")} onCollapse={onCollapse}>
     <nav aria-label={t("sidebar.customize")} className="mx-3">
-      <div ref={containerRef} {...containerProps} className="relative flex flex-col gap-1.5">
+      <div ref={containerRef} {...containerProps} className="relative grid auto-rows-[var(--app-nav-button-size)] items-center gap-[var(--app-nav-gap)]">
         {customizeRoutes.map(({ id, icon: Icon }) => (
           <Button key={id} variant="ghost" data-nav={id} aria-current={id === active ? "page" : undefined}
-            className="relative z-[1] h-9 w-full justify-start gap-2 rounded-xl pl-2 pr-2.5 text-sm font-medium text-text-secondary hover:bg-transparent hover:text-text-base aria-[current=page]:text-text-base"
+            className="relative z-[1] h-9 max-h-full w-full justify-start gap-2 rounded-xl pl-2 pr-2.5 text-sm font-medium text-text-secondary hover:bg-transparent hover:text-text-base aria-[current=page]:text-text-base"
             onPointerEnter={() => onPrepare(id)} onFocus={() => onPrepare(id)} onClick={() => onSelect(id)}>
             <Icon className="sidebar-main-icon" aria-hidden="true" />
             <span className="truncate">{t(`sidebar.${id}`)}</span>

@@ -477,7 +477,7 @@ test("branch chip hides unknown and non-repositories even during loading, retain
     if (name === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
     if (name.includes("useGitStatus")) return { useGitStatus: () => ({ ...snapshot, refresh: async () => {} }) };
     if (name.includes("MorphingToolbarMenu")) return { MorphingToolbarMenu: ({ label }) => React.createElement("button", null, label) };
-    if (name.includes("fontawesome")) return { FontAwesomeIcon: () => null };
+    if (name === "lucide-react") return require(name);
     if (name.includes("GitCreateBranchDialog")) return { GitCreateBranchDialog: () => null };
     if (name.includes("GitBranchMenuContent")) return { GitBranchMenuContent: () => null };
     return {};

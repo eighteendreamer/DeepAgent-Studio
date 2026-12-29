@@ -337,7 +337,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
             )}
             <HoverInfo content="使用 Understand-Anything 刷新地图"><button
               type="button"
-              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-ui-tint-strong px-3 text-text-base transition-colors duration-100 ease-out hover:bg-hover-bg disabled:opacity-50"
+              className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap ui-button-sm bg-ui-tint-strong px-3 text-text-base transition-colors duration-100 ease-out hover:bg-hover-bg disabled:opacity-50"
               onClick={handleRefresh}
               disabled={loading || refreshing}
 

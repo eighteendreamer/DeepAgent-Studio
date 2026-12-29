@@ -7,8 +7,9 @@ async function main() {
   const root = path.resolve(__dirname, "..");
   const server = await createServer({
     root, configFile: false, esbuild: { jsx: "automatic" },
-    optimizeDeps: { entries: [] },
-    server: { host: "127.0.0.1", port: 0 },
+    cacheDir: "node_modules/.vite-chat-environment",
+    optimizeDeps: { entries: ["src/components/EnvironmentInfoMenu.tsx", "src/i18n.ts"] },
+    server: { host: "127.0.0.1", port: 0, watch: null },
     plugins: [{
       name: "chat-environment-fixture",
       enforce: "pre",

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { cn } from "../shadcn/utils";
 import { MenuTriggerOpenContext } from "./MorphPanelLayoutContext";
 import { SpringSurface } from "./SpringSurface";
@@ -9,6 +9,7 @@ type Props = {
   onOpenChange: (open: boolean) => void;
   layoutId: string;
   trigger: ReactNode;
+  liquid?: boolean;
   className?: string;
   panelLabel?: string;
   panelClassName?: string;
@@ -27,13 +28,32 @@ type Props = {
 /** Compact toolbar controls keep their layout slot while the menu is open. */
 export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, className, panelClassName, panelLabel,
   panelShadow, panelAlign = "left", panelPlacement = "above", panelGap: gap = 8, zIndex = 50,
-  unstyled = false, triggerLayout = "inline", horizontalBoundaryRef, children,
+  unstyled = false, triggerLayout = "inline", horizontalBoundaryRef, liquid, children,
 }: Props) {
   const anchorRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const latest = useRef(onOpenChange);
   latest.current = onOpenChange;
   const [present, setPresent] = useState(open);
+
+  const navigateItems = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const { key, target, currentTarget } = event;
+    if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (key !== "ArrowDown" && key !== "ArrowUp" && key !== "Home" && key !== "End") return;
+    // Search fields, sliders and portalled submenus own their keyboard input.
+    const rows = Array.from(currentTarget.querySelectorAll<HTMLButtonElement>(
+      'button[data-menu-item]:enabled:not([aria-disabled="true"])',
+    ));
+    const index = rows.indexOf(target as HTMLButtonElement);
+    if (!rows.length || (target !== currentTarget && index < 0)) return;
+    event.preventDefault();
+    const last = rows.length - 1;
+    const next = key === "Home" ? 0 : key === "End" ? last
+      : key === "ArrowUp" ? (index <= 0 ? last : index - 1)
+      : index === last ? 0 : index + 1;
+    rows[next].focus();
+  };
 
   useLayoutEffect(() => {
     const anchor = anchorRef.current, panel = panelRef.current;
@@ -53,11 +73,14 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       const below = Math.min(window.innerHeight, clip?.bottom ?? window.innerHeight) - edge - rect.bottom - gap;
       panel.style.maxWidth = Math.max(0, max - min) + "px";
       const left = panelAlign === "left" ? rect.left : rect.right - panel.offsetWidth;
-      panel.style.left = Math.round(Math.max(min, Math.min(left, max - panel.offsetWidth)) - rect.left) + "px";
+      const offset = Math.round(Math.max(min, Math.min(left, max - panel.offsetWidth)) - rect.left);
+      panel.style.left = offset + "px";
       const preferAbove = panelPlacement === "above";
       const fits = panel.scrollHeight <= (preferAbove ? above : below);
       // A filterable menu must not flip sides as its result count changes.
       const useAbove = panelPlacement === "auto" || !fits ? above >= below : preferAbove;
+      panel.dataset.side = useAbove ? "top" : "bottom";
+      panel.style.transformOrigin = (rect.width / 2 - offset) + "px " + (useAbove ? "bottom" : "top");
       panel.style.maxHeight = Math.max(0, useAbove ? above : below) + "px";
       panel.style.top = useAbove ? "auto" : `calc(100% + ${gap}px)`;
       panel.style.bottom = useAbove ? `calc(100% + ${gap}px)` : "auto";
@@ -73,6 +96,9 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
     }
     window.addEventListener("resize", place);
     const target = anchor.querySelector("button");
+    buttonRef.current = target;
+    // A quick reopen reuses the exiting node before its mutation observer runs.
+    panel.inert = false;
     if (target === document.activeElement) panel.focus({ preventScroll: true });
     return () => {
       resize.disconnect();
@@ -88,7 +114,7 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
       if (!anchorRef.current?.contains(event.target as Node)) latest.current(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || event.repeat) return;
       event.preventDefault();
       anchorRef.current?.querySelector<HTMLButtonElement>(".morph-menu-compact button")?.focus({ preventScroll: true });
       latest.current(false);
@@ -104,12 +130,17 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
   return <div className={cn("relative", className)}>
     <div ref={anchorRef} data-motion-id={layoutId} data-state={open ? "open" : "closed"}
       data-morph-placement={panelPlacement} className={cn("morph-menu-shell relative inline-flex max-w-full align-top", triggerLayout === "block" && "w-full")}
+      onBlur={event => {
+        if (open && panelLabel && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) onOpenChange(false);
+      }}
       style={{ zIndex: open || present ? zIndex : undefined }}>
       <div className={cn("morph-menu-compact inline-flex max-w-full", triggerLayout === "block" ? "w-full" : "w-max")}>
         <MenuTriggerOpenContext.Provider value={open}>{trigger}</MenuTriggerOpenContext.Provider>
       </div>
       {(open || present) && <SpringSurface ref={panelRef} data-morph-panel data-state={open ? "open" : "closed"}
+        reveal={liquid ? "liquid" : undefined} anchor={buttonRef}
         role={panelLabel ? "dialog" : undefined} aria-label={panelLabel}
+        onKeyDown={panelLabel ? navigateItems : undefined}
         aria-hidden={!open} tabIndex={-1} onMotionExit={() => setPresent(false)}
         className={cn("morph-menu-expanded absolute w-max overflow-y-auto overscroll-contain text-text-base", !unstyled && "bg-elevated-bg")}
         style={{ boxShadow: panelShadow ?? "0 6px 24px rgb(0 0 0 / 0.10)" }}>

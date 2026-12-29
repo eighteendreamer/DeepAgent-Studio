@@ -2,25 +2,24 @@ import {
   createContext, forwardRef, useCallback, useContext, useImperativeHandle,
   useLayoutEffect, useMemo, useRef, type HTMLAttributes, type Ref,
 } from "react";
-import { createPopupReveal, prefersReducedMotion, type PopupReveal } from "./springMotion";
+import { createPopupReveal, INTERACTION_PREFERENCES_CHANGED, prefersReducedMotion, type PopupReveal } from "./springMotion";
+import { createLiquidMenuReveal } from "./liquidMenuMotion";
 import "./menuSurface.css";
 
 type PopupActions = { unmount: () => void; close: () => void };
-type PopupChange = { isCanceled: boolean; trigger?: Element | null; preventUnmountOnClose: () => void };
-type MotionContext = { trigger: { current: HTMLElement | null }; onExited: () => void };
+type PopupChange = { isCanceled: boolean; preventUnmountOnClose: () => void };
+type MotionContext = { onExited: () => void; liquidFrom?: { current: HTMLElement | null } };
 export const SpringPopupContext = createContext<MotionContext | null>(null);
 
 // Base UI's documented external-animation lifecycle; business open state closes immediately.
-export function usePopupMotionRoot(externalActions?: Ref<PopupActions | null>) {
+export function usePopupMotionRoot(externalActions?: Ref<PopupActions | null>, liquidFrom?: MotionContext["liquidFrom"]) {
   const actionsRef = useRef<PopupActions | null>(null);
-  const trigger = useRef<HTMLElement | null>(null);
   useImperativeHandle(externalActions, () => ({
     unmount: () => actionsRef.current?.unmount(), close: () => actionsRef.current?.close(),
   }), []);
-  const context = useMemo(() => ({ trigger, onExited: () => actionsRef.current?.unmount() }), []);
+  const context = useMemo(() => ({ onExited: () => actionsRef.current?.unmount(), liquidFrom }), [liquidFrom]);
   const onChange = (open: boolean, details: PopupChange) => {
     if (details.isCanceled) return;
-    if (open && details.trigger instanceof HTMLElement) trigger.current = details.trigger;
     if (!open && !prefersReducedMotion()) details.preventUnmountOnClose();
   };
   return { actionsRef, context, onChange };
@@ -40,6 +39,8 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
 ) {
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const popup = useContext(SpringPopupContext);
+  const source = useRef({ reveal, anchor });
+  source.current = { reveal, anchor };
   const exit = useRef(onMotionExit ?? popup?.onExited);
   exit.current = onMotionExit ?? popup?.onExited;
   const setRef = useCallback((node: HTMLDivElement | null) => {
@@ -51,9 +52,14 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
   useLayoutEffect(() => {
     const node = nodeRef.current;
     if (!node) return;
-    const motion = reveal && createPopupReveal(node, reveal, () => anchor?.current ?? popup?.trigger.current ?? null);
+    let origin = source.current;
+    const createMotion = ({ reveal, anchor }: typeof origin) => {
+      // The trigger ref is attached by the time the portalled surface mounts.
+      const iconMenu = reveal === "icon-menu" && anchor?.current?.matches("button.ui-icon-button");
+      return anchor && (reveal === "liquid" || iconMenu) ? createLiquidMenuReveal(node, anchor) : createPopupReveal(node);
+    };
+    let motion = createMotion(origin);
     let previous: boolean | undefined;
-    let fade: Animation | undefined;
     let frame = 0;
     const isOpen = () => node.dataset.state === "open" || node.hasAttribute("data-open");
     // Radix opens on pointerdown. A release over the popup must not choose a row.
@@ -69,8 +75,14 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
       if (open === previous) return;
       const first = previous === undefined;
       previous = open;
-      const opacity = fade && fade.playState === "running" ? Number(getComputedStyle(node).opacity) : open ? 0 : 1;
-      fade?.cancel();
+      // Context menus can clear their pointer anchor on the same render as
+      // close. Retain that opening's controller until the next open or exit.
+      if (open && (origin.reveal !== source.current.reveal || origin.anchor !== source.current.anchor)) {
+        motion.stop();
+        origin = source.current;
+        motion = createMotion(origin);
+      }
+      const { reveal, anchor } = origin;
       const returnFocus = reveal && !open && node.contains(document.activeElement);
       node.inert = !open;
       // The retained exit is visual only. Keep Escape → Enter responsive.
@@ -82,20 +94,15 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
       const finish = () => {
         if (!isOpen()) exit.current?.();
       };
-      if (motion) {
-        motion.play(open, finish);
-        return;
-      }
-      if (prefersReducedMotion()) {
-        if (!open) finish();
-        return;
-      }
-      const enterMs = motionTone === "compact" ? 90 : 120;
-      fade = node.animate([{ opacity }, { opacity: open ? 1 : 0 }], {
-        duration: open ? enterMs : 90, easing: "ease-out",
-      });
-      if (!open) fade.onfinish = finish;
+      motion.play(open, finish);
     };
+    const syncMotion = () => {
+      if (!prefersReducedMotion()) return;
+      motion.stop();
+      // Cancelling a running exit also cancels its completion callback.
+      if (previous === false && !isOpen()) exit.current?.();
+    };
+    window.addEventListener(INTERACTION_PREFERENCES_CHANGED, syncMotion);
     const observer = new MutationObserver(update);
     observer.observe(node, { attributes: true, attributeFilter: ["data-state", "data-open", "data-closed"] });
     if (openingPointer) {
@@ -105,13 +112,13 @@ export const SpringSurface = forwardRef<HTMLDivElement, Props>(function SpringSu
     update();
     return () => {
       observer.disconnect();
-      motion?.stop();
+      window.removeEventListener(INTERACTION_PREFERENCES_CHANGED, syncMotion);
+      motion.stop();
       document.removeEventListener("pointerup", release, true);
       document.removeEventListener("pointercancel", release, true);
       cancelAnimationFrame(frame);
-      fade?.cancel();
     };
-  }, [motionTone, openingPointer, reveal, anchor, popup]);
+  }, [openingPointer]);
 
   return <div {...props} ref={setRef} data-spring-shell="" data-spring-tone={motionTone}
     className={`spring-surface ui-menu-surface ${className ?? ""}`}>{children}</div>;

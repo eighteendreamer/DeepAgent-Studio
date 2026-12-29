@@ -104,7 +104,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
         <DropdownMenuTrigger asChild><Button variant="ghost" size="sm" className="h-8 min-w-0 shrink gap-1.5 rounded-[10px] bg-ui-tint px-2.5 text-[13px]" aria-label="选择变更范围">
           <History size={16} className="shrink-0 text-text-secondary" /><span className="truncate">{scopeLabel}</span><ChevronDown size={14} className="shrink-0" />
         </Button></DropdownMenuTrigger>
-        <DropdownMenuContent align="start" className="max-h-[min(420px,70vh)] overflow-y-auto">
+        <DropdownMenuContent reveal="liquid" align="start" className="max-h-[min(420px,70vh)] overflow-y-auto">
           <DropdownMenuItem onSelect={() => changeScope("latest")}>{turns[0]?.running ? "当前轮" : "上一轮"}</DropdownMenuItem>
           {turns.slice(1).map(turn => <DropdownMenuItem key={turn.checkpoint_id} onSelect={() => changeScope(turn.checkpoint_id)}>{scopeDate(turn)}</DropdownMenuItem>)}
           <DropdownMenuSeparator /><DropdownMenuItem onSelect={() => changeScope("workspace")}>工作区</DropdownMenuItem>
@@ -114,7 +114,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
       <HoverInfo content="全部折叠"><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="全部折叠" onClick={() => setView(v => ({ ...v, expanded: [] }))}><ChevronsDownUp size={16} /></Button></HoverInfo>
       <HoverInfo content="刷新变更"><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="刷新变更" disabled={busy} onClick={refreshAll}><RefreshCw size={16} className={busy ? "animate-spin" : ""} /></Button></HoverInfo>
       <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" className="size-[30px] rounded-lg" aria-label="变更选项"><Ellipsis size={16} /></Button></DropdownMenuTrigger>
-        <DropdownMenuContent align="end"><DropdownMenuItem onSelect={() => setView(v => ({ ...v, expanded: files.slice(0, 100).map(f => f.path) }))}>展开前 {Math.min(files.length, 100)} 个文件</DropdownMenuItem>
+        <DropdownMenuContent reveal="liquid" align="end"><DropdownMenuItem onSelect={() => setView(v => ({ ...v, expanded: files.slice(0, 100).map(f => f.path) }))}>展开前 {Math.min(files.length, 100)} 个文件</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setView(v => ({ ...v, wrap: !v.wrap }))}>{view.wrap ? "关闭代码换行" : "代码自动换行"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => { void copy(files.map(f => `${f.path} ${f.additions === null ? "未统计" : `+${f.additions} -${f.deletions}`}`).join("\n")); }}>复制变更摘要</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>

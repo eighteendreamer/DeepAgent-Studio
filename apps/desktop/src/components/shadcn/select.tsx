@@ -8,8 +8,7 @@ import { cn } from "./utils";
 type SelectContextValue = {
   value: string;
   onValueChange?: (value: string) => void;
-  labels: Map<string, React.ReactNode>;
-  registerLabel: (value: string, label: React.ReactNode) => void;
+  label: React.ReactNode;
 };
 
 const SelectContext = React.createContext<SelectContextValue | null>(null);
@@ -29,20 +28,16 @@ type SelectProps = {
 };
 
 function Select({ value, onValueChange, children }: SelectProps) {
-  const [labels, setLabels] = React.useState(() => new Map<string, React.ReactNode>());
-  const registerLabel = React.useCallback((itemValue: string, label: React.ReactNode) => {
-    setLabels((previous) => {
-      if (previous.get(itemValue) === label) return previous;
-      const next = new Map(previous);
-      next.set(itemValue, label);
-      return next;
-    });
-  }, []);
-
-  const context = React.useMemo<SelectContextValue>(
-    () => ({ value, onValueChange, labels, registerLabel }),
-    [labels, onValueChange, registerLabel, value],
+  // The menu is unmounted while closed. Read its selected label on the first render, too.
+  const content = React.Children.toArray(children).find(
+    (node): node is React.ReactElement<{ children?: React.ReactNode }> =>
+      React.isValidElement(node) && node.type === SelectContent,
   );
+  const selected = React.Children.toArray(content?.props.children).find(
+    (node): node is React.ReactElement<SelectItemProps> =>
+      React.isValidElement<SelectItemProps>(node) && node.type === SelectItem && node.props.value === value,
+  );
+  const context = { value, onValueChange, label: selected?.props.children };
 
   return (
     <SelectContext.Provider value={context}>
@@ -65,15 +60,14 @@ const SelectTrigger = React.forwardRef<
     {...props}
   >
     {children}
-    <ChevronDown size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden />
+    <ChevronDown size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" aria-hidden />
   </DropdownMenuTrigger>
 ));
 SelectTrigger.displayName = "SelectTrigger";
 
 function SelectValue({ placeholder }: { placeholder?: React.ReactNode }) {
-  const { value, labels } = useSelectContext("SelectValue");
-  const label = labels.get(value) ?? placeholder ?? value;
-  return <span>{label}</span>;
+  const { value, label } = useSelectContext("SelectValue");
+  return <span>{label ?? placeholder ?? value}</span>;
 }
 
 const SelectContent = React.forwardRef<
@@ -107,10 +101,7 @@ const SelectItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuItem>,
   SelectItemProps
 >(({ className, value, children, ...props }, ref) => {
-  const { value: selectedValue, onValueChange, registerLabel } = useSelectContext("SelectItem");
-  React.useEffect(() => {
-    registerLabel(value, children);
-  }, [children, registerLabel, value]);
+  const { value: selectedValue, onValueChange } = useSelectContext("SelectItem");
 
   const selected = selectedValue === value;
   return (

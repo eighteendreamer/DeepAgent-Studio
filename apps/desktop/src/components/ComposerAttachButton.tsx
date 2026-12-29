@@ -1,6 +1,6 @@
 import { HoverInfo } from "./ui/HoverInfo";
 import { MenuTriggerOpenContext } from "./ui/MorphPanelLayoutContext";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 
@@ -8,13 +8,13 @@ export const composerActionIconProps = { size: 16, strokeWidth: 1.8 } as const;
 
 type Props = {
   open: boolean;
+  disabled?: boolean;
   panelId: string;
   onClick: () => void;
 };
 
-export function ComposerAttachButton({ open, panelId, onClick }: Props) {
+export function ComposerAttachButton({ open, panelId, onClick, disabled }: Props) {
   const { t } = useTranslation();
-  const Icon = open ? X : Plus;
 
   return (
     <MenuTriggerOpenContext.Provider value={open}>
@@ -22,6 +22,7 @@ export function ComposerAttachButton({ open, panelId, onClick }: Props) {
         <Button
           type="button"
           data-composer-tools-trigger
+          disabled={disabled}
           aria-expanded={open}
           aria-controls={open ? panelId : undefined}
           aria-haspopup="dialog"
@@ -29,9 +30,9 @@ export function ComposerAttachButton({ open, panelId, onClick }: Props) {
           onClick={onClick}
           variant="ghost"
           size="icon"
-          className="size-8 shrink-0 rounded-xl p-0 text-text-secondary shadow-none hover:bg-hover-bg hover:text-text-base aria-expanded:bg-hover-bg aria-expanded:text-text-base"
+          className="shadow-none aria-expanded:text-text-base"
         >
-          <Icon {...composerActionIconProps} aria-hidden="true" />
+          <Plus {...composerActionIconProps} aria-hidden="true" />
         </Button>
       </HoverInfo>
     </MenuTriggerOpenContext.Provider>

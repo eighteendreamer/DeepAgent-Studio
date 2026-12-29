@@ -5,9 +5,9 @@ const path = require('node:path');
 const vm = require('node:vm');
 const ts = require('typescript');
 
-function host(native = true, label = 'main') {
+function host(native = true, label = 'main', maximized = false) {
   const slots = [], effects = [], calls = [], timers = new Map();
-  let cursor = 0, resize, maximized = false, nextTimer = 0;
+  let cursor = 0, resize, nextTimer = 0;
   const current = { label, isMaximized: async () => maximized,
     onResized: async callback => { resize = callback; return () => calls.push('unlisten'); },
     minimize: async () => calls.push('minimize'), close: async () => calls.push('close'),
@@ -72,6 +72,22 @@ test('the GitHub badge follows the left navigation controls', () => {
   const h = host(false);
   const navigation = h.find(node => node.props?.id === 'decorum-nav-row');
   assert.equal(navigation.props.children.at(-1).type, 'GitHubStarBadge');
+  h.dispose();
+});
+
+test('both startup windows respect the taskbar, and Restore returns to normal size', async () => {
+  const config = require('../src-tauri/tauri.conf.json');
+  for (const label of ['splashscreen', 'main']) {
+    const window = config.app.windows.find(window => window.label === label);
+    assert.equal(window.maximized, true, label);
+    assert.ok(!window.fullscreen, label);
+  }
+  const h = host(true, 'main', true); h.render(); await settle();
+  const restore = h.button('titleBar.restore');
+  restore.props.onClick();
+  await h.resize(); await settle();
+  h.button('titleBar.maximize').props.onClick();
+  assert.deepEqual(h.calls, ['toggleMaximize', 'toggleMaximize']);
   h.dispose();
 });
 

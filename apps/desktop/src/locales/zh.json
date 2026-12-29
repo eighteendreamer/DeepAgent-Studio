@@ -694,6 +694,14 @@
     "tabClose": "关闭",
     "tabNewTerminal": "新建终端"
   },
+  "copyFeedback": {
+    "pending": "复制中",
+    "copied": "已复制",
+    "failed": "复制失败，请重试",
+    "name": "文件名已复制",
+    "path": "路径已复制",
+    "text": "文本已复制"
+  },
   "contextMenu": {
     "copy": "复制",
     "selectAll": "全选"
@@ -932,19 +940,37 @@
         "title": "技术栈"
       },
       "developer": {
-        "title": "开发者",
+        "title": "开发团队",
         "name": "程序员Eighteen",
         "role": "DeepAgent Studio 发起人与主要开发者"
       },
       "contact": {
         "title": "快速联系",
-        "github": "在 GitHub 查看",
-        "repository": "个人仓库"
+        "github": "打开 DeepAgent Studio 的 GitHub 仓库",
+        "repository": "访问 {{handle}} 的 GitHub 主页"
       },
       "actions": {
-        "contact": "快速联系",
-        "support": "项目支持",
+        "contact": "联系",
+        "support": "支持",
+        "openFailed": "链接打开失败，请重试",
         "close": "关闭"
+      },
+      "update": {
+        "check": "检查更新",
+        "checking": "检查中…",
+        "available": "可更新到 {{version}}",
+        "current": "当前已是最新版本",
+        "failed": "更新检查失败，请稍后重试"
+      },
+      "social": {
+        "xiaohongshu": "小红书",
+        "douyin": "抖音",
+        "channels": "视频号",
+        "channelHint": "视频号 · 微信扫码看「LSF日常」的作品，点头像进入主页",
+        "bilibili": "B 站",
+        "x": "主页",
+        "account": "公众号",
+        "follow": "微信扫码关注"
       },
       "contactDialog": {
         "title": "联系开发者",
@@ -953,6 +979,8 @@
         "qq": "QQ",
         "wechat": "微信",
         "clickToCopy": "点击复制",
+        "pending": "复制中",
+        "failed": "复制失败，重试",
         "copied": "已复制"
       },
       "developers": {
@@ -976,7 +1004,7 @@
           "contact": {
             "email": "2934546967@qq.com",
             "phone": "19277413890",
-            "qq": "2934546967@qq.com",
+            "qq": "2934546967",
             "wechat": "Capper2934546967"
           }
         }
@@ -988,6 +1016,9 @@
         "pending": "付款码资源待配置"
       },
       "supportDialog": {
+        "method": "支付方式",
+        "person": "支持{{name}}",
+        "scan": "使用{{method}}扫码支持",
         "title": "项目支持",
         "heading": "支持 DeepAgent Studio 持续开发",
         "pending": "感谢你的支持。",
@@ -1691,6 +1722,8 @@
         "more": "更多",
         "keySource": "私钥来源",
         "authOptions": "认证选项",
+        "passwordPlaceholder": "输入密码",
+        "passphrasePlaceholder": "输入口令",
         "showPassword": "显示密码",
         "hidePassword": "隐藏密码",
         "saveChanges": "保存更改",

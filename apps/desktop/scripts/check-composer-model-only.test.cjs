@@ -58,6 +58,29 @@ function mount(controls, preferencesReady = true, overrides = {}, apiOverrides =
   return { calls, nodes, stateWrites, handlers };
 }
 
+test("Appearance uses the real model and context controls without sending, attaching or compacting", () => {
+  const { nodes, handlers } = mount("appearance-preview", true, {
+    onCompact: assert.fail, onSubmit: assert.fail, value: "preview",
+  });
+  const control = type => nodes.find(node => node.type === type).props;
+  assert.equal(control("ModelThinkingSelector").modelOnly, false);
+  assert.equal(control("ContextCapacityIndicator").onCompact, undefined);
+  assert.equal(control("ComposerAttachButton").disabled, true);
+  assert.equal(handlers.has("deepagent:annotation"), false);
+  const send = nodes.find(node => node.props["aria-label"] === "composer.send");
+  assert.equal(send.props.disabled, true);
+  assert.ok(!nodes.some(node => node.type === "input" && node.props.type === "file"));
+});
+
+test("only an idle conversation offers its compact action", () => {
+  const onCompact = () => {};
+  for (const busy of [false, true]) {
+    const { nodes } = mount("full", true, { onCompact, busy });
+    const context = nodes.find(node => node.type === "ContextCapacityIndicator");
+    assert.equal(context.props.onCompact, busy ? undefined : onCompact);
+  }
+});
+
 test("model-only Composer retains the main editor, model picker and submit but no local tools or scans", () => {
   const { calls, nodes } = mount("model-only");
   assert.deepEqual(calls, [], "remote input must not load local skills, permission menus, plugins or file search");

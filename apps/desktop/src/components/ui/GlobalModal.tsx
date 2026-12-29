@@ -15,8 +15,8 @@ import { createPortal } from "react-dom";
 
 import { cn } from "../shadcn/utils";
 import {
-  playAnchoredDialog,
-  playModalOriginOpen,
+  modalOriginFromElement,
+  playDialog,
   type ModalPose,
   type ModalTriggerOrigin,
 } from "./modalFromOriginMotion";
@@ -77,25 +77,21 @@ export function GlobalModal({
     }
     if (!backdrop || !panel) return;
     const trigger = motionTrigger?.current;
-    if (!trigger) {
-      if (!open) { setRetained(false); return; }
-      const timeline = playModalOriginOpen(backdrop, panel, origin);
-      return () => { timeline.kill(); };
-    }
 
     // Release interaction immediately. Only an inert shell paints the exit.
-    const root = trigger.closest<HTMLElement>(".app-workspace, #root");
+    const root = trigger?.closest<HTMLElement>(".app-workspace, #root");
     const lockRoot = open && root && !root.inert;
     if (open) {
       setRetained(true);
       if (lockRoot) root.inert = true;
-      if (!panel.contains(document.activeElement)) {
+      if (trigger && !panel.contains(document.activeElement)) {
         panel.querySelector<HTMLElement>("textarea:enabled,button:enabled")?.focus({ preventScroll: true });
       }
     } else if (document.activeElement === document.body || panel.contains(document.activeElement)) {
-      trigger.focus({ preventScroll: true });
+      trigger?.focus({ preventScroll: true });
     }
-    const stop = playAnchoredDialog(backdrop, panel, trigger, open, pose.current, () => setRetained(false));
+    const point = trigger ? modalOriginFromElement(trigger) : origin;
+    const stop = playDialog(backdrop, panel, point, open, pose.current, () => setRetained(false));
     return () => {
       if (lockRoot) root.inert = false;
       pose.current = stop?.() ?? null;

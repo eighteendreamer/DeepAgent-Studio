@@ -1,0 +1,54 @@
+.copy-indicator, .copy-notice {
+  --copy-ease: 265ms cubic-bezier(.32, .05, .18, 1);
+  --copy-success: #19733c;
+  --copy-error: #ac3030;
+}
+.dark :is(.copy-indicator, .copy-notice) {
+  --copy-success: #76deb0;
+  --copy-error: #ff9793;
+}
+.copy-indicator {
+  position: relative;
+  display: grid;
+  place-items: center;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.copy-face {
+  display: inline-flex;
+  grid-area: 1 / 1;
+  align-items: center;
+}
+.copy-face[data-visible="false"] { opacity: 0; }
+.copy-success { color: var(--copy-success); }
+.copy-error { color: var(--copy-error); }
+.copy-notice {
+  position: fixed;
+  z-index: 9999;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 10px 16px;
+  border: 1px solid var(--theme-border);
+  border-radius: 14px;
+  background: var(--theme-elevated);
+  box-shadow: 0 2px 14px #0002, 0 1px 3px #0001;
+  pointer-events: none;
+  font-size: 13px;
+  font-weight: 500;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion="true"]) .copy-face {
+    transition: opacity var(--copy-ease), transform var(--copy-ease);
+  }
+  html:not([data-reduce-motion="true"]) .copy-face[data-visible="false"] { transform: scale(.5); }
+  html:not([data-reduce-motion="true"]) .copy-notice { animation: copy-notice-in var(--copy-ease); }
+}
+@keyframes copy-notice-in {
+  from { opacity: 0; transform: translate(-50%, 12px); }
+}

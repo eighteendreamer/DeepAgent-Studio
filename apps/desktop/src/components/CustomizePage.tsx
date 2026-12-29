@@ -5,7 +5,7 @@ import { Input } from "./shadcn/input";
 import styles from "./CustomizePage.module.css";
 
 export const toolbarIconBtn =
-  "h-8 w-8 shrink-0 rounded-xl bg-transparent text-text-secondary hover:bg-ui-tint-strong hover:text-text-base";
+  "h-8 w-8 shrink-0 rounded-xl text-text-secondary hover:text-text-base";
 
 export function CustomizePage<T extends string>({
   title, tabs, active, onSelect, search, onSearch, placeholder, actions, children, className = "",

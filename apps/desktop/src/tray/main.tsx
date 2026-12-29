@@ -5,7 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { ChevronRight, MessageSquareText, Power, SquarePen } from "lucide-react";
 import { bootstrapTheme } from "../theme/themeBootstrap";
 import "../theme/fonts/fonts.css";
-import "../components/ui/menuSurface.css";
+import { SpringSurface } from "../components/ui/SpringSurface";
 import { popupLayout, rowHeight, type Rect } from "./layout";
 import "./tray.css";
 
@@ -104,12 +104,13 @@ function TrayMenu({ area, serial, labels, rows }: MenuData) {
       <hr />
       <button role="menuitem" onClick={() => choose("exit")}><Power />{labels.exit}</button>
     </div>
-    {layout.history && <div className="panel history ui-menu-surface" ref={history}
+    {layout.history && <SpringSurface className="panel history" ref={history}
+      reveal="menu" data-state="open" data-side={layout.leftward ? "left" : "right"}
       role="menu" aria-label={labels.more} onKeyDown={onKey}
       onPointerEnter={cancelCollapse} onPointerLeave={delayCollapse}
       style={position(layout.history)}>
       {rows.map(conversation)}
-    </div>}
+    </SpringSurface>}
   </div>;
 }
 

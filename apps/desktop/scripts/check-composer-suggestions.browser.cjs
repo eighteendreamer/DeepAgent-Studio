@@ -83,8 +83,50 @@ const { chromium } = require("playwright");
     assert.equal(await list.getByRole("option").nth(1).getAttribute("aria-selected"), "true");
     await input.press("Escape");
     await list.waitFor({ state: "hidden" });
+
+    await input.fill("保留草稿");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const trigger = page.locator("[data-composer-tools-trigger]:visible").first();
+    const menu = page.locator("[data-composer-tools]:visible").first();
+    const slide = () => menu.evaluate(async el => {
+      await new Promise(done => requestAnimationFrame(done));
+      const surface = el.lastElementChild;
+      const effect = surface.getAnimations().find(a => a.effect.getKeyframes()[0].transform)?.effect;
+      return effect && [effect.getTiming().duration, effect.getTiming().easing, surface.dataset.side,
+        effect.getKeyframes()[0].transform === "scale(0.98)"];
+    });
+    await trigger.click();
+    assert.equal(await slide(), undefined, "opening the menu is not a page transition");
+    await menu.locator('[data-tool-action="slash"]').click();
+    assert.deepEqual(await slide(), [100, "ease-out", "right", true]);
+    assert.ok(await menu.locator("input").evaluate(el => el === document.activeElement));
+    await menu.locator("[data-tool-action]").first().waitFor();
+    const heights = await menu.evaluate(el => {
+      const resize = el.getAnimations().find(a => a.effect.getKeyframes()[0].height);
+      const target = parseFloat(resize.effect.getKeyframes().at(-1).height);
+      resize.finish();
+      return [target, el.getBoundingClientRect().height];
+    });
+    assert.ok(Math.abs(heights[0] - heights[1]) < 1, "the menu should settle at the populated list height");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await slide(), [100, "ease-out", "left", true]);
+    assert.equal(await menu.locator(":focus").getAttribute("data-tool-action"), "slash");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.type("d");
+    assert.equal(await slide(), undefined, "typing takes over without sliding filtered results");
+    await page.keyboard.press("Escape");
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.waitForFunction(() => document.documentElement.dataset.reduceMotion === "true");
+    assert.equal(await slide(), undefined, "reducing motion interrupts the return transition");
+    await menu.locator('[data-tool-action="mention"]').click();
+    assert.equal(await slide(), undefined);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "hidden" });
+    assert.equal(await input.inputValue(), "保留草稿");
+    assert.ok(await trigger.evaluate(el => el === document.activeElement));
     assert.deepEqual(errors, []);
-    console.log("PASS composer hint switching, wheel hit testing, headers and @ navigation");
+    console.log("PASS composer hints, wheel hit testing, @ navigation and tools menu transitions");
   } finally {
     await browser.close();
   }

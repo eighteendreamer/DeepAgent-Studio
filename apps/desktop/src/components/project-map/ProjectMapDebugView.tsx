@@ -1,7 +1,9 @@
+import { RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { projectMapOverview, projectMapRefreshDeep } from "../../api";
 import type { ProjectMapOverview } from "../../types";
+import { writeClipboardText } from "../../clipboard";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
 
 const DEBUG_KEY = "deepagent:project-map-debug";
 const DEBUG_BUTTON_KEY = "deepagent:project-map-debug-button-visible";
@@ -60,6 +62,7 @@ export function ProjectMapDebugView({
   const [overview, setOverview] = useState<ProjectMapOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const copy = useCopyFeedback();
 
   const reload = () => {
     setLoading(true);
@@ -108,8 +111,7 @@ export function ProjectMapDebugView({
       languages: overview?.languages ?? [],
       frameworks: overview?.frameworks ?? [],
     };
-    navigator.clipboard?.writeText(JSON.stringify(payload, null, 2)).catch(() => {});
-    setMessage("调试信息已复制。");
+    void copy.run(() => writeClipboardText(JSON.stringify(payload, null, 2)));
   };
 
   const status = overview?.status;
@@ -134,15 +136,15 @@ export function ProjectMapDebugView({
           <div className="flex items-center gap-2">
             <button
               type="button"
-              className="h-8 rounded-md px-3 text-[12px] text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
+              className="ui-button-sm h-8 px-3 text-[12px] text-text-secondary hover:bg-black/5 hover:text-text-base disabled:opacity-50"
               disabled={loading}
               onClick={reload}
             >
-              <FontAwesomeIcon icon={["fas", "rotate-right"]} className={loading ? "animate-spin" : ""} />
+              <RotateCw size={16} className={loading ? "animate-spin" : ""} />
             </button>
             <button
               type="button"
-              className="h-8 rounded-md bg-gray-900 px-3 text-[12px] font-medium text-white hover:bg-gray-800 disabled:opacity-50"
+              className="ui-button-sm h-8 bg-gray-900 px-3 text-[12px] font-medium text-white hover:bg-gray-800 disabled:opacity-50"
               disabled={loading}
               onClick={deepRebuild}
             >
@@ -172,10 +174,11 @@ export function ProjectMapDebugView({
         <div className="mt-3 flex items-center justify-between">
           <button
             type="button"
-            className="h-8 rounded-md px-3 text-[12px] text-text-secondary hover:bg-black/5 hover:text-text-base"
+            className="ui-button-sm h-8 px-3 text-[12px] text-text-secondary hover:bg-black/5 hover:text-text-base"
             onClick={copyDebugInfo}
+            aria-label="复制调试信息"
           >
-            复制调试信息
+            <CopyIndicator feedback={copy} label="复制调试信息" />
           </button>
           {message && <span className="text-[11px] text-text-secondary">{message}</span>}
         </div>

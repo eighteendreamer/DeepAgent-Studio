@@ -175,6 +175,8 @@
   transition-timing-function: ease-out;
 }
 
+/* The right pane shares the chat toolbar's center line. Bottom tabs stay compact. */
+.app-chat-header, .studio-workbench-actions, .studio-workbench-tab-row { height: 50px; }
 .studio-workbench-actions:has(+ .bottom-workbench-split[data-overlay]) { display: none; }
 .bottom-panel-workbench[data-overlay] { width: 100%; }
 .bottom-panel-workbench .studio-workbench-tabs {

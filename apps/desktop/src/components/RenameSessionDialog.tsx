@@ -1,4 +1,4 @@
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./shadcn/button";
 import {
@@ -61,7 +61,7 @@ export function RenameSessionDialog({
             disabled={loading}
             onClick={(event) => { if (loading) event.preventDefault(); }}
           >
-            <FontAwesomeIcon icon={["fas", "times"]} className="text-[14px]" />
+            <X className="size-4" />
           </DialogCloseIcon>
         </DialogHeader>
         <form
@@ -90,7 +90,7 @@ export function RenameSessionDialog({
             <Button type="submit" className="min-w-[96px] rounded-full" disabled={!trimmed || loading}>
               {loading ? (
                 <>
-                  <FontAwesomeIcon icon={["fas", "spinner"]} className="animate-spin text-[12px]" />
+                  <LoaderCircle className="size-4 animate-spin" />
                   保存中
                 </>
               ) : (

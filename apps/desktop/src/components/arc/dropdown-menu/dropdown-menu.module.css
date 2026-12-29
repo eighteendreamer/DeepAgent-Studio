@@ -23,10 +23,8 @@
   background: var(--surface-raised);
   box-shadow: var(--shadow-floating);
 }
-.menu[data-state="open"] { animation: menu-in 120ms ease-out; }
-.menu[data-state="closed"] { pointer-events: none; animation: menu-out 90ms ease-out both; }
-@keyframes menu-in { from { opacity: 0; } }
-@keyframes menu-out { to { opacity: 0; } }
+.menu:where(:not([data-spring-shell]))[data-state="open"] { transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: var(--ui-popup-in); }
+.menu:where(:not([data-spring-shell]))[data-state="closed"] { pointer-events: none; transform-origin: var(--radix-dropdown-menu-content-transform-origin); animation: var(--ui-popup-out); }
 .item {
   position: relative;
   display: flex;

@@ -695,6 +695,14 @@
     "tabClose": "Close",
     "tabNewTerminal": "New Terminal"
   },
+  "copyFeedback": {
+    "pending": "Copying",
+    "copied": "Copied",
+    "failed": "Copy failed. Try again",
+    "name": "File name copied",
+    "path": "Path copied",
+    "text": "Text copied"
+  },
   "contextMenu": {
     "copy": "Copy",
     "selectAll": "Select All"
@@ -934,19 +942,37 @@
         "title": "Technology Stack"
       },
       "developer": {
-        "title": "Developer",
+        "title": "Development team",
         "name": "Eighteen",
         "role": "Creator and primary developer of DeepAgent Studio"
       },
       "contact": {
         "title": "Quick Contact",
-        "github": "View the project, open an issue, or contribute on GitHub",
-        "repository": "Personal code repository"
+        "github": "Open the DeepAgent Studio repository on GitHub",
+        "repository": "Visit {{handle}} on GitHub"
       },
       "actions": {
-        "contact": "Quick Contact",
-        "support": "Support Project",
+        "contact": "Contact",
+        "support": "Support",
+        "openFailed": "Could not open the link. Try again.",
         "close": "Close"
+      },
+      "update": {
+        "check": "Check for updates",
+        "checking": "Checking…",
+        "available": "Version {{version}} is available",
+        "current": "You’re up to date",
+        "failed": "Could not check for updates. Try again later."
+      },
+      "social": {
+        "xiaohongshu": "RedNote",
+        "douyin": "Douyin",
+        "channels": "Channels",
+        "channelHint": "Channels · Scan with WeChat, then tap the author’s avatar for the LSF日常 profile",
+        "bilibili": "Bilibili",
+        "x": "profile",
+        "account": "WeChat",
+        "follow": "Follow on WeChat"
       },
       "contactDialog": {
         "title": "Contact Developer",
@@ -955,6 +981,8 @@
         "qq": "QQ",
         "wechat": "WeChat",
         "clickToCopy": "Click to copy",
+        "pending": "Copying",
+        "failed": "Copy failed. Retry",
         "copied": "Copied"
       },
       "developers": {
@@ -978,7 +1006,7 @@
           "contact": {
             "email": "2934546967@qq.com",
             "phone": "19277413890",
-            "qq": "2934546967@qq.com",
+            "qq": "2934546967",
             "wechat": "Capper2934546967"
           }
         }
@@ -990,6 +1018,9 @@
         "pending": "Payment QR code will be added here"
       },
       "supportDialog": {
+        "method": "Payment method",
+        "person": "Support {{name}}",
+        "scan": "Scan with {{method}} to support",
         "title": "Support the Project",
         "heading": "Help DeepAgent Studio keep improving",
         "pending": "Thank you for your support.",
@@ -1693,6 +1724,8 @@
         "more": "More",
         "keySource": "Private key source",
         "authOptions": "Auth options",
+        "passwordPlaceholder": "Enter password",
+        "passphrasePlaceholder": "Enter passphrase",
         "showPassword": "Show password",
         "hidePassword": "Hide password",
         "saveChanges": "Save changes",

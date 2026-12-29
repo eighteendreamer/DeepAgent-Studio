@@ -1,0 +1,290 @@
+.about-settings, .about-modal {
+  --about-muted: var(--theme-text-secondary);
+  --about-tint: color-mix(in srgb, var(--theme-fg) 5%, var(--theme-elevated));
+  --about-hover: color-mix(in srgb, var(--theme-fg) 12%, var(--theme-elevated));
+  --about-focus: 2px solid var(--theme-accent);
+}
+.about-settings [data-brand], .about-modal [data-brand] { flex: none; }
+[data-brand="mail"] { color: #397af9; }
+[data-brand="wechat"], [data-brand="wechat-pay"] { color: #0db962; }
+[data-brand="alipay"] { color: #1677ff; }
+[data-brand="qq"] { color: #159feb; }
+[data-brand="phone"] { color: #8058e7; }
+[data-brand="wechat-channels"] { color: #fa8318; }
+[data-brand="bilibili"] { color: #fa6897; }
+.about-settings a:focus-visible { outline: var(--about-focus); outline-offset: 2px; }
+
+.about-settings .about-project {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 15px 23px;
+  min-height: 104px;
+}
+.about-project > img { width: 60px; height: 60px; }
+.about-project h2 { font-size: 22px; font-weight: 600; line-height: 32px; }
+.about-project span, .about-project p { font-size: 14px; line-height: 20px; color: var(--about-muted); }
+.about-project p { flex-basis: 100%; text-align: end; }
+.about-project nav, .about-person footer, .about-github {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.about-project nav { margin-inline-start: auto; }
+.about-project button { min-width: 100px; }
+.about-github {
+  justify-content: center;
+  min-width: 32px;
+  height: 32px;
+  border-radius: var(--ui-small-button-radius);
+  color: var(--theme-fg);
+  font-size: 13px;
+}
+.about-github span { color: var(--about-muted); }
+.about-github:hover span { color: var(--theme-fg); }
+.about-project .about-github { background: var(--theme-hover); }
+.about-project .about-github:hover { background: var(--about-hover); }
+
+.about-stack {
+  display: grid;
+  grid-template-columns: repeat(8,minmax(0,1fr));
+  min-height: 96px;
+  padding: 15px 19px;
+  font-size: 13px;
+  line-height: 20px;
+  --mark: 24px;
+}
+.about-stack li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.about-stack img { width: calc(var(--mark) * 1.2); height: var(--mark); object-fit: contain; }
+.about-team { gap: 16px; }
+.about-person {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+  padding: 7px 7px 15px;
+  text-align: center;
+  container: developer / inline-size;
+}
+.about-cover { width: 100%; height: 74px; object-fit: cover; border-radius: 16px; flex: none; }
+.about-face[data-slot] {
+  width: 74px;
+  height: 74px;
+  margin: -49px auto 5px;
+  border: 4px solid var(--theme-elevated);
+}
+.about-person h3, .about-modal > h2 { font-size: 19px; font-weight: 700; line-height: 30px; }
+.about-person > p, .about-modal > p, .about-support p { color: var(--about-muted); font-size: 13px; line-height: 20px; }
+.about-shortcuts, .about-social {
+  margin: 5px auto 11px;
+  max-width: calc(100% - 8px);
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  font-size: 12px;
+  font-weight: 500;
+}
+.about-shortcuts { width: 240px; padding-top: 4px; }
+.about-shortcuts button {
+  height: 68px;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  color: var(--about-muted);
+}
+.about-shortcuts span, .contact-copy-field > span:first-child {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--about-tint);
+}
+/* Labels remain clickable without painting a second surface around the circle. */
+.settings-section .about-shortcuts button:focus-visible { outline: none; }
+.about-shortcuts button:focus-visible span { outline: var(--about-focus); outline-offset: 2px; }
+.about-shortcuts button:is(:hover,:active) span, .about-platform:hover { background: var(--about-hover); }
+.about-social { width: 302px; gap: 8px; }
+.about-platform {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  border-radius: 999px;
+  background: var(--about-tint);
+  color: var(--theme-fg);
+}
+.about-platform:active, .about-shortcuts button:active span { background: var(--theme-selection); }
+.about-shortcuts button:active { opacity: 1; }
+.about-person footer {
+  width: calc(100% - 28px);
+  margin-top: auto;
+  padding-top: 12px;
+  padding-bottom: 1px;
+  border-top: 1px solid var(--theme-border);
+}
+.about-person footer .about-github { margin-inline-end: auto; }
+.about-person footer .preference-action { min-width: 64px; }
+
+@container preferences (max-width: 760px) {
+  .about-stack { grid-template-columns: repeat(4,minmax(0,1fr)); min-height: 152px; font-size: 12px; --mark: 22px; }
+}
+@container preferences (max-width: 680px) {
+  .about-settings { width: 100%; max-width: 416px; margin-inline: auto; }
+  .about-settings .about-project { padding: 15px; gap: 18px 10px; }
+  .about-project nav { width: 100%; justify-content: end; }
+  .about-project > img { width: 52px; height: 52px; }
+  .about-project h2 { font-size: 20px; line-height: 28px; }
+  .about-project span { font-size: 13px; }
+  .about-project button { min-width: 92px; }
+  .about-team { gap: 12px; }
+}
+@container preferences (max-width: 390px) {
+  .about-project h2 { font-size: 18px; line-height: 26px; }
+  .about-stack { grid-template-columns: repeat(2,minmax(0,1fr)); min-height: 168px; padding: 11px 15px; --mark: 18px; }
+  .about-stack li { flex-direction: row; justify-content: start; gap: 6px; }
+}
+@container developer (max-width: 335px) {
+  .about-person footer { width: calc(100% - 8px); }
+  .about-person .about-github { background: var(--theme-hover); }
+  .about-person .about-github:hover { background: var(--about-hover); }
+  .about-person .about-github span { display: none; }
+  .about-social { column-gap: 7px; }
+  .about-platform { gap: 4px; }
+}
+@container developer (max-width: 258px) {
+  .about-social { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .about-person footer .preference-action { padding-inline: 8px; min-width: 0; }
+}
+
+.about-modal[role="dialog"] {
+  max-width: 400px;
+  max-height: calc(100dvh - var(--app-content-top, 0px) - 32px);
+  padding: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  text-align: center;
+  border-radius: 24px;
+}
+.about-modal > * { flex-shrink: 0; }
+.about-modal .ui-dialog-close {
+  position: absolute;
+  z-index: 1;
+  right: 20px;
+  top: 20px;
+  background: var(--theme-elevated);
+  border-radius: var(--ui-small-button-radius);
+}
+.about-modal .ui-dialog-close:hover { background: var(--theme-hover); }
+.about-modal .about-cover { height: 82px; }
+.about-modal .about-face { margin-block: -44px 7px; }
+.about-modal > h2 { font-size: 20px; }
+.about-contacts { padding: 12px 8px 9px; }
+.contact-copy-field {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 64px;
+  gap: 12px;
+  padding: 6px 8px;
+  text-align: start;
+  cursor: copy;
+}
+/* The divider stays outside the inset hover, press and keyboard surfaces. */
+.contact-copy-field + .contact-copy-field::before {
+  content: "";
+  position: absolute;
+  inset: 0 8px auto 56px;
+  height: 1px;
+  background: var(--theme-border);
+}
+.contact-copy-field::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 4px 0;
+  border-radius: 14px;
+}
+.contact-copy-field:hover::after { background: var(--about-tint); }
+.contact-copy-field:hover > span:first-child { background: var(--theme-elevated); }
+.contact-copy-field:active { opacity: 1; }
+.contact-copy-field:active::after { background: var(--about-hover); }
+.contact-copy-field:focus-visible { outline: none; }
+.contact-copy-field:focus-visible::after { outline: var(--about-focus); outline-offset: -2px; }
+.contact-copy-field > span:first-child { flex: none; width: 36px; height: 36px; }
+.contact-copy-field > span:nth-child(2) { min-width: 0; display: grid; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; }
+.contact-copy-field small { font-size: 12px; color: var(--about-muted); }
+.contact-copy-message {
+  container: copy-message / inline-size;
+  position: relative;
+  flex: 1;
+  height: 44px;
+  margin-inline: -12px;
+}
+.contact-copy-message [role="status"] {
+  position: absolute;
+  inset-inline-end: 0;
+  top: 11px;
+  font-size: 12px;
+  line-height: 22px;
+  white-space: nowrap;
+}
+/* A long address can use all the available width. Only the caption moves to the label line. */
+@container copy-message (width < 50px) {
+  .contact-copy-message [role="status"] { top: 0; }
+}
+@container copy-message (width < 108px) {
+  .contact-copy-field[data-state="failed"] [role="status"] { top: 0; }
+}
+.contact-copy-indicator {
+  flex: 0 0 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+}
+.contact-copy-indicator svg { grid-area: 1 / 1; opacity: 0; }
+.contact-copy-indicator svg[data-active="true"] { opacity: 1; }
+.contact-copy-field :is(.contact-copy-indicator, [role="status"]) { color: var(--copy-color, var(--about-muted)); }
+.contact-copy-field[data-state="copied"] { --copy-color: #287545; }
+.contact-copy-field[data-state="failed"] { --copy-color: #ae322e; }
+.dark .contact-copy-field[data-state="copied"] { --copy-color: #74d88f; }
+.dark .contact-copy-field[data-state="failed"] { --copy-color: #ff908a; }
+.about-support [role="group"] { width: min(268px,100%); margin-block: 19px 20px; }
+.about-support button { flex: 1; height: 34px; padding-inline: 4px; }
+.about-support img { width: min(268px,100%); aspect-ratio: 1; object-fit: contain; margin: auto; }
+.about-support p { margin-block: 16px; }
+.about-modal.about-account { max-width: 244px; padding: 15px 0 8px; }
+.about-account .ui-dialog-close { top: 14px; right: 12px; }
+.about-account h2 { display: flex; align-items: center; gap: 8px; font-size: 15px; margin: 0 44px 2px 20px; }
+.about-account img { margin: auto; border-radius: 6px; }
+.about-account p { margin-top: 1px; }
+@media (max-width: 400px) {
+  .about-contacts { padding-inline: 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html[data-reduce-motion="false"] .contact-copy-field {
+    --copy-transition: 200ms cubic-bezier(.2, .75, .3, 1);
+  }
+  html[data-reduce-motion="false"] .contact-copy-indicator svg {
+    transform-origin: center;
+    transform-box: view-box;
+    transition: opacity var(--copy-transition), transform var(--copy-transition);
+  }
+  html[data-reduce-motion="false"] .contact-copy-indicator svg[data-active="false"] { transform: scale(.5); }
+  html[data-reduce-motion="false"] .contact-copy-message [role="status"]:empty { opacity: 0; }
+  html[data-reduce-motion="false"] .contact-copy-message [role="status"]:not(:empty) { transition: opacity var(--copy-transition); }
+  html[data-reduce-motion="false"] :is(.about-platform, .about-shortcuts span, .about-github),
+  html[data-reduce-motion="false"] .contact-copy-field::after {
+    transition: background-color 100ms ease-out;
+  }
+}

@@ -132,7 +132,7 @@ export function HarnessProviderEditor({ provider, onSave, onCancel }: Props) {
           <div className="relative">
             <Input id="harness-key" className="pr-11" type={showKey ? "text" : "password"} autoComplete="new-password" value={draft.apiKey ?? ""} disabled={saving}
               onChange={event => update("apiKey", event.target.value)} placeholder={provider?.hasApiKey ? "已保存，留空保持不变" : "输入 API Key"} />
-            <Button size="icon" variant="ghost" disabled={saving} className="absolute right-1 top-1"
+            <Button size="icon" variant="ghost" disabled={saving} className="absolute inset-y-0 right-1 my-auto"
               aria-label={showKey ? "隐藏 API Key" : "显示 API Key"} onClick={() => setShowKey(value => !value)}>
               {showKey ? <EyeOff size={16} /> : <Eye size={16} />}
             </Button>

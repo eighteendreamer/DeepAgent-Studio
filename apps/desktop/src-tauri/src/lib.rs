@@ -8521,7 +8521,7 @@ fn extract_zip_limited(
 
 /// Startup splash gate.
 ///
-/// The transparent `splashscreen` window plays the StrokeText animation while
+/// The opaque `splashscreen` window draws and fills the brand mark while
 /// the hidden `main` window loads. The main window is revealed only when both
 /// the animation has finished and the main window has painted its first frame,
 /// so the user never sees a blank main window or a cut-off animation.
@@ -8536,6 +8536,28 @@ struct SplashGate {
 /// to report (script error, missing asset), the app still opens.
 const SPLASH_FALLBACK: std::time::Duration = std::time::Duration::from_secs(8);
 
+// DWM otherwise scales the two surfaces independently during the handoff,
+// even when both WebViews occupy the same maximized work area.
+#[cfg(windows)]
+fn suppress_startup_transition(window: &tauri::WebviewWindow, suppress: bool) {
+    use windows_sys::Win32::Graphics::Dwm::{
+        DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED,
+    };
+
+    if let Ok(hwnd) = window.hwnd() {
+        let value = i32::from(suppress);
+        // SAFETY: Tauri owns the HWND. DWM reads the four-byte BOOL synchronously.
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd.0 as _,
+                DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+                std::ptr::from_ref(&value).cast(),
+                std::mem::size_of_val(&value) as u32,
+            );
+        }
+    }
+}
+
 fn finish_splash(app: &tauri::AppHandle) {
     let gate = app.state::<Mutex<SplashGate>>();
     {
@@ -8548,12 +8570,24 @@ fn finish_splash(app: &tauri::AppHandle) {
         }
         gate.finished = true;
     }
-    if let Some(main) = app.get_webview_window("main") {
+    let main = app.get_webview_window("main");
+    if let Some(main) = &main {
+        #[cfg(windows)]
+        suppress_startup_transition(main, true);
         let _ = main.show();
         let _ = main.set_focus();
     }
     if let Some(splash) = app.get_webview_window("splashscreen") {
+        #[cfg(windows)]
+        suppress_startup_transition(&splash, true);
         let _ = splash.close();
+    }
+    #[cfg(windows)]
+    if let Some(main) = main {
+        // Restore ordinary minimize/restore effects once this frame is composited.
+        // SAFETY: DwmFlush takes no pointers or handles.
+        unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+        suppress_startup_transition(&main, false);
     }
 }
 

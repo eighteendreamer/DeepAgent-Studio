@@ -14,10 +14,10 @@ type Props = {
 
 type Drag = ReturnType<typeof geometry> & { id: number; origin: number; start: number; x: number; moved: boolean };
 
-// The shared pill determines its own insets and travel, including under UI scaling.
+// The full-height thumb layer paints the 2px vertical insets inside its mask.
 function geometry(button: HTMLButtonElement) {
   const thumb = button.querySelector("span")!;
-  const left = (button.clientHeight - thumb.offsetHeight) / 2;
+  const left = 2;
   const right = button.clientWidth - thumb.offsetWidth - left;
   return { thumb, left, right };
 }

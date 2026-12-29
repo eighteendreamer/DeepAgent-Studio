@@ -178,11 +178,10 @@ html.theme-custom-background [data-settings-flat] .settings-section :is(
   box-shadow: none !important;
 }
 
-/* The rail paints selection and preview once, on their separate indicators. */
+/* Keep the selected route visible while another icon is hovered. */
 html.theme-custom-background :is(.app-sidebar-region, .app-navigation-rail, .app-titlebar) :is(
   .bg-sidebar-highlight,
-  .hover\:bg-sidebar-highlight:hover,
-  .app-navigation-bottom .app-navigation-button[aria-expanded="true"]:not([data-sidebar-toggle])
+  .hover\:bg-sidebar-highlight:hover
 ) {
   background-color: var(--wallpaper-nav-highlight);
 }

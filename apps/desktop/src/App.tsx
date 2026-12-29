@@ -1,3 +1,4 @@
+import { startHandoff } from "./splash/handoff";
 import { useSystemTray } from "./useSystemTray";
 import { observeActions, recordAction } from "./uiDiagnostics";
 import { mapConversationPart } from "./components/chat-timeline/conversationParts";
@@ -31,7 +32,6 @@ import {
   ProcessDisclosureStore,
 } from "./components/chat-timeline/processDisclosure";
 import { useTranslation } from "react-i18next";
-import "./icons";
 import {
   ARCHIVE_CHANGED_EVENT,
   CREATE_AUTOMATION_CHAT_EVENT,
@@ -602,6 +602,7 @@ function buildPromptWithAttachments(text: string, attachments: ComposerAttachmen
 // Mount inside the wizard's Suspense boundary: on first launch the blank
 // loading cover must not count as the main window's first usable frame.
 function SplashReady() {
+  useLayoutEffect(startHandoff, []);
   // The main window starts hidden behind the startup splash. Report readiness
   // once the first render has committed. Two rAFs mean the frame was painted,
   // but a hidden WebView may throttle rAF entirely, so a short timer races it;
@@ -3538,6 +3539,7 @@ export function App() {
               <div key="settings" data-surface="settings" hidden={view !== "settings"} className={view === "settings" ? "view-frame" : "hidden"}>
                 <SettingsView
                   activeCategoryId={activeSettingsCategory}
+                  contextUsage={view === "settings" && activeSettingsCategory === "appearance" ? activeContextUsage : undefined}
                   onOpenResources={() => onSelectSettingsCategory("resources")}
                   projects={projects}
                   onAddProject={openProjectFolder}

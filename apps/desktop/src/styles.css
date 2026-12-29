@@ -1,5 +1,6 @@
 @import "./theme/fonts/fonts.css";
 @import "./theme/iconStroke.css";
+@import "./components/ui/menuSurface.css";
 
 @tailwind base;
 @tailwind components;
@@ -12,6 +13,10 @@
 
 :root {
   --ui-icon-radius: 10px;
+  --ui-small-button-radius: 8px;
+  --ui-icon-hover: #18181b12;
+  --ui-icon-selected: #ebebec;
+  --ui-icon-pressed: #e1e1e2;
   --ui-interactive-radius: 12px;
   --ui-field-radius: 12px;
   --ui-menu-radius: 16px;
@@ -21,7 +26,17 @@
   --studio-titlebar-height: var(--app-titlebar-height);
   --app-nav-button-size: 40px;
   --app-nav-icon-size: 16px;
-  --app-nav-gap: 6px;
+  --sidebar-row-height: 34px;
+  --app-nav-gap: 0px;
+  --app-nav-divider-inset: 6px;
+  --app-nav-padding-top: 14px;
+  --app-scrollbar-size: 4px;
+}
+
+:root.dark, body:has(.studio-canvas) {
+  --ui-icon-hover: #fcfcfc1f;
+  --ui-icon-selected: #27272a;
+  --ui-icon-pressed: #2e2e31;
 }
 
 /* Goal and pending input share one compact strip behind the composer. */
@@ -71,7 +86,7 @@ html[data-reduce-motion="true"] :is(button, [role="button"], [role="switch"]) > 
   animation-iteration-count: 1 !important;
 }
 
-:where(button, [role="button"], [role="option"], [data-menu-item], .cursor-pointer):is(.rounded-md, .rounded-lg, .rounded-xl):not(.rounded-full, .rounded-none) {
+:where(button, [role="button"], [role="option"], [data-menu-item], .cursor-pointer):is(.rounded-md, .rounded-lg, .rounded-xl):not(.rounded-full, .rounded-none, .ui-button-sm) {
   border-radius: var(--ui-interactive-radius);
 }
 :where([role="tab"]):is(.rounded-md, .rounded-lg, .rounded-xl) { border-radius: var(--ui-icon-radius); }
@@ -210,13 +225,74 @@ body:has(.app-modal-layer) .app-titlebar-navigation { pointer-events: none; }
 .ui-menu-surface :is([role^="menuitem"], .floating-menu-item, [data-menu-item]) {
   border-radius: var(--ui-interactive-radius);
 }
+button.ui-button-sm { border-radius: var(--ui-small-button-radius); }
 button.ui-icon-button {
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
   border-radius: var(--ui-icon-radius);
   appearance: none;
   aspect-ratio: 1;
   flex-shrink: 0;
   padding: 0;
 }
+
+/* Studio / IconFeedback: keep the original hit target and center the paint
+   independently. Low specificity preserves positioned toolbar and dialog controls. */
+:where(button.ui-icon-button) { position: relative; isolation: isolate; }
+button.ui-icon-button:has(> :is(.lucide-chevron-down, .lucide-chevron-up, .lucide-chevron-left, .lucide-chevron-right)) {
+  --icon-feedback-size: 24px;
+  --icon-feedback-radius: 4px;
+}
+button.ui-icon-button:not(.ui-icon-filled, .rounded-full)::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: var(--icon-feedback-width, var(--icon-feedback-size, 28px));
+  height: var(--icon-feedback-size, 28px);
+  border-radius: var(--icon-feedback-radius, 6px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduce-motion="true"]) button.ui-icon-button::before {
+    transition: background-color 100ms ease-out;
+  }
+}
+/* Keep the hit target clear even when a popup opens on pointerdown.
+   Expanded panels and trees use the same hover rule, without a latched fill. */
+button.ui-icon-button:not(.ui-icon-filled, .rounded-full, [aria-current="page"], [aria-pressed="true"]):is(
+  :hover, :active, :focus-visible, [aria-expanded="true"], [data-state="open"]
+) {
+  background-color: transparent;
+}
+button.ui-icon-button:not(:disabled, [aria-disabled="true"], [data-disabled], [aria-current="page"], [aria-pressed="true"]):is(
+  :hover, :where([aria-haspopup="menu"], [aria-haspopup="dialog"])[aria-expanded="true"]
+)::before {
+  background-color: var(--ui-icon-hover);
+}
+button.ui-icon-button:not(:disabled, [aria-disabled="true"], [data-disabled]):active::before {
+  background-color: var(--ui-icon-pressed);
+}
+button.ui-icon-button:not(.ui-icon-filled, .rounded-full, :disabled, [aria-disabled="true"], [data-disabled]):active { opacity: 1; }
+button.ui-icon-button:not(.ui-icon-filled, .rounded-full):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+button.ui-icon-button:focus-visible::before { outline: 2px solid var(--theme-accent); }
+/* Composite the moving layer at the track's full height. At 125%, expanding
+   a shorter layer vertically rounds its origin again while it is moving. */
+.ui-switch-thumb { position: relative; height: 100%; pointer-events: none; }
+.ui-switch-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0 -2px;
+  background: var(--control-thumb, #fff);
+  mask: url("./theme/switch-thumb.svg") center / 100% 100% no-repeat;
+}
+html[data-reduce-motion="true"] .ui-switch-thumb { transition: none; }
 button.ui-dialog-close { width: 32px; height: 32px; }
 :where(button:not([role="checkbox"], [role="switch"]), [role="button"], [role^="menuitem"]) > svg.lucide,
 button.ui-dialog-close > svg,
@@ -237,25 +313,21 @@ button.ui-dialog-close > svg,
 .ui-hover-highlight { transition: opacity 100ms ease-out; }
 :where(button:not(:disabled, [aria-disabled="true"])):active { opacity: .78; }
 
-/* Keep small highlights below half the control height even on WebView2
-   with continuous corners. The button and its highlight share a shape. */
-.app-titlebar :is(button, .ui-hover-highlight),
-.app-navigation-rail :is(.app-navigation-button, .ui-active-highlight, .ui-hover-highlight) {
-  --continuous-corner-scale: 1;
-  border-radius: var(--ui-interactive-radius);
-  corner-shape: round;
+/* Selection and hover share one plate, independent of the navigation hit area. */
+button.app-navigation-button:is([aria-current="page"], [aria-expanded="true"]):not(:active)::before {
+  background-color: var(--wallpaper-nav-highlight, var(--ui-icon-selected));
 }
-
-.app-titlebar button:is(:hover, :focus-visible),
-.app-navigation-rail .app-navigation-button:is(:hover, :focus-visible) { background: transparent; }
-.app-titlebar .ui-hover-highlight,
-.app-navigation-rail .ui-active-highlight { background: var(--theme-hover); }
-.app-navigation-rail .ui-hover-highlight,
 .ui-hover-highlight[data-has-selection] {
   background: color-mix(in srgb, var(--theme-fg) 4%, transparent);
   box-shadow: none;
 }
-.app-titlebar .app-titlebar-stars { width: auto; min-width: 36px; aspect-ratio: auto; padding-inline: 2px; }
+.app-titlebar .app-titlebar-stars {
+  --icon-feedback-width: 100%;
+  width: auto;
+  min-width: 36px;
+  aspect-ratio: auto;
+  padding-inline: 6px;
+}
 .app-titlebar-github span { font-variant-numeric: tabular-nums; }
 .app-titlebar button > svg {
   width: var(--app-nav-icon-size);
@@ -266,12 +338,7 @@ button.ui-dialog-close > svg,
 /* Solid brand glyphs use the entire viewBox, unlike the inset Lucide strokes. */
 .app-titlebar .app-titlebar-github:not(.app-titlebar-stars) > svg { padding: 1px; box-sizing: border-box; }
 .app-titlebar button:is(:hover, :focus-visible):not(:disabled) { color: var(--theme-fg); }
-.app-titlebar button:focus-visible,
-.app-navigation-rail button:focus-visible {
-  outline: 2px solid var(--theme-accent);
-  outline-offset: 1px;
-}
-.app-window-controls:has(.app-window-close:hover) .ui-hover-highlight { background: #e81123; }
+.app-window-close { --ui-icon-hover: #e81123; --ui-icon-pressed: #c50f1f; }
 .app-titlebar .app-window-controls .app-window-close:hover { color: white; }
 /* Old running backends may still inject decorum controls after HMR. React owns
    this header now, so never expose two sets of window controls. */
@@ -288,7 +355,7 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   align-items: center;
   flex-shrink: 0;
   width: var(--app-rail-width);
-  padding: 14px 6px;
+  padding: var(--app-nav-padding-top) 6px 14px;
   gap: var(--app-nav-gap);
 }
 .app-navigation-items, .app-navigation-bottom {
@@ -300,6 +367,8 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 }
 .app-navigation-bottom { margin-top: auto; }
 .app-navigation-rail .app-navigation-button {
+  --icon-feedback-size: var(--sidebar-row-height);
+  --icon-feedback-radius: var(--ui-small-button-radius);
   width: var(--app-nav-button-size);
   height: var(--app-nav-button-size);
   padding: 0;
@@ -308,13 +377,16 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .app-navigation-rail .app-navigation-button:is([aria-current="page"], [aria-expanded="true"], :hover, :focus-visible) {
   color: var(--theme-fg);
 }
-.app-navigation-items button[data-nav="search"] { margin-bottom: 19px; }
+/* Include the flex gap once when centering the divider between the two groups. */
+.app-navigation-items button[data-nav="search"] {
+  margin-bottom: calc(2 * var(--app-nav-divider-inset) + 1px - var(--app-nav-gap));
+}
 .app-navigation-items button[data-nav="search"]::after {
   content: "";
   position: absolute;
   width: 24px;
   height: 1px;
-  bottom: -13px;
+  bottom: calc(-1px - var(--app-nav-divider-inset));
   background-color: var(--theme-border);
 }
 @media (prefers-reduced-motion: reduce) {
@@ -348,13 +420,14 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .app-full-width > .app-sidebar-panel,
 .app-full-width > [data-slot="resizable-handle"] { display: none; }
 .app-conversation-sidebar {
+  --sidebar-heading-height: min(36px, var(--app-nav-button-size));
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   min-height: 0;
   flex-shrink: 0;
-  padding-top: 18px;
+  padding-top: var(--app-nav-padding-top);
   background: transparent;
   font-size: 14px;
   font-weight: 400;
@@ -363,11 +436,30 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  min-height: 40px;
+  min-height: var(--app-nav-button-size);
   padding: 0 16px 0 22px;
-  margin-bottom: 6px;
+  margin-bottom: var(--app-nav-gap);
 }
-.app-conversation-sidebar-header strong { font-size: 18px; font-weight: 600; line-height: 28px; }
+.sidebar-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font: 620 18px/28px "DeepAgent Inter", var(--ui-font, system-ui, sans-serif);
+  font-optical-sizing: none;
+  letter-spacing: -.025em;
+}
+.sidebar-wordmark img { flex: none; }
+/* Center the action on the second rail icon and the first heading on the third. */
+.sidebar-primary-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: var(--app-nav-button-size);
+  margin-bottom: calc(var(--app-nav-gap) + (var(--app-nav-button-size) - var(--sidebar-heading-height)) / 2);
+}
+/* Reserve the scrollbar inside the right inset, even with only one conversation. */
+.sidebar-directory { padding-right: calc(0.75rem - var(--app-scrollbar-size)); }
 .sidebar-action-button { width: 28px; height: 28px; padding: 0; border-radius: var(--ui-icon-radius); }
 .sidebar-action-button > svg,
 .app-tools-menu [role="menuitem"] svg,
@@ -384,7 +476,7 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   stroke-width: 1.8;
 }
 .sidebar-section-chevron { width: 14px; height: 14px; stroke-width: 1.8; }
-.sidebar-section-heading { min-height: 36px; font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
+.sidebar-section-heading { min-height: var(--sidebar-heading-height); font-size: 13px; font-weight: 500; line-height: 20px; color: var(--theme-text-secondary); }
 .sidebar-section-heading .sidebar-section-trigger {
   height: auto;
   min-width: 0;
@@ -398,15 +490,19 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
   font: inherit;
 }
 .sidebar-section-heading .sidebar-section-trigger:hover { background: transparent; }
-.sidebar-section-chevron { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
-.sidebar-section-content {
+.sidebar-section-chevron,
+.ui-collapsible-chevron { transition: transform 220ms cubic-bezier(.22, 1, .36, 1); }
+.sidebar-section-content,
+.ui-collapsible-content {
   height: var(--collapsible-panel-height);
   overflow: hidden;
   opacity: 1;
   transition: height 220ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease-out;
 }
 .sidebar-section-content[data-starting-style],
-.sidebar-section-content[data-ending-style] { height: 0; opacity: 0; }
+.sidebar-section-content[data-ending-style],
+.ui-collapsible-content:is([data-starting-style], [data-ending-style]) { height: 0; opacity: 0; }
+
 .sidebar-custom-section .sidebar-section-content > div:not(:empty)::before,
 .sidebar-custom-section .sidebar-session-row::before {
   content: "";
@@ -446,8 +542,12 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 .sidebar-project-row:hover .sidebar-project-title,
 .sidebar-project-row:focus-within .sidebar-project-title,
 .sidebar-project-row[data-actions-visible="true"] .sidebar-project-title { padding-right: 92px; }
-.sidebar-session-row { border-radius: var(--ui-interactive-radius); min-height: 34px; }
-.sidebar-session-trigger { height: 34px; font-size: 13px; line-height: 18px; font-weight: 500; }
+.sidebar-session-row, .sidebar-primary-action > .sidebar-create-button {
+  border-radius: var(--ui-interactive-radius);
+  min-height: var(--sidebar-row-height);
+}
+.sidebar-session-trigger, .sidebar-primary-action > .sidebar-create-button { height: var(--sidebar-row-height); }
+.sidebar-session-trigger { font-size: 13px; line-height: 18px; font-weight: 500; }
 .sidebar-session-trigger:not([aria-current="page"]):not(:hover) { color: var(--theme-text-secondary); }
 
 .sidebar-session-row:hover .sidebar-session-content,
@@ -466,15 +566,39 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 /* The selected variant has no rule underneath the conversation title. */
 .app-chat-header { border-bottom: 0; box-shadow: none; }
 @media (max-width: 740px) {
-  :root { --app-rail-width: 48px; --app-nav-button-size: 36px; }
+  :root { --app-rail-width: 48px; --app-nav-button-size: 36px; --app-nav-gap: 4px; --app-nav-padding-top: 10px; }
   .app-titlebar-navigation, .app-window-controls { padding-inline: 8px; }
-  .app-navigation-rail { padding-top: 10px; }
 }
 @media (max-height: 445px) {
-  .app-navigation-rail { --app-nav-gap: 3px; --app-nav-button-size: 32px; padding-block: 6px; overflow-y: auto; }
+  /* Preserve the 35px pitch and the first/last centers while fitting the full highlight. */
+  :root {
+    --app-nav-button-size: var(--sidebar-row-height);
+    --app-nav-gap: 1px;
+    --app-nav-divider-inset: 5px;
+    --app-nav-padding-top: 5px;
+  }
+  .app-navigation-rail { padding-bottom: var(--app-nav-padding-top); overflow-y: auto; }
 }
 .composer-suggest-scroll { scrollbar-gutter: stable; }
 .composer-frame { container: composer / inline-size; }
+.context-legend {
+  width: 100%;
+  transition: width 220ms cubic-bezier(.22, 1, .36, 1);
+}
+[data-context-panel][data-closed] .context-legend { width: 80%; }
+[data-context-panel][data-open] .ui-collapsible-chevron { transform: rotate(180deg); }
+.context-detail-value { transition: opacity 160ms ease-out; }
+.context-detail-value[aria-hidden="true"] { opacity: 0; }
+.context-legend .context-detail-value {
+  overflow: clip;
+  max-width: 4em;
+  transition: max-width 220ms cubic-bezier(.22, 1, .36, 1), opacity 160ms ease-out;
+}
+.context-legend .context-detail-value[aria-hidden="true"] { max-width: 0; }
+html[data-reduce-motion="true"] [data-context-panel] * { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-reduce-motion="false"]) [data-context-panel] * { transition: none; }
+}
 @container composer (max-width: 640px) {
   .composer-slash-row { grid-template-columns: 88px minmax(0, 1fr); }
   .composer-slash-category { display: none; }
@@ -642,21 +766,11 @@ html:not(.dark):not(.theme-custom-background) .bg-white:not(:where(.rounded-full
   background-color: #b45309;
 }
 
-/* 联系开发者 · 复制状态 */
-.contact-copy-field.is-copied {
-  background: color-mix(in srgb, #22c55e 14%, transparent);
-}
-.contact-copy-field.is-copied .block {
-  color: color-mix(in srgb, #15803d 88%, var(--theme-fg));
-}
-html.dark .contact-copy-field.is-copied .block {
-  color: #86efac;
-}
 
 /* Codex-style polish: slim scrollbars, no resize handles, focus rings off. */
 ::-webkit-scrollbar {
-  width: 4px;
-  height: 4px;
+  width: var(--app-scrollbar-size);
+  height: var(--app-scrollbar-size);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -843,19 +957,7 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
   contain: layout paint;
 }
 
-.popover-menu,
-.floating-menu-panel { animation: floating-menu-panel-in 120ms ease-out; }
-.popover-menu[data-state="closed"],
-.floating-menu-panel[data-state="closed"] { animation: none; }
-
-/* The surface itself handles entry and exit. Child rows are ready on frame one. */
-.spring-surface,
-.spring-surface .floating-menu-panel {
-  animation: none !important;
-  transition: none;
-}
 .morph-menu-expanded .morph-menu-content { border-radius: inherit; }
-@keyframes floating-menu-panel-in { from { opacity: 0; } }
 
 .message-notice {
   animation: message-notice-in 160ms ease-out;
@@ -1079,8 +1181,8 @@ html.theme-translucent-sidebar.dark .bg-sidebar-bg {
 .onboarding-radio::after { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--theme-fg); transform: scale(0); transition: transform 180ms; }
 .onboarding-choice[aria-checked=true] .onboarding-radio { border-color: var(--theme-fg); }
 .onboarding-choice[aria-checked=true] .onboarding-radio::after { transform: scale(1); }
-.onboarding-language-menu[data-state=open] { animation: onboarding-menu-in 120ms ease-out; }
-.onboarding-language-menu[data-state=closed] { animation: onboarding-menu-out 90ms ease-out; }
+.onboarding-language-menu[data-state=open] { animation: var(--ui-popup-in); }
+.onboarding-language-menu[data-state=closed] { animation: var(--ui-popup-out); }
 .onboarding-language-trigger { color: var(--theme-fg); }
 .onboarding-overlay { transition: none; }
 .onboarding-suspense-cover { background-color: var(--theme-bg); }
@@ -1088,8 +1190,6 @@ body:has(.onboarding-overlay) .app-titlebar { background-color: var(--theme-bg) 
 .onboarding-overlay .onboarding-card, .onboarding-overlay .onboarding-door, .onboarding-overlay .onboarding-emblem { transition: none; }
 
 @keyframes onboarding-card-in { from { opacity: 0; } }
-@keyframes onboarding-menu-in { from { opacity: 0; } }
-@keyframes onboarding-menu-out { to { opacity: 0; } }
 @media (max-width: 560px) {
   .onboarding-card { width: calc(100% - 24px); padding: 24px; }
 }

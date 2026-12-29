@@ -197,7 +197,7 @@ export function GitBranchChip({
           {menuContent}
         </MorphingToolbarMenu>
       ) : (
-      <MorphingMenuShell open={open} onOpenChange={setOpen} layoutId={gitMorphLayoutId}
+      <MorphingMenuShell liquid open={open} onOpenChange={setOpen} layoutId={gitMorphLayoutId}
         panelPlacement={dropdownPlacement === "top" ? "above" : "below"}
         panelAlign={dropdownAlign} triggerLayout="block" className="w-full min-w-0" zIndex={70} unstyled trigger={
       <HoverInfo content={status?.repo_root ?? projectPath ?? undefined}><button
@@ -224,7 +224,7 @@ export function GitBranchChip({
               <GitBranchIcon aria-hidden size={14} className="mr-2 text-text-secondary" />
               <span className="max-w-[96px] truncate font-medium">{currentLabel ?? t("git.title")}</span>
               {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
-              <ChevronDown aria-hidden size={14} data-open={open} className="ml-2 text-text-secondary data-[open=true]:rotate-180" />
+              <ChevronDown aria-hidden size={14} className="ml-2 text-text-secondary" />
             </div>
           </>
         ) : (
@@ -235,7 +235,7 @@ export function GitBranchChip({
               {dirty && <span className="ml-2 h-2 w-2 rounded-full bg-amber-500" />}
               {displayAheadBehind && <span className="ml-2 text-[11px] text-blue-500">{displayAheadBehind}</span>}
             </div>
-            <ChevronDown aria-hidden size={14} data-open={open} className="ml-3 text-text-secondary data-[open=true]:rotate-180" />
+            <ChevronDown aria-hidden size={14} className="ml-3 text-text-secondary" />
           </>
         )}
       </button></HoverInfo>

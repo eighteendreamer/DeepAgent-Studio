@@ -99,6 +99,7 @@ async function mount(options = {}) {
     "../ui/HoverInfo": { HoverInfo: "HoverInfo" },
     "../message": { message: { success: (...args) => notices.push(["success", ...args]), error: (...args) => notices.push(["error", ...args]) } },
     "../shadcn/button": { Button: "Button" },
+    "./SegmentedControl": { SegmentedControl: "SegmentedControl" },
     "./NumberedTextarea": { NumberedTextarea: "Textarea" },
     "../shadcn/input": { Input: "Input" },
     "../shadcn/arc/tabs": { Tabs: "Tabs", TabsList: "TabsList", TabsTrigger: "TabsTrigger", TabsContent: "TabsContent" },

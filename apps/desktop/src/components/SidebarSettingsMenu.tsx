@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { Dialog } from "@base-ui/react/dialog";
+import { useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { CircleUser, LogOut, PawPrint, Settings } from "lucide-react";
 import { MENU_ITEM_ATTR, SlidingMenuList } from "./ui/SlidingMenuList";
@@ -7,7 +8,8 @@ import { MorphingMenuShell } from "./ui/MorphingMenuShell";
 import { HoverInfo } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
 import { Button } from "./shadcn/button";
-import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "./shadcn/dialog";
+import { DialogTitle, DialogDescription, DialogFooter } from "./shadcn/dialog";
+import { Panel } from "./ui/Panel";
 import { message } from "./message";
 import { getPetPreferences, isPetAwake, listenPet, nativePet, updatePet, type Preferences } from "../pet/api";
 
@@ -18,6 +20,7 @@ const SETTINGS_MENU = {
   pill: "left-0 right-0 rounded-lg",
   account: "flex min-w-0 items-center px-2.5 py-2 text-[13px] font-medium text-text-base",
 } as const;
+
 
 type Props = {
   onOpenSettings: () => void;
@@ -31,6 +34,8 @@ type Props = {
 export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false, active = false }: Props) {
   const { t } = useTranslation();
   const [confirmLogout, setConfirmLogout] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [petPreferences, setPetPreferences] = useState<Preferences>();
   const [petBusy, setPetBusy] = useState(false);
@@ -73,7 +78,7 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false,
         <span className="truncate">{t("sidebar.loginApi")}</span>
       </div>
       <div className={MENU_LIST.divider} />
-      <SlidingMenuList activeId="__none__" pillClassName={SETTINGS_MENU.pill}>
+      <SlidingMenuList activeId="__none__" pillClassName={SETTINGS_MENU.pill} className="overflow-visible">
         <Button variant="ghost"
           {...{ [MENU_ITEM_ATTR]: "settings" }}
           className={cn(SETTINGS_MENU.row, "h-auto justify-start gap-0 font-normal", MOTION.fast)}
@@ -105,25 +110,30 @@ export function SidebarSettingsMenu({ onOpenSettings, onLogout, compact = false,
   );
 
   return <>
-    <Dialog open={confirmLogout} onOpenChange={setConfirmLogout}>
-      <DialogContent className="max-w-sm p-5" aria-label={t("sidebar.logout")}>
-        <DialogTitle>{t("sidebar.logout")}</DialogTitle>
-        <DialogDescription className="my-4">{t("sidebar.logoutWarning")}</DialogDescription>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setConfirmLogout(false)}>{t("sidebar.cancelLogout")}</Button>
-          <Button variant="destructive" onClick={() => { setConfirmLogout(false); onLogout(); }}>
-            {t("sidebar.confirmLogout")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-    <MorphingMenuShell
+    <Dialog.Root open={confirmLogout} onOpenChange={setConfirmLogout}>
+      <Dialog.Portal data-modal-layer="" className="app-modal-layer z-[200] flex items-center justify-center px-4">
+        <Dialog.Backdrop className="ui-popup-shade absolute inset-0 bg-[#10121c]/[0.32]" />
+        <Dialog.Popup render={<Panel menu={false} data-app-surface="dialog" />}
+          initialFocus={cancel} finalFocus={trigger}
+          className="ui-popup relative flex max-h-[88vh] w-full max-w-sm flex-col overflow-y-auto p-5 outline-none">
+          <Dialog.Title render={<DialogTitle />}>{t("sidebar.logout")}</Dialog.Title>
+          <Dialog.Description render={<DialogDescription className="my-4" />}>{t("sidebar.logoutWarning")}</Dialog.Description>
+          <DialogFooter>
+            <Dialog.Close ref={cancel} render={<Button variant="outline" />}>{t("sidebar.cancelLogout")}</Dialog.Close>
+            <Button variant="destructive" onClick={() => { setConfirmLogout(false); onLogout(); }}>
+              {t("sidebar.confirmLogout")}
+            </Button>
+          </DialogFooter>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
+    <MorphingMenuShell liquid
     open={open} onOpenChange={setOpen} layoutId={`sidebar-settings-${layoutId}`}
     className={compact ? undefined : "w-full"} triggerLayout={compact ? "inline" : "block"}
-    panelClassName="w-[224px]" panelAlign="left" panelPlacement="above" zIndex={200}
+    panelLabel={t("sidebar.settings")} panelClassName="w-[224px]" panelAlign="left" panelPlacement="above" zIndex={200}
     staggerContent
     trigger={<HoverInfo content={compact ? t("sidebar.settings") : undefined} side="right">
-      <Button variant="ghost" size={compact ? "icon" : "default"} aria-label={t("sidebar.settings")} aria-expanded={open} aria-current={active ? "page" : undefined}
+      <Button ref={trigger} variant="ghost" size={compact ? "icon" : "default"} aria-label={t("sidebar.settings")} aria-haspopup="dialog" aria-expanded={open} aria-current={active ? "page" : undefined}
         className={cn(
           compact ? "app-navigation-button" : "flex h-auto w-full justify-start rounded-md px-2.5 py-1.5 text-sm text-text-base",
           MOTION.fast, !compact && (open ? "bg-ui-tint" : "hover:bg-ui-tint"),

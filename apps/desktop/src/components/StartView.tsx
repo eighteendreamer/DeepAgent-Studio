@@ -296,7 +296,6 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
           id: PROJECT_MAP_TAB_ID,
           type: "project_map",
           title: t("chatView.tools.project_map", { defaultValue: "项目地图" }),
-          icon: ["fas", "share-nodes"],
         },
       ];
     });
@@ -495,7 +494,7 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
                 horizontalBoundaryRef={conversationRef}
                 staggerContent={false}
               >
-                <Popover morph={false} open={isRemoteSubmenuOpen} onOpenChange={setIsRemoteSubmenuOpen}>
+                <Popover open={isRemoteSubmenuOpen} onOpenChange={setIsRemoteSubmenuOpen}>
                   <div className={PICKER_LIST}>
                     <Button
                       data-menu-item="local"

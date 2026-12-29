@@ -1,5 +1,5 @@
 import { Star } from "lucide-react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { GitHubMark } from "./GitHubMark";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { message } from "./message";
@@ -96,14 +96,14 @@ export function GitHubStarBadge() {
           className="app-titlebar-github"
           aria-label="打开 GitHub 代码仓库"
           onClick={() => void openExternalUrl(`https://github.com/${REPOSITORY}`).catch(error => message.error(`打开 GitHub 仓库失败：${String(error)}`))}>
-          <FontAwesomeIcon icon={["fab", "github"]} className="text-base" aria-hidden="true" />
+          <GitHubMark />
         </Button>
       </HoverInfo>
       <HoverInfo content="Star 数量，点击刷新" side="bottom">
         <Button
           type="button"
           variant="ghost"
-          size="sm"
+          size="icon"
           className="app-titlebar-github app-titlebar-stars gap-1 text-[13px]"
           aria-label={`GitHub Star ${stars.toLocaleString("zh-CN")}，点击刷新`}
           disabled={refreshing}

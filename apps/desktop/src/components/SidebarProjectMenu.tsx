@@ -252,7 +252,7 @@ export function SidebarProjectMenu({
               if (node) onTriggerReady(node);
             }}
             type="button"
-            className="sidebar-action-button hover:bg-sidebar-highlight"
+            className="sidebar-action-button"
             onClick={(e) => {
               e.stopPropagation();
               onOpenChange(!open);
@@ -281,7 +281,7 @@ export function SidebarProjectMenu({
           >
             <SpringSurface
               ref={panelRef}
-              reveal="menu"
+              reveal={contextMenuPosition ? "menu" : "liquid"}
               tabIndex={-1}
               role="menu"
               data-side={contextMenuPosition ? "bottom" : "right"}

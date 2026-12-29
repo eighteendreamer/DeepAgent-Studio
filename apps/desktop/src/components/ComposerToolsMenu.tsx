@@ -3,7 +3,9 @@ import { ArrowLeft, AtSign, Check, ChevronRight, Globe, MessageSquare, Paperclip
 import { useTranslation } from "react-i18next";
 import { searchSessions } from "../api";
 import type { SessionSearchHit } from "../types";
+import { subscribeInteractionPreferences } from "./settings/interactionPreferences";
 import { MENU_LIST, MOTION } from "./ui/motion";
+import { createPopupReveal, panelTiming, prefersReducedMotion } from "./ui/springMotion";
 import { SpringSurface } from "./ui/SpringSurface";
 
 export type ToolsPage = "root" | "mention" | "slash";
@@ -40,17 +42,77 @@ type Props = {
   fileSearch: "idle" | "loading" | "error";
 };
 
-export function ComposerToolsMenu({ id, page, query, placement, position, navigate, search, matches,
-  attachmentCount, limit, disabledTitle, upload, quote, web, webBlocked, toggleWeb, fileSearch }: Props) {
+// Keep the outgoing page (including filtered results) only until the card folds
+// back. Composer releases its overlay and search state immediately on close.
+export function ComposerToolsMenu(props: Omit<Props, "page"> & { page: ToolsPage | null }) {
+  const last = useRef<Props | null>(null);
+  const [present, setPresent] = useState(false);
+  const active = props.page ? { ...props, page: props.page } : null;
+  useLayoutEffect(() => {
+    if (!active) return;
+    last.current = active;
+    if (!present) setPresent(true);
+  }, [active, present]);
+  const content = active ?? last.current;
+  return content && <ToolsPanel {...content} open={!!active} onExited={() => {
+    last.current = null;
+    setPresent(false);
+  }} />;
+}
+
+function ToolsPanel({ id, page, query, placement, position, navigate, search, matches, open, onExited,
+  attachmentCount, limit, disabledTitle, upload, quote, web, webBlocked, toggleWeb, fileSearch }:
+  Props & { open: boolean; onExited: () => void }) {
   const { t } = useTranslation();
   const panel = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement | null>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const previousHeight = useRef<number | undefined>(undefined);
+  const resizePage = useRef<(() => void) | null>(null);
   const backTarget = useRef<string | null>(null);
   const [history, setHistory] = useState<SessionSearchHit[]>([]);
   const [historyStatus, setHistoryStatus] = useState<"idle" | "loading" | "error">("idle");
   const term = page === "mention" ? query.trim() : "";
 
+  const switchPage = (next: ToolsPage) => {
+    // A keyboard command can switch pages before the 3D entrance has settled.
+    previousHeight.current = panel.current?.offsetHeight;
+    navigate(next);
+  };
+
+  useLayoutEffect(() => {
+    const from = previousHeight.current;
+    previousHeight.current = undefined;
+    if (!open || !from || prefersReducedMotion()) return;
+
+    const menu = panel.current!;
+    // Reveal the whole page once. Async results may resize it without replaying the entrance.
+    const reveal = createPopupReveal(content.current!);
+    reveal.play(true, () => {});
+    const deadline = performance.now() + panelTiming.duration;
+    let resize: Animation | undefined;
+    resizePage.current = () => {
+      const remaining = deadline - performance.now();
+      if (remaining <= 0) return;
+      const start = resize ? menu.offsetHeight : from;
+      resize?.cancel();
+      const end = menu.offsetHeight;
+      resize = menu.animate([{ height: start + "px" }, { height: end + "px" }], { duration: remaining, easing: panelTiming.easing });
+    };
+    const stop = () => {
+      resizePage.current = null;
+      resize?.cancel();
+      reveal.stop();
+    };
+    const unsubscribe = subscribeInteractionPreferences(() => { if (prefersReducedMotion()) stop(); });
+    return () => { unsubscribe(); stop(); };
+  }, [open, page, query]);
+
+  useLayoutEffect(() => { resizePage.current?.(); }, [page, matches.length]);
+
   // Keep browsing local history opt-in. The ordinary @ autocomplete only searches the project.
   useEffect(() => {
+    if (!open) return;
     setHistory([]);
     setHistoryStatus(term ? "loading" : "idle");
     if (!term) return;
@@ -63,13 +125,15 @@ export function ComposerToolsMenu({ id, page, query, placement, position, naviga
       }).catch(() => { if (!cancelled) setHistoryStatus("error"); });
     }, 150);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [term]);
+  }, [open, term]);
 
   useLayoutEffect(() => {
+    if (!open) return;
     const menu = panel.current!;
     const surface = menu.closest<HTMLElement>("[data-message-composer-surface]")!;
     const frame = surface.closest<HTMLElement>(".composer-frame")!;
     const trigger = frame.querySelector<HTMLButtonElement>("[data-composer-tools-trigger]")!;
+    button.current = trigger;
     const host = frame.closest<HTMLElement>("[data-menu-viewport]");
     const measure = () => {
       const rect = surface.getBoundingClientRect();
@@ -100,25 +164,27 @@ export function ComposerToolsMenu({ id, page, query, placement, position, naviga
       document.removeEventListener("pointerdown", outside, true);
       document.removeEventListener("focusin", outside);
     };
-  }, [navigate, position]);
+  }, [open, navigate, position]);
 
   useLayoutEffect(() => {
+    if (!open) return;
     const menu = panel.current!;
+    menu.inert = false;
     const focus = page === "root"
       ? backTarget.current && menu.querySelector<HTMLButtonElement>('[data-tool-action="' + backTarget.current + '"]')
       : menu.querySelector("input");
     (focus || menu).focus({ preventScroll: true });
     if (page !== "root") backTarget.current = page;
-  }, [page]);
+  }, [open, page]);
 
   const actions: Action[] = page === "root" ? [
     { id: "upload", icon: Paperclip, title: t("composer.addMenu.upload"),
       hint: attachmentCount >= limit ? disabledTitle : t("composer.addMenu.addFilesDesc"),
       value: attachmentCount + "/" + limit, disabled: attachmentCount >= limit, select: upload },
     { id: "mention", icon: AtSign, title: t("composer.addMenu.mention"), hint: t("composer.addMenu.mentionHint"),
-      child: true, select: () => navigate("mention") },
+      child: true, select: () => switchPage("mention") },
     { id: "slash", icon: Terminal, title: t("composer.addMenu.slash"), hint: t("composer.addMenu.slashHint"),
-      child: true, select: () => navigate("slash") },
+      child: true, select: () => switchPage("slash") },
     { id: "web", icon: Globe, title: t("composer.addMenu.web"),
       hint: t(webBlocked ? "composer.addMenu.slashFirst" : "composer.addMenu.webHint"),
       pressed: web, disabled: webBlocked, select: toggleWeb },
@@ -141,7 +207,7 @@ export function ComposerToolsMenu({ id, page, query, placement, position, naviga
       if (page === "root") {
         menu.closest(".composer-frame")?.querySelector<HTMLButtonElement>("[data-composer-tools-trigger]")?.focus({ preventScroll: true });
         navigate(null);
-      } else navigate("root");
+      } else switchPage("root");
       return;
     }
     const rows = Array.from(menu.querySelectorAll<HTMLButtonElement>("[data-tool-action]:enabled"));
@@ -161,37 +227,40 @@ export function ComposerToolsMenu({ id, page, query, placement, position, naviga
   };
 
   return <SpringSurface ref={panel} id={id} role="dialog" aria-label={t("composer.addMenu.title")}
-    data-composer-tools={page} data-state="open" tabIndex={-1} onKeyDown={keyDown}
+    reveal="liquid" anchor={button} onMotionExit={onExited} aria-hidden={!open}
+    data-composer-tools={page} data-side={placement === "below" ? "bottom" : "top"} data-state={open ? "open" : "closed"} tabIndex={-1} onKeyDown={keyDown}
     className={"absolute -inset-x-px z-50 flex flex-col overflow-hidden bg-elevated-bg p-2 text-text-base " +
       (placement === "below" ? "top-full mt-2" : "bottom-full mb-2")}>
-    {page !== "root" && <div className="flex items-center gap-1 pb-1">
-      <button type="button" className="grid size-8 shrink-0 place-items-center rounded-xl hover:bg-hover-bg"
-        aria-label={t("composer.addMenu.back")} onClick={() => navigate("root")}><ArrowLeft size={16} /></button>
-      <label className="studio-picker-search min-w-0 flex-1"><Search size={16} />
-        <input value={query} aria-label={t("composer.addMenu." + page)} placeholder={t("composer.addMenu." + page + "Hint")}
-          onChange={event => search(event.target.value)} />
-      </label>
-    </div>}
-    <div key={page + query} className="custom-scrollbar min-h-0 overflow-y-auto overscroll-contain">
-      {actions.map(({ id, title, icon: Icon, hint, value, child, pressed, disabled, select }) =>
-        <button key={id} type="button" data-tool-action={id} onClick={select} disabled={disabled}
-          aria-haspopup={child ? "dialog" : undefined} aria-pressed={pressed}
-          className={`flex min-h-9 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] [&+button]:mt-1 disabled:opacity-50 ${MOTION.fast} ${MENU_LIST.choiceFeedback}`}>
-          <Icon size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate font-medium">{title}</span>
-            {hint && <span className={id.startsWith("chat-")
-              ? "block whitespace-pre-wrap text-xs text-text-secondary [overflow-wrap:anywhere]"
-              : "block truncate text-xs text-text-secondary"}>{hint}</span>}
-          </span>
-          {value && <span className="text-xs tabular-nums text-text-secondary">{value}</span>}
-          {child && <ChevronRight size={16} className="shrink-0 text-text-secondary" />}
-          {pressed && <Check size={16} className="shrink-0 text-primary" />}
-        </button>)}
-      <div role="status" className="px-2.5 text-xs leading-8 text-text-secondary">
-        {fileSearch === "error" && <div>{t("composer.addMenu.fileFailed")}</div>}
-        {historyStatus === "error" && <div>{t("composer.addMenu.historyFailed")}</div>}
-        {loading ? t("composer.addMenu.loading") : !actions.length && fileSearch !== "error" && historyStatus !== "error" && t("composer.addMenu.empty")}
+    <div ref={content} data-side={page === "root" ? "left" : "right"} className="popup-page flex min-h-0 flex-col">
+      {page !== "root" && <div className="flex items-center gap-1 pb-1">
+        <button type="button" className="ui-icon-button grid size-8 place-items-center"
+          aria-label={t("composer.addMenu.back")} onClick={() => switchPage("root")}><ArrowLeft size={16} /></button>
+        <label className="studio-picker-search min-w-0 flex-1"><Search size={16} />
+          <input value={query} aria-label={t("composer.addMenu." + page)} placeholder={t("composer.addMenu." + page + "Hint")}
+            onChange={event => search(event.target.value)} />
+        </label>
+      </div>}
+      <div key={page + query} className="custom-scrollbar min-h-0 overflow-y-auto overscroll-contain">
+        {actions.map(({ id, title, icon: Icon, hint, value, child, pressed, disabled, select }) =>
+          <button key={id} type="button" data-tool-action={id} onClick={select} disabled={disabled}
+            aria-haspopup={child ? "dialog" : undefined} aria-pressed={pressed}
+            className={`flex min-h-9 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-[13px] [&+button]:mt-1 disabled:opacity-50 ${MOTION.fast} ${MENU_LIST.choiceFeedback}`}>
+            <Icon size={16} strokeWidth={1.8} className="shrink-0 text-text-secondary" />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium">{title}</span>
+              {hint && <span className={id.startsWith("chat-")
+                ? "block whitespace-pre-wrap text-xs text-text-secondary [overflow-wrap:anywhere]"
+                : "block truncate text-xs text-text-secondary"}>{hint}</span>}
+            </span>
+            {value && <span className="text-xs tabular-nums text-text-secondary">{value}</span>}
+            {child && <ChevronRight size={16} className="shrink-0 text-text-secondary" />}
+            {pressed && <Check size={16} className="shrink-0 text-primary" />}
+          </button>)}
+        <div role="status" className="px-2.5 text-xs leading-8 text-text-secondary">
+          {fileSearch === "error" && <div>{t("composer.addMenu.fileFailed")}</div>}
+          {historyStatus === "error" && <div>{t("composer.addMenu.historyFailed")}</div>}
+          {loading ? t("composer.addMenu.loading") : !actions.length && fileSearch !== "error" && historyStatus !== "error" && t("composer.addMenu.empty")}
+        </div>
       </div>
     </div>
   </SpringSurface>;

@@ -5,13 +5,15 @@ import { FLOATING_MENU, MOTION } from "../ui/motion";
 import { cn } from "./utils";
 import { SpringSurface } from "../ui/SpringSurface";
 
-const MenuMotionContext = React.createContext<{ open: boolean; trigger: React.MutableRefObject<HTMLElement | null>; pointerHeld: React.MutableRefObject<boolean> } | null>(null);
+const MenuMotionContext = React.createContext<{ open: boolean; nested: boolean; trigger: React.MutableRefObject<HTMLElement | null>; pointerHeld: React.MutableRefObject<boolean> } | null>(null);
 function useMenuState(open: boolean | undefined, defaultOpen: boolean | undefined, onOpenChange?: (open: boolean) => void) {
+  // Environment and Git pickers use a separate Root within a menu. Portals retain this context.
+  const nested = React.useContext(MenuMotionContext) !== null;
   const [localOpen, setLocalOpen] = React.useState(defaultOpen ?? false);
   const trigger = React.useRef<HTMLElement | null>(null);
   const pointerHeld = React.useRef(false);
   const actual = open ?? localOpen;
-  return { context: React.useMemo(() => ({ open: actual, trigger, pointerHeld }), [actual]), change: (next: boolean) => {
+  return { context: React.useMemo(() => ({ open: actual, nested, trigger, pointerHeld }), [actual, nested]), change: (next: boolean) => {
     if (!next) pointerHeld.current = false;
     if (open === undefined) setLocalOpen(next);
     onOpenChange?.(next);
@@ -57,7 +59,7 @@ const menuPanelClass = cn(
 );
 
 const menuItemClass = cn(
-  "relative flex min-h-9 cursor-pointer select-none items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm outline-none",
+  "relative flex min-h-9 cursor-pointer select-none items-center gap-2 [&>svg:first-child]:mr-0 rounded-lg px-2.5 py-1.5 text-sm outline-none",
   FLOATING_MENU.item,
   MOTION.fast,
   "focus:bg-hover-bg data-[highlighted]:bg-hover-bg data-[disabled]:pointer-events-none data-[disabled]:opacity-50",
@@ -92,14 +94,14 @@ DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayNam
 
 const DropdownMenuSubContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent> & { reveal?: "menu" }
->(({ className, sideOffset = SUB_SIDE_OFFSET, children, reveal, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
+>(({ className, sideOffset = SUB_SIDE_OFFSET, children, ...props }, ref) => {
   const motion = React.useContext(MenuMotionContext);
   const [present, setPresent] = React.useState(motion?.open ?? false);
   React.useLayoutEffect(() => { if (motion?.open) setPresent(true); }, [motion?.open]);
   if (!motion?.open && !present) return null;
   return (
-  <DropdownMenuPrimitive.Portal forceMount={reveal ? true : undefined}>
+  <DropdownMenuPrimitive.Portal forceMount>
     <DropdownMenuPrimitive.SubContent
       forceMount
       asChild
@@ -107,7 +109,7 @@ const DropdownMenuSubContent = React.forwardRef<
       sideOffset={sideOffset}
       className={cn(menuPanelClass, "z-[20001]", className)}
       {...props}
-    ><SpringSurface reveal={reveal} anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.SubContent>
+    ><SpringSurface reveal="menu" anchor={motion?.trigger} openingPointer={motion?.pointerHeld} onMotionExit={() => setPresent(false)}>{children}</SpringSurface></DropdownMenuPrimitive.SubContent>
   </DropdownMenuPrimitive.Portal>
   );
 });
@@ -115,14 +117,17 @@ DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayNam
 
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { motionTone?: "menu" | "compact"; reveal?: "menu" | "session" | "notification" }
->(({ className, sideOffset = 8, children, onCloseAutoFocus, onPointerDownOutside, motionTone, reveal, ...props }, ref) => {
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & { motionTone?: "menu" | "compact"; reveal?: "menu" | "session" | "notification" | "liquid" }
+>(({ className, sideOffset = 8, children, onCloseAutoFocus, onPointerDownOutside, motionTone, reveal: preset, ...props }, ref) => {
   const motion = React.useContext(MenuMotionContext);
+  // Nested pickers are anchored to a row, not the original toolbar button.
+  const reveal = preset ?? (motion?.nested ? "menu" : "icon-menu");
   const [present, setPresent] = React.useState(motion?.open ?? false);
   React.useLayoutEffect(() => { if (motion?.open) setPresent(true); }, [motion?.open]);
   if (!motion?.open && !present) return null;
+  // A nested Root must release its dismiss layer on close so the next Escape reaches the parent.
   return (
-  <DropdownMenuPrimitive.Portal forceMount={reveal ? true : undefined}>
+  <DropdownMenuPrimitive.Portal forceMount={!motion?.nested || preset ? true : undefined}>
     <DropdownMenuPrimitive.Content
       forceMount
       asChild
@@ -133,7 +138,7 @@ const DropdownMenuContent = React.forwardRef<
         onPointerDownOutside?.(event);
         // During exit the layer still sees the same press that just reopened its trigger.
         const pointer = event.detail.originalEvent;
-        if (reveal && pointer.button === 0 && !pointer.ctrlKey && event.target instanceof Node
+        if (pointer.button === 0 && !pointer.ctrlKey && event.target instanceof Node
           && motion?.trigger.current?.contains(event.target)) event.preventDefault();
       }}
       onCloseAutoFocus={(event) => {

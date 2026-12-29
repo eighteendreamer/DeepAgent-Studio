@@ -134,7 +134,7 @@ export function AskUserQuestionCard({ request, queueCount = 1, onAnswer, onDecli
               type="button"
               disabled={safeIndex === 0}
               onClick={() => setIndex(Math.max(0, safeIndex - 1))}
-              className="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-hover-bg disabled:opacity-35 disabled:hover:bg-transparent"
+              className="ui-icon-button flex size-6 disabled:opacity-35"
               aria-label={t("askUserDialog.previous")}
             >
               <ChevronLeft size={16} />
@@ -146,7 +146,7 @@ export function AskUserQuestionCard({ request, queueCount = 1, onAnswer, onDecli
               type="button"
               disabled={safeIndex >= questions.length - 1}
               onClick={() => setIndex(Math.min(questions.length - 1, safeIndex + 1))}
-              className="flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-hover-bg disabled:opacity-35 disabled:hover:bg-transparent"
+              className="ui-icon-button flex size-6 disabled:opacity-35"
               aria-label={t("askUserDialog.next")}
             >
               <ChevronRight size={16} />
@@ -155,7 +155,7 @@ export function AskUserQuestionCard({ request, queueCount = 1, onAnswer, onDecli
           <button
             type="button"
             onClick={() => onDecline(request)}
-            className="ml-1 flex h-6 w-6 items-center justify-center rounded-md transition-colors hover:bg-hover-bg"
+            className="ui-icon-button ml-1 flex size-6"
             aria-label={t("askUserDialog.skip")}
           >
             <X size={16} />

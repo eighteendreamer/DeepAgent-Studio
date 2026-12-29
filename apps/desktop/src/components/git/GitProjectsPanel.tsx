@@ -898,7 +898,7 @@ function BatchCommitPanel({
         <button
           type="button"
           onClick={onClose}
-          className="inline-flex items-center justify-center h-8 w-8 rounded-md text-text-secondary hover:bg-black/5 hover:text-text-base"
+          className="ui-icon-button inline-flex size-8 text-text-secondary hover:text-text-base"
           aria-label={t("git.projectsPanel.closeBatchCommit")}
         >
           <X aria-hidden size={14} />

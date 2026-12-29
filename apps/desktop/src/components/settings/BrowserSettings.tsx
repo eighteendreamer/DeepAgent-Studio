@@ -21,11 +21,10 @@ function SettingsRow({ label, children }: { label: string; children: ReactNode }
   </div>;
 }
 
-function DomainList({ title, description, domains, busy, save }: {
+function DomainList({ title, description, domains, save }: {
   title: string;
   description: string;
   domains: string[];
-  busy: boolean;
   save: (domains: string[]) => Promise<boolean>;
 }) {
   const { t } = useTranslation();
@@ -38,14 +37,14 @@ function DomainList({ title, description, domains, busy, save }: {
       const domain = draft.trim();
       if (domain && await save([...domains, domain])) setDraft("");
     }}>
-      <Input aria-label={title} placeholder="example.com" value={draft} disabled={busy}
+      <Input aria-label={title} placeholder="example.com" value={draft}
         onChange={event => setDraft(event.target.value)} className="min-w-0 flex-1" />
-      <Button variant="secondary" type="submit" disabled={busy || !draft.trim()}>{t("settings.browser.add")}</Button>
+      <Button variant="secondary" type="submit" disabled={!draft.trim()}>{t("settings.browser.add")}</Button>
     </form>
     {domains.length > 0 && <ul className="mt-3 divide-y divide-border-theme">
       {domains.map(domain => <li key={domain} className="flex items-center justify-between gap-2 py-1.5 text-sm">
         <span className="min-w-0 break-all">{domain}</span>
-        <Button type="button" size="sm" variant="ghost" disabled={busy}
+        <Button type="button" size="sm" variant="ghost"
           aria-label={`${t("settings.browser.remove")} ${domain}`}
           onClick={() => void save(domains.filter(value => value !== domain))}>{t("settings.browser.remove")}</Button>
       </li>)}
@@ -53,13 +52,13 @@ function DomainList({ title, description, domains, busy, save }: {
   </section>;
 }
 
-function RuleSelect({ label, value, busy, change, reset }: {
-  label: string; value: BrowserAccessRule; busy: boolean; change: (rule: BrowserAccessRule) => void;
+function RuleSelect({ label, value, disabled, change, reset }: {
+  label: string; value: BrowserAccessRule; disabled?: boolean; change: (rule: BrowserAccessRule) => void;
   reset?: () => void;
 }) {
   const { t } = useTranslation();
   return <Select value={value} onValueChange={v => v === "reset" ? reset?.() : change(v as BrowserAccessRule)}>
-    <SelectTrigger disabled={busy} aria-label={label} className="w-36">
+    <SelectTrigger disabled={disabled} aria-label={label} className="w-36">
       <SelectValue placeholder={t(`settings.browser.${value}`)} />
     </SelectTrigger>
     <SelectContent>
@@ -173,10 +172,10 @@ function WebsiteRules({ settings, busy, save, error }: {
   }
   const columns = "grid grid-cols-[minmax(0,1fr)_minmax(7rem,9rem)_2rem] items-center gap-2 px-3 py-3";
   return <section className="my-5">
-    <div className="mb-3 flex items-start justify-between gap-3">
+    <div className="mb-3 flex items-center justify-between gap-3">
       <div><h2 className="preference-heading mb-3">{t("settings.browser.sites")}</h2>
         <p className="mt-1 text-sm text-text-secondary">{t("settings.browser.sitesDesc")}</p></div>
-      <Button variant="secondary" size="sm" disabled={busy} onClick={() => {
+      <Button variant="secondary" size="sm" onClick={() => {
         setDraft(""); setRules({}); setMore(false); setInvalid(""); setOpen(true);
       }}><Plus size={15} />{t("settings.browser.add")}</Button>
     </div>
@@ -186,26 +185,26 @@ function WebsiteRules({ settings, busy, save, error }: {
         <p className="mt-1 text-xs text-text-secondary">{t(permitted === false ? "settings.browser.managed" : "settings.browser.toolsHint")}</p>
       </div>
       <ToggleSwitch aria-label={t("settings.browser.webmcp")} checked={!!permitted && !!webmcp_enabled}
-        disabled={busy || !permitted || webmcp_enabled == null} onChange={() => void save({ webmcp_enabled: !webmcp_enabled })} />
+        disabled={!permitted || webmcp_enabled == null} onChange={() => void save({ webmcp_enabled: !webmcp_enabled })} />
     </div>
     <div className="divide-y divide-border-theme rounded-xl border border-border-theme text-sm">
       <div className={columns + " text-text-secondary"}><span>{t("settings.browser.site")}</span><span>{browse}</span></div>
       <div className={columns}><span>{t("settings.browser.default")}</span>
-        <RuleSelect label={browse} busy={busy} value={default_access} change={v => void save({ default_access: v })} />
+        <RuleSelect label={browse} value={default_access} change={v => void save({ default_access: v })} />
       </div>
       <div className={columns}><span>{t("settings.browser.defaultDownload")}</span>
-        <RuleSelect label={t("settings.browser.defaultDownload")} busy={busy} value={settings.policy.default_download ?? "ask"} change={v => void save({ default_download: v })} />
+        <RuleSelect label={t("settings.browser.defaultDownload")} value={settings.policy.default_download ?? "ask"} change={v => void save({ default_download: v })} />
       </div>
       {sites.map(site => <div key={site} className={columns}>
         <div className="break-all">{site}{restricted(site) && <p className="text-xs text-text-secondary">{t("settings.browser.restricted")}</p>}</div>
-        <RuleSelect label={site} value={origins[site] ?? default_access} busy={busy} change={v => void save({ origins: { ...origins, [site]: v } })}
+        <RuleSelect label={site} value={origins[site] ?? default_access} change={v => void save({ origins: { ...origins, [site]: v } })}
           reset={origins[site] ? () => {
             const updated = { ...origins };
             delete updated[site];
             void save({ origins: updated });
           } : undefined} />
         <HoverInfo content={t("settings.browser.remove")}>
-          <Button variant="ghost" size="icon" className="size-8" disabled={busy || (!permitted && !!settings.policy.webmcp_sites?.[site])}
+          <Button variant="ghost" size="icon" className="size-8" disabled={!permitted && !!settings.policy.webmcp_sites?.[site]}
             aria-label={t("settings.browser.remove") + " " + site}
             onClick={() => {
               const patch = Object.fromEntries(sitePermissions.map(key => {
@@ -231,7 +230,7 @@ function WebsiteRules({ settings, busy, save, error }: {
                     delete updated[site];
                     void save({ [key]: updated });
                   } : undefined}
-                  busy={busy || (key === "webmcp_sites" && !permitted)} change={v => void save({[key]:{...rules,[site]:v}})} />
+                  disabled={key === "webmcp_sites" && !permitted} change={v => void save({[key]:{...rules,[site]:v}})} />
               </SettingsRow>
               {deviceHint(key)}
             </div>;
@@ -334,78 +333,84 @@ export function BrowserSettings() {
   const savePolicy = (patch: Partial<WorkspaceBrowserSettings["policy"]>) =>
     policy ? save({ policy: { ...policy, ...patch } }) : Promise.resolve(false);
   return <div className="browser-preferences text-text-base">
-    <header className="preference-heading-row mb-5">
-      <div className="flex-1"><h1>{t("settings.browser.title")}</h1>
-        {settings && policy && <p className="mt-1.5 text-sm text-text-secondary">{t(!settings.enabled ? "settings.browser.disabled" :
-            policy.ai_enabled ? "settings.browser.ai" : "settings.browser.aiOff")}</p>}
-      </div>
-      {settings && policy && <ToggleSwitch aria-label={t("settings.browser.ai")} checked={settings.enabled && settings.policy.ai_enabled}
-          disabled={busy || !settings.enabled} onChange={() => void save({ policy: { ...policy, ai_enabled: !policy.ai_enabled } })} />}
-    </header>
-    {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-    {settings && !settings.policy && <p role="alert">{t("settings.browser.restart")}</p>}
+    <fieldset disabled={busy} aria-busy={busy} className="preference-save-group">
+      <header className="preference-heading-row mb-5">
+        <div className="flex-1"><h1>{t("settings.browser.title")}</h1>
+          {settings && policy && <p className="mt-1.5 text-sm text-text-secondary">{t(!settings.enabled ? "settings.browser.disabled" :
+              policy.ai_enabled ? "settings.browser.ai" : "settings.browser.aiOff")}</p>}
+        </div>
+        {settings && policy && <ToggleSwitch aria-label={t("settings.browser.ai")} checked={settings.enabled && settings.policy.ai_enabled}
+            disabled={!settings.enabled} onChange={() => void save({ policy: { ...policy, ai_enabled: !policy.ai_enabled } })} />}
+      </header>
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {settings && !settings.policy && <p role="alert">{t("settings.browser.restart")}</p>}
+      {settings && policy && <>
+        <section>
+          <h2 className="preference-heading mb-3">{t("settings.browser.general")}</h2>
+          <div className="preference-card">
+            {(["web_links", "local_links"] as const).map(key => {
+              const label = t(`settings.browser.${key}`);
+              return <SettingsRow label={label} key={key}>
+                <Select value={policy[key] ?? "builtin"} onValueChange={v => void savePolicy({ [key]: v })}>
+                  <SelectTrigger className="w-44" aria-label={label} disabled={!policy[key]}>
+                    <SelectValue placeholder={t(`settings.browser.${policy[key] ?? "builtin"}`)} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(["builtin", "system"] as const).map(target =>
+                      <SelectItem key={target} value={target}>{t(`settings.browser.${target}`)}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </SettingsRow>;
+            })}
+            <SettingsRow label={t("settings.browser.full")}>
+              <ToggleSwitch aria-label={t("settings.browser.full")} checked={policy.show_full_url ?? true}
+                disabled={policy.show_full_url == null} onChange={() => void savePolicy({ show_full_url: !policy.show_full_url })} />
+            </SettingsRow>
+          </div>
+        </section>
+        {policy.downloads && <BrowserData policy={policy} save={savePolicy}
+          historyAccess={<RuleSelect label={t("settings.browser.historyAccess")} value={policy.history_access}
+            change={history_access => void savePolicy({ history_access })} />} />}
+        <BrowserTransfer policy={policy} busy={busy} save={savePolicy} />
+      </>}
+    </fieldset>
     {settings && policy && <>
-      <section>
-        <h2 className="preference-heading mb-3">{t("settings.browser.general")}</h2>
+      <BrowserProfile />
+      <fieldset disabled={busy} aria-busy={busy} className="preference-save-group">
+        <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
+        <div className="mb-5 flex items-center gap-4 rounded-xl border border-border-theme p-5 text-sm">
+          <div className="flex-1"><h2 className="font-medium">{t("settings.browser.developer")}</h2>
+            <p className="mt-1 text-xs text-text-secondary">{t("settings.browser.devHint")}</p></div>
+          <ToggleSwitch aria-label={t("settings.browser.developer")} checked={false} disabled onChange={() => {}} />
+        </div>
+        <h2 className="preference-heading mb-3">{t("settings.browser.limits")}</h2>
         <div className="preference-card">
-          {(["web_links", "local_links"] as const).map(key => {
-            const label = t(`settings.browser.${key}`);
-            return <SettingsRow label={label} key={key}>
-              <Select value={policy[key] ?? "builtin"} onValueChange={v => void savePolicy({ [key]: v })}>
-                <SelectTrigger className="w-44" aria-label={label} disabled={busy || !policy[key]}>
-                  <SelectValue placeholder={t(`settings.browser.${policy[key] ?? "builtin"}`)} />
-                </SelectTrigger>
-                <SelectContent>
-                  {(["builtin", "system"] as const).map(target =>
-                    <SelectItem key={target} value={target}>{t(`settings.browser.${target}`)}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </SettingsRow>;
-          })}
-          <SettingsRow label={t("settings.browser.full")}>
-            <ToggleSwitch aria-label={t("settings.browser.full")} checked={policy.show_full_url ?? true}
-              disabled={busy || policy.show_full_url == null} onChange={() => void savePolicy({ show_full_url: !policy.show_full_url })} />
+          <SettingsRow label={t("settings.browser.enabled")}>
+            <ToggleSwitch aria-label={t("settings.browser.enabled")} checked={settings.enabled}
+              onChange={() => void save({ enabled: !settings.enabled })} />
+          </SettingsRow>
+          <SettingsRow label={t("settings.browser.screenshots")}>
+            <ToggleSwitch aria-label={t("settings.browser.screenshots")} checked={settings.screenshots_enabled}
+              onChange={() => void save({ screenshots_enabled: !settings.screenshots_enabled })} />
+          </SettingsRow>
+          <SettingsRow label={t("settings.browser.approval")}>
+            <Select value={settings.require_approval ? "ask" : "inherit"}
+              onValueChange={value => void save({ require_approval: value === "ask" })}>
+              <SelectTrigger className="w-48" aria-label={t("settings.browser.approval")}>
+                <SelectValue placeholder={t(settings.require_approval ? "settings.browser.alwaysAsk" : "settings.browser.inherit")} />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="inherit">{t("settings.browser.inherit")}</SelectItem>
+                <SelectItem value="ask">{t("settings.browser.alwaysAsk")}</SelectItem>
+              </SelectContent>
+            </Select>
           </SettingsRow>
         </div>
-      </section>
-      {policy.downloads && <BrowserData policy={policy} busy={busy} save={savePolicy}
-        historyAccess={<RuleSelect label={t("settings.browser.historyAccess")} value={policy.history_access}
-          busy={busy} change={history_access => void savePolicy({ history_access })} />} />}
-      <BrowserTransfer policy={policy} busy={busy} save={savePolicy} />
-      <BrowserProfile />
-      <WebsiteRules settings={settings} busy={busy} error={error} save={savePolicy} />
-      <div className="mb-5 flex items-center gap-4 rounded-xl border border-border-theme p-5 text-sm">
-        <div className="flex-1"><h2 className="font-medium">{t("settings.browser.developer")}</h2>
-          <p className="mt-1 text-xs text-text-secondary">{t("settings.browser.devHint")}</p></div>
-        <ToggleSwitch aria-label={t("settings.browser.developer")} checked={false} disabled onChange={() => {}} />
-      </div>
-      <h2 className="preference-heading mb-3">{t("settings.browser.limits")}</h2>
-      <div className="preference-card">
-        <SettingsRow label={t("settings.browser.enabled")}>
-          <ToggleSwitch aria-label={t("settings.browser.enabled")} checked={settings.enabled} disabled={busy}
-            onChange={() => void save({ enabled: !settings.enabled })} />
-        </SettingsRow>
-        <SettingsRow label={t("settings.browser.screenshots")}>
-          <ToggleSwitch aria-label={t("settings.browser.screenshots")} checked={settings.screenshots_enabled} disabled={busy}
-            onChange={() => void save({ screenshots_enabled: !settings.screenshots_enabled })} />
-        </SettingsRow>
-        <SettingsRow label={t("settings.browser.approval")}>
-          <Select value={settings.require_approval ? "ask" : "inherit"}
-            onValueChange={value => void save({ require_approval: value === "ask" })}>
-            <SelectTrigger className="w-48" disabled={busy} aria-label={t("settings.browser.approval")}>
-              <SelectValue placeholder={t(settings.require_approval ? "settings.browser.alwaysAsk" : "settings.browser.inherit")} />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="inherit">{t("settings.browser.inherit")}</SelectItem>
-              <SelectItem value="ask">{t("settings.browser.alwaysAsk")}</SelectItem>
-            </SelectContent>
-          </Select>
-        </SettingsRow>
-      </div>
-      <DomainList title={t("settings.browser.blockedDomains")} description={t("settings.browser.blockedDesc")}
-        domains={settings.blocked_domains} busy={busy} save={blocked_domains => save({ blocked_domains })} />
-      <DomainList title={t("settings.browser.allowedDomains")} description={t("settings.browser.allowedDesc")}
-        domains={settings.allowed_domains} busy={busy} save={allowed_domains => save({ allowed_domains })} />
+        <DomainList title={t("settings.browser.blockedDomains")} description={t("settings.browser.blockedDesc")}
+          domains={settings.blocked_domains} save={blocked_domains => save({ blocked_domains })} />
+        <DomainList title={t("settings.browser.allowedDomains")} description={t("settings.browser.allowedDesc")}
+          domains={settings.allowed_domains} save={allowed_domains => save({ allowed_domains })} />
+      </fieldset>
     </>}
   </div>;
 }

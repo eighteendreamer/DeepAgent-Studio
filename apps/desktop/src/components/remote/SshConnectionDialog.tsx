@@ -132,14 +132,14 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
                     <h3 id={`${id}-target`}><Server size={15} aria-hidden="true" />{label("editor.target")}</h3>
                     {preview && <HoverInfo content={preview}><span className={styles.endpoint}>{preview}</span></HoverInfo>}
                   </div>
-                  <div className="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-2.5 min-[500px]:grid-cols-[minmax(0,1fr)_5.5rem]">
+                  <div className="grid grid-cols-[minmax(0,1fr)_4.25rem] gap-3 min-[500px]:grid-cols-[minmax(0,1fr)_6rem]">
                     <Input id={`${id}-host`} label={label("hostAddress")} autoFocus required spellCheck={false} autoComplete="off"
                       value={value.host} placeholder="server.example.com" onChange={(event) => onChange({ host: event.target.value })} />
                     <Input label={label("port")} inputMode="numeric" placeholder="22" value={value.port}
                       error={!validPort ? label("editor.invalidPort") : undefined}
                       onChange={(event) => onChange({ port: event.target.value, importPortExplicit: true })} />
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid grid-cols-2 gap-3">
                     <Input label={label("username")} required spellCheck={false} autoComplete="off" placeholder="deploy"
                       value={value.username} onChange={(event) => onChange({ username: event.target.value })} />
                     <Input label={<>{label("editor.name")} <span className={styles.optional}>{label("optional")}</span></>}
@@ -189,7 +189,7 @@ export function SshConnectionDialog({ value, editing, onChange, onSave, onClose 
             <Button variant="danger" size="sm" onClick={onClose}>{label("editor.discard")}</Button>
           </> : <>
             <Button variant="ghost" size="sm" disabled={saving} onClick={close}>{label("cancel")}</Button>
-            <Button variant={editing ? "primary" : "secondary"} size="sm" type="submit"
+            <Button variant={editing ? "primary" : "secondary"} size="sm" type="submit" className={editing ? undefined : styles.outlineAction}
               disabled={saving || !canSave}>{label(editing ? "editor.saveChanges" : "save")}</Button>
             {!editing && <Button size="sm" onClick={() => void submit(true)} disabled={saving || !canSave}>
               <ArrowUpRight size={16} aria-hidden="true" />{label("editor.saveConnect")}

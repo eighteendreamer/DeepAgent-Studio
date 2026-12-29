@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { copySelection } from "../clipboard";
+import { message } from "./message";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -57,9 +59,7 @@ export function AppContextMenu() {
       <ContextMenuContent>
         <ContextMenuItem
           disabled={!hasSelection}
-          onSelect={() => {
-            document.execCommand("copy");
-          }}
+          onSelect={() => void message.copy("text", copySelection)}
         >
           {t("contextMenu.copy")}
           <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>

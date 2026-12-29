@@ -99,6 +99,7 @@ export function SkillsView() {
 
   // Provider Config popover toggle (R9.2 / R9.4-R9.6).
   const [providerConfigOpen, setProviderConfigOpen] = useState(false);
+  const providerButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (marketTab === "market") void getSkillInstallAiReviewEnabled().then(setAiReviewEnabled);
@@ -307,11 +308,12 @@ export function SkillsView() {
               {marketTab === "market" && (
                 <div className="relative">
                   <HoverInfo content={t("skillsView.market_provider_config")}><Button
+                    ref={providerButton}
                     type="button"
                     onClick={handleProviderConfig}
                     variant="ghost"
                     size="icon"
-                    className={`${toolbarIconBtn} ${providerConfigOpen ? "bg-ui-tint-strong text-text-base" : ""}`}
+                    className={`${toolbarIconBtn} aria-expanded:text-text-base`}
 
                     aria-label={t("skillsView.market_provider_config")}
                     aria-haspopup="dialog"
@@ -320,6 +322,7 @@ export function SkillsView() {
                     <Settings className="h-4 w-4" aria-hidden="true" />
                   </Button></HoverInfo>
                   <SkillsMarketProviderConfig
+                    trigger={providerButton}
                     open={providerConfigOpen}
                     onClose={() => setProviderConfigOpen(false)}
                   />
@@ -427,7 +430,7 @@ function InstalledBody({
                   className={`h-auto min-w-0 flex-1 justify-start gap-3 rounded-[14px] p-3 text-left hover:bg-transparent ${builtIn ? "" : "pr-10"}`}>
                   <CustomizeItem name={skill.name} description={skill.description} badge={originLabel(skill.origin)}
                     icon={<span className={`size-10 shrink-0 rounded-xl flex items-center justify-center ${v.bg}`}>
-                      <Icon className="size-5" aria-hidden="true" />
+                      <Icon className="size-4" aria-hidden="true" />
                     </span>} />
                 </SheetTrigger>
                 {/* R8.7 / R8.8: hide uninstall (✕) for built-in skills */}

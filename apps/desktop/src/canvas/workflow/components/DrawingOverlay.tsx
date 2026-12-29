@@ -137,7 +137,7 @@ const TOOLBAR_STYLE: React.CSSProperties = {
 };
 
 const ICON_BTN =
-  "flex size-[30px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/[0.06] disabled:opacity-40 disabled:hover:bg-transparent";
+  "ui-icon-button flex size-[30px] transition-colors disabled:opacity-40";
 
 const newId = () => `obj_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
 
@@ -632,7 +632,7 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
         </span>
         <HoverInfo content="关闭 (Esc)"><button
           onClick={onCancel}
-          aria-label="关闭图片编辑" className="ml-3 flex size-8 shrink-0 items-center justify-center rounded-[10px] p-0 hover:bg-white/10"
+          aria-label="关闭图片编辑" className="ui-icon-button ml-3 flex size-8"
           style={{ color: "rgba(255,255,255,0.65)" }}
 
         >
@@ -841,13 +841,13 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
         {/* 取消 + 确认 */}
         <button
           onClick={onCancel}
-          className="h-8 rounded-full bg-[var(--wf-control)] px-3 text-sm font-medium text-[var(--wf-ink)] transition-colors hover:bg-white/10"
+          className="ui-button-sm h-8 bg-[var(--wf-control)] px-3 text-sm font-medium text-[var(--wf-ink)] transition-colors hover:bg-white/10"
         >
           取消
         </button>
         <button
           onClick={handleConfirm}
-          className="flex items-center gap-1.5 h-8 rounded-full px-3 text-[13px] font-medium transition-opacity hover:opacity-90"
+          className="ui-button-sm flex items-center gap-1.5 h-8 px-3 text-[13px] font-medium transition-opacity hover:opacity-90"
           style={{
             background: isEraseMode ? "#e7000b" : "var(--wf-accent)",
             color: "white",

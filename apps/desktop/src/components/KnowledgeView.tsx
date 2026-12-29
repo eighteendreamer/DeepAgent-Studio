@@ -98,6 +98,7 @@ export function KnowledgeView() {
   const deleteCancelRef = useRef<HTMLButtonElement>(null);
   const draftsCloseRef = useRef<HTMLButtonElement>(null);
   const draftsButtonRef = useRef<HTMLButtonElement>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement>(null);
   const deletingEntryButtonRef = useRef<HTMLButtonElement>(null);
 
   // Editor state (used for both create and edit).
@@ -389,17 +390,17 @@ export function KnowledgeView() {
                 <RotateCw size={16} className={loading ? "animate-spin" : ""} aria-hidden="true" />
               </Button>
             </HoverInfo>
-            <Popover morph={false} open={showSettings} onOpenChange={setShowSettings}>
+            <Popover open={showSettings} onOpenChange={setShowSettings}>
               <TooltipProvider>
                 <Tooltip>
-                  <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="size-8 aria-expanded:bg-[color-mix(in_srgb,var(--theme-accent)_15%,transparent)]" />} />}
+                  <TooltipTrigger render={<PopoverTrigger ref={settingsButtonRef} render={<Button variant="ghost" size="icon" />} />}
                     aria-label={t("knowledgeView.settings")}>
                     <SlidersHorizontal size={16} aria-hidden="true" />
                   </TooltipTrigger>
                   {!showSettings && <TooltipContent side="bottom">{t("knowledgeView.settings")}</TooltipContent>}
                 </Tooltip>
               </TooltipProvider>
-              <PopoverContent align="end" className="max-h-[var(--available-height)] w-[236px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[18px] p-4">
+              <PopoverContent liquidFrom={settingsButtonRef} align="end" className="max-h-[var(--available-height)] w-[236px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-[18px] p-4">
                 <PopoverTitle className="mb-2 text-[15px] font-bold leading-[22px]">{t("knowledgeView.settings")}</PopoverTitle>
                 <div className="space-y-2 [&>div]:min-h-[30px]">
                   <ToggleSwitchRow tone="primary" checked={passive} onChange={onTogglePassive} label={t("knowledgeView.passive")} hint={t("knowledgeView.passiveHint")} size="sm" />
@@ -408,7 +409,7 @@ export function KnowledgeView() {
               </PopoverContent>
             </Popover>
             <HoverInfo content={t("knowledgeView.new")} side="bottom">
-              <Button ref={newButtonRef} size="sm" className="knowledge-new h-9 gap-[7px] whitespace-nowrap rounded-full bg-[var(--theme-accent)] px-3.5 text-white hover:bg-[var(--theme-accent-hover)]" onClick={openNew}
+              <Button ref={newButtonRef} className="knowledge-new h-9 gap-[7px] whitespace-nowrap rounded-full bg-[var(--theme-accent)] px-3.5 py-0 text-white hover:bg-[var(--theme-accent-hover)]" onClick={openNew}
                 disabled={editing || saving} aria-label={t("knowledgeView.new")}>
                 <Plus size={16} aria-hidden="true" /><span className="knowledge-new-label">{t("knowledgeView.new")}</span>
               </Button>

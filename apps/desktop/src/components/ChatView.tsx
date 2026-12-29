@@ -3,8 +3,8 @@ import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useAppKeyboardShortcuts } from "../keyboardShortcuts";
 import type { TranscriptFrame } from "./chat-timeline/transcriptFrame";
 import type { ReactNode } from "react";
-import { SlidersHorizontal } from "lucide-react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { FileText, Layers, Pencil, SlidersHorizontal } from "lucide-react";
+import { AttachmentIcon, MentionIcon } from "../icons";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type {
   ChatMessage,
@@ -39,6 +39,9 @@ import { ChatSessionMenu, type SessionMenuOptions } from "./ChatSessionMenu";
 import { TintButton } from "./ui/TintButton";
 import { Button } from "./shadcn/button";
 import { message as toast } from "./message";
+import { copyMessageText } from "../clipboard";
+import { useThreadText } from "./settings/appearancePreferences";
+import { CopyIndicator, useCopyFeedback } from "./ui/CopyFeedback";
 import { useTranslation } from "react-i18next";
 import {
   OPEN_AUTOMATION_EVENT,
@@ -254,34 +257,6 @@ function parseCompactOfficeFields(context: string): Map<string, string> {
   return fields;
 }
 
-function copyText(text: string) {
-  if (navigator.clipboard?.writeText) {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => toast.success("已复制"))
-      .catch(() => fallbackCopyText(text));
-    return;
-  }
-  fallbackCopyText(text);
-}
-
-function fallbackCopyText(text: string) {
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  try {
-    document.execCommand("copy");
-    toast.success("已复制");
-  } catch {
-    toast.error("复制失败");
-  } finally {
-    document.body.removeChild(textarea);
-  }
-}
-
 function stripAttachmentContext(content: string): string {
   return content.replace(/\n*<attachments>[\s\S]*?<\/attachments>\s*/g, "").trim();
 }
@@ -435,10 +410,7 @@ function UserAttachmentCard({ item }: { item: ComposerAttachment }) {
         />
       ) : (
         <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg border border-border-theme bg-sidebar-bg text-text-secondary">
-          <FontAwesomeIcon
-            icon={["fas", item.kind === "image" ? "image" : item.kind === "text" ? "file-lines" : "file"]}
-            className="text-[15px]"
-          />
+          <AttachmentIcon kind={item.kind} className="size-4" />
         </div>
       )}
       <div className="min-w-0 flex-1 text-left">
@@ -471,13 +443,6 @@ export function UserContextChips({
   mentions: ComposerMention[];
 }) {
   if (skills.length === 0 && mentions.length === 0) return null;
-  const mentionIcon = (mention: ComposerMention) => {
-    if (mention.kind === "folder") return "folder";
-    if (mention.kind === "file") return "file";
-    if (mention.kind === "goal") return "bullseye";
-    if (mention.kind === "plugin") return "puzzle-piece";
-    return "list-check";
-  };
   const mentionLabel = (mention: ComposerMention) => {
     if (mention.kind === "goal") return "目标";
     if (mention.kind === "plugin") return mention.name;
@@ -498,7 +463,7 @@ export function UserContextChips({
           className="inline-flex max-w-[220px] items-center rounded-md border border-primary/20 bg-primary/10 px-2 py-1 text-[13px] font-medium text-primary"
 
         >
-          <FontAwesomeIcon icon={["fas", "cube"]} className="mr-1.5 text-[11px]" />
+          <Layers className="mr-1.5 size-3 shrink-0" />
           <span className="truncate">{skill.name || skill.id}</span>
         </span></HoverInfo>
       ))}
@@ -507,7 +472,7 @@ export function UserContextChips({
           className="inline-flex max-w-[260px] items-center rounded-md border border-border-theme bg-sidebar-bg px-2 py-1 text-[13px] font-medium text-text-base"
 
         >
-          <FontAwesomeIcon icon={["fas", mentionIcon(mention) as any]} className="mr-1.5 text-[11px] text-text-secondary" />
+          <MentionIcon kind={mention.kind} className="mr-1.5 size-3 shrink-0 text-text-secondary" />
           <span className="truncate">{mentionLabel(mention)}</span>
         </span></HoverInfo>
       ))}
@@ -527,13 +492,6 @@ function UserInlineContent({
   skills: ComposerSkillSelection[];
   mentions: ComposerMention[];
 }) {
-  const mentionIcon = (mention: ComposerMention) => {
-    if (mention.kind === "folder") return "folder";
-    if (mention.kind === "file") return "file";
-    if (mention.kind === "goal") return "bullseye";
-    if (mention.kind === "plugin") return "puzzle-piece";
-    return "list-check";
-  };
   const mentionLabel = (mention: ComposerMention) => {
     if (mention.kind === "goal") return "目标";
     if (mention.kind === "plugin") return mention.name;
@@ -551,7 +509,7 @@ function UserInlineContent({
       className="mx-0.5 inline-flex max-w-[220px] translate-y-[2px] items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[13px] font-medium leading-none text-primary"
 
     >
-      <FontAwesomeIcon icon={["fas", "cube"]} className="mr-1 text-[11px]" />
+      <Layers className="mr-1 size-3 shrink-0" />
       <span className="truncate">{skill.name || skill.id}</span>
     </span></HoverInfo>
   );
@@ -560,7 +518,7 @@ function UserInlineContent({
       className="mx-0.5 inline-flex max-w-[260px] translate-y-[2px] items-center rounded-md border border-border-theme bg-sidebar-bg px-1.5 py-0.5 text-[13px] font-medium leading-none text-text-base"
 
     >
-      <FontAwesomeIcon icon={["fas", mentionIcon(mention) as any]} className="mr-1 text-[11px] text-text-secondary" />
+      <MentionIcon kind={mention.kind} className="mr-1 size-3 shrink-0 text-text-secondary" />
       <span className="truncate">{mentionLabel(mention)}</span>
     </span></HoverInfo>
   );
@@ -622,6 +580,8 @@ export function UserTurn({
   const office = parseOfficeContextMessage(visibleContent);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(visibleContent);
+  const copy = useCopyFeedback();
+  const copyContent = useThreadText(stripUserMarkers(visibleContent));
 
   const submitEdit = () => {
     const text = draft.trim();
@@ -671,25 +631,23 @@ export function UserTurn({
         </>
       )}
       {!editing && (
-        <div className="flex text-text-secondary mt-2 space-x-3 text-sm opacity-0 group-hover:opacity-100 transition-opacity w-full justify-end">
-          <HoverInfo content="复制"><button
+        <div className={`flex text-text-secondary mt-2 gap-1 text-sm group-hover:opacity-100 focus-within:opacity-100 transition-opacity w-full justify-end ${copy.state === "idle" ? "opacity-0" : "opacity-100"}`}>
+          {copyContent && <HoverInfo content={copy.status || "复制"}><button
             type="button"
-
             aria-label="复制"
-            onClick={() => copyText(visibleContent)}
-            className="hover:text-text-base"
+            onClick={() => copy.run(() => copyMessageText(copyContent))}
+            className="ui-icon-button grid size-7 place-items-center hover:text-text-base"
           >
-            <FontAwesomeIcon icon={["far", "copy"]} />
-          </button></HoverInfo>
+            <CopyIndicator feedback={copy} />
+          </button></HoverInfo>}
           <HoverInfo content="编辑后重发"><button
             type="button"
-
             aria-label="编辑后重发"
             onClick={() => setEditing(true)}
             disabled={busy || !visibleContent}
-            className="hover:text-text-base disabled:opacity-40"
+            className="ui-icon-button grid size-7 place-items-center enabled:hover:text-text-base disabled:opacity-40"
           >
-            <FontAwesomeIcon icon={["fas", "pen"]} />
+            <Pencil size={16} />
           </button></HoverInfo>
         </div>
       )}
@@ -703,7 +661,7 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
       <div className="mb-2 rounded-xl bg-sidebar-bg/55 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed">
           <span className="inline-flex shrink-0 items-center rounded-md bg-primary/10 px-2 py-1 text-[13px] font-semibold text-primary">
-            <FontAwesomeIcon icon={["far", "file-lines"]} className="mr-1.5 text-[12px]" />
+            <FileText className="mr-1.5 inline-block size-3 shrink-0" />
             {office.type}
           </span>
           {office.title && (
@@ -952,10 +910,7 @@ export function ChatView({
       const index = tabs.findIndex((tab) => tab.id === SUBAGENT_TAB_ID);
       const current = tabs[index];
       const returnTabId = activeSidebarTabId === SUBAGENT_TAB_ID ? current?.subagent?.returnTabId ?? "new" : activeSidebarTabId;
-      const tab: PluginTab = current ?? {
-        ...createPluginTab("chat", {}, { id: SUBAGENT_TAB_ID, title: t("subagent.title", { defaultValue: "Subagent" }) }),
-        icon: ["fas", "robot"],
-      };
+      const tab: PluginTab = current ?? createPluginTab("chat", {}, { id: SUBAGENT_TAB_ID, title: t("subagent.title", { defaultValue: "Subagent" }) });
       const next = { ...tab, subagent: { agent, returnTabId } };
       return index < 0 ? [...tabs, next] : tabs.map((item, i) => i === index ? next : item);
     });
@@ -1029,7 +984,6 @@ export function ChatView({
           id: PROJECT_MAP_TAB_ID,
           type: "project_map",
           title: t("chatView.tools.project_map", { defaultValue: "项目地图" }),
-          icon: ["fas", "share-nodes"],
         },
       ];
     });
@@ -1238,7 +1192,8 @@ export function ChatView({
         }}
       >
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="app-chat-header relative flex h-[50px] w-full flex-shrink-0 items-center justify-between pl-5 pr-6">
+        {/* Match the 7px above the 36px session trigger in the 50px toolbar. */}
+        <header className={`app-chat-header relative flex w-full flex-shrink-0 items-center justify-between pr-6 ${header ? "pl-5" : "pl-[7px]"}`}>
           {header ? <div className={isRightSidebarOpen ? "w-full" : "w-full pr-20"}>{header}</div> : <>
           <div className="relative min-w-0 flex-1 pr-28">
             <ChatSessionMenu
@@ -1281,7 +1236,7 @@ export function ChatView({
                 >
                 <button
                   type="button"
-                  className="flex h-8 w-8 items-center justify-center rounded-xl text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base data-[state=open]:text-text-base"
+                  className="ui-icon-button flex size-8 text-text-secondary transition-colors hover:text-text-base data-[state=open]:text-text-base"
                   aria-label={t("chatView.environmentInfo")}
                 >
                   <SlidersHorizontal size={16} strokeWidth={1.8} />
@@ -1402,6 +1357,8 @@ export function ChatView({
               value={value}
               onChange={setValue}
               onSubmit={submit}
+              onCompact={sessionId && !busy && !environmentLoading && (envMode !== "remote" || selectedConnectionId?.trim())
+                ? () => onSend("/compact") : undefined}
               onFollowUp={inputRuntime.ready && onFollowUp ? (delivery, attachments, skills, mentions, text, requestId) => onFollowUp(stripUserMarkers(text), attachments, skills, mentions, text, delivery, requestId) : undefined}
               placeholder={t("chatView.requestFollowUp")}
               busy={busy}

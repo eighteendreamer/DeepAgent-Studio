@@ -410,9 +410,9 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       </div>
       {searching && <input autoFocus className="mx-2 mb-2" type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
         onKeyDown={e=>{ if (e.key==="Escape") { setSearching(false);search(""); }}}/>}
-      <div className="au-row au-new px-2 pb-4">
-        <Button variant="ghost" onClick={()=>create()}><Plus className="sidebar-main-icon"/>新建任务</Button>
-        <Menu label="" ariaLabel="模板和更多操作" icon={<Ellipsis className="sidebar-main-icon"/>} items={tools}/>
+      <div className="au-row au-new sidebar-primary-action px-3">
+        <Button variant="ghost" className="sidebar-create-button hover:bg-sidebar-highlight" onClick={()=>create()}><Plus className="sidebar-main-icon"/>新建任务</Button>
+        <Menu liquid label="" ariaLabel="模板和更多操作" icon={<Ellipsis className="sidebar-main-icon"/>} items={tools}/>
       </div>
       <div className="au-scroll flex-1 space-y-5 px-2 pb-3">
         {error && <Button variant="ghost" onClick={()=>void refresh()}>加载失败，点击重试</Button>}
@@ -426,7 +426,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
                 <small>{subtitle(task)}{task.preview ? " · 预览" : task.lastRun && " · "+runLabel(task)}</small>
               </button></HoverInfo>
-              <Menu label="" ariaLabel={task.title+" 的操作"} icon={<Ellipsis/>} items={itemMenu(task)}/>
+              <Menu liquid label="" ariaLabel={task.title+" 的操作"} icon={<Ellipsis/>} items={itemMenu(task)}/>
             </div>)}
           </section> : null;
         })}

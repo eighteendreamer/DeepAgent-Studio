@@ -37,7 +37,7 @@ type Props = {
 const glyph = "size-4 shrink-0 stroke-[1.8]";
 const supportsThinking = (model: ModelOption) => model.thinkingLevels.some(level => level !== "off");
 
-function ModelList({ models, selectedModel, switchingTo, noModelsLabel, disabled,
+function ModelList({ open, models, selectedModel, switchingTo, noModelsLabel, disabled,
   onChooseModel, onOpenChange, modelOnly }: Props) {
   const { t } = useTranslation();
   const openSettings = useContext(OpenModelSettingsContext);
@@ -46,7 +46,7 @@ function ModelList({ models, selectedModel, switchingTo, noModelsLabel, disabled
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   // Keep the current model in reach on open, without reordering rows under the pointer.
-  const [initialModel] = useState(selectedModel);
+  const [initialModel, setInitialModel] = useState(selectedModel);
   const searchable = models.length > 1;
   const needle = searchable ? query.trim().toLocaleLowerCase() : "";
   const orderedGroups = useMemo(() => {
@@ -74,14 +74,20 @@ function ModelList({ models, selectedModel, switchingTo, noModelsLabel, disabled
   const choices = providers.flatMap(group => group.models).filter(model => model.hasApiKey !== false);
   const busy = !!switchingTo;
 
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => search.current?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  // A panel reopened during its exit is still mounted. Start a new search session.
   useLayoutEffect(() => {
+    if (!open) return;
+    setInitialModel(selectedModel);
+    setQuery("");
+  }, [open]);
+  useEffect(() => {
+    if (open) search.current?.focus({ preventScroll: true });
+  }, [open]);
+  useLayoutEffect(() => {
+    if (!open) return;
     if (list.current) list.current.scrollTop = 0;
     setCursor(null);
-  }, [needle]);
+  }, [open, needle]);
   useEffect(() => {
     if (cursor) list.current?.querySelector('[data-cursor="true"]')?.scrollIntoView({ block: "nearest" });
   }, [cursor]);
@@ -202,13 +208,13 @@ export function ModelThinkingSelector(props: Props) {
           {options.map(option => <span key={option.id} aria-hidden="true" className="invisible col-start-1 row-start-1">{option.label}</span>)}
           <span className="col-start-1 row-start-1">{effort.label}</span>
         </span>}
-        <ChevronDown size={14} strokeWidth={1.8} className={cn("shrink-0 text-text-secondary", open && "rotate-180")} />
+        <ChevronDown size={14} strokeWidth={1.8} className="shrink-0 text-text-secondary" />
       </TintButton>
     </HoverInfo>
   );
 
   return (
-    <MorphingMenuShell open={open} onOpenChange={onOpenChange} layoutId={id} trigger={trigger}
+    <MorphingMenuShell liquid open={open} onOpenChange={onOpenChange} layoutId={id} trigger={trigger}
       className="flex h-8 min-w-0 max-w-full items-center"
       panelClassName="flex w-[356px] max-h-[inherit] flex-col"
       panelLabel={selectModelLabel} panelAlign="right" panelPlacement="auto" panelGap={12}

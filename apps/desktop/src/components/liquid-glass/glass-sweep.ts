@@ -32,7 +32,7 @@
 //   · the reveal (playMaskedSweep): the View Transitions API holds a picture of the old page in
 //     front of the new one, the browser's own cross-fade is turned off, and the old picture is cut
 //     to what is still ahead of the band, on a polygon that follows the band's front. The band is
-//     a layer of the transition of its own, so it keeps being drawn. A press, a scroll or a key
+//     a layer of the transition of its own, so it keeps being drawn. A press or a key
 //     ends the transition at once, and the press goes on to what was under it;
 //   · the timing (GlimmScope): while the work runs the page leans in to 0.32 of the way over
 //     620 ms and the band peeks in at the top; when the work is done the lean snaps in fully
@@ -89,13 +89,13 @@
 //     pulled, `SWEEP.drag` of the way by the end of the track, and goes back with the thumb when
 //     it is let go early; the sweep takes the lean from where the slide left it. The slide is
 //     read from outside, by its `aria-valuenow`: the kit is not touched.
-// It runs on the engine's frame, and brings its own CSS (the view transition's pictures are
+// It runs on animation frames, and brings its own CSS (the view transition's pictures are
 // placed by hand; see SWEEP_CSS). Nothing plays under reduced motion, without WebGL, or in a
 // browser without view transitions: the caller turns the page as it did before.
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
 import { drawDom } from './dom-snapshot'
-import { clamp, getGlassEngine, surfaceColorOf } from './engine'
+import { clamp, driveGlassEffect, surfaceColorOf } from './engine'
 import { GATHER, leanPage, warmLean, type PageLean } from './glass-gather'
 import { COVER_ZONE, defaultStyle, duration, lightStyle, makeParticles, newFront, particleAt, rimLumps, waveFront, type Palette, type Rect, type RGB, type WaveStyle, type WaveType } from './glass-wave-model'
 import { WaveRenderer, type DotBuffer } from './glass-wave-renderer'
@@ -234,8 +234,8 @@ html[data-sweep]::view-transition-old(sweep-keep):only-child { display: block; }
 
 /** How long the new page may take to be there inside the transition (ms): the browser paints nothing while it waits. */
 const FREEZE = 200
-/** What ends the transition at once: the page under it is wanted. */
-const INPUT = ['pointerdown', 'wheel', 'keydown'] as const
+/** Let direct actions through immediately. Scrolling keeps the theme change in progress. */
+const INPUT = ['pointerdown', 'keydown'] as const
 
 const VERTEX = `
 attribute vec2 a;
@@ -651,12 +651,11 @@ type WaveTurn = Pick<SweepOptions, 'keep' | 'under' | 'span' | 'above' | 'work' 
   from: SweepFrom
   colors: readonly string[] | null
   taken: Pulled | null
-  engine: NonNullable<ReturnType<typeof getGlassEngine>>
   w: Wave
 }
 
 /** The page turns behind the wave: the lean and the blow are the band's own, to the number; what crosses the screen after them is the wave. */
-function turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors, taken, engine, w }: WaveTurn) {
+function turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors, taken, w }: WaveTurn) {
   playing = true
   // What was pressed takes no second press until the page has turned. (It gets the focus back if it had it.)
   const pressed = keep instanceof HTMLElement ? keep : null
@@ -912,7 +911,7 @@ function turnBehindWave({ point, keep, under, span, above, work, change, S, from
   /** The farthest corner of what the ring came out from under, from the ring's middle (CSS px). */
   const farthest = over ? Math.max(...[over.left, over.right].flatMap((x) => [over.top, over.bottom].map((y) => Math.hypot(x - (over.left + over.width / 2), y - (over.top + over.height / 2))))) : 0
 
-  engine.drive(() => {
+  driveGlassEffect(() => {
     if (!playing) return false
     const time = performance.now()
     let { gather, haze } = now
@@ -1166,12 +1165,12 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
   // A slide may have the page leaning already: that lean is this sweep's from here on.
   const taken = pulled
   pulled = null
-  const engine = canSweep() && !playing ? getGlassEngine() : null
+  const ready = canSweep() && !playing
   // The wave, where it can be drawn (WebGL2); the band where it cannot.
-  const w = engine && S.look === 'wave' ? waveOf() : null
-  if (engine && w) return turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors: given?.length ? given : null, taken, engine, w })
-  const b = engine && bandOf()
-  if (!engine || !b) {
+  const w = ready && S.look === 'wave' ? waveOf() : null
+  if (w) return turnBehindWave({ point, keep, under, span, above, work, change, S, from, colors: given?.length ? given : null, taken, w })
+  const b = ready && bandOf()
+  if (!b) {
     taken?.lean.end()
     return false
   }
@@ -1464,7 +1463,7 @@ export function sweepPage({ at: point, keep, under = keep, span, above, tune, wo
     finish,
   )
 
-  engine.drive(() => {
+  driveGlassEffect(() => {
     if (!playing) return false
     const time = performance.now()
     let { gather, haze, progress, strength } = now
@@ -1586,7 +1585,7 @@ export function warmSweep(control?: Element, from: SweepFrom = SWEEP.from): () =
   const next = () => {
     if (stopped) return
     // (Not under a sweep, a lean or a hidden page: those have, or need, what this would make.)
-    const step = !playing && !pulled && canSweep() && getGlassEngine() ? steps.shift() : undefined
+    const step = !playing && !pulled && canSweep() ? steps.shift() : undefined
     if (!step) return
     try {
       step()
@@ -1665,10 +1664,8 @@ export function pullPage(slider: Element, from: SweepFrom = SWEEP.from): () => v
     down = true
     cool()
     if (watching || !canSweep() || playing) return
-    const engine = getGlassEngine()
-    if (!engine) return
     watching = true
-    rest = engine.drive(step)
+    rest = driveGlassEffect(step)
   }
   const lift = () => void (down = false)
   const on = ['pointerdown', 'keydown'] as const

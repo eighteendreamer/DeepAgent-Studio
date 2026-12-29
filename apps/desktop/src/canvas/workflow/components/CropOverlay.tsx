@@ -275,7 +275,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
         </div>
         <button
           onClick={onCancel}
-          aria-label="关闭裁剪" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] hover:bg-white/10"
+          aria-label="关闭裁剪" className="ui-icon-button flex size-8"
         >
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>

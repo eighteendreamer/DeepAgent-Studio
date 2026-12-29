@@ -34,12 +34,12 @@
 //     behind this one: it is a ring that leaves the point, and it carries no colour of its own
 //     (glass in this kit draws no light of its own, and neither does what comes with it);
 //   · the lean lasts 360 ms, not 620: a toast must not be kept waiting.
-// It runs on the engine's frame (`engine.drive`), in one WebGL2 context of its own, made on the
+// It runs on animation frames, in one WebGL2 context of its own, made on the
 // first gather. Nothing happens under reduced motion, or without WebGL2.
 // COPY THIS FILE VERBATIM. MIT — https://github.com/bilalgursen/liquid-glass
 
 import { drawDom } from './dom-snapshot'
-import { clamp, getGlassEngine, surfaceColorOf } from './engine'
+import { clamp, driveGlassEffect, surfaceColorOf } from './engine'
 
 /**
  * The lean and the ripple. `span` is the length the field is measured by, in CSS px (glimm: the
@@ -322,9 +322,7 @@ function play(
   fixed?: () => boolean,
 ): { end: () => void; canvas: HTMLCanvasElement } | null {
   if (!canGather()) return null
-  const engine = getGlassEngine()
-  const f = fieldOf()
-  if (!engine || !f) return null
+  const f = fieldOf()!
   const { canvas, gl, at, picture, ctx } = f
 
   const span = Math.max(120, options.span ?? GATHER.span)
@@ -430,8 +428,7 @@ function play(
   gl.uniform1f(at.uKeepSoft, 0)
   keepWhere()
 
-  // On the clock, not on the engine's count of frames (which never takes a frame for longer than
-  // a thirtieth of a second): what arrives is timed by CSS, and the two keep step on a slow frame.
+  // Use elapsed time to keep the effect in step with CSS even on a slow frame.
   const began = performance.now()
   let ended = false
   let release = () => {}
@@ -510,7 +507,7 @@ function play(
   gl.clearColor(0, 0, 0, 0)
   gl.clear(gl.COLOR_BUFFER_BIT)
   document.body.appendChild(canvas)
-  release = engine.drive(step)
+  release = driveGlassEffect(step)
   return { end, canvas }
 }
 
@@ -518,7 +515,7 @@ function play(
 export function canGather() {
   if (typeof window === 'undefined' || document.hidden) return false
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return false
-  return !!getGlassEngine() && !!fieldOf()
+  return !!fieldOf()
 }
 
 /**
@@ -582,7 +579,7 @@ export type PageLean = {
 
 /**
  * The lean alone, for as long as its caller says and as far: for a page that waits on something
- * it was asked for, where the caller keeps the time (on the engine's frame, as this draws there).
+ * it was asked for, where the caller keeps the time (on the same animation frame).
  * No ripple follows it unless its caller runs one (`ripple`). It starts flat, and ends on a scroll
  * or a new size as a gather does.
  */

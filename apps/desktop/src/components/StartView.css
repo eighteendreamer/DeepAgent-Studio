@@ -62,16 +62,6 @@ html.theme-custom-background .studio-start [data-app-surface="composer-footer"]:
   box-shadow: none;
 }
 
-.studio-start-tray [data-toolbar-menu-trigger][aria-expanded="true"] > .lucide-chevron-down {
-  rotate: 180deg;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .studio-start-tray [data-toolbar-menu-trigger] > .lucide-chevron-down {
-    transition: rotate 130ms ease;
-  }
-}
-
 @container composer (max-width: 580px) {
   .studio-start [data-app-surface="composer-footer"]:has(> .studio-start-tray) {
     width: calc(100% - 24px);

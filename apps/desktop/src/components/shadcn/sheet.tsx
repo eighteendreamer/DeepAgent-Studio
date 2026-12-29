@@ -18,12 +18,12 @@ type SheetContentProps = SheetPrimitive.Popup.Props & {
 function SheetContent({ container, showOverlay = true, className, children, ...props }: SheetContentProps) {
   return (
     <SheetPrimitive.Portal container={container} className={cn(styles.portal, container && styles.contained)}>
-      {showOverlay && <SheetPrimitive.Backdrop className={styles.backdrop} />}
+      {showOverlay && <SheetPrimitive.Backdrop className={cn(styles.backdrop, "ui-popup-shade")} />}
       <SheetPrimitive.Popup
         data-slot="sheet-content"
         data-app-surface="sheet"
         {...props}
-        className={state => cn(styles.content, typeof className === "function" ? className(state) : className)}
+        className={state => cn(styles.content, "ui-popup", typeof className === "function" ? className(state) : className)}
       >
         {children}
       </SheetPrimitive.Popup>

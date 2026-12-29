@@ -3,8 +3,16 @@ import { useTranslation } from "react-i18next";
 import { fileCommand, type EditorSession } from "../../fileWorkspaceApi";
 import { writeClipboardText } from "../../clipboard";
 import { Button } from "../shadcn/button";
+import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
 import { Input } from "../shadcn/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "../shadcn/dialog";
+function CopyRecoveryPath({ path, label }: { path: string; label: string }) {
+  const copy = useCopyFeedback();
+  return <Button size="sm" variant="ghost" aria-label={label} onClick={() => copy.run(() => writeClipboardText(path))}>
+    <CopyIndicator feedback={copy} label={label} />
+  </Button>;
+}
+
 export function ExternalEditorPanel() {
   const { t } = useTranslation(); const label = (key: string) => t(`remote.files.${key}`);
   const [sessions, setSessions] = useState<EditorSession[]>([]); const [error, setError] = useState("");
@@ -14,7 +22,7 @@ export function ExternalEditorPanel() {
   return <div className="max-h-48 shrink-0 overflow-auto border-t border-border-theme px-3 text-[12px]">
     {error && <p role="status" className="break-all text-amber-600">{error}</p>}
     {sessions.map(s => <div className="space-y-1 border-b border-border-theme py-2" key={s.id}><p className="break-all">{label("externalEdit")} · {s.remotePath} · {s.state}</p><p className="break-all">{label("recoveryPath")}: {s.localPath}</p>{s.error && <p className="break-all text-amber-600">{s.error}</p>}<div className="flex flex-wrap gap-1">
-      <Button size="sm" variant="ghost" onClick={() => void writeClipboardText(s.localPath).catch(e => setError(String(e)))}>{label("copyPath")}</Button>
+      <CopyRecoveryPath path={s.localPath} label={label("copyPath")} />
       <Button size="sm" variant="outline" disabled={busy || !!s.taskId} onClick={() => void resolve(s.id, s.autoUpload ? "pause" : "resume")}>{label(s.autoUpload ? "pause" : "resume")}</Button>
       {["reload", "save_as", "overwrite", "close"].map(action => <Button key={action} size="sm" variant="outline" disabled={busy || !!s.taskId} onClick={() => { setPath(s.remotePath); setDecision({ id: s.id, action }); }}>{label(action)}</Button>)}
     </div></div>)}

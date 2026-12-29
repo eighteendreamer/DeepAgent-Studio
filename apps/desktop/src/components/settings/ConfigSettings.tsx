@@ -147,6 +147,9 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
   const webSearchSettings = searchEditor.settings;
   const visible = useContext(SurfaceVisibility);
   const [configuring, setConfiguring] = useState<WebSearchEngineId | null>(null);
+  const configButton = useRef<HTMLButtonElement>(null);
+  const searxngButton = useRef<HTMLButtonElement>(null);
+  const anysearchButton = useRef<HTMLButtonElement>(null);
   useEffect(() => { if (!visible) setConfiguring(null); }, [visible]);
   const [anysearchApiKeyConfigured, setAnysearchApiKeyConfigured] = useState<boolean>(false);
   const [keyVisible, setKeyVisible] = useState(false);
@@ -348,10 +351,10 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
       <header className="preference-heading-row mb-5">
         <h1 className="mr-auto">{t("settings.config.title")}</h1>
         <Popover>
-          <PopoverTrigger render={<Button variant="ghost" size="sm" />}>
+          <PopoverTrigger ref={configButton} render={<Button variant="ghost" size="sm" />}>
             {t("settings.config.openConfig")} <ChevronDown size={16} aria-hidden />
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-[320px] max-w-[var(--available-width)] p-4">
+          <PopoverContent liquidFrom={configButton} align="end" className="w-[320px] max-w-[var(--available-width)] p-4">
             <PopoverTitle>{t("settings.config.userConfig")}</PopoverTitle>
             <dl className="mt-3 space-y-2 text-sm">
               {[
@@ -523,6 +526,7 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
             handleLabel={id => t("advancedConfig.drag", { engine: SEARCH_ENGINE_LABELS[id] })}
             onMove={reorderSearchEngines}>
           {webSearchSettings.engines.map(engine => {
+            const trigger = engine.id === "searxng" ? searxngButton : anysearchButton;
             const engineStatus = webSearchSettings.engine_statuses?.find((item) => item.id === engine.id);
             const status = engineStatus?.state;
             const label = SEARCH_ENGINE_LABELS[engine.id];
@@ -547,18 +551,18 @@ export function ConfigSettings({ onOpenResources }: { onOpenResources?: () => vo
                     </div>
                   <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                     {(engine.id === "anysearch" || engine.id === "searxng") && (
-                      <Popover morph={false} open={visible && configuring === engine.id}
+                      <Popover open={visible && configuring === engine.id}
                         onOpenChange={open => setConfiguring(current => open ? engine.id : current === engine.id ? null : current)}>
                         <TooltipProvider>
                           <Tooltip>
-                            <TooltipTrigger render={<PopoverTrigger render={<Button variant="ghost" size="icon" className="text-text-secondary aria-expanded:bg-ui-tint" />} />}
+                            <TooltipTrigger render={<PopoverTrigger ref={trigger} render={<Button variant="ghost" size="icon" />} />}
                               aria-label={t("advancedConfig.configure", { engine: label })}>
                               <Settings2 size={16} aria-hidden="true"/>
                             </TooltipTrigger>
                             {configuring !== engine.id && <TooltipContent>{t("advancedConfig.configure", { engine: label })}</TooltipContent>}
                           </Tooltip>
                         </TooltipProvider>
-                        <PopoverContent align="end" className="flex w-[400px] max-w-[calc(100vw-2rem)] items-center gap-2 rounded-[16px] p-2.5 pl-3">
+                        <PopoverContent liquidFrom={trigger} align="end" className="flex w-[400px] max-w-[calc(100vw-2rem)] items-center gap-2 rounded-[16px] p-2.5 pl-3">
                           <PopoverTitle className="sr-only">{label}</PopoverTitle>
                           {engine.id === "searxng" ? <>
                             <Label htmlFor="searxng-instance-url" className="shrink-0">{t("advancedConfig.url")}</Label>

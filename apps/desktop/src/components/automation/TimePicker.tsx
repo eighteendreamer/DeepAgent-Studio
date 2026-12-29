@@ -93,7 +93,7 @@ export function TimePicker({ value, onChange }: { value: string; onChange: (time
       {/* Reserve the fixed footer and its bottom inset when a short viewport forces a flip. */}
       <Popover.Positioner side="top" align="end" sideOffset={8} collisionPadding={{ top: 12, right: 12, bottom: 120, left: 12 }}
         collisionAvoidance={{ side: "flip", align: "shift" }} className="au-clock-anchor">
-        <Popover.Popup className="au-clock" aria-label={label} initialFocus={hours} onKeyDown={event => {
+        <Popover.Popup className="au-clock ui-popup" aria-label={label} initialFocus={hours} onKeyDown={event => {
           if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
             event.preventDefault();
             const next = event.key === "ArrowLeft" ? hours : minutes;

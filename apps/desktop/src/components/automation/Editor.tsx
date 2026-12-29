@@ -15,7 +15,7 @@ const notifications = {important:"重要更新",always:"每次运行后",failure
 
 export function Menu(props: DropdownMenuProps) {
   const trigger = ["au-trigger", props.icon && !props.label && "ui-icon-button", props.className].filter(Boolean).join(" ");
-  return <DropdownMenu align="end" {...props} className={trigger} popupClassName="au-menu ui-menu-surface" />;
+  return <DropdownMenu align="end" liquid={!!props.icon && !props.label} {...props} className={trigger} popupClassName="au-menu ui-menu-surface" />;
 }
 
 function ModelFields({ models, model, patch }: {
@@ -24,7 +24,7 @@ function ModelFields({ models, model, patch }: {
   const selected = models.find(m => m.providerId === model?.providerId && m.modelName === model.modelName);
   const providers = Array.from(new Set(models.map(m => m.providerId)));
   const label = selected?.displayName || selected?.modelName || (model ? model.modelName + "（不可用）" : "跟随系统");
-  const picker = <Menu side="top" label={label} ariaLabel="选择模型" items={[
+  const picker = <Menu liquid side="top" label={label} ariaLabel="选择模型" items={[
     {label:"跟随系统", icon:!model ? <Check/> : null, onSelect:()=>patch({model:null})},
     ...providers.map(id => {
     const group = models.filter(m => m.providerId === id);
@@ -34,7 +34,7 @@ function ModelFields({ models, model, patch }: {
     })) };
   })]} />;
   const levels = selected?.thinkingDistinct?.length ? selected.thinkingDistinct : selected?.thinkingLevels || [];
-  const effort = <Menu side="top" label={model ? effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"} ariaLabel="推理强度"
+  const effort = <Menu liquid side="top" label={model ? effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"} ariaLabel="推理强度"
     disabled={!model || !levels.length} items={model ? [null,...levels].map(value => ({
       label: effortLabel(value ?? undefined), onSelect: () => patch({model:{...model,reasoningEffort:value}}),
     })) : []} />;

@@ -213,7 +213,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
             const Icon = action === "back" ? ArrowLeft : ArrowRight;
             const label = t(`settings.browser.${action}`);
             return <HoverInfo key={action} content={label}><button type="button" aria-label={label}
-              disabled={!tabId || !history[action]} className="size-8 rounded-xl p-2 transition-colors duration-100 ease-out hover:bg-ui-tint disabled:opacity-35"
+              disabled={!tabId || !history[action]} className="ui-icon-button flex size-8 disabled:opacity-35"
               onClick={() => void invoke("browser_tab_history", { id: tabId, action }).catch(error => setNativeError(String(error)))}>
               <Icon className="h-4 w-4" aria-hidden="true" />
             </button></HoverInfo>;
@@ -221,7 +221,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
           <HoverInfo content={t("settings.browser.reload")}><button
             type="button"
             disabled={!url} aria-label={t("settings.browser.reload")}
-            className="size-8 rounded-xl p-2 transition-colors duration-100 ease-out hover:bg-ui-tint disabled:opacity-35"
+            className="ui-icon-button flex size-8 disabled:opacity-35"
 
             onClick={() => navigate(true)}
           >
@@ -256,7 +256,7 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
           />
         </form>
         {tabId&&sessionId&&url&&canCapture&&<HoverInfo content={t("settings.browser.annotate")}>
-          <button aria-label={t("settings.browser.annotate")} className="size-8 rounded-xl p-2 text-text-secondary transition-colors duration-100 ease-out hover:bg-ui-tint" onClick={()=>void annotate()}><SquarePen size={16}/></button>
+          <button aria-label={t("settings.browser.annotate")} className="ui-icon-button flex size-8 text-text-secondary" onClick={()=>void annotate()}><SquarePen size={16}/></button>
         </HoverInfo>}
       </div>
       {nativeError && <div role="alert" className="break-all px-3 py-2 text-xs text-destructive">{nativeError}</div>}
@@ -281,7 +281,6 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
 
 export const browserPluginDefinition: PluginDefinition = {
   type: "browser",
-  icon: ["fas", "globe"],
   titleKey: "browser",
   descKey: "browserDesc",
   fallbackTitle: "Browser",

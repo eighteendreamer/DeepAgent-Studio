@@ -534,7 +534,6 @@ export function RecordingPlugin() {
 
 export const recordingPluginDefinition: PluginDefinition = {
   type: "recording",
-  icon: ["fas", "microphone"],
   titleKey: "recording",
   descKey: "recordingDesc",
   fallbackTitle: "Recording",

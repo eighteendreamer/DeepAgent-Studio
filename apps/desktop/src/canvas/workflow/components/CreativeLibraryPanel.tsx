@@ -269,7 +269,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
           <Library className="h-4 w-4" style={{ color: "var(--wf-accent-text)" }} />
           <span className="text-base font-semibold" style={{ color: "rgba(255,255,255,0.9)" }}>创意库</span>
         </div>
-        <button aria-label="关闭创意库" onClick={onClose} className="flex size-8 shrink-0 items-center justify-center rounded-xl hover:bg-white/10">
+        <button aria-label="关闭创意库" onClick={onClose} className="ui-icon-button flex size-8">
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>
       </div>
@@ -423,14 +423,14 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                     <div className="absolute inset-0 flex items-center justify-center gap-2 opacity-0 transition-opacity group-hover:opacity-100" style={{ background: "rgba(0,0,0,0.5)" }}>
                       <button
                         onClick={() => toggleFavorite(item.id)}
-                        className="flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/20"
+                        className="ui-icon-button flex size-8 transition-colors"
                         style={{ background: "rgba(255,255,255,0.15)" }}
                       >
                         <Star className="h-4 w-4" style={{ color: item.isFavorite ? "#fbbf24" : "white", fill: item.isFavorite ? "#fbbf24" : "none" }} />
                       </button>
                       <button
                         onClick={() => handleUse(item)}
-                        className="flex size-8 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-white/20"
+                        className="ui-icon-button flex size-8 transition-colors"
                         style={{ background: "rgba(4,133,247,0.6)" }}
                       >
                         <Check className="h-4 w-4" style={{ color: "white" }} />
@@ -526,7 +526,7 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
       <div role="dialog" aria-modal="true" aria-label="新增创意" className="flex max-w-[calc(100vw-32px)] flex-col rounded-[22px]" style={{ width: 560, maxHeight: "85vh", background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)" }}>
         <div className="flex h-[61px] shrink-0 items-center justify-between px-5" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
           <span className="text-base font-semibold">新增创意</span>
-          <button aria-label="关闭新增创意" onClick={onClose} className="flex size-8 shrink-0 items-center justify-center rounded-xl hover:bg-white/10">
+          <button aria-label="关闭新增创意" onClick={onClose} className="ui-icon-button flex size-8">
             <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.6)" }} />
           </button>
         </div>

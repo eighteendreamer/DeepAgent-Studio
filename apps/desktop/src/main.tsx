@@ -1,7 +1,6 @@
 import React, { lazy, Suspense } from "react";
 import ReactDOM from "react-dom/client";
 import { initializeAppLanguage } from "./i18n";
-import "./icons";
 import "./styles.css";
 import { bootstrapTheme } from "./theme/themeBootstrap";
 import { ThemeProvider } from "./theme/ThemeProvider";

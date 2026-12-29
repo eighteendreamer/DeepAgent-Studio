@@ -194,11 +194,11 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
       <div className="flex h-[57px] shrink-0 items-center gap-1.5 border-b border-border-theme py-3">
         <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel="文件路径" /></div>
         <div className="flex shrink-0 items-center gap-1">
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" className={cn(fileActionClass, "h-8 w-8 rounded-xl")} aria-label="文件操作"><Ellipsis size={16} /></Button>
+              <Button variant="ghost" size="icon" aria-label="文件操作"><Ellipsis size={16} /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent reveal="liquid" align="end">
               <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleCopyCurrentPath()}>
                 <Copy className="mr-2 h-4 w-4" />复制路径
               </DropdownMenuItem>
@@ -217,7 +217,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
                 <FolderOpen size={16} /><span>打开</span><ChevronDown size={13} />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
+            <DropdownMenuContent reveal="liquid" align="end">
               <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleOpenLocation(selectedOpenPath)}>
                 <FolderOpen className="mr-2 h-4 w-4" />打开当前文件位置
               </DropdownMenuItem>
@@ -227,7 +227,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
             </DropdownMenuContent>
           </DropdownMenu>
           <HoverInfo content={treeCollapsed ? "展开文件树" : "收起文件树"}>
-            <Button variant="ghost" size="icon" className={cn(fileActionClass, "h-8 w-8 rounded-xl")} aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
+            <Button variant="ghost" size="icon" aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
               aria-expanded={!treeCollapsed} onClick={() => setTreeCollapsed(prev => !prev)}>
               {treeCollapsed ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
             </Button>
@@ -319,7 +319,6 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
 
 export const filesPluginDefinition: PluginDefinition = {
   type: "files",
-  icon: ["far", "folder-open"],
   titleKey: "files",
   descKey: "filesDesc",
   fallbackTitle: "Files",

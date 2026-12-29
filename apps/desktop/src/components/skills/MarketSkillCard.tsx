@@ -1,3 +1,4 @@
+import { Check, Plus, Star } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 // MarketSkillCard — a single tile in the Skills Market grid.
 //
@@ -6,7 +7,7 @@ import { HoverInfo } from "../ui/HoverInfo";
 // affordance. Click `+` flows up via `onInstall` so the parent can run the
 // scan → AI review → install pipeline.
 
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
+import { GitHubMark } from "../GitHubMark";
 import { useTranslation } from "react-i18next";
 import type { MarketSkill } from "../../types";
 import { Button } from "../shadcn/button";
@@ -52,7 +53,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
             {skill.name}
           </div>
           <div className="text-[11px] text-text-secondary truncate mt-0.5">
-            <FontAwesomeIcon icon={["fab", "github"]} className="mr-1 text-[10px]" />
+            <GitHubMark className="mr-1 inline-block size-3" />
             {skill.author}
           </div>
         </div>
@@ -61,7 +62,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
             className="text-[11px] bg-green-50 border border-green-200 text-green-700 rounded-full px-2 py-0.5 flex-shrink-0 whitespace-nowrap"
 
           >
-            <FontAwesomeIcon icon={["fas", "check"]} className="mr-1" />
+            <Check className="mr-1 inline-block size-3" />
             {t("skillsView.market_already_installed")}
           </span></HoverInfo>
         ) : (
@@ -71,7 +72,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
             className="w-7 h-7 rounded-full border border-border-theme text-text-secondary hover:text-text-base"
             aria-label={t("skillsView.market_install_button")}
           >
-            <FontAwesomeIcon icon={["fas", "plus"]} className="text-xs" />
+            <Plus className="size-4" />
           </Button></HoverInfo>
         )}
       </div>
@@ -84,7 +85,7 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
       {/* Footer: stars + updated */}
       <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-text-secondary mt-auto pt-2 border-t border-border-theme">
         <HoverInfo content={`${skill.stars} stars`}><span className="flex items-center gap-1" >
-          <FontAwesomeIcon icon={["fas", "star"]} className="text-yellow-500" />
+          <Star className="size-3 text-yellow-500" />
           {formatStars(skill.stars)}
         </span></HoverInfo>
         <HoverInfo content={`Updated ${formatUpdated(skill.updatedAt)}`}><span >

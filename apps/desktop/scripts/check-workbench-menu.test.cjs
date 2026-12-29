@@ -38,6 +38,9 @@ test('the workbench surface forwards Radix placement after a collision flip with
  // Radix owns collision resolution. Feed its two possible placements through
  // the actual dropdown adapter and SpringSurface, without a browser portal.
  let side = 'bottom';
+ const springMotion = loadTypeScript('../src/components/ui/springMotion.ts', {
+  '../settings/interactionPreferences': loadTypeScript('../src/components/settings/interactionPreferences.ts'),
+ });
  const { DropdownMenu, DropdownMenuContent } = loadTypeScript('../src/components/shadcn/dropdown-menu.tsx', {
   '@radix-ui/react-dropdown-menu': {
    ...radix,
@@ -54,7 +57,8 @@ test('the workbench surface forwards Radix placement after a collision flip with
   '../ui/motion': loadTypeScript('../src/components/ui/motion.ts'),
   './utils': loadTypeScript('../src/components/shadcn/utils.ts'),
   '../ui/SpringSurface': loadTypeScript('../src/components/ui/SpringSurface.tsx', {
-   './menuSurface.css': {}, './springMotion': { prefersReducedMotion: () => false },
+   './liquidMenuMotion': loadTypeScript('../src/components/ui/liquidMenuMotion.ts', { './springMotion': springMotion }),
+   './menuSurface.css': {}, './springMotion': springMotion,
   }),
  });
  const render = () => renderToStaticMarkup(h(DropdownMenu, { open: true }, h(DropdownMenuContent, props, 'Browser')));

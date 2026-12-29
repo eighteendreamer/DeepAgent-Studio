@@ -73,7 +73,7 @@ export function SubagentSettings() {
     <div className="flex items-center justify-between gap-4">
       <h1 className="text-2xl font-semibold">子代理</h1>
       <Button variant="outline" disabled={refreshing || status.refreshing} onClick={() => void refresh()}>
-        <RefreshCw className={`mr-2 h-4 w-4 ${refreshing || status.refreshing ? "animate-spin" : ""}`} />
+        <RefreshCw className={`h-4 w-4 ${refreshing || status.refreshing ? "animate-spin" : ""}`} />
         {refreshing || status.refreshing ? "探测中" : "刷新状态"}
       </Button>
     </div>

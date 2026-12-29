@@ -45,8 +45,8 @@ export function BrowserTransfer({ policy, busy, save }: {
           event.target.value = "";
           if (source) void load(source);
         }} />
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => file.current?.click()}>{label("importPreferences")}</Button>
-      <Button size="sm" variant="secondary" disabled={busy} onClick={() => {
+      <Button size="sm" variant="secondary" onClick={() => file.current?.click()}>{label("importPreferences")}</Button>
+      <Button size="sm" variant="secondary" onClick={() => {
         const link = document.createElement("a");
         link.href = URL.createObjectURL(new Blob([exportPreferences(policy)], { type: "application/json" }));
         link.download = "deepagent-browser.json";

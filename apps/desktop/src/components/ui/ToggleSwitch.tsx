@@ -15,13 +15,13 @@ const SIZE: Record<
 > = {
   sm: {
     track: "h-5 w-10",
-    thumb: "h-4 w-[22px] top-[2px]",
+    thumb: "w-[22px]",
     thumbOff: "translate-x-[2px]",
     thumbOn: "translate-x-4",
   },
   md: {
     track: "h-7 w-12",
-    thumb: "h-6 w-6 top-[2px]",
+    thumb: "w-6",
     thumbOff: "translate-x-[2px]",
     thumbOn: "translate-x-[22px]",
   },
@@ -55,7 +55,7 @@ export function ToggleSwitch({
         onChange();
       }}
       className={cn(
-        "relative shrink-0 rounded-full border-0 p-0 outline-none",
+        "relative inline-flex shrink-0 items-center rounded-full align-middle border-0 p-0 outline-none",
         s.track,
         "transition-[background-color]",
         switchTiming,
@@ -65,7 +65,7 @@ export function ToggleSwitch({
             ? "bg-green-500"
             : "bg-[var(--theme-accent)]"
           : "bg-hover-bg",
-        disabled && "cursor-not-allowed opacity-45",
+        disabled && "cursor-not-allowed opacity-50",
         className,
       )}
       {...rest}
@@ -73,7 +73,7 @@ export function ToggleSwitch({
       <span
         aria-hidden
         className={cn(
-          "pointer-events-none absolute left-0 rounded-full bg-white shadow-sm",
+          "ui-switch-thumb shrink-0",
           s.thumb,
           "transition-transform",
           switchTiming,

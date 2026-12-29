@@ -17,7 +17,7 @@ const TICK_COUNT = 4;
 const TICK_RING_GAP = 12;
 const CONTROL_BAR_WIDTH = 142;
 const CONTROL_BAR_HEIGHT = 40;
-const CONTROL_BUTTON_CLASS = "flex size-8 shrink-0 items-center justify-center rounded-[10px] p-0 text-white/80 hover:bg-white/10 hover:text-white";
+const CONTROL_BUTTON_CLASS = "ui-icon-button flex size-8 text-white/80 hover:text-white";
 const NODE_POINTER_SIZE = 18;
 const NODE_POINTER_RADIUS = LENS_SIZE / 2 + TICK_RING_GAP * 0.65;
 

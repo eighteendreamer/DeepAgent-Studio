@@ -45,6 +45,7 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuSubContent,
 } from "../../../components/shadcn/dropdown-menu";
+import { SpringSurface } from "../../../components/ui/SpringSurface";
 import {
   HoverCard,
   HoverCardTrigger,
@@ -371,8 +372,10 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
     const fallbackLeft = trigger ? trigger.left + trigger.width / 2 - 115 : 0;
     const fallbackTop = trigger ? trigger.bottom + 8 : 0;
     return createPortal(
-      <div
+      <SpringSurface
         ref={submenuRef}
+        reveal="menu" data-state="open"
+        data-side={trigger && submenuPos && submenuPos.top < trigger.top ? "top" : "bottom"}
         data-wf-popover="true"
         className="wf-floating-layer overflow-hidden"
         onDoubleClick={(e) => e.stopPropagation()}
@@ -445,7 +448,8 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                       if (left + nestedW > window.innerWidth) left = rect.left - nestedW - 4;
                       if (top + nestedH > window.innerHeight) top = Math.max(8, window.innerHeight - nestedH - 8);
                       return (
-                        <div
+                        <SpringSurface
+                          reveal="menu" data-state="open" data-side={left < rect.left ? "left" : "right"}
                           data-wf-popover="true"
                           className="wf-floating-layer overflow-hidden"
                           style={{ ...SUBMENU_SURFACE, position: "fixed", left, top, zIndex: SUBMENU_Z_INDEX }}
@@ -470,7 +474,7 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
                               ))}
                             </div>
                           </div>
-                        </div>
+                        </SpringSurface>
                       );
                     })(),
                     document.body,
@@ -493,7 +497,7 @@ export function NodeFloatingToolbar({ kind, onDelete, onRename, onDuplicate, onD
             </div>
           </div>
         </div>
-      </div>,
+      </SpringSurface>,
       document.body,
     );
   };

@@ -90,43 +90,45 @@ function MessageTurnComponent({
           />
         </div>
       )}
-      <ProcessDetailsContext.Provider value={detailsContext}>
-        <div className="flex min-w-0 flex-col">
-          {/* Classification controls disclosure, never chronology or React parents. */}
-          {orderedBlocks.map((block, index) => block === reviewing ? null : (
-            <CollapseBlurPanel key={block.id}
-              open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
-              className={index === orderedBlocks.length - 1 ? undefined : block.kind === "assistant" ? "pb-3" : "pb-1"}>
-              {block.kind === "assistant" ? (
-                <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing && index === orderedBlocks.length - 1} />
-              ) : block.kind === "tool_draft" ? (
-                <FileGenerationRow processing={processing} progress={block.progress} />
-              ) : (
-                <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
-                  kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
-                  processing={processing && index === orderedBlocks.length - 1} onOpenUrl={onOpenUrl} />
-              )}
-            </CollapseBlurPanel>
-          ))}
-          {!!agents?.length && <CollapseBlurPanel open={expanded}><SubagentGroup agents={agents} /></CollapseBlurPanel>}
-        </div>
-      </ProcessDetailsContext.Provider>
-      {petPreview && <PetPreviewCard key={petPreview.id} preview={petPreview} />}
-      {/* Metrics belong to the whole turn, independently of its text segments. */}
-      <TurnFooter
-        onFork={reviewing || processing ? undefined : onFork}
-        usage={turn.usage}
-        totalMs={turn.runMs}
-        feedbackRunId={!processing && onResend ? turn.activity?.id : undefined}
-        readOnly={!onResend}
-        answer={assistantContentBlocks.map((block) => block === reviewing ? "" : proposedPlan(block.text) ?? block.text).join("\n").trim()}
-        editedFiles={editedFiles}
-        onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
-        onUndoChanges={!processing && onUndoChanges && change?.available && !change.running
-          ? () => onUndoChanges(change.run_id) : undefined}
-        undoing={undoing}
-        undone={change?.undone}
-      />
+      <div className="message-action-region flex min-w-0 flex-col gap-3">
+        <ProcessDetailsContext.Provider value={detailsContext}>
+          <div className="flex min-w-0 flex-col">
+            {/* Classification controls disclosure, never chronology or React parents. */}
+            {orderedBlocks.map((block, index) => block === reviewing ? null : (
+              <CollapseBlurPanel key={block.id}
+                open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
+                className={index === orderedBlocks.length - 1 ? undefined : block.kind === "assistant" ? "pb-3" : "pb-1"}>
+                {block.kind === "assistant" ? (
+                  <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} streaming={processing && index === orderedBlocks.length - 1} />
+                ) : block.kind === "tool_draft" ? (
+                  <FileGenerationRow processing={processing} progress={block.progress} />
+                ) : (
+                  <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
+                    kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
+                    processing={processing && index === orderedBlocks.length - 1} onOpenUrl={onOpenUrl} />
+                )}
+              </CollapseBlurPanel>
+            ))}
+            {!!agents?.length && <CollapseBlurPanel open={expanded}><SubagentGroup agents={agents} /></CollapseBlurPanel>}
+          </div>
+        </ProcessDetailsContext.Provider>
+        {petPreview && <PetPreviewCard key={petPreview.id} preview={petPreview} />}
+        {/* Metrics belong to the whole turn, independently of its text segments. */}
+        <TurnFooter
+          onFork={reviewing || processing ? undefined : onFork}
+          usage={turn.usage}
+          totalMs={turn.runMs}
+          feedbackRunId={!processing && onResend ? turn.activity?.id : undefined}
+          readOnly={!onResend}
+          answer={assistantContentBlocks.map((block) => block === reviewing ? "" : proposedPlan(block.text) ?? block.text).join("\n").trim()}
+          editedFiles={editedFiles}
+          onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
+          onUndoChanges={!processing && onUndoChanges && change?.available && !change.running
+            ? () => onUndoChanges(change.run_id) : undefined}
+          undoing={undoing}
+          undone={change?.undone}
+        />
+      </div>
       {markerBlocks.map((block) => (
         <SessionMarkerRow key={block.id} block={block} />
       ))}

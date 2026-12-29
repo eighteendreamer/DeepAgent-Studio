@@ -51,6 +51,7 @@ export function MorphingToolbarMenu({
 
   return (
     <MorphingMenuShell
+      liquid
       open={open}
       onOpenChange={onOpenChange}
       layoutId={layoutId}

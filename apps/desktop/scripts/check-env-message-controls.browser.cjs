@@ -253,7 +253,9 @@ async function main() {
       await page.waitForFunction(() => {
         const row = document.querySelector('[data-fixture-message="long"]');
         const bubble = row.querySelector('[data-user-message-id]'), shell = row.querySelector('[data-message-edit-shell]'), slot = row.querySelector('[data-user-message-layout]');
-        return Math.abs(shell.getBoundingClientRect().height - bubble.offsetHeight) < 1 && Math.abs(slot.getBoundingClientRect().height - bubble.offsetHeight - 28) < 1;
+        const actions = row.querySelector('[data-user-message-actions]');
+        return Math.abs(shell.getBoundingClientRect().height - bubble.offsetHeight) < 1 &&
+          Math.abs(slot.getBoundingClientRect().height - bubble.offsetHeight - actions.offsetHeight - 3) < 1;
       });
     }
     await settledBubble();

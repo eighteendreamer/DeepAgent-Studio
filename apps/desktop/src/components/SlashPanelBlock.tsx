@@ -1,23 +1,22 @@
+import { CircleCheck, CircleAlert, ChevronRight, ChevronDown, Minus, Info } from "lucide-react";
 import { useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
-import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 import type { SlashPanel, SlashPanelItem } from "../types";
 
 type StatusKey = NonNullable<SlashPanelItem["status"]>;
 
-const STATUS_STYLE: Record<StatusKey, { icon: IconProp; className: string }> = {
-  ok: { icon: ["fas", "circle-check"], className: "text-green-600" },
-  error: { icon: ["fas", "circle-exclamation"], className: "text-red-500" },
-  warn: { icon: ["fas", "circle-exclamation"], className: "text-amber-500" },
-  info: { icon: ["fas", "circle-info"], className: "text-blue-500" },
-  muted: { icon: ["fas", "minus"], className: "text-gray-400" },
+const STATUS_STYLE: Record<StatusKey, { icon: typeof CircleCheck; className: string }> = {
+  ok: { icon: CircleCheck, className: "text-green-600" },
+  error: { icon: CircleAlert, className: "text-red-500" },
+  warn: { icon: CircleAlert, className: "text-amber-500" },
+  info: { icon: Info, className: "text-blue-500" },
+  muted: { icon: Minus, className: "text-gray-400" },
 };
 
 function StatusIcon({ status }: { status?: SlashPanelItem["status"] }) {
   if (!status) return null;
   const style = STATUS_STYLE[status];
   if (!style) return null;
-  return <FontAwesomeIcon icon={style.icon} className={`${style.className} text-[11px]`} />;
+  return <style.icon className={`${style.className} size-3 shrink-0`} />;
 }
 
 function Badges({ badges }: { badges?: string[] }) {
@@ -50,10 +49,7 @@ function ItemRow({ item, depth }: { item: SlashPanelItem; depth: number }) {
             className="text-gray-400 hover:text-text-base transition-colors"
             onClick={() => setOpen((v) => !v)}
           >
-            <FontAwesomeIcon
-              icon={["fas", open ? "chevron-down" : "chevron-right"]}
-              className="text-[9px]"
-            />
+            {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           </button>
         ) : (
           <StatusIcon status={item.status} />

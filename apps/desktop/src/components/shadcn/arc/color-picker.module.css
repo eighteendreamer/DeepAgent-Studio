@@ -85,7 +85,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .trigger:hover { background: color-mix(in srgb, var(--foreground) 4%, var(--surface)); }
-  .iconButton:hover, .format:hover { background: var(--surface-muted); color: var(--foreground); }
+  .iconButton:hover, .format:hover { color: var(--foreground); }
   .format:hover { background: color-mix(in oklab, var(--foreground) 5%, transparent); }
   .add:hover { border-color: var(--foreground); color: var(--foreground); }
 }

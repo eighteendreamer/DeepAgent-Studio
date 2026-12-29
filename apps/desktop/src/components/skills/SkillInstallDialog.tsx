@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, X } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 // SkillInstallDialog — controlled modal that drives the
 // scan → AI review → install flow for a single market skill (R4.1-R4.11).
@@ -18,7 +18,6 @@ import { HoverInfo } from "../ui/HoverInfo";
 // install button color/label depend on it.
 
 import { useEffect, useRef, useState } from "react";
-import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { useTranslation } from "react-i18next";
 import type {
   AiReviewResult,
@@ -374,10 +373,7 @@ function ScanningState() {
   const { t } = useTranslation();
   return (
     <div className="flex items-center gap-3 py-12 justify-center text-text-secondary text-sm">
-      <FontAwesomeIcon
-        icon={["fas", "circle-notch"]}
-        className="animate-spin text-base"
-      />
+      <LoaderCircle className="size-4 animate-spin" />
       <span>{t("skillInstallDialog.scanning")}</span>
     </div>
   );
@@ -387,7 +383,7 @@ function ErrorState({ message }: { message: string }) {
   return (
     <div className="py-8 text-center">
       <div className="inline-flex items-center gap-2 text-red-600 text-sm">
-        <FontAwesomeIcon icon={["fas", "circle-exclamation"]} />
+        <CircleAlert className="size-4 shrink-0" />
         <span>{message}</span>
       </div>
     </div>
@@ -476,10 +472,7 @@ function AiReviewSection({
         </h3>
         {running && (
           <span className="inline-flex items-center gap-1.5 text-[11px] text-blue-600">
-            <FontAwesomeIcon
-              icon={["fas", "circle-notch"]}
-              className="animate-spin text-[10px]"
-            />
+            <LoaderCircle className="size-3 animate-spin" />
             {t("skillInstallDialog.ai_review_running")}
           </span>
         )}
@@ -491,10 +484,7 @@ function AiReviewSection({
                 : "bg-red-50 text-red-700 border-red-200"
             }`}
           >
-            <FontAwesomeIcon
-              icon={["fas", verdict.passed ? "check" : "xmark"]}
-              className="text-[10px]"
-            />
+            {verdict.passed ? <Check size={12} /> : <X size={12} />}
             {verdict.passed
               ? t("skillInstallDialog.ai_review_passed")
               : t("skillInstallDialog.ai_review_failed")}
@@ -520,10 +510,7 @@ function AiReviewSection({
               onClick={onToggleAnalysis}
               className="text-[11px] text-text-secondary hover:text-text-base inline-flex items-center gap-1"
             >
-              <FontAwesomeIcon
-                icon={["fas", showAnalysis ? "chevron-down" : "chevron-right"]}
-                className="text-[9px]"
-              />
+              {showAnalysis ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
               {showAnalysis
                 ? t("skillInstallDialog.ai_review_hide_details")
                 : t("skillInstallDialog.ai_review_show_details")}

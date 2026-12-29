@@ -93,7 +93,7 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
           type="button"
           aria-label="放大编辑"
           onClick={() => setExpanded(true)}
-          className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-[10px] text-white/70 transition-colors hover:bg-white/[0.08] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white/20"
+          className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
         >
           <Maximize2 className="h-4 w-4" />
         </button></HoverInfo>

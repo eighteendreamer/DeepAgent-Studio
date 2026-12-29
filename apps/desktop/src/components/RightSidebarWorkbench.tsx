@@ -22,14 +22,12 @@ import { Button } from "./shadcn/button";
 
 const STUDIO_CANVAS_CARD: ToolLauncherCard = {
   type: "canvas",
-  icon: ["fas", "border-all"],
   title: "Studio Canvas",
   desc: "Open extensible workspace",
 };
 
 const MOBILE_PREVIEW_CARD: ToolLauncherCard = {
   type: "mobile_preview",
-  icon: ["fas", "mobile-screen-button"],
   title: "移动端预览",
   desc: "预览移动端应用",
 };
@@ -229,6 +227,7 @@ export function RightSidebarWorkbench({
           <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><Button
             variant="ghost"
             size="icon"
+            aria-label={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}
             onClick={() => setIsMaximized((value) => !value)}
             className="flex size-8 flex-shrink-0 items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg hover:text-text-base"
 

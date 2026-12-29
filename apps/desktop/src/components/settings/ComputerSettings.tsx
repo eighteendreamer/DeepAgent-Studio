@@ -110,7 +110,7 @@ export function ComputerSettings() {
           <div className="min-w-0"><p className="break-words text-sm font-medium">Cua Driver {status?.driver_version ?? "0.69.0"}</p>
             <p role="status" className="text-sm text-text-secondary">{stateLabel}</p></div></div>
         <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" disabled={busy || installing || refreshing} aria-busy={refreshing} onClick={() => void refresh()}><RefreshCw className={`mr-1 h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />{text("refresh")}</Button>
+          <Button size="sm" variant="outline" disabled={busy || installing || refreshing} aria-busy={refreshing} onClick={() => void refresh()}><RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />{text("refresh")}</Button>
           <Button size="sm" variant="secondary" disabled={!status?.supported || busy} onClick={() => void act(() => setPluginEnabled(PLUGIN, !status?.plugin_enabled))}>{status?.plugin_enabled ? text("disablePlugin") : text("enablePlugin")}</Button>
           <Button size="sm" disabled={!status?.supported || busy || installing} onClick={() => void install()}>{installing ? text("installing") : status?.driver_verified ? text("repair") : text("download")}</Button>
           {installing && <Button size="sm" variant="outline" onClick={() => void runtimeCancel(DRIVER).catch(cause => setError(String(cause)))}>{text("cancelDownload")}</Button>}

@@ -22,7 +22,7 @@
 .au-scroll {overflow-y:auto;scrollbar-width:none;min-height:0}
 .au-directory p {font-size:13px;line-height:20px;color:var(--muted-au);padding:4px 10px}
 .au-task {min-height:60px;border-radius:12px;padding-right:4px}
-.au-task:hover,.au-task:focus-within,.au-task[data-active=true],.au-task:has([data-state=open]),.au-bar [aria-expanded=true] {background:var(--theme-hover)}
+.au-task:hover,.au-task:focus-within,.au-task[data-active=true],.au-task:has([data-state=open]),.au-bar [aria-expanded=true]:not(.ui-icon-button) {background:var(--theme-hover)}
 .au-task>button:first-child {text-align:left;padding:9px 12px;flex:1;min-width:0}
 .au-task small,.au-bar small,.au-panel small {display:block;font-size:12px;color:var(--muted-au);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .au-task:not(:hover,:focus-within) .au-trigger:not([data-state=open]) {opacity:0}
@@ -56,18 +56,17 @@
 .au-panel>.au-row:not(button,.au-panel-heading) {color:var(--muted-au)}
 .au-panel>.au-row>span {color:var(--theme-fg)}
 .au-panel section {border-top:1px solid var(--theme-border);margin:6px 0 0;padding-top:6px;color:var(--muted-au)}
-.au-trigger.au-trigger,.au-row.au-new button:first-child {border-radius:var(--ui-icon-radius)}
-.au-trigger.au-trigger {background:transparent;border:0;padding:0 6px;gap:6px;min-height:32px;font-size:13px;box-shadow:none;color:inherit;transition:background-color 100ms ease-out,color 100ms ease-out}
+.au-trigger.au-trigger {background:transparent;border:0;border-radius:var(--ui-icon-radius);padding:0 6px;gap:6px;min-height:32px;font-size:13px;box-shadow:none;color:inherit;transition:background-color 100ms ease-out,color 100ms ease-out}
 .au-trigger.ui-icon-button {width:32px;height:32px;padding:0;justify-content:center}
-.au-trigger.au-trigger svg:not(.sidebar-main-icon) {width:16px;height:16px;stroke-width:1.8;flex:none}
-.au-trigger.au-trigger:hover,.au-trigger.au-trigger[data-state=open],.au-menu [data-highlighted] {background:var(--theme-hover)}
+.au-trigger svg:not(.sidebar-main-icon) {width:16px;height:16px;stroke-width:1.8;flex:none}
+.au-trigger:not(.ui-icon-button):is(:hover,[data-state=open]),.au-menu [data-highlighted] {background:var(--theme-hover)}
 .au-trigger>span {overflow:hidden;max-width:100%;text-overflow:ellipsis}
 .au-trigger:disabled {opacity:.6}
 .au-menu.au-menu {max-height:min(400px,46vh,var(--radix-dropdown-menu-content-available-height));overflow-y:auto;scrollbar-width:thin;min-width:196px;max-width:min(340px,90vw);--foreground:var(--theme-fg);--surface-muted:var(--theme-hover);--radius-panel:var(--ui-menu-radius);--danger:#dc3545;--text-sm:13px;--text-secondary:var(--theme-text-secondary)}
 .au-menu [role=menuitem] {min-height:34px;overflow-wrap:anywhere}
 .au-menu svg,.au-bar svg,.au-row svg:not(.sidebar-main-icon),.au-task svg {width:16px;height:16px;stroke-width:1.8;flex:none}
 .au-bar .ui-icon-button,.au-row .ui-icon-button {width:32px;min-width:32px;min-height:32px;height:32px;padding:0;box-shadow:none}
-.au-row.au-new button:first-child {flex:1;justify-content:flex-start;height:36px;padding:0 9px;font-size:14px;font-weight:500;color:var(--theme-fg)}
+.au-new > .sidebar-create-button {flex:1;justify-content:flex-start;border:0;padding:0 10px;font-size:14px;font-weight:500;color:var(--theme-fg)}
 .au-field .au-trigger>span {width:auto!important}
 .au-hint.au-hint {color:var(--muted-au);padding:0}
 .au-hint>svg {display:none}
@@ -105,10 +104,6 @@
   border-radius: 16px;
   box-shadow: 0 6px 24px rgb(0 0 0 / 12%);
   outline: none;
-  transition: opacity 120ms ease-out;
-}
-.au-clock[data-starting-style], .au-clock[data-ending-style] {
-  opacity: 0;
 }
 .au-clock-labels, .au-clock-wheels {
   display: grid;
@@ -168,7 +163,7 @@
 .au-dialog summary:focus-visible, .au-trigger:focus-visible {outline:2px solid var(--theme-accent);outline-offset:2px}
 .au-dialog details[open] summary svg {transform:rotate(180deg)}
 .au-dialog footer {padding:12px 22px 22px;gap:8px}
-.au-dialog summary svg {transition:none}
+.au-dialog summary svg {width:14px;height:14px;transition:none}
 @media (prefers-reduced-motion: reduce) {.au-dialog summary svg, .au-clock, .au-clock-option {transition:none}}
 @media (max-width: 460px) {
   .au-dialog .au-editor-heading,.au-dialog .au-scroll {padding-inline:16px}
