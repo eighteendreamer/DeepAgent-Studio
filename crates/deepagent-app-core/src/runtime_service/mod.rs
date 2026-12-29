@@ -127,6 +127,8 @@ pub enum ArchiveKind {
     TarGz,
     /// An xz-compressed tar archive extracted into the destination subdir.
     TarXz,
+    /// A bzip2-compressed tar archive extracted into the destination subdir.
+    TarBz2,
     /// A single raw file (e.g. a `.bin` model) copied as-is.
     Raw,
     /// An executable installer (e.g. Inno Setup `.exe`) that is run silently
@@ -1830,6 +1832,7 @@ impl RuntimeService {
             ArchiveKind::Zip => extract_zip_into(&tmp, &staged_dir),
             ArchiveKind::TarGz => extract_tar_gz_into(&tmp, &staged_dir),
             ArchiveKind::TarXz => extract_tar_xz_into(&tmp, &staged_dir),
+            ArchiveKind::TarBz2 => extract_tar_bz2_into(&tmp, &staged_dir),
             ArchiveKind::Raw => {
                 let stage_file = staging.join("payload");
                 std::fs::copy(&tmp, &stage_file)
@@ -2861,6 +2864,20 @@ fn extract_tar_xz_into(archive_path: &Path, dest_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Extract a bzip2-compressed tar archive into `dest_dir`.
+fn extract_tar_bz2_into(archive_path: &Path, dest_dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dest_dir)
+        .map_err(|e| CoreError::Other(format!("create dest dir: {e}")))?;
+    let file = std::fs::File::open(archive_path)
+        .map_err(|e| CoreError::Other(format!("open tar.bz2: {e}")))?;
+    let decoder = bzip2::read::BzDecoder::new(file);
+    let mut archive = tar::Archive::new(decoder);
+    archive
+        .unpack(dest_dir)
+        .map_err(|e| CoreError::Other(format!("extract tar.bz2: {e}")))?;
+    Ok(())
+}
+
 /// The default runtime registry. Entries are listed in the UI catalog so users
 /// can see what's available. Single-file artifacts without an upstream checksum
 /// record their downloaded digest after installation.
@@ -2958,77 +2975,26 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         }
     }
 
-    let mut whisper_cli_artifacts = per_platform_pinned([
-        (
-            Platform::WindowsX64,
-            "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-x64.zip",
-            &[
-                "https://gh.llkk.cc/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-x64.zip",
-                "https://gh-proxy.com/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-x64.zip",
-            ],
-            "7d8be46ecd31828e1eb7a2ecdd0d6b314feafd82163038ab6092594b0a063539",
-            "speech/whisper-cli",
-            "whisper-bin-x64.zip",
-            ArchiveKind::Zip,
-            "Release/whisper-cli.exe",
-        ),
-        (
-            Platform::LinuxX64,
-            "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-x64.tar.gz",
-            &[
-                "https://gh.llkk.cc/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-x64.tar.gz",
-                "https://gh-proxy.com/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-x64.tar.gz",
-            ],
-            "f3bf3b4369a99b54665b0f19b88483b30de27f25963b0414235dea03198515c5",
-            "speech/whisper-cli",
-            "whisper-bin-ubuntu-x64.tar.gz",
-            ArchiveKind::TarGz,
-            "whisper-bin-ubuntu-x64/whisper-cli",
-        ),
-        (
-            Platform::LinuxArm64,
-            "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-arm64.tar.gz",
-            &[
-                "https://gh.llkk.cc/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-arm64.tar.gz",
-                "https://gh-proxy.com/https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.1/whisper-bin-ubuntu-arm64.tar.gz",
-            ],
-            "e0b66cd551ff6f2a28fabe3c6e89691eea037bb76833493abb9a71ca788994b3",
-            "speech/whisper-cli",
-            "whisper-bin-ubuntu-arm64.tar.gz",
-            ArchiveKind::TarGz,
-            "whisper-bin-ubuntu-arm64/whisper-cli",
-        ),
-    ]);
-    insert_platform_artifact(
-        &mut whisper_cli_artifacts,
-        Platform::MacOsX64,
-        "https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-x64.tar.gz",
-        &[
-            "https://gh.llkk.cc/https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-x64.tar.gz",
-            "https://gh-proxy.com/https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-x64.tar.gz",
-        ],
-        option_env!("DEEPAGENT_WHISPER_CLI_MACOS_X64_SHA256"),
-        "speech/whisper-cli",
-        "deepagent-whisper-cli-macos-x64.tar.gz",
-        ArchiveKind::TarGz,
-        "deepagent-whisper-cli-macos-x64/whisper-cli",
-    );
-    insert_platform_artifact(
-        &mut whisper_cli_artifacts,
-        Platform::MacOsArm64,
-        "https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-arm64.tar.gz",
-        &[
-            "https://gh.llkk.cc/https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-arm64.tar.gz",
-            "https://gh-proxy.com/https://github.com/eighteendreamer/DeepAgent-Studio/releases/download/runtime-whisper-cli-v1.9.1/deepagent-whisper-cli-macos-arm64.tar.gz",
-        ],
-        option_env!("DEEPAGENT_WHISPER_CLI_MACOS_ARM64_SHA256"),
-        "speech/whisper-cli",
-        "deepagent-whisper-cli-macos-arm64.tar.gz",
-        ArchiveKind::TarGz,
-        "deepagent-whisper-cli-macos-arm64/whisper-cli",
-    );
-
-    // Pinned from https://nodejs.org/dist/v24.21.0/SHASUMS256.txt.
+    let sherpa_artifacts = per_platform_pinned([
+        (Platform::WindowsX64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-win-x64-shared-MD-Release.tar.bz2",
+         &["https://gh.llkk.cc/https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-win-x64-shared-MD-Release.tar.bz2"],
+         "27efaed17a64a40fd3059ac24195dcf4ec0521c999906d288cc5107cbbf4cedc",
+         "speech/sherpa-onnx", "sherpa-onnx-win-x64.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-win-x64-shared-MD-Release/bin/sherpa-onnx-offline.exe"),
+        (Platform::MacOsX64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-osx-universal2-shared.tar.bz2",
+         &[] as &[&str],
+         "05ed5839bbdfb2da36bb9095961e6b4cfa470d55e29a9795100627dbc36df2ba",
+         "speech/sherpa-onnx", "sherpa-onnx-osx.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-osx-universal2-shared/bin/sherpa-onnx-offline"),
+        (Platform::LinuxX64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-linux-x64-shared.tar.bz2",
+         &[] as &[&str],
+         "58cc7d360fdedf9702954e8b585eb400bbee8668484bf25e4461d5d22ba439d8",
+         "speech/sherpa-onnx", "sherpa-onnx-linux-x64.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-linux-x64-shared/bin/sherpa-onnx-offline"),
+    ]); // Pinned from https://nodejs.org/dist/v24.21.0/SHASUMS256.txt.
     let node_artifacts = per_platform_pinned([
         (
             Platform::WindowsX64,
@@ -3327,50 +3293,72 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             system_probe_paths: vec![],
         },
         RuntimeEntry {
-            id: "whisper-base".to_string(),
-            name: "Whisper base model".to_string(),
-            version: "ggml-base".to_string(),
-            capability: "speech-model".to_string(),
-            size_bytes: 142 * 1024 * 1024,
-            artifacts: all_platforms(
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin",
-                &["https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-base.bin"],
-                Some("60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe"),
-                "speech/models",
-                "ggml-base.bin",
-                ArchiveKind::Raw,
-            ),
-            probe: "ggml-base.bin".to_string(),
+            id: "speech-sherpa-onnx".to_string(),
+            name: "Sherpa-ONNX 本地语音引擎".to_string(),
+            version: "1.13.6".to_string(),
+            capability: "speech-engine".to_string(),
+            size_bytes: 42 * 1024 * 1024,
+            artifacts: sherpa_artifacts,
+            probe: if cfg!(target_os = "windows") {
+                "sherpa-onnx-v1.13.6-win-x64-shared-MD-Release/bin/sherpa-onnx-offline.exe"
+            } else {
+                "sherpa-onnx-v1.13.6-linux-x64-shared/bin/sherpa-onnx-offline"
+            }
+            .to_string(),
             system_probe_paths: vec![],
         },
         RuntimeEntry {
-            id: "whisper-small".to_string(),
-            name: "Whisper small model".to_string(),
-            version: "ggml-small".to_string(),
+            id: "speech-sensevoice-small".to_string(),
+            name: "SenseVoiceSmall 多语言模型".to_string(),
+            version: "2024-07-17 int8".to_string(),
             capability: "speech-model".to_string(),
-            size_bytes: 466 * 1024 * 1024,
+            size_bytes: 156 * 1024 * 1024,
             artifacts: all_platforms(
-                "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.bin",
-                &["https://hf-mirror.com/ggerganov/whisper.cpp/resolve/main/ggml-small.bin"],
-                Some("1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b"),
-                "speech/models",
-                "ggml-small.bin",
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2",
+                &["https://gh.llkk.cc/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2"],
+                Some("7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e"),
+                "speech/sensevoice",
+                "sensevoice.tar.bz2",
+                ArchiveKind::TarBz2,
+            ),
+            probe: "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx".to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "speech-vad-silero".to_string(),
+            name: "Silero VAD 语音活动检测".to_string(),
+            version: "1.0".to_string(),
+            capability: "speech-vad".to_string(),
+            size_bytes: 2 * 1024 * 1024,
+            artifacts: all_platforms(
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
+                &["https://gh.llkk.cc/https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"],
+                None,
+                "speech/vad",
+                "silero_vad.onnx",
                 ArchiveKind::Raw,
             ),
-            probe: "ggml-small.bin".to_string(),
+            probe: "silero_vad.onnx".to_string(),
+            system_probe_paths: vec![],
+        },
+        RuntimeEntry {
+            id: "speech-speaker-cam".to_string(),
+            name: "CAM++ 说话人特征模型".to_string(),
+            version: "3D-Speaker advanced".to_string(),
+            capability: "speech-speaker".to_string(),
+            size_bytes: 30 * 1024 * 1024,
+            artifacts: all_platforms(
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+                &["https://gh.llkk.cc/https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"],
+                None,
+                "speech/speaker",
+                "campplus.onnx",
+                ArchiveKind::Raw,
+            ),
+            probe: "campplus.onnx".to_string(),
             system_probe_paths: vec![],
         },
         // pandoc — high-fidelity Markdown↔docx conversion (Tier R doc-convert).
-        RuntimeEntry {
-            id: "whisper-cli".to_string(),
-            name: "Whisper.cpp CLI".to_string(),
-            version: "v1.9.1".to_string(),
-            capability: "speech-engine".to_string(),
-            size_bytes: 8 * 1024 * 1024,
-            artifacts: whisper_cli_artifacts,
-            probe: "whisper-cli".to_string(),
-            system_probe_paths: vec![],
-        },
         RuntimeEntry {
             id: "pandoc".to_string(),
             name: "Pandoc".to_string(),
@@ -3485,7 +3473,6 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
         ("pandoc", "pandoc@3.12", "3.12", "https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-windows-x86_64.zip", "office/pandoc-3.12", "pandoc-3.12-windows-x86_64.zip", "pandoc-3.12/bin/pandoc"),
         ("pdfium", "pdfium@chromium-8206", "chromium/8206", "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206/pdfium-win-x64.tgz", "office/pdfium-8206", "pdfium-8206.tgz", "lib"),
         ("libreoffice", "libreoffice@26.8.4", "26.8.4", "https://download.documentfoundation.org/libreoffice/stable/26.8.4/win/x86_64/LibreOffice_26.8.4_Win_x86-64.msi", "office/libreoffice-26.8.4", "LibreOffice_26.8.4_Win_x86-64.msi", "program/soffice.exe"),
-        ("whisper-cli", "whisper-cli@v1.9.2", "v1.9.2", "https://github.com/ggml-org/whisper.cpp/releases/download/v1.9.2/whisper-bin-x64.zip", "speech/whisper-cli-1.9.2", "whisper-bin-x64.zip", "Release/whisper-cli.exe"),
     ];
     for (base_id, id, version, url, dest, file_name, probe) in release_variants {
         if let Some(base) = entries.iter().find(|entry| entry.id == base_id).cloned() {
@@ -4518,33 +4505,11 @@ fn main() {{
             assert!(!ffmpeg.available_for_platform);
             assert!(!ffmpeg.checksum_pinned);
         }
-        let whisper_base = svc.status("whisper-base").unwrap();
-        let whisper_small = svc.status("whisper-small").unwrap();
-        let whisper_cli = svc.status("whisper-cli").unwrap();
-        assert!(whisper_base.checksum_pinned);
-        assert!(whisper_small.checksum_pinned);
-        assert_eq!(whisper_cli.capability, "speech-engine");
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
-        {
-            assert!(whisper_cli.available_for_platform);
-            assert!(whisper_cli.checksum_pinned);
-        }
-        #[cfg(target_os = "macos")]
-        {
-            assert!(whisper_cli.available_for_platform);
-            #[cfg(target_arch = "aarch64")]
-            if option_env!("DEEPAGENT_WHISPER_CLI_MACOS_ARM64_SHA256").is_some() {
-                assert!(whisper_cli.checksum_pinned);
-            } else {
-                assert!(!whisper_cli.checksum_pinned);
-            }
-            #[cfg(not(target_arch = "aarch64"))]
-            if option_env!("DEEPAGENT_WHISPER_CLI_MACOS_X64_SHA256").is_some() {
-                assert!(whisper_cli.checksum_pinned);
-            } else {
-                assert!(!whisper_cli.checksum_pinned);
-            }
-        }
+        let sensevoice = svc.status("speech-sensevoice-small").unwrap();
+        let sherpa = svc.status("speech-sherpa-onnx").unwrap();
+        assert!(sensevoice.checksum_pinned);
+        assert_eq!(sherpa.capability, "speech-engine");
+        assert!(sherpa.checksum_pinned);
         // Tier R binaries: pandoc / pdfium / libreoffice are fail-closed
         // until a checksum is pinned (no winget_id fallback on this platform).
         let pandoc = svc.status("pandoc").unwrap();
@@ -4580,7 +4545,6 @@ fn main() {{
             "pandoc@3.12",
             "pdfium@chromium-8206",
             "libreoffice@26.8.4",
-            "whisper-cli@v1.9.2",
         ] {
             assert!(svc.status(id).is_some(), "missing release variant {id}");
         }

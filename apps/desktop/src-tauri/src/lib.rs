@@ -8251,6 +8251,16 @@ async fn speech_transcribe_file(
     .map_err(|e| format!("speech transcription task failed: {e}"))?
 }
 
+#[tauri::command]
+async fn speech_export_transcript(wav_path: String, format: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        deepagent_app_core::speech_service::export_transcript_file(&wav_path, &format)
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| format!("speech transcript export task failed: {e}"))?
+}
+
 /// Whether a speech model is installed (so the UI can decide to prompt a
 /// download before transcribing).
 #[tauri::command]
@@ -8258,10 +8268,20 @@ fn speech_model_installed(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(state.speech.model_installed())
 }
 
-/// Whether the local whisper.cpp sidecar engine is installed.
+/// Whether the local Sherpa-ONNX sidecar engine is installed.
 #[tauri::command]
 fn speech_engine_installed(state: State<'_, AppState>) -> Result<bool, String> {
     Ok(state.speech.engine_installed())
+}
+
+#[tauri::command]
+fn speech_vad_installed(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.speech.vad_installed())
+}
+
+#[tauri::command]
+fn speech_speaker_installed(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.speech.speaker_installed())
 }
 
 /// Generate a structured Markdown meeting-minutes document from a transcript.
@@ -10053,6 +10073,7 @@ pub fn run() {
             runtime_cancel,
             runtime_uninstall,
             speech_transcribe_file,
+            speech_export_transcript,
             dictation::dictation_snapshot,
             dictation::dictation_save,
             dictation::dictation_clear_history,
@@ -10061,6 +10082,8 @@ pub fn run() {
             desktop_notifications::desktop_notification_save,
             speech_model_installed,
             speech_engine_installed,
+            speech_vad_installed,
+            speech_speaker_installed,
             speech_generate_meeting_minutes,
             office_read_text,
             office_create_docx_from_markdown,

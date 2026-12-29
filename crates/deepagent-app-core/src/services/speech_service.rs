@@ -1,6 +1,6 @@
 //! Speech transcription + meeting-minutes generation (office-agent Phase 2).
 //!
-//! Transcription uses the managed `whisper-cli` sidecar. The model file and
+//! Transcription uses the managed Sherpa-ONNX sidecar. The model file and
 //! engine binary are runtime assets resolved via [`RuntimeService`] (downloaded
 //! on demand) — never bundled.
 //!
@@ -15,15 +15,17 @@ use deepagent_core::error::{CoreError, Result};
 use deepagent_models::ReasoningEffort;
 
 use crate::chat_service::ChatService;
-use crate::dto::TranscriptSegmentDto;
+use crate::dto::{TranscriptDocumentDto, TranscriptSegmentDto};
 use crate::runtime_service::RuntimeService;
 
 /// The capability id a speech model provides (matches the runtime registry).
 const SPEECH_MODEL_CAPABILITY: &str = "speech-model";
 const SPEECH_ENGINE_CAPABILITY: &str = "speech-engine";
-/// Default model id + on-disk file name (the `whisper-base` runtime entry).
-const DEFAULT_MODEL_ID: &str = "whisper-base";
-const DEFAULT_MODEL_FILE: &str = "ggml-base.bin";
+const SPEECH_VAD_CAPABILITY: &str = "speech-vad";
+const SPEECH_SPEAKER_CAPABILITY: &str = "speech-speaker";
+/// Default managed resources for the local SenseVoice pipeline.
+const DEFAULT_MODEL_ID: &str = "speech-sensevoice-small";
+const DEFAULT_ENGINE_ID: &str = "speech-sherpa-onnx";
 const DEFAULT_TRANSCRIPTION_LANGUAGE: &str = "zh";
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
@@ -34,7 +36,7 @@ const MINUTES_SYSTEM_PROMPT: &str = "你是会议纪要助手。根据用户提�
 不要编造未在转写中出现的事实。";
 
 /// Abstracts the transcription engine so the service is testable and so the
-/// heavy whisper.cpp build stays optional.
+/// native inference runtime remains an on-demand resource.
 pub trait TranscriptionEngine: Send + Sync {
     /// Transcribe `wav_path` using the model at `model_path`.
     fn transcribe(
@@ -56,7 +58,7 @@ pub trait TranscriptionEngine: Send + Sync {
     }
 }
 
-/// Engine used when the `whisper` feature is off — always errors with guidance.
+/// Engine used when speech support is unavailable in a build.
 pub struct UnavailableEngine;
 
 impl TranscriptionEngine for UnavailableEngine {
@@ -69,6 +71,75 @@ impl TranscriptionEngine for UnavailableEngine {
         Err(CoreError::Other(
             "speech transcription engine is not enabled in this build".to_string(),
         ))
+    }
+}
+
+/// Sherpa-ONNX offline SenseVoice runner. The runtime archive contains the
+/// executable and shared libraries, while the SenseVoice model is managed as a
+/// separate resource so users can update either independently.
+pub struct SherpaOnnxEngine;
+
+impl SherpaOnnxEngine {
+    pub fn new() -> Self {
+        Self
+    }
+}
+
+impl Default for SherpaOnnxEngine {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl TranscriptionEngine for SherpaOnnxEngine {
+    fn transcribe(
+        &self,
+        wav_path: &Path,
+        model_path: &Path,
+        engine_dir: Option<&Path>,
+    ) -> Result<Vec<TranscriptSegmentDto>> {
+        let engine_dir = engine_dir.ok_or_else(|| {
+            CoreError::Other(format!(
+                "speech engine not installed — download runtime '{DEFAULT_ENGINE_ID}' first"
+            ))
+        })?;
+        let exe = find_sherpa_cli(engine_dir).ok_or_else(|| {
+            CoreError::Other(format!(
+                "Sherpa-ONNX executable missing under {} — reinstall '{DEFAULT_ENGINE_ID}'",
+                engine_dir.display()
+            ))
+        })?;
+        let model_file = find_model_file(model_path).ok_or_else(|| {
+            CoreError::Other(format!(
+                "SenseVoice model file missing under {} — reinstall '{DEFAULT_MODEL_ID}'",
+                model_path.display()
+            ))
+        })?;
+        let tokens = model_file
+            .parent()
+            .and_then(|p| {
+                let candidate = p.join("tokens.txt");
+                candidate.is_file().then_some(candidate)
+            })
+            .ok_or_else(|| CoreError::Other("SenseVoice tokens.txt is missing".to_string()))?;
+        let mut cmd = Command::new(&exe);
+        cmd.arg(format!("--tokens={}", tokens.display()))
+            .arg(format!("--sense-voice-model={}", model_file.display()))
+            .arg("--num-threads=1")
+            .arg("--debug=0")
+            .arg(wav_path)
+            .current_dir(exe.parent().unwrap_or(engine_dir));
+        configure_hidden_process(&mut cmd);
+        let output = cmd
+            .output()
+            .map_err(|e| CoreError::Other(format!("run sherpa-onnx: {e}")))?;
+        if !output.status.success() {
+            return Err(CoreError::Other(format!(
+                "sherpa-onnx failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        parse_sherpa_output(&String::from_utf8_lossy(&output.stdout))
     }
 }
 
@@ -199,14 +270,22 @@ impl SpeechService {
         DEFAULT_MODEL_ID
     }
 
-    /// True when the local `whisper.cpp` sidecar engine is installed.
+    /// True when the local Sherpa-ONNX sidecar engine is installed.
     pub fn engine_installed(&self) -> bool {
         self.runtime.resolve(SPEECH_ENGINE_CAPABILITY).is_some()
     }
 
     /// The runtime id to install when the sidecar engine is missing.
     pub fn required_engine_id(&self) -> &'static str {
-        "whisper-cli"
+        DEFAULT_ENGINE_ID
+    }
+
+    pub fn vad_installed(&self) -> bool {
+        self.runtime.resolve(SPEECH_VAD_CAPABILITY).is_some()
+    }
+
+    pub fn speaker_installed(&self) -> bool {
+        self.runtime.resolve(SPEECH_SPEAKER_CAPABILITY).is_some()
     }
 
     /// Transcribe a WAV file to timestamped segments, writing the result next
@@ -230,25 +309,31 @@ impl SpeechService {
                     "speech model not installed — download runtime '{DEFAULT_MODEL_ID}' first"
                 ))
             })?;
-        let model_path = model_dir.join(DEFAULT_MODEL_FILE);
-        if !model_path.exists() {
+        if !model_dir.exists() {
             return Err(CoreError::Other(format!(
                 "speech model file missing at {} — reinstall '{DEFAULT_MODEL_ID}'",
-                model_path.display()
+                model_dir.display()
             )));
         }
 
         let engine_dir = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
         let segments = self.engine.transcribe_with_prompt(
             Path::new(wav_path),
-            &model_path,
+            &model_dir,
             engine_dir.as_deref(),
             prompt,
         )?;
 
         // Persist alongside the audio: <stem>_转写.json
         let transcript_path = transcript_path_for(wav_path);
-        let json = serde_json::to_string_pretty(&segments)
+        let duration_ms = segments.last().map(|s| s.end_ms).unwrap_or(0);
+        let document = TranscriptDocumentDto {
+            version: "transcript.v1".to_string(),
+            language: "zh".to_string(),
+            duration_ms,
+            segments: segments.clone(),
+        };
+        let json = serde_json::to_string_pretty(&document)
             .map_err(|e| CoreError::Other(format!("serialize transcript: {e}")))?;
         std::fs::write(&transcript_path, json)
             .map_err(|e| CoreError::Other(format!("write transcript: {e}")))?;
@@ -274,6 +359,83 @@ impl SpeechService {
             )
             .await
     }
+}
+
+/// Export the canonical transcript beside the recording in a user-selected
+/// interchange format. Old array-shaped JSON files are accepted for migration.
+pub fn export_transcript_file(wav_path: &str, format: &str) -> Result<String> {
+    let path = transcript_path_for(wav_path);
+    let raw = std::fs::read_to_string(&path)
+        .map_err(|e| CoreError::Other(format!("read transcript: {e}")))?;
+    let document = parse_transcript_document(&raw)?;
+    let normalized = format.trim().to_ascii_lowercase();
+    let output = match normalized.as_str() {
+        "json" => serde_json::to_string_pretty(&document)
+            .map_err(|e| CoreError::Other(format!("serialize transcript: {e}")))?,
+        "txt" => document
+            .segments
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "md" | "markdown" => document
+            .segments
+            .iter()
+            .map(|s| {
+                format!(
+                    "- **{}** `{}` {}",
+                    s.speaker.as_deref().unwrap_or("Speaker 1"),
+                    format_timestamp(s.start_ms),
+                    s.text
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "srt" => document
+            .segments
+            .iter()
+            .enumerate()
+            .map(|(i, s)| {
+                format!(
+                    "{}\n{} --> {}\n{}\n",
+                    i + 1,
+                    format_srt_timestamp(s.start_ms),
+                    format_srt_timestamp(s.end_ms),
+                    s.text
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+        "vtt" => format!(
+            "WEBVTT\n\n{}",
+            document
+                .segments
+                .iter()
+                .map(|s| format!(
+                    "{} --> {}\n{}\n",
+                    format_vtt_timestamp(s.start_ms),
+                    format_vtt_timestamp(s.end_ms),
+                    s.text
+                ))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ),
+        _ => return Err(CoreError::invalid("unsupported transcript format")),
+    };
+    let ext = if normalized == "markdown" {
+        "md"
+    } else {
+        normalized.as_str()
+    };
+    let output_path = path.with_file_name(format!(
+        "{}_导出.{ext}",
+        path.file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("recording")
+    ));
+    std::fs::write(&output_path, output)
+        .map_err(|e| CoreError::Other(format!("write transcript export: {e}")))?;
+    Ok(output_path.to_string_lossy().into_owned())
 }
 
 /// Compute the transcript JSON path next to a WAV file: `<stem>_转写.json`.
@@ -307,6 +469,111 @@ fn find_whisper_cli(root: &Path) -> Option<std::path::PathBuf> {
         .iter()
         .map(|rel| root.join(rel))
         .find(|p| p.is_file())
+}
+
+fn find_sherpa_cli(root: &Path) -> Option<std::path::PathBuf> {
+    ["sherpa-onnx-offline.exe", "sherpa-onnx-offline"]
+        .iter()
+        .map(|name| root.join(name))
+        .find(|p| p.is_file())
+        .or_else(|| {
+            walk_files(root)
+                .into_iter()
+                .find(|p| p.file_stem().and_then(|s| s.to_str()) == Some("sherpa-onnx-offline"))
+        })
+}
+
+fn find_model_file(root: &Path) -> Option<std::path::PathBuf> {
+    walk_files(root)
+        .into_iter()
+        .find(|p| p.file_name().and_then(|s| s.to_str()) == Some("model.int8.onnx"))
+}
+
+fn walk_files(root: &Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return out;
+    };
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if p.is_dir() {
+            out.extend(walk_files(&p));
+        } else {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn parse_sherpa_output(output: &str) -> Result<Vec<TranscriptSegmentDto>> {
+    let mut segments = Vec::new();
+    for line in output.lines() {
+        let Some((range, text)) = line.split_once(':') else {
+            continue;
+        };
+        let Some((start, end)) = range.split_once("--") else {
+            continue;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let start_ms = parse_seconds_ms(start.trim()).unwrap_or(0);
+        let end_ms = parse_seconds_ms(end.trim()).unwrap_or(start_ms);
+        segments.push(TranscriptSegmentDto {
+            start_ms,
+            end_ms,
+            text: text.to_string(),
+            speaker: None,
+            confidence: None,
+        });
+    }
+    if segments.is_empty() {
+        return Err(CoreError::Other(
+            "sherpa-onnx returned no transcript segments".to_string(),
+        ));
+    }
+    Ok(segments)
+}
+
+fn parse_seconds_ms(s: &str) -> Option<u64> {
+    Some((s.parse::<f64>().ok()? * 1000.0).round() as u64)
+}
+
+fn parse_transcript_document(raw: &str) -> Result<TranscriptDocumentDto> {
+    if let Ok(doc) = serde_json::from_str::<TranscriptDocumentDto>(raw) {
+        return Ok(doc);
+    }
+    let segments = serde_json::from_str::<Vec<TranscriptSegmentDto>>(raw)
+        .map_err(|e| CoreError::Other(format!("parse transcript: {e}")))?;
+    Ok(TranscriptDocumentDto {
+        version: "transcript.v1".to_string(),
+        language: "zh".to_string(),
+        duration_ms: segments.last().map(|s| s.end_ms).unwrap_or(0),
+        segments,
+    })
+}
+
+fn format_timestamp(ms: u64) -> String {
+    format!("{:02}:{:02}", (ms / 60_000) % 60, (ms / 1000) % 60)
+}
+fn format_srt_timestamp(ms: u64) -> String {
+    format!(
+        "{:02}:{:02}:{:02},{:03}",
+        ms / 3_600_000,
+        (ms / 60_000) % 60,
+        (ms / 1000) % 60,
+        ms % 1000
+    )
+}
+fn format_vtt_timestamp(ms: u64) -> String {
+    format!(
+        "{:02}:{:02}:{:02}.{:03}",
+        ms / 3_600_000,
+        (ms / 60_000) % 60,
+        (ms / 1000) % 60,
+        ms % 1000
+    )
 }
 
 fn parse_whisper_json(json: &str) -> Result<Vec<TranscriptSegmentDto>> {
@@ -379,8 +646,7 @@ fn parse_whisper_timestamp_ms(s: &str) -> Option<u64> {
 
 /// Build the default speech engine over the managed whisper-cli sidecar.
 pub fn default_engine() -> Arc<dyn TranscriptionEngine> {
-    // 默认走托管 sidecar，避免 all-features 门禁被本机 whisper.cpp FFI 工具链绑死。
-    Arc::new(WhisperSidecarEngine::new())
+    Arc::new(SherpaOnnxEngine::new())
 }
 
 #[cfg(test)]
@@ -419,5 +685,24 @@ mod tests {
         assert_eq!(segments[0].start_ms, 0);
         assert_eq!(segments[0].end_ms, 1230);
         assert_eq!(segments[0].text, "hello");
+    }
+
+    #[test]
+    fn parses_sherpa_timestamp_lines() {
+        let segments =
+            parse_sherpa_output("0.000 -- 1.250: hello\n1.250 -- 2.500: world\n").unwrap();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].end_ms, 1250);
+        assert_eq!(segments[1].start_ms, 1250);
+    }
+
+    #[test]
+    fn accepts_legacy_array_transcripts() {
+        let doc = parse_transcript_document(
+            r#"[{"start_ms":0,"end_ms":100,"text":"hi","speaker":null,"confidence":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(doc.version, "transcript.v1");
+        assert_eq!(doc.segments[0].text, "hi");
     }
 }

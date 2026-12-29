@@ -99,6 +99,7 @@ notify = "8.2.0"
 tar.workspace = true
 flate2.workspace = true
 xz2.workspace = true
+bzip2.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
 # PDF page rendering (Tier R) — optional, behind `pdfium`.
 pdfium-render = { workspace = true, optional = true }

@@ -3186,6 +3186,14 @@ export function App() {
       setActiveSettingsCategory(categoryId);
     });
   }, []);
+  useEffect(() => {
+    const openResources = () => {
+      setActiveSettingsCategory("resources");
+      navigateTo(activeId, "settings");
+    };
+    window.addEventListener("deepagent:open-resources", openResources);
+    return () => window.removeEventListener("deepagent:open-resources", openResources);
+  }, [activeId, navigateTo]);
   const openPluginSettings = useCallback((pluginId: string, pageId: string) => {
     setActiveSettingsCategory(`plugin:${pluginId}:${pageId}`);
   }, []);

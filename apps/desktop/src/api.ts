@@ -3792,11 +3792,29 @@ export async function speechModelInstalled(): Promise<boolean> {
   return false;
 }
 
-/** Whether the local whisper.cpp sidecar engine is installed. */
+/** Whether the local Sherpa-ONNX sidecar engine is installed. */
 export async function speechEngineInstalled(): Promise<boolean> {
   const invoke = getInvoke();
   if (invoke) return invoke<boolean>("speech_engine_installed");
   return false;
+}
+
+export async function speechVadInstalled(): Promise<boolean> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<boolean>("speech_vad_installed");
+  return false;
+}
+
+export async function speechSpeakerInstalled(): Promise<boolean> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<boolean>("speech_speaker_installed");
+  return false;
+}
+
+export async function speechExportTranscript(wavPath: string, format: string): Promise<string> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<string>("speech_export_transcript", { wavPath, format });
+  throw new Error("transcript export requires the desktop app");
 }
 
 /** Generate a structured Markdown meeting-minutes document from a transcript. */

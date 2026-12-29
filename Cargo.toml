@@ -187,6 +187,7 @@ percent-encoding = "2"
 tar = "0.4"
 flate2 = "1"
 xz2 = "0.1"
+bzip2 = "0.4"
 
 # PDF page rendering (office-agent Tier R, behind the `pdfium` feature).
 # pdfium-render dynamically loads the pdfium library at runtime, so it compiles

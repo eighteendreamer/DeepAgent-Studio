@@ -1047,6 +1047,16 @@ pub struct TranscriptSegmentDto {
     pub confidence: Option<f32>,
 }
 
+/// Canonical persisted transcript envelope. Legacy transcript files containing
+/// only a segment array remain readable by the speech service.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TranscriptDocumentDto {
+    pub version: String,
+    pub language: String,
+    pub duration_ms: u64,
+    pub segments: Vec<TranscriptSegmentDto>,
+}
+
 /// Result of a PDF render request (office-agent). Tier R returns page image
 /// paths; Tier C returns extracted text with a note that pdfium is needed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

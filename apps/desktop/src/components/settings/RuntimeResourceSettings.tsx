@@ -34,6 +34,8 @@ const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>>
   "java": ["运行环境", new URL("../../runtime-logos/temurin.png", import.meta.url).href],
   "speech-model": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
   "speech-engine": ["语音输入", new URL("../../runtime-logos/whisper-cpp.jpg", import.meta.url).href],
+  "speech-vad": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
+  "speech-speaker": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
   "video-media-tools": ["多媒体与文档", new URL("../../runtime-logos/ffmpeg.ico", import.meta.url).href],
   "doc-convert": ["多媒体与文档", new URL("../../runtime-logos/pandoc.svg", import.meta.url).href],
   "pdf-render": ["多媒体与文档", new URL("../../runtime-logos/chromium.svg", import.meta.url).href],
