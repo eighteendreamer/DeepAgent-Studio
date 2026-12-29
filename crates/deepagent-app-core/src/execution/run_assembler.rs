@@ -108,7 +108,6 @@ use crate::sandbox_backend::{
     DirectSandboxBackend, SandboxBackendCommandExecutor, SandboxBackendKind,
     SandboxBackendRegistry, SandboxNetworkPolicy,
 };
-use crate::sandboxie_service::SandboxieExecutor;
 use crate::skills_service::SkillsService;
 use crate::RuntimeBroker;
 
@@ -240,7 +239,6 @@ pub(crate) struct RunAssembler<'a> {
     /// Host-scoped "one session-memory pass per session" scheduler, borrowed
     /// from `ChatService` so two turns cannot fold the same window twice.
     pub(crate) session_memory_passes: &'a crate::session_memory::SessionMemoryPasses,
-    pub(crate) sandboxie_executor: &'a Option<Arc<SandboxieExecutor>>,
     pub(crate) sandbox_backend_registry: &'a Option<Arc<SandboxBackendRegistry>>,
     pub(crate) local_command_executor:
         &'a Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>,
@@ -253,6 +251,9 @@ pub(crate) struct RunAssembler<'a> {
     pub(crate) attachments: Vec<deepagent_runtime::InputAttachment>,
     pub(crate) prepared_run: Option<PreparedChatRun>,
     pub(crate) confirmed_plan_id: Option<String>,
+    /// Optional user-facing text to persist when the model prompt is an
+    /// internal control instruction, such as confirmed-plan execution.
+    pub(crate) recorded_prompt: Option<String>,
     pub(crate) goal_input: Option<crate::goal_mode::GoalRunInput>,
 }
 
@@ -347,6 +348,13 @@ impl<'a> RunAssembler<'a> {
         attachments: Vec<deepagent_runtime::InputAttachment>,
     ) -> Self {
         self.attachments = attachments;
+        self
+    }
+
+    /// Preserve the text shown in the transcript separately from the prompt
+    /// used to drive the model.
+    pub(crate) fn with_recorded_prompt(mut self, prompt: impl Into<String>) -> Self {
+        self.recorded_prompt = Some(prompt.into());
         self
     }
     /// Execute the full run assembly pipeline.
@@ -635,7 +643,10 @@ impl<'a> RunAssembler<'a> {
             self.dynamic_command_prompt(prompt)?
                 .unwrap_or_else(|| prompt.to_owned())
         };
-        let mut prompt_to_record = prompt.to_string();
+        let mut prompt_to_record = self
+            .recorded_prompt
+            .clone()
+            .unwrap_or_else(|| prompt.to_string());
 
         if let Some(cost) = self.cost {
             cost.check_budget()?;
@@ -715,7 +726,7 @@ impl<'a> RunAssembler<'a> {
                     .configuration
                     .environment
                     .sandbox_backend
-                    == Some(SandboxBackendKind::WindowsSandbox)
+                    == Some(SandboxBackendKind::WindowsMxc)
             {
                 return Err(CoreError::invalid(
                     "/pet is available in a local desktop conversation",
@@ -1888,11 +1899,6 @@ impl<'a> RunAssembler<'a> {
         // registry as a normal chat turn.  Constructing an empty registry here
         // made every tool name look unknown and also skipped the configured
         // filesystem/command boundaries.
-        let legacy_sandboxie_executor = self
-            .sandbox_backend_registry
-            .is_none()
-            .then_some(self.sandboxie_executor.as_ref())
-            .flatten();
         let project_trusted =
             crate::trust_service::TrustService::new(self.db.clone()).is_trusted(&root);
         let run_config = RunConfigOverlay::load(&root, serde_json::json!({}));
@@ -1909,7 +1915,6 @@ impl<'a> RunAssembler<'a> {
             self.settings.effective_permission_profile()?,
             project_trusted,
             self.runtime_logs,
-            legacy_sandboxie_executor,
             self.sandbox_backend_registry
                 .as_ref()
                 .map(|registry| registry.default_kind()),
@@ -2022,20 +2027,29 @@ impl<'a> RunAssembler<'a> {
         tool_request.project = session_project.clone();
         tool_request.worktree_session_id = Some(session_id.parse()?);
         let (mut tool_registry, todo_store) = build_base_tool_registry(tool_request)?;
-        // A host broker is not an escape hatch from OS isolation, including the
-        // legacy executor path that predates the backend registry. Use the
-        // resolved execution mode, not an independent permission-preset mapping.
-        let http_enabled = match sandbox_backend {
-            Some(SandboxBackendKind::Direct) => true,
-            Some(_) => false,
-            None => {
-                legacy_sandboxie_executor.is_none()
-                    || matches!(
-                        local_execution_mode,
-                        crate::settings::LocalExecutionMode::Direct
-                    )
+        // Bind the selected backend once. An unavailable isolated backend
+        // must stay unavailable for every capability in this run.
+        let code_backend = match (sandbox_backend, self.sandbox_backend_registry.as_ref()) {
+            (Some(kind), Some(registry)) => Some(registry.resolve(Some(kind))?.1),
+            (Some(SandboxBackendKind::Direct), None) => Some(Arc::new(DirectSandboxBackend::new())
+                as Arc<dyn crate::sandbox_backend::SandboxBackend>),
+            (None, _)
+                if matches!(
+                    local_execution_mode,
+                    crate::settings::LocalExecutionMode::Direct
+                ) =>
+            {
+                Some(Arc::new(DirectSandboxBackend::new())
+                    as Arc<dyn crate::sandbox_backend::SandboxBackend>)
             }
+            _ => None,
         };
+        // The HTTP broker is a host-network capability. Direct execution owns
+        // that path, while an isolated backend must explicitly opt in.
+        let http_enabled = code_backend.as_ref().is_some_and(|backend| {
+            backend.capabilities().kind == SandboxBackendKind::Direct
+                || backend.allows_workflow_http_broker()
+        });
         tool_registry.register(Arc::new(
             deepagent_builtins::http_request::HttpRequestTool::new(
                 self.workflow_http.clone(),
@@ -2045,22 +2059,6 @@ impl<'a> RunAssembler<'a> {
         // This binds a capability, not permission to execute. SDK probing and
         // code dispatch stay inside the approved Kernel invocation. An
         // explicitly selected isolated backend is never replaced by the host.
-        let code_backend = match (sandbox_backend, self.sandbox_backend_registry.as_ref()) {
-            (Some(kind), Some(registry)) => Some(registry.resolve(Some(kind))?.1),
-            (Some(SandboxBackendKind::Direct), None) => Some(Arc::new(DirectSandboxBackend::new())
-                as Arc<dyn crate::sandbox_backend::SandboxBackend>),
-            (None, _)
-                if legacy_sandboxie_executor.is_none()
-                    || matches!(
-                        local_execution_mode,
-                        crate::settings::LocalExecutionMode::Direct
-                    ) =>
-            {
-                Some(Arc::new(DirectSandboxBackend::new())
-                    as Arc<dyn crate::sandbox_backend::SandboxBackend>)
-            }
-            _ => None,
-        };
         let code_gateway = Arc::new(crate::workflow_code::WorkflowCodeGateway::new(
             self.runtime_broker.clone(),
             code_backend,
@@ -2083,7 +2081,7 @@ impl<'a> RunAssembler<'a> {
         append_runtime_log(self.runtime_logs, NewRuntimeLogEntry::info("network", "workflow_http_broker_bound")
             .with_run_id(&run_id)
             .with_source("deepagent-app-core::run_assembler")
-            .with_data(serde_json::json!({"enabled":http_enabled,"sandbox_backend":sandbox_backend.map(|backend| backend.label()),"legacy_sandboxie":legacy_sandboxie_executor.is_some(),"local_execution_mode":format!("{local_execution_mode:?}"),"policy":"public_pinned_same_origin"})));
+            .with_data(serde_json::json!({"enabled":http_enabled,"sandbox_backend":sandbox_backend.map(|backend| backend.label()),"local_execution_mode":format!("{local_execution_mode:?}"),"policy":"public_pinned_same_origin"})));
         let tool_registry = std::sync::Arc::new(tool_registry);
 
         agent = agent.with_code_bridge(code_gateway);
@@ -2439,17 +2437,6 @@ impl<'a> RunAssembler<'a> {
         sandbox_backend: Option<SandboxBackendKind>,
     ) -> Result<Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>> {
         let Some(kind) = sandbox_backend else {
-            // Compatibility hosts still get a run-owned adapter. Never change
-            // a shared executor's policy while another session is executing.
-            if let Some(executor) = self.sandboxie_executor.as_ref() {
-                return Ok(Some(Arc::new(SandboxBackendCommandExecutor::new(
-                    Arc::new(crate::sandbox_backend::SandboxieBackend::new(
-                        executor.clone(),
-                    )),
-                    root,
-                    sandbox_mode,
-                ))));
-            }
             return Ok(self.local_command_executor.clone());
         };
         let Some(registry) = self.sandbox_backend_registry.as_ref() else {

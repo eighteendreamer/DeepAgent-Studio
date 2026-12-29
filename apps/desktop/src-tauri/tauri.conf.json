@@ -3,9 +3,9 @@
   "version": "1.0.0-dev.1",
   "identifier": "com.deepagent.studio",
   "build": {
-    "beforeDevCommand": "pnpm dev",
+    "beforeDevCommand": "node scripts/prepare-sandbox-helper.cjs dev && pnpm dev",
     "devUrl": "http://localhost:1420",
-    "beforeBuildCommand": "node scripts/prepare-sidecar.cjs build && node scripts/prepare-installer-options.cjs && pnpm build",
+    "beforeBuildCommand": "node scripts/prepare-sidecar.cjs build && node scripts/prepare-installer-options.cjs && node scripts/prepare-sandbox-helper.cjs build && pnpm build",
     "frontendDist": "../dist"
   },
   "app": {
@@ -35,6 +35,7 @@
         "center": true,
         "minWidth": 900,
         "minHeight": 600,
+        "resizable": true,
         "decorations": false,
         "transparent": true,
         "shadow": false,
@@ -65,8 +66,10 @@
       "resources/pets/dsh-pet/*.png",
       "resources/pets/dsh-pet/*.txt",
       "resources/pets/dsh-pet/*.md",
-      "resources/pets/dsh-pet/webm/*.webm",
-      "resources/pets/dsh-pet/preview/*.gif",
+      "resources/pets/dsh-pet/webm/待机呼吸休闲.webm",
+      "resources/pets/dsh-pet/webm/原地左转奔跑.webm",
+      "resources/pets/dsh-pet/webm/原地小憩沉眠.webm",
+      "resources/pets/dsh-pet/preview/daiji-huxi-xiuxian.gif",
       "resources/pets/dsh-pet/ai-pet-7in1/*/cover.png",
       "resources/pets/dsh-pet/ai-pet-7in1/*.md",
       "resources/pets/dsh-pet/ai-pet-7in1/LICENSE",

@@ -140,6 +140,24 @@
   background: color-mix(in srgb, var(--theme-fg) 9%, var(--theme-bg));
 }
 
+/* Permission is a toolbar action. Keep the label quiet until it is used. */
+.studio-composer .studio-composer-permission {
+  background: transparent;
+  color: var(--theme-fg);
+}
+
+.studio-composer .studio-composer-permission:is(:hover, [aria-expanded=true]) {
+  background: color-mix(in srgb, var(--theme-fg) 6%, transparent);
+}
+
+.app-chat-session-trigger {
+  background: transparent !important;
+}
+
+.app-chat-session-trigger:is(:hover, :focus-visible, [aria-expanded=true], [data-state=open]) {
+  background: color-mix(in srgb, var(--theme-fg) 5%, transparent) !important;
+}
+
 .studio-composer .composer-send-btn--idle {
   background: color-mix(in srgb, var(--theme-fg) 9%, var(--theme-bg));
   color: var(--theme-text-secondary);

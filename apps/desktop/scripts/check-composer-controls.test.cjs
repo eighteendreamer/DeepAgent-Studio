@@ -88,6 +88,17 @@ test("h029 automatic and five manual thinking levels have distinct labels and ic
   assert.equal(new Set(Array.from(options, o => o.icon)).size, 6, "each level needs a distinct icon");
 });
 
+test("permission and session title controls use transient hover surfaces", () => {
+  const composer = fs.readFileSync(path.join(root, "src/components/Composer.tsx"), "utf8");
+  const session = fs.readFileSync(path.join(root, "src/components/ChatSessionMenu.tsx"), "utf8");
+  const workspace = fs.readFileSync(path.join(root, "src/components/ConversationWorkspace.css"), "utf8");
+  assert.match(composer, /studio-composer-permission text-text-base/);
+  assert.doesNotMatch(composer, /studio-composer-pill text-text-base/);
+  assert.match(session, /app-chat-session-trigger h-9/);
+  assert.match(workspace, /\.studio-composer \.studio-composer-permission \{/);
+  assert.match(workspace, /\.app-chat-session-trigger:is\(.*:hover/);
+});
+
 test("thinking suggestions emit canonical backend efforts while displaying off", () => {
   const source = fs.readFileSync(path.join(root, "src/components/Composer.tsx"), "utf8");
   const ast = ts.createSourceFile("Composer.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);

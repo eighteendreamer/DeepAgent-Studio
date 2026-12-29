@@ -154,6 +154,7 @@ impl FakeRoots {
 fn settings_default() -> AppSettings {
     AppSettings {
         approval_policy: Default::default(),
+        approval_prompt: Default::default(),
         sandbox_mode: Default::default(),
         terminal_shell: Default::default(),
         composer: Default::default(),

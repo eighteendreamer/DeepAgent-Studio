@@ -25,9 +25,7 @@ fn managed_inventory(
 }
 
 #[tauri::command]
-pub async fn system_management_backup_list(
-    state: State<'_, AppState>,
-) -> Result<Value, String> {
+pub async fn system_management_backup_list(state: State<'_, AppState>) -> Result<Value, String> {
     trace(&state, "backup_list", "started");
     let settings = state.settings.clone();
     let mcp = state.mcp.clone();
@@ -37,26 +35,48 @@ pub async fn system_management_backup_list(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_list", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_list",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
 #[tauri::command]
-pub async fn system_management_backup_create(
-    state: State<'_, AppState>,
-) -> Result<Value, String> {
+pub async fn system_management_backup_create(state: State<'_, AppState>) -> Result<Value, String> {
     trace(&state, "backup_create", "started");
     let settings = state.settings.clone();
     let mcp = state.mcp.clone();
     let skills = state.skills.clone();
     let plugins = state.plugins.clone();
     let runtime = state.runtime.clone();
+    let roots = state.inventory_roots.clone();
+    let logs = state.runtime_logs.clone();
     let db = state
         .service
         .lock()
         .map_err(|error| error.to_string())?
         .shared_database();
     let result = run_blocking(move || {
+        // Refresh the diagnostic projection only on explicit backup. A
+        // directory error must not prevent backing up unrelated settings.
+        let inventory = deepagent_app_core::ManagedFileInventory::new(db.clone());
+        for (category, root) in &roots {
+            if let Err(error) = inventory.refresh(category, root) {
+                let _ = logs.append(
+                    NewRuntimeLogEntry::info("persistence", "managed_file_inventory_failed")
+                        .with_source("desktop-tauri")
+                        .with_message(format!(
+                            "inventory refresh failed for '{category}': {error}"
+                        )),
+                );
+            }
+        }
         let skills = skills
             .lock()
             .map_err(|error| error.to_string())?
@@ -78,11 +98,13 @@ pub async fn system_management_backup_create(
             .active_harness_models()
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|(provider, model)| json!({
-                "provider": provider.id,
-                "model": model.model_name,
-                "protocol": model.protocol.unwrap_or(provider.protocol),
-            }))
+            .map(|(provider, model)| {
+                json!({
+                    "provider": provider.id,
+                    "model": model.model_name,
+                    "protocol": model.protocol.unwrap_or(provider.protocol),
+                })
+            })
             .collect();
         settings
             .desktop_create_recovery_point(
@@ -92,7 +114,15 @@ pub async fn system_management_backup_create(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_create", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_create",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
@@ -110,7 +140,15 @@ pub async fn system_management_backup_validate(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_validate", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_validate",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
@@ -128,7 +166,15 @@ pub async fn system_management_backup_restore(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_restore", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_restore",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 

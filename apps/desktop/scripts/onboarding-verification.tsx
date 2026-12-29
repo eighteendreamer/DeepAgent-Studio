@@ -54,26 +54,25 @@ mockIPC(async (command, args) => {
     document.querySelector("#connected-provider")!.textContent = String((args as { providerId: string }).providerId);
     return;
   }
+  if (command === "sandbox_status") {
+    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." };
+  }
   if (command === "onboarding_resources") {
     const options = new URLSearchParams(location.search);
-    const installed = options.has("ready");
     return {
-      sandbox: { supported: true, ready: installed, box_name: "DeepAgentStudio", bundled_installer: "bundled/Sandboxie-Plus.exe", message: "" },
-      resources: installed ? [] : [
-        { id: "sandboxie-plus", kind: "sandbox", name: "Sandboxie-Plus", version: "", runtime_id: null },
+      sandbox: { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." },
+      resources: options.has("ready") ? [] : [
+        { id: "fixture-plugin", kind: "plugin", name: "Fixture plugin", version: "", runtime_id: null },
         { id: "node", kind: "runtime", name: "Node.js", version: "24", runtime_id: "node" },
         { id: "python", kind: "runtime", name: "Python", version: "3.13", runtime_id: "python" },
         { id: "java", kind: "runtime", name: "Java", version: "JDK", runtime_id: "java" },
-      ].filter(resource => !options.has("sandbox-only") || resource.kind === "sandbox"),
+      ].filter(resource => !options.has("plugin-only") || resource.kind === "plugin"),
     };
   }
-  if (command === "sandboxie_status") {
-    return { supported: true, ready: false, box_name: "DeepAgentStudio", bundled_installer: "bundled/Sandboxie-Plus.exe", message: "Sandboxie-Plus is bundled but not installed yet." };
-  }
-  if (command === "sandboxie_install") {
-    await delay(900);
-    if (failSave) throw new Error("fixture: sandbox install rejected");
-    return { supported: true, ready: true, box_name: "DeepAgentStudio", install_dir: "C:\\Program Files\\Sandboxie-Plus", message: "Sandboxie-Plus is installed and ready." };
+  if (command === "initialize_plugin_dependencies") {
+    await delay(600);
+    if (failSave) throw new Error("fixture: plugin initialization failed");
+    return;
   }
   if (command === "set_sandbox_mode") {
     saveCalls++;

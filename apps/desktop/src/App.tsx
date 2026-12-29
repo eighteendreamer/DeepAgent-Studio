@@ -7,6 +7,7 @@ import { mergeSubagentEvent } from "./components/chat-timeline/subagentData";
 import { rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool } from "./components/chat-timeline/orderedToolParts";
 import {
   adoptConversationModePreview,
+  isPlanExecutionRequest,
   settlePlanPreview,
   updateConversationModePreview,
   type ConversationModePreview,
@@ -165,7 +166,36 @@ const RemoteView = deferredPage<React.ComponentProps<typeof import("./components
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | PluginPageId;
 
 const LEFT_SIDEBAR_OPEN_KEY = "deepagent:left-sidebar-open";
+const DISMISSED_PLAN_REVIEWS_STORAGE_KEY = "deepagent:plan-review-dismissed:v1";
 const STREAM_RENDER_INTERVAL_MS = 40;
+
+function loadDismissedPlanReviews(): Map<string, string> {
+  try {
+    const raw = window.localStorage.getItem(DISMISSED_PLAN_REVIEWS_STORAGE_KEY);
+    if (!raw) return new Map();
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return new Map();
+    return new Map(
+      Object.entries(parsed).filter(
+        (entry): entry is [string, string] =>
+          typeof entry[0] === "string" && typeof entry[1] === "string" && entry[1].length > 0,
+      ),
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+function saveDismissedPlanReviews(reviews: ReadonlyMap<string, string>): void {
+  try {
+    window.localStorage.setItem(
+      DISMISSED_PLAN_REVIEWS_STORAGE_KEY,
+      JSON.stringify(Object.fromEntries(reviews)),
+    );
+  } catch {
+    // The in-memory state still suppresses the prompt during this mount.
+  }
+}
 
 function HistoryFrame({ immediate, title, children }: { immediate: boolean; title: string; children: ReactNode }) {
   // Defer only the initial mount. Later events and edits always use current props.
@@ -724,6 +754,11 @@ export function App() {
   const [stoppingRunIds, setStoppingRunIds] = useState<Set<string>>(() => new Set());
   const [planMode, setPlanMode] = useState<boolean | null>(false);
   const [modePreviews, setModePreviews] = useState<ReadonlyMap<string, ConversationModePreview>>(() => new Map());
+  const dismissedPlanReviewsRef = useRef<Map<string, string>>(loadDismissedPlanReviews());
+  const rememberDismissedPlanReview = useCallback((sessionId: string, proposalId: string) => {
+    dismissedPlanReviewsRef.current.set(sessionId, proposalId);
+    saveDismissedPlanReviews(dismissedPlanReviewsRef.current);
+  }, []);
   const updateModePreview = useCallback((key: string, update: (current: ConversationModePreview) => ConversationModePreview) => {
     setModePreviews((previous) => updateConversationModePreview(previous, key, update));
   }, []);
@@ -939,9 +974,15 @@ export function App() {
         if (activeRunIdsRef.current.has(sessionId)) return;
         updateModePreview(sessionId, (current) => ({
           ...current,
-          plan: next && proposal ? {
-            runId: proposal.id, phase: "review", markdown: proposal.markdown, proposalId: proposal.id,
-          } : next ? current.plan : undefined,
+          plan: next && proposal
+            ? settlePlanPreview(
+              current.plan,
+              proposal.id,
+              true,
+              proposal,
+              dismissedPlanReviewsRef.current.get(sessionId) ?? null,
+            )
+            : next ? current.plan : undefined,
         }));
       })
       .catch(() => {
@@ -1865,11 +1906,21 @@ export function App() {
       const goalInput: GoalRunInput | undefined = goal
         ? { type: "start", objective: goal.text }
         : resumeGoal ? { type: "resume", revision: resumeGoal } : undefined;
-      const requestedPlanMode = !goalInput && !approvedPlan && mentions.some((mention) => mention.kind === "plan_mode");
       const currentMode = continueId ? modePreviews.get(continueId) : undefined;
+      const parkedPlan = currentMode?.plan?.phase === "parked" || currentMode?.plan?.phase === "review"
+        ? currentMode.plan
+        : undefined;
+      const planForExecution = approvedPlan ?? (
+        continueId
+        && parkedPlan
+        && isPlanExecutionRequest(trimmedText, t("composer.plan.executionRequest"))
+          ? { id: parkedPlan.proposalId, markdown: parkedPlan.markdown }
+          : undefined
+      );
+      const requestedPlanMode = !goalInput && !planForExecution && mentions.some((mention) => mention.kind === "plan_mode");
       if (goal && (currentMode?.plan || (continueId && planMode !== false)
           || mentions.some((mention) => mention.kind === "plan_mode"))) return;
-      if ((requestedPlanMode || approvedPlan) && currentMode?.goal && currentMode.goal.status !== "complete") return;
+      if ((requestedPlanMode || planForExecution) && currentMode?.goal && currentMode.goal.status !== "complete") return;
 
       // Wall-clock start of this run, for the "total time" footer metric.
       const runStart = Date.now();
@@ -1886,9 +1937,11 @@ export function App() {
       const pendingKey = `__pending__:${runId}`;
       if (ownerTask && !continueId) taskChats.current.set(ownerTask, pendingKey);
       let runKey = continueId ?? pendingKey;
-      if (requestedPlanMode || approvedPlan) {
+      if (requestedPlanMode || planForExecution) {
         updateModePreview(runKey, () => ({
-          plan: approvedPlan ? { runId, phase: "executing", markdown: approvedPlan.markdown, proposalId: approvedPlan.id } : { runId, phase: "drafting" },
+          plan: planForExecution
+            ? { runId, phase: "executing", markdown: planForExecution.markdown, proposalId: planForExecution.id }
+            : { runId, phase: "drafting" },
         }));
       }
       activeRunIdsRef.current.set(runKey, runId);
@@ -2634,11 +2687,11 @@ export function App() {
 
       const finishRun = () => {
         if (goalInput && runKey !== pendingKey) refreshSessionGoal(runKey);
-        if (requestedPlanMode || approvedPlan) {
+        if (requestedPlanMode || planForExecution) {
           const finishedKey = runKey;
           if (requestedPlanMode && finishedKey === pendingKey) {
             updateModePreview(finishedKey, (current) => ({ ...current, plan: undefined }));
-          } else if (requestedPlanMode || approvedPlan) {
+          } else if (requestedPlanMode || planForExecution) {
             void getPlanReview(finishedKey)
               .then(({ active, proposal }) => {
                 const running = activeRunIdsRef.current.get(finishedKey);
@@ -2726,7 +2779,7 @@ export function App() {
           adoptSession(sid);
         },
         preflightController.signal,
-        approvedPlan?.id,
+        planForExecution?.id,
         goalInput,
       )
         .then((newSessionId) => {
@@ -2734,7 +2787,7 @@ export function App() {
           // The run created (or continued) a session under the active project;
           // refresh the sidebar lists and focus that session.
           refreshSessions();
-          if (!requestedPlanMode && !approvedPlan && newSessionId && visibleSessionIdRef.current === newSessionId) {
+          if (!requestedPlanMode && !planForExecution && newSessionId && visibleSessionIdRef.current === newSessionId) {
             getPlanMode(newSessionId)
               .then((next) => {
                 if (visibleSessionIdRef.current !== newSessionId) return;
@@ -2832,14 +2885,20 @@ export function App() {
   };
   const dismissPlanReview = () => {
     if (!modePreviewKey || modePreview?.plan?.phase !== "review") return;
-    const planId = modePreview.plan.runId;
-    updateModePreview(modePreviewKey, (current) => current.plan?.runId === planId && current.plan.phase === "review"
-      ? { ...current, plan: { runId: planId, phase: "planning" } }
+    const plan = modePreview.plan;
+    rememberDismissedPlanReview(modePreviewKey, plan.proposalId);
+    updateModePreview(modePreviewKey, (current) => current.plan?.runId === plan.runId && current.plan.phase === "review"
+      ? { ...current, plan: { ...plan, phase: "parked" } }
       : current);
+  };
+  const revisePlan = () => {
+    if (!modePreviewKey || (modePreview?.plan?.phase !== "review" && modePreview?.plan?.phase !== "parked")) return;
+    updateModePreview(modePreviewKey, (current) => current.plan ? { ...current, plan: undefined } : current);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>("textarea.composer-textarea")?.focus());
   };
   const confirmPlan = () => {
     if (!activeId || activePendingRunKey || modePreview?.plan?.phase !== "review" || activeRunIdsRef.current.has(activeId)) return;
-    void onSubmit(t("composer.plan.executionRequest"), [], undefined, undefined, [], [], t("composer.plan.accept"), {
+    void onSubmit(t("composer.plan.accept"), [], undefined, undefined, [], [], t("composer.plan.accept"), {
       id: modePreview.plan.proposalId,
       markdown: modePreview.plan.markdown,
     });
@@ -3313,6 +3372,7 @@ export function App() {
         planMarkdown={modePreview?.plan?.phase === "review" ? modePreview.plan.markdown : undefined}
         onConfirmPlan={confirmPlan}
         onDismissPlanReview={dismissPlanReview}
+        onRevisePlan={revisePlan}
         activeProjectPath={activeProjectPath}
         projectMapOpenSignal={projectMapOpenSignal}
         contextUsage={activeContextUsage}
@@ -3329,6 +3389,7 @@ export function App() {
         open={createProjectOpen}
         onClose={() => setCreateProjectOpen(false)}
         onCreate={onCreateProject}
+        onOpenFolder={openProjectFolder}
         onManageRemote={connectionId => {
           if (connectionId) {
             setRemoteConnectRequestId(connectionId);

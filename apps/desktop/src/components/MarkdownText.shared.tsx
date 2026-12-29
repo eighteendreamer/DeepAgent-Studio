@@ -25,6 +25,8 @@ export interface MarkdownTextProps {
   text: string;
   streaming?: boolean;
   fragment?: boolean;
+  /** Render the complete source through the Markdown renderer even when it has no rich-token marker. */
+  forceMarkdown?: boolean;
   tone?: "normal" | "error";
   className?: string;
   /** Explicit message navigation: web URLs or file references. */

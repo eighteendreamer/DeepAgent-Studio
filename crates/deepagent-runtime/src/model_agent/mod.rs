@@ -1858,7 +1858,7 @@ impl ModelAgent {
     /// run the shared compactor. Failures trip a per-run circuit breaker after
     /// [`MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES`]; the reactive overflow path
     /// remains as the fallback, so a tripped breaker never fails the run.
-    /// Tianshu's request budget gate: at most one replacement, checked against
+    /// Generic request budget gate: at most one replacement, checked against
     /// the same routed request (including tools and output ceiling) before adoption.
     async fn compact_request_with_budget(
         &mut self,

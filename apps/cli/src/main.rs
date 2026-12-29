@@ -23,9 +23,8 @@ use args::{CliCommand, RunOptions};
 use deepagent_app_core::{
     builtin_resources, data_root, AppService, ChatService, DirectSandboxBackend,
     HarnessRunOverrides, KeychainStore, McpService, PluginRoots, PluginService, SandboxBackend,
-    SandboxBackendKind, SandboxBackendRegistry, SandboxCapabilities, SandboxieBackend,
-    SandboxieExecutor, SandboxieService, SkillsRoots, SkillsService, SqliteSecretStore,
-    WindowsSandboxBackend, KEYCHAIN_SERVICE,
+    SandboxBackendKind, SandboxBackendRegistry, SandboxCapabilities, SkillsRoots, SkillsService,
+    SqliteSecretStore, KEYCHAIN_SERVICE,
 };
 use deepagent_harness_protocol::{EventContext, HarnessEvent, PROTOCOL_VERSION};
 use deepagent_models::{HttpTransport, ReqwestTransport};
@@ -241,13 +240,13 @@ async fn sandbox_status() -> Result<(), String> {
     };
     let (_, capabilities) = build_chat_service(&workspace, &options)?;
     let capabilities = capabilities.unwrap_or_else(|| SandboxCapabilities {
-        kind: SandboxBackendKind::Direct,
-        available: true,
-        supports_one_shot: true,
-        supports_interactive_pty: true,
+        kind: deepagent_app_core::sandbox_backend::host_default_sandbox_backend(),
+        available: false,
+        supports_one_shot: false,
+        supports_interactive_pty: false,
         supports_network_toggle: false,
         supports_readonly_mapping: false,
-        message: "direct host execution".to_string(),
+        message: "platform sandbox registry is unavailable".to_string(),
     });
     println!(
         "{}",
@@ -297,7 +296,9 @@ pub(crate) fn build_chat_service(
         .sandbox_backend
         .as_deref()
         .map(SandboxBackendKind::parse)
-        .unwrap_or(Some(SandboxBackendKind::Direct))
+        .unwrap_or(Some(
+            deepagent_app_core::sandbox_backend::host_default_sandbox_backend(),
+        ))
         .ok_or_else(|| {
             format!(
                 "unsupported sandbox backend: {}",
@@ -305,7 +306,7 @@ pub(crate) fn build_chat_service(
             )
         })?;
 
-    let (backend_registry, capabilities, sandboxie) = build_backend_registry(backend_kind);
+    let (backend_registry, capabilities) = build_backend_registry(backend_kind);
     let (skills, plugins, mcp) = build_asset_services(workspace, &paths, Arc::clone(&db))?;
     let mut chat = ChatService::new(db, settings, transport, workspace)
         .with_sandbox_backend_registry(backend_registry)
@@ -319,10 +320,6 @@ pub(crate) fn build_chat_service(
         .with_plugins(plugins)
         .with_mcp(mcp);
     chat.start_plugin_preparation(Arc::new(|| {}));
-    if let Some(sandboxie) = sandboxie {
-        chat = chat.with_sandboxie_executor(sandboxie);
-    }
-
     // Initialize Cron service for scheduled tasks
     let cron_service = Arc::new(deepagent_app_core::CronService::new(
         workspace,
@@ -550,27 +547,17 @@ fn uninstall_assets(list: bool, purge: bool, assume_yes: bool) -> Result<(), Str
 
 fn build_backend_registry(
     kind: SandboxBackendKind,
-) -> (
-    Arc<SandboxBackendRegistry>,
-    SandboxCapabilities,
-    Option<Arc<SandboxieExecutor>>,
-) {
+) -> (Arc<SandboxBackendRegistry>, SandboxCapabilities) {
     let direct: Arc<dyn SandboxBackend> = Arc::new(DirectSandboxBackend::new());
-    let sandboxie_service = Arc::new(SandboxieService::new(None));
-    let sandboxie_executor = Arc::new(SandboxieExecutor::new(sandboxie_service));
-    let sandboxie: Arc<dyn SandboxBackend> =
-        Arc::new(SandboxieBackend::new(sandboxie_executor.clone()));
-    let windows: Arc<dyn SandboxBackend> = Arc::new(WindowsSandboxBackend::new(
-        std::env::temp_dir().join("deepagent-windows-sandbox"),
+    let mut backends = vec![direct];
+    backends.extend(deepagent_app_core::sandbox_backend::host_sandbox_backends(
+        std::env::temp_dir().join("deepagent-sandbox"),
     ));
-    let registry = Arc::new(SandboxBackendRegistry::new(
-        kind,
-        vec![direct, sandboxie, windows],
-    ));
+    let registry = Arc::new(SandboxBackendRegistry::new(kind, backends));
     let capabilities = registry
         .capabilities(kind)
         .expect("all built-in sandbox backends are registered");
-    (registry, capabilities, Some(sandboxie_executor))
+    (registry, capabilities)
 }
 
 fn database_path() -> Result<PathBuf, String> {

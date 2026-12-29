@@ -1031,6 +1031,10 @@ async fn explicit_user_cache_and_sampling_are_not_rewritten_by_model_or_tool_nam
     assert_eq!(body["user"], "fixture-user");
     assert_eq!(body["top_p"], 0.75);
     assert!(body["prompt_cache_key"].is_string());
+    assert_eq!(
+        requests[0].headers.get("session-id").map(String::as_str),
+        body["prompt_cache_key"].as_str()
+    );
     assert!(body.get("safety_identifier").is_none());
     assert_eq!(body["tools"][0]["type"], "function");
 }

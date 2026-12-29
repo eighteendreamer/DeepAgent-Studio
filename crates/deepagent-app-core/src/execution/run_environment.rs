@@ -6,7 +6,6 @@ use deepagent_persistence::runtime_log_store::{NewRuntimeLogEntry, RuntimeLogSto
 use crate::run_config::RunConfigOverlay;
 use crate::runtime_event_log::append_runtime_log;
 use crate::sandbox_backend::SandboxBackendKind;
-use crate::sandboxie_service::SandboxieExecutor;
 use crate::settings::{
     ApprovalPolicy, EffectivePermissionProfile, LocalExecutionMode, SandboxMode,
 };
@@ -37,7 +36,6 @@ impl RunEnvironment {
         base_profile: EffectivePermissionProfile,
         project_trusted: bool,
         runtime_logs: &Option<Arc<RuntimeLogStore>>,
-        _sandboxie_executor: Option<&Arc<SandboxieExecutor>>,
         default_sandbox_backend: Option<SandboxBackendKind>,
         run_id: &str,
     ) -> Result<Self> {
@@ -83,9 +81,7 @@ impl RunEnvironment {
         let sandbox_mode = profile.sandbox_mode;
         let local_execution_mode = profile.local_execution_mode;
         let sandbox_backend = match config.value.get("sandbox_backend") {
-            None if default_sandbox_backend == Some(SandboxBackendKind::Sandboxie)
-                && local_execution_mode == LocalExecutionMode::Direct =>
-            {
+            None if local_execution_mode == LocalExecutionMode::Direct => {
                 Some(SandboxBackendKind::Direct)
             }
             None => default_sandbox_backend,
@@ -102,6 +98,13 @@ impl RunEnvironment {
                 ));
             }
         };
+        if matches!(sandbox_backend, None | Some(SandboxBackendKind::Direct))
+            && local_execution_mode != LocalExecutionMode::Direct
+        {
+            return Err(deepagent_core::error::CoreError::other(
+                "sandbox_unavailable: restricted execution requires a registered platform sandbox",
+            ));
+        }
         let access = fs_access_for(sandbox_mode);
         append_runtime_log(
             runtime_logs,
@@ -173,17 +176,17 @@ mod tests {
             (
                 crate::settings::PermissionPreset::AutoReview,
                 None,
-                SandboxBackendKind::Sandboxie,
+                SandboxBackendKind::LinuxBubblewrap,
             ),
             (
                 crate::settings::PermissionPreset::Default,
                 None,
-                SandboxBackendKind::Sandboxie,
+                SandboxBackendKind::LinuxBubblewrap,
             ),
             (
                 crate::settings::PermissionPreset::FullAccess,
-                Some("sandboxie"),
-                SandboxBackendKind::Sandboxie,
+                Some("linux_bubblewrap"),
+                SandboxBackendKind::LinuxBubblewrap,
             ),
         ] {
             let config = RunConfigOverlay {
@@ -199,8 +202,7 @@ mod tests {
                 preset.to_effective_profile(),
                 false,
                 &None,
-                None,
-                Some(SandboxBackendKind::Sandboxie),
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "backend-fixture",
             )
             .unwrap();
@@ -210,12 +212,59 @@ mod tests {
                 expected == SandboxBackendKind::Direct
             );
             let mut isolated = environment;
-            isolated.sandbox_backend = Some(SandboxBackendKind::WindowsSandbox);
+            isolated.sandbox_backend = Some(SandboxBackendKind::WindowsMxc);
             assert!(!isolated.allows_mcp_management(false));
             isolated.sandbox_backend = Some(SandboxBackendKind::Direct);
             isolated.sandbox_mode = SandboxMode::ReadOnly;
             assert!(!isolated.allows_mcp_management(false));
         }
+    }
+
+    #[test]
+    fn restricted_profiles_refuse_direct_even_when_explicit_or_registered() {
+        use crate::settings::PermissionPreset;
+        for preset in [PermissionPreset::Default, PermissionPreset::AutoReview] {
+            for value in [
+                serde_json::json!({}),
+                serde_json::json!({"sandbox_backend":"direct"}),
+                serde_json::json!({"sandbox_backend":"system"}),
+            ] {
+                let error = RunEnvironment::resolve(
+                    RunConfigOverlay {
+                        value,
+                        sources: vec![],
+                        layers: vec![],
+                        errors: vec![],
+                    },
+                    preset.to_effective_profile(),
+                    false,
+                    &None,
+                    Some(SandboxBackendKind::Direct),
+                    "restricted",
+                )
+                .unwrap_err();
+                assert!(error.to_string().contains("sandbox_unavailable"));
+            }
+        }
+    }
+
+    #[test]
+    fn restricted_profile_without_registered_backend_fails_closed() {
+        let error = RunEnvironment::resolve(
+            RunConfigOverlay {
+                value: serde_json::json!({}),
+                sources: Vec::new(),
+                layers: Vec::new(),
+                errors: Vec::new(),
+            },
+            crate::settings::PermissionPreset::Default.to_effective_profile(),
+            false,
+            &None,
+            None,
+            "missing-backend-fixture",
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("sandbox_unavailable"));
     }
 
     #[tokio::test]
@@ -237,8 +286,7 @@ mod tests {
                 preset.to_effective_profile(),
                 false,
                 &None,
-                None,
-                Some(SandboxBackendKind::Sandboxie),
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "mode-file-fixture",
             )
             .unwrap();
@@ -309,8 +357,7 @@ mod tests {
                 crate::settings::PermissionPreset::Default.to_effective_profile(),
                 false,
                 &None,
-                None,
-                None,
+                Some(SandboxBackendKind::LinuxBubblewrap),
                 "permission-fixture",
             )
             .unwrap();
@@ -328,7 +375,7 @@ mod tests {
                 assert_eq!(environment.sandbox_mode, SandboxMode::ReadOnly);
                 assert_eq!(
                     environment.local_execution_mode,
-                    LocalExecutionMode::SandboxiePreferred
+                    LocalExecutionMode::PlatformPreferred
                 );
             } else {
                 assert_eq!(std::fs::read_to_string(target).unwrap(), "managed fixture");

@@ -516,6 +516,11 @@ pub trait TerminalSessionBackend: Send + Sync {
         after_cursor: u64,
     ) -> TerminalResult<TerminalReadChunk>;
 
+    /// A finished command's process status, when supplied by its backend.
+    async fn exit_code(&self, _session: &TerminalSession) -> TerminalResult<Option<u32>> {
+        Ok(None)
+    }
+
     async fn resize(
         &self,
         session: &TerminalSession,

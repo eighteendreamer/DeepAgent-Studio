@@ -454,7 +454,12 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
     assert!(!workspace.join("result.txt").exists());
     drop(chat);
     let db = Arc::new(Database::open(&database).unwrap());
-    let chat = ChatService::new(db.clone(), settings(db, secrets), model.clone(), &workspace);
+    let chat = ChatService::new(
+        db.clone(),
+        settings(db.clone(), secrets),
+        model.clone(),
+        &workspace,
+    );
     assert_eq!(chat.plan_review(&id).unwrap().proposal.unwrap(), plan);
     assert!(chat
         .run_confirmed_plan(
@@ -469,11 +474,13 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
         .is_err());
     assert_eq!(chat.plan_review(&id).unwrap().proposal.unwrap(), plan);
     assert_eq!(model.0.lock().unwrap().len(), 5);
-    chat.run_confirmed_plan(
+    chat.run_confirmed_plan_in_environment(
         &id,
         plan.id.clone(),
         "valid-confirmation",
         None,
+        None,
+        Some("是，实施此计划"),
         |_| {},
         |_| panic!("test fixture should permit writes"),
     )
@@ -485,6 +492,17 @@ async fn plan_lifecycle_review_reopen_confirm_and_implement_in_new_workspace() {
     );
     assert!(!chat.is_plan_mode(&id).unwrap());
     assert!(chat.plan_review(&id).unwrap().proposal.is_none());
+    let conversation = deepagent_app_core::AppService::from_shared(db.clone())
+        .session_conversation(&id)
+        .unwrap();
+    assert_eq!(
+        conversation
+            .iter()
+            .filter(|message| message.role == "user")
+            .last()
+            .map(|message| message.content.as_str()),
+        Some("是，实施此计划")
+    );
     assert!(chat
         .run_confirmed_plan(&id, plan.id, "duplicate-confirmation", None, |_| {}, |_| {})
         .await

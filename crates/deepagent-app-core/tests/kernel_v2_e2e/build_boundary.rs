@@ -151,7 +151,7 @@ async fn run_with_route(mutation: Mutation, mode: BackendMode, route: Route) -> 
         calls: backend_calls.clone(),
         mode,
         kind: if route == Route::Override {
-            SandboxBackendKind::WindowsSandbox
+            SandboxBackendKind::WindowsMxc
         } else {
             SandboxBackendKind::Direct
         },

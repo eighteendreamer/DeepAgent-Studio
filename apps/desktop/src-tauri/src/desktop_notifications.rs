@@ -70,7 +70,11 @@ pub fn notify(app: &tauri::AppHandle, notice: Notice) {
 }
 
 pub fn scheduled(app: &tauri::AppHandle, id: &str, run: &str, status: &str) {
-    let notice = if status == "completed" { Notice::Completed } else { Notice::Failed };
+    let notice = if status == "completed" {
+        Notice::Completed
+    } else {
+        Notice::Failed
+    };
     deliver(app, notice, Some((id, run)));
 }
 

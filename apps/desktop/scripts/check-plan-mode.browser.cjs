@@ -123,14 +123,28 @@ const { chromium } = require("playwright");
     await review.locator("[data-assistant-plan]").getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
     assert.equal(await page.locator("[data-assistant-plan]").count(), 1, "proposal is readable once while reviewing");
     await page.screenshot({ path: path.join(root, "plan-review.png") });
-    await review.getByRole("button", { name: "执行计划" }).click();
+    await review.getByRole("button", { name: "在侧边面板中打开计划" }).click();
+    const planPreview = page.locator("[data-plan-preview-content]");
+    await planPreview.getByRole("heading", { name: "实施验证", exact: true }).waitFor({ timeout: 15000 });
+    assert.equal(await planPreview.locator("ol > li").count(), 2);
+    const acceptLabel = require("../src/locales/zh.json").composer.plan.accept;
+    await review.getByRole("button", { name: acceptLabel, exact: true }).click();
     await page.getByText("实施验证完成。", { exact: true }).waitFor();
-    await review.waitFor({ state: "hidden" });
     assert.equal(runs.length, 3);
     assert.deepEqual(runs.map(run => run.initialPlanMode), [true, true, false]);
     assert.equal(runs[2].sessionId, id);
     assert.equal(runs[2].confirmedPlanId, proposal.id);
+    assert.equal(runs[2].prompt, acceptLabel);
     assert.ok(!runs[2].prompt.includes(proposal.markdown), "review sends identity, not model text");
+    assert.equal(
+      await page.getByText(acceptLabel, { exact: true }).count(),
+      1,
+      "confirmed-plan turn keeps the localized user-facing text",
+    );
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByText(summary.title, { exact: true }).first().click();
+    await page.getByText(acceptLabel, { exact: true }).waitFor({ timeout: 15000 });
+    await page.screenshot({ path: path.join(root, "plan-review.png") });
     assert.deepEqual(errors, []);
     console.log(JSON.stringify({ workspace, screenshot: path.join(root, "plan-review.png"), runs: runs.length }));
   } catch (error) {

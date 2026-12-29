@@ -66,7 +66,7 @@ impl Fixture {
             .await
             .unwrap();
         let transport = Arc::new(HeldTransport::default());
-        let chat = Arc::new(ChatService::new(
+        let chat = Arc::new(ChatService::new_for_test(
             db.clone(),
             settings,
             transport.clone(),
@@ -414,6 +414,10 @@ async fn h97_successful_completion_wins_without_a_second_terminal_or_cancel_audi
 
 #[tokio::test]
 async fn h97_shutdown_while_a_real_tool_waits_uses_the_kernel_cancellation_flag() {
+    use crate::{
+        SandboxBackend, SandboxBackendKind, SandboxBackendRegistry, SandboxCapabilities,
+        SandboxExecutionRequest, SandboxExecutionResult,
+    };
     use deepagent_builtins::bash_tool::{CommandExecutor, CommandOutcome, CommandShell};
     struct HeldCommand {
         started: AtomicBool,
@@ -438,6 +442,43 @@ async fn h97_shutdown_while_a_real_tool_waits_uses_the_kernel_cancellation_flag(
             }
             self.cancelled.store(true, Ordering::Release);
             Err(CoreError::other("H97 synthetic tool cancellation"))
+        }
+    }
+    struct HeldBackend(Arc<HeldCommand>);
+    #[async_trait]
+    impl SandboxBackend for HeldBackend {
+        fn capabilities(&self) -> SandboxCapabilities {
+            SandboxCapabilities {
+                kind: SandboxBackendKind::LinuxBubblewrap,
+                available: true,
+                supports_one_shot: true,
+                supports_interactive_pty: false,
+                supports_network_toggle: false,
+                supports_readonly_mapping: true,
+                message: "H97 controlled sandbox fixture".into(),
+            }
+        }
+
+        async fn execute(
+            &self,
+            request: SandboxExecutionRequest,
+        ) -> Result<SandboxExecutionResult> {
+            let outcome = self
+                .0
+                .run_controlled_with_environment(
+                    &request.command,
+                    &request.cwd.to_string_lossy(),
+                    request.shell,
+                    request.cancel,
+                    request.timeout,
+                    &request.environment,
+                )
+                .await?;
+            Ok(SandboxExecutionResult {
+                outcome,
+                backend: SandboxBackendKind::LinuxBubblewrap,
+                artifacts: Vec::new(),
+            })
         }
     }
     let root = tempfile::tempdir().unwrap();
@@ -474,9 +515,13 @@ async fn h97_shutdown_while_a_real_tool_waits_uses_the_kernel_cancellation_flag(
         started: AtomicBool::new(false),
         cancelled: AtomicBool::new(false),
     });
+    let registry = Arc::new(SandboxBackendRegistry::new(
+        SandboxBackendKind::LinuxBubblewrap,
+        vec![Arc::new(HeldBackend(command.clone())) as Arc<dyn SandboxBackend>],
+    ));
     let chat = Arc::new(
         ChatService::new(db.clone(), settings, transport, root.path())
-            .with_local_command_executor(command.clone()),
+            .with_sandbox_backend_registry(registry),
     );
     let cron = Arc::new(CronService::new(root.path(), chat.clone()));
     let at = std::time::SystemTime::now()

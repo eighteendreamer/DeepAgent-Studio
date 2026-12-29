@@ -31,6 +31,37 @@ pub(super) fn optional_asset(file: &AssetFile) -> bool {
         .is_some_and(|rest| rest.contains('/') && !rest.ends_with("/cover.png"))
 }
 
+pub(super) const DEFAULT_ID: &str = "blue-maid";
+static BUNDLED_MEDIA: LazyLock<Vec<String>> = LazyLock::new(|| {
+    let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json"))
+        .expect("valid Tauri configuration");
+    config["bundle"]["resources"]
+        .as_array()
+        .expect("Tauri resource list")
+        .iter()
+        .filter_map(|entry| entry.as_str()?.strip_prefix("resources/pets/dsh-pet/"))
+        .filter(|path| path.starts_with("webm/") || path.starts_with("preview/"))
+        .map(str::to_owned)
+        .collect()
+});
+
+pub(super) fn bundled_media(path: &str) -> bool {
+    BUNDLED_MEDIA.iter().any(|item| item == path)
+}
+
+/// Keep the default pet usable offline with a small idle/movement set. The
+/// catalog still describes every action, and the player falls back to idle
+/// when an optional animation is not installed.
+pub(super) fn bundled_asset(file: &AssetFile) -> bool {
+    if optional_asset(file) {
+        return false;
+    }
+    if file.path.starts_with("webm/") || file.path.starts_with("preview/") {
+        return bundled_media(&file.path);
+    }
+    true
+}
+
 pub(crate) struct DownloadPlan {
     root: PathBuf,
     relative: String,
@@ -40,15 +71,23 @@ pub(crate) struct DownloadPlan {
 }
 
 impl PetStore {
-    fn character_assets(&self, id: &str) -> impl Iterator<Item = &AssetFile> {
+    fn downloadable_assets(&self, id: &str) -> impl Iterator<Item = &AssetFile> {
         let prefix = format!("ai-pet-7in1/{id}/");
-        self.catalog
-            .files
-            .iter()
-            .filter(move |f| f.path.starts_with(&prefix) && optional_asset(f))
+        let default_pet = id == DEFAULT_ID;
+        self.catalog.files.iter().filter(move |file| {
+            if default_pet {
+                !bundled_asset(file) && !optional_asset(file)
+            } else {
+                file.path.starts_with(&prefix) && optional_asset(file)
+            }
+        })
     }
 
     pub(super) fn character_ready(&self, id: &str) -> bool {
+        id == DEFAULT_ID || self.pack_ready(id)
+    }
+
+    pub(super) fn pack_ready(&self, id: &str) -> bool {
         if !INDEX.packs.contains_key(id) {
             return true;
         }
@@ -59,7 +98,7 @@ impl PetStore {
         if !directory.is_dir() {
             return false;
         }
-        let mut files = self.character_assets(id).peekable();
+        let mut files = self.downloadable_assets(id).peekable();
         files.peek().is_some()
             && files.all(|asset| {
                 managed_path(&directory, &asset.path).is_ok_and(|path| {
@@ -73,26 +112,27 @@ impl PetStore {
         INDEX
             .packs
             .keys()
-            .filter(|id| !self.character_ready(id))
+            .filter(|id| !self.pack_ready(id))
             .cloned()
             .collect()
     }
 
     pub fn download_plan(&self, id: &str) -> Result<Option<DownloadPlan>, String> {
         let pack = INDEX.packs.get(id).ok_or("不支持下载该桌宠")?;
-        if self.character_ready(id) {
+        if self.pack_ready(id) {
             return Ok(None);
         }
-        let files: Vec<_> = self.character_assets(id).cloned().collect();
+        let files: Vec<_> = self.downloadable_assets(id).cloned().collect();
         if files.is_empty() {
             return Err("桌宠清单为空".into());
         }
+        let mut relative = format!("{}/{}", self.catalog.pack_id, self.catalog.resource_version);
+        if id != DEFAULT_ID {
+            relative.push_str(&format!("/ai-pet-7in1/{id}"));
+        }
         Ok(Some(DownloadPlan {
             root: self.root.clone(),
-            relative: format!(
-                "{}/{}/ai-pet-7in1/{id}",
-                self.catalog.pack_id, self.catalog.resource_version
-            ),
+            relative,
             id: id.to_owned(),
             files,
             pack,
@@ -189,7 +229,11 @@ impl DownloadPlan {
         let mut archive = zip::ZipArchive::new(file).map_err(|e| e.to_string())?;
         let stage = temp.path().join("stage");
         ensure_directory(&stage)?;
-        let prefix = format!("ai-pet-7in1/{}/", self.id);
+        let prefix = if self.id == DEFAULT_ID {
+            String::new()
+        } else {
+            format!("ai-pet-7in1/{}/", self.id)
+        };
         for asset in &self.files {
             let entry = archive
                 .by_name(&asset.path)
@@ -213,6 +257,18 @@ impl DownloadPlan {
                 ensure_directory(parent)?;
             }
             std::fs::write(target, bytes).map_err(|e| e.to_string())?;
+        }
+        // Blue Maid shares its directory with offline media and all other pets.
+        // Merge only verified entries after the entire archive passes validation.
+        if self.id == DEFAULT_ID {
+            for asset in &self.files {
+                let target = managed_path(&destination, &asset.path)?;
+                ensure_directory(target.parent().ok_or("桌宠路径无效")?)?;
+                std::fs::copy(stage.join(&asset.path), &target)
+                    .map_err(|e| format!("桌宠安装失败（{}）：{e}", asset.path))?;
+            }
+            progress(100);
+            return Ok(());
         }
         let backup = temp.path().join("previous");
         let repair = destination.exists();
@@ -243,25 +299,36 @@ mod tests {
     fn one_click_plans_only_one_pack_and_rejects_unknown_ids() {
         let temp = tempfile::tempdir().unwrap();
         let store = PetStore::new(temp.path().into(), PathBuf::new());
-        for invalid in ["blue-maid", "pet-custom01", "../gpt", "all", ""] {
+        for invalid in ["pet-custom01", "../gpt", "all", ""] {
             assert!(store.download_plan(invalid).is_err());
         }
-        assert_eq!(store.missing_packs().len(), 6);
+        assert_eq!(store.missing_packs().len(), 7);
         for id in store.missing_packs() {
             let plan = store.download_plan(&id).unwrap().unwrap();
             assert!(plan.url().ends_with(&format!("/pets-v1/{id}.zip")));
-            let prefix = format!("ai-pet-7in1/{id}/");
-            let mut expected: Vec<_> = store
-                .catalog
-                .files
-                .iter()
-                .map(|file| &file.path)
-                .filter(|path| path.starts_with(&prefix))
-                .collect();
-            assert_eq!(expected.len(), 115);
-            let cover = format!("{prefix}cover.png");
-            expected.retain(|path| **path != cover);
-            assert_eq!(expected.len(), 114);
+            let mut expected: Vec<_> = if id == "blue-maid" {
+                store
+                    .catalog
+                    .files
+                    .iter()
+                    .filter(|file| !bundled_asset(file) && !optional_asset(file))
+                    .map(|file| &file.path)
+                    .collect()
+            } else {
+                let prefix = format!("ai-pet-7in1/{id}/");
+                store
+                    .catalog
+                    .files
+                    .iter()
+                    .map(|file| &file.path)
+                    .filter(|path| path.starts_with(&prefix) && !path.ends_with("/cover.png"))
+                    .collect()
+            };
+            if id == "blue-maid" {
+                assert_eq!(expected.len(), 219);
+            } else {
+                assert_eq!(expected.len(), 114);
+            }
             let mut planned: Vec<_> = plan.files.iter().map(|file| &file.path).collect();
             expected.sort_unstable();
             planned.sort_unstable();
@@ -299,7 +366,7 @@ mod tests {
         assert_eq!(std::fs::read(dir.join("cover.png")).unwrap(), b"old");
         assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
         plan.install_from(bytes.as_slice(), |_| {}).unwrap();
-        assert_eq!(store.missing_packs().len(), 5);
+        assert_eq!(store.missing_packs().len(), 6);
         assert!(store.download_plan("gpt").unwrap().is_none());
         assert_eq!(std::fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1);
         assert_eq!(std::fs::read_dir(dir.join("webm")).unwrap().count(), 112);

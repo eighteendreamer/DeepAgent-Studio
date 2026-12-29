@@ -8,7 +8,16 @@ authors.workspace = true
 description = "SDK-backed Responses, Chat Completions and Messages adapters for DeepAgent."
 
 [features]
-default = []
+default = ["offline-deepseek-tokenizer"]
+# Bundled exact DeepSeek prompt templates are optional. Consumers that prefer
+# a smaller binary can disable default features and keep remote counting plus
+# the provider-neutral context estimate.
+offline-deepseek-tokenizer = [
+    "dep:deepseek-recipe",
+    "dep:deepseek-recipe-encoding",
+    "dep:tokenizers",
+    "dep:flate2",
+]
 # Optional host transport and account management requests. Inference uses the SDK runtime.
 # SDK runtime is always available; offline tests inject an in-memory SDK HTTP executor.
 http = ["dep:reqwest"]
@@ -34,10 +43,10 @@ sha2.workspace = true
 url.workspace = true
 # Pinned official prompt templates and offline BPE. The upstream encoding crate
 # enables tokenizers' HTTP feature transitively; our adapter only uses from_bytes.
-deepseek-recipe = "=0.2.0"
-deepseek-recipe-encoding = "=0.2.0"
-tokenizers = { version = "=0.23.2", default-features = false }
-flate2.workspace = true
+deepseek-recipe = { version = "=0.2.0", optional = true }
+deepseek-recipe-encoding = { version = "=0.2.0", optional = true }
+tokenizers = { version = "=0.23.2", default-features = false, optional = true }
+flate2 = { workspace = true, optional = true }
 # Reuse the locked decoder, with only DeepSeek's four raster codecs in the
 # default model graph. Existing desktop image features remain unchanged.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }

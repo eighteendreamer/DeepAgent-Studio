@@ -115,3 +115,24 @@ fn legacy_marketplaces_key_does_not_break_state_load() {
         "legacy marketplaces key survived a state write: {persisted}"
     );
 }
+
+#[test]
+fn startup_reclaim_retries_incomplete_cleanup_and_leaves_later_data_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let install = tmp.path().join("app-data");
+    let plugins = install.join("plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    let cache = plugins.join("cache");
+    let marker = plugins.join(".marketplace-cleanup-v1");
+    std::fs::write(&cache, b"conflict").unwrap();
+    let _ = PluginService::new(roots(tmp.path()), &install);
+    assert!(!marker.exists());
+    std::fs::rename(&cache, plugins.join("preserved")).unwrap();
+    std::fs::create_dir(&cache).unwrap();
+    let _ = PluginService::new(roots(tmp.path()), &install);
+    assert!(marker.is_file());
+    assert!(!cache.exists());
+    std::fs::create_dir(&cache).unwrap();
+    let _ = PluginService::new(roots(tmp.path()), &install);
+    assert!(cache.exists());
+}

@@ -31,10 +31,10 @@ mod pet_store;
 mod pet_workflow;
 mod remote_shell;
 mod remote_terminal;
-mod subagent_manager;
 mod ssh_lifecycle;
-mod system_management;
+mod subagent_manager;
 mod system_integration;
+mod system_management;
 mod system_tray;
 
 // App commands registered through generate_handler are unrestricted by default.
@@ -43,11 +43,16 @@ fn limit_utility_invoke(
 ) -> impl Fn(tauri::ipc::Invoke<tauri::Wry>) -> bool + Send + Sync + 'static {
     move |invoke| {
         if pet::allow_invoke(&invoke)
-            && system_tray::popup::allow_invoke(invoke.message.webview_ref(), invoke.message.command())
+            && system_tray::popup::allow_invoke(
+                invoke.message.webview_ref(),
+                invoke.message.command(),
+            )
         {
             handler(invoke)
         } else {
-            invoke.resolver.reject("This command is unavailable in this window");
+            invoke
+                .resolver
+                .reject("This command is unavailable in this window");
             true
         }
     }
@@ -65,8 +70,8 @@ use deepagent_app_core::{
     GitBranchDto, GitChangesDto, GitCommitMessageDraftDto, GitDiffDto, GitLogEntryDto,
     GitOperationResultDto, GitProjectStatusDto, GitPushPreviewDto, GitPushRiskScanDto,
     GitRefCompareDto, GitService, GitWorktreeDto, KeychainStore, KnowledgeDraftDto, KnowledgeDto,
-    KnowledgeHitDto, KnowledgeService, LocalPtyHandle, ManagedFileInventory, McpServerDto,
-    McpService, NewRuntimeLogEntry, OfficeService, PdfRenderResultDto, PluginAppEntry, PluginDto,
+    KnowledgeHitDto, KnowledgeService, LocalPtyHandle, McpServerDto, McpService,
+    NewRuntimeLogEntry, OfficeService, PdfRenderResultDto, PluginAppEntry, PluginDto,
     PluginOutputStyleEntry, PluginRoots, PluginRuntimeInspectionDto, PluginScanReportDto,
     PluginService, PluginSummaryDto, PreflightToolCallDto, PreviewMetadataDto, PreviewResultDto,
     ProjectDto, ProjectMapGraphDto, ProjectMapHitDto, ProjectMapImpactDto, ProjectMapNeighborsDto,
@@ -74,13 +79,12 @@ use deepagent_app_core::{
     ProjectMapStatusDto, ProjectService, ProjectTrustDto, PtyReadChunk, RecordingService,
     RecordingSessionDto, RewindResultDto, RuntimeBroker, RuntimeLogEntry, RuntimeLogStore,
     RuntimeProgressDto, RuntimeRootsDto, RuntimeService, RuntimeStatusDto, SandboxBackend,
-    SandboxBackendRegistry, SandboxieBackend, SandboxieExecutor, SandboxieService,
-    SandboxieStatusDto, SecretStore, SessionDetailDto, SessionSearchReportDto, SessionStateService,
-    SessionSummaryDto, SessionUiPrefsDto, SettingsService, SettingsView, SkillActivationDto,
-    SkillDto, SkillsMpClientHandle, SkillsRoots, SkillsService, SpeechService, SqliteSecretStore,
-    StoredRunEvent, TerminalResultDto, TerminalService, TerminalShell, TranscriptDto,
-    TranscriptSegmentDto, TrustService, WebSearchSettings, WebSearchSettingsView,
-    WindowsSandboxBackend, WorkspaceInfoDto, WorkspaceService,
+    SandboxBackendRegistry, SecretStore, SessionDetailDto, SessionSearchReportDto,
+    SessionStateService, SessionSummaryDto, SessionUiPrefsDto, SettingsService, SettingsView,
+    SkillActivationDto, SkillDto, SkillsMpClientHandle, SkillsRoots, SkillsService, SpeechService,
+    SqliteSecretStore, StoredRunEvent, TerminalResultDto, TerminalService, TerminalShell,
+    TranscriptDto, TranscriptSegmentDto, TrustService, WebSearchSettings, WebSearchSettingsView,
+    WorkspaceInfoDto, WorkspaceService,
 };
 use deepagent_models::ReqwestTransport;
 use deepagent_ssh::SshService;
@@ -354,10 +358,10 @@ fn parse_verify_mode(mode: &str) -> deepagent_ssh::RemoteVerifyMode {
     }
 }
 
-mod workspace_browser;
 mod composer_settings;
-mod workspace_tools;
 mod follow_ups;
+mod workspace_browser;
+mod workspace_tools;
 
 /// Revision signal for the durable `run_events` ledger.
 ///
@@ -476,8 +480,8 @@ struct AppState {
     runtime: Arc<RuntimeService>,
     agent_cli: Arc<deepagent_app_core::agent_cli::AgentCliService>,
     video_trim_operations: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
-    /// Windows software sandbox integration (Sandboxie-Plus).
-    sandboxie: Arc<SandboxieService>,
+    /// Platform-native sandbox registry used by new runs and onboarding.
+    sandbox_registry: Arc<SandboxBackendRegistry>,
     /// Speech transcription + meeting-minutes (office-agent).
     speech: Arc<SpeechService>,
     /// Office document read/generate (office-agent).
@@ -488,7 +492,9 @@ struct AppState {
     /// gate (opt-in) escalates bash in untrusted projects to approval.
     trust: Arc<TrustService>,
     /// Mobile device debugging subsystem (Android/iOS/Remote Mac).
-    mobile: Arc<AppMobileService>,
+    mobile: AppMobileService,
+    mobile_ready: tokio::sync::OnceCell<()>,
+    inventory_roots: Vec<(String, PathBuf)>,
     /// Tokio runtime for async calls invoked from sync commands.
     rt: tokio::runtime::Runtime,
     /// Wakes durable run-event followers after a row has been committed.
@@ -538,26 +544,7 @@ struct PendingScan {
     created_at: std::time::Instant,
 }
 
-fn locate_bundled_sandboxie_installer(resource_dir: &Path) -> Option<PathBuf> {
-    let candidates = [
-        resource_dir
-            .join("resources")
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-        resource_dir
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-        resource_dir
-            .join("_up_")
-            .join("resources")
-            .join("sandbox")
-            .join("Sandboxie-Plus-x64-v1.17.9.exe"),
-    ];
-
-    candidates.into_iter().find(|path| path.is_file())
-}
-
-use deepagent_app_core::runtime_service::copy_legacy_runtime_dir;
+use deepagent_app_core::runtime_service::{copy_legacy_runtime_dir, import_bundled_runtimes};
 
 fn preferred_runtime_resource_dir(app: &tauri::AppHandle) -> PathBuf {
     if let Ok(resource_dir) = app.path().resource_dir() {
@@ -860,51 +847,84 @@ async fn run_scheduled_task_now(
 }
 
 #[tauri::command]
-async fn delete_scheduled_task(state: State<'_, AppState>, id: String, revision: Option<u64>) -> Result<usize, String> {
+async fn delete_scheduled_task(
+    state: State<'_, AppState>,
+    id: String,
+    revision: Option<u64>,
+) -> Result<usize, String> {
     let chat = Arc::clone(&state.chat);
     run_blocking(move || {
         match revision {
-            Some(rev) => chat.cron_backend().and_then(|c| c.delete_versioned(&id, rev)),
+            Some(rev) => chat
+                .cron_backend()
+                .and_then(|c| c.delete_versioned(&id, rev)),
             None => chat.delete_scheduled_task(&id),
-        }.map_err(|error| error.to_string())
+        }
+        .map_err(|error| error.to_string())
     })
     .await
 }
 
 #[tauri::command]
 async fn archive_scheduled_task(
-    state: State<'_, AppState>, id: String, revision: u64, archived: bool,
+    state: State<'_, AppState>,
+    id: String,
+    revision: u64,
+    archived: bool,
 ) -> Result<deepagent_app_core::ScheduledTaskView, String> {
     let chat = state.chat.clone();
-    run_blocking(move || chat.cron_backend()
-        .and_then(|c| c.set_archived(&id, revision, archived)).map_err(|e| e.to_string())).await
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.set_archived(&id, revision, archived))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn pin_scheduled_task(
-    state: State<'_, AppState>, id: String, revision: u64, pinned: bool,
+    state: State<'_, AppState>,
+    id: String,
+    revision: u64,
+    pinned: bool,
 ) -> Result<deepagent_app_core::ScheduledTaskView, String> {
     let chat = state.chat.clone();
-    run_blocking(move || chat.cron_backend()
-        .and_then(|c| c.set_pinned(&id, revision, pinned)).map_err(|e| e.to_string())).await
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.set_pinned(&id, revision, pinned))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn fork_scheduled_task(
-    state: State<'_, AppState>, id: String, revision: u64,
+    state: State<'_, AppState>,
+    id: String,
+    revision: u64,
 ) -> Result<deepagent_app_core::ScheduledTaskView, String> {
     let chat = state.chat.clone();
-    run_blocking(move || chat.cron_backend()
-        .and_then(|c| c.fork_task(&id, revision)).map_err(|e| e.to_string())).await
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.fork_task(&id, revision))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
 async fn get_scheduled_run(
-    state: State<'_, AppState>, id: String, run_id: String,
+    state: State<'_, AppState>,
+    id: String,
+    run_id: String,
 ) -> Result<deepagent_app_core::ScheduledRunView, String> {
     let chat = state.chat.clone();
-    run_blocking(move || chat.cron_backend()
-        .and_then(|c| c.run_view(&id, &run_id)).map_err(|e| e.to_string())).await
+    run_blocking(move || {
+        chat.cron_backend()
+            .and_then(|c| c.run_view(&id, &run_id))
+            .map_err(|e| e.to_string())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1002,7 +1022,9 @@ fn feedback_copy_receipt(window: tauri::WebviewWindow, id: String) -> Result<boo
         use windows::ApplicationModel::DataTransfer::{Clipboard, DataPackage};
 
         let content = DataPackage::new().map_err(|e| e.to_string())?;
-        content.SetText(&HSTRING::from(id)).map_err(|e| e.to_string())?;
+        content
+            .SetText(&HSTRING::from(id))
+            .map_err(|e| e.to_string())?;
         Clipboard::SetContent(&content).map_err(|e| e.to_string())?;
         Clipboard::Flush().map_err(|e| e.to_string())?;
         Ok(true)
@@ -1034,11 +1056,18 @@ async fn feedback_preview(
     let logs = state.runtime_logs.clone();
     run_blocking(move || {
         let svc = service.lock().map_err(|e| e.to_string())?;
-        let conversation = svc.session_conversation(&session_id).map_err(|e| e.to_string())?;
+        let conversation = svc
+            .session_conversation(&session_id)
+            .map_err(|e| e.to_string())?;
         let db = svc.shared_database();
         drop(svc);
         deepagent_app_core::feedback::preview(
-            &db, &logs, &session_id, &run_ids, env!("CARGO_PKG_VERSION"), &conversation,
+            &db,
+            &logs,
+            &session_id,
+            &run_ids,
+            env!("CARGO_PKG_VERSION"),
+            &conversation,
         )
         .map_err(|e| e.to_string())
     })
@@ -1442,9 +1471,36 @@ async fn reset_conversation_memories(state: State<'_, AppState>) -> Result<usize
         .map_err(|e| e.to_string())
 }
 
+#[derive(Debug, Clone, Serialize)]
+struct SandboxStatusDto {
+    platform: String,
+    backend: String,
+    supported: bool,
+    checking: bool,
+    ready: bool,
+    message: String,
+}
+
+fn current_sandbox_status(registry: &SandboxBackendRegistry) -> SandboxStatusDto {
+    let kind = registry.default_kind();
+    let capabilities = registry.capabilities(kind);
+    SandboxStatusDto {
+        platform: std::env::consts::OS.to_string(),
+        backend: kind.label().to_string(),
+        supported: registry.supported(kind).unwrap_or(false),
+        checking: capabilities
+            .as_ref()
+            .is_some_and(|value| value.probe_pending()),
+        ready: capabilities.as_ref().is_some_and(|value| value.available),
+        message: capabilities
+            .map(|value| value.message)
+            .unwrap_or_else(|| "platform sandbox is not registered".to_string()),
+    }
+}
+
 #[tauri::command]
-fn sandboxie_status(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    Ok(state.sandboxie.status())
+fn sandbox_status(state: State<'_, AppState>) -> Result<SandboxStatusDto, String> {
+    Ok(current_sandbox_status(&state.sandbox_registry))
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1458,26 +1514,17 @@ struct OnboardingResourceDto {
 
 #[derive(Debug, Clone, Serialize)]
 struct OnboardingResourcesDto {
-    sandbox: SandboxieStatusDto,
+    sandbox: SandboxStatusDto,
     /// Only resources that are missing and can be initialized are returned.
     /// Installed or unsupported runtimes stay backend-only.
     resources: Vec<OnboardingResourceDto>,
 }
 
 #[tauri::command]
-async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingResourcesDto, String> {
-    let sandbox = state.sandboxie.status();
+async fn onboarding_resources(
+    state: State<'_, AppState>,
+) -> Result<OnboardingResourcesDto, String> {
     let mut resources = Vec::new();
-
-    if sandbox.supported && !sandbox.ready {
-        resources.push(OnboardingResourceDto {
-            id: "sandboxie-plus".to_string(),
-            kind: "sandbox".to_string(),
-            name: "Sandboxie-Plus".to_string(),
-            version: "隔离引擎".to_string(),
-            runtime_id: None,
-        });
-    }
 
     let service = state.runtime.clone();
     let missing = run_blocking(move || Ok(service.missing_sdks())).await?;
@@ -1495,8 +1542,11 @@ async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingRe
     // Appending after the runtimes preserves the wizard's execution order.
     let plugins = state.plugins.clone();
     let pending = run_blocking(move || {
-        plugins.pending_builtin_dependencies().map_err(|e| e.to_string())
-    }).await?;
+        plugins
+            .pending_builtin_dependencies()
+            .map_err(|e| e.to_string())
+    })
+    .await?;
     for (id, name) in pending {
         resources.push(OnboardingResourceDto {
             id,
@@ -1507,12 +1557,16 @@ async fn onboarding_resources(state: State<'_, AppState>) -> Result<OnboardingRe
         });
     }
 
+    // The bundled backend may finish probing while the SDKs are being checked.
+    // It is never an installable resource.
+    let sandbox = current_sandbox_status(&state.sandbox_registry);
     let _ = state.runtime_logs.append(
         NewRuntimeLogEntry::info("onboarding", "resource_detection")
             .with_data(serde_json::json!({
                 "missing_count": resources.len(),
                 "missing_ids": resources.iter().map(|resource| resource.id.as_str()).collect::<Vec<_>>(),
                 "sandbox_supported": sandbox.supported,
+                "sandbox_checking": sandbox.checking,
                 "sandbox_ready": sandbox.ready,
             })),
     );
@@ -1531,42 +1585,28 @@ async fn initialize_plugin_dependencies(
     let plugin_id = id.clone();
     let result = run_blocking(move || {
         let environment = runtime.plugin_environment().map_err(|e| e.to_string())?;
-        plugins.initialize_plugin_dependencies(&plugin_id, &environment, personal_confirmed.unwrap_or(false))
+        plugins
+            .initialize_plugin_dependencies(
+                &plugin_id,
+                &environment,
+                personal_confirmed.unwrap_or(false),
+            )
             .map_err(|error| error.to_string())
-    }).await;
+    })
+    .await;
     let _ = state.runtime_logs.append(
-        NewRuntimeLogEntry::info("plugins", "dependency_initialization")
-            .with_data(serde_json::json!({
+        NewRuntimeLogEntry::info("plugins", "dependency_initialization").with_data(
+            serde_json::json!({
                 "plugin_id": id,
                 "success": result.is_ok(),
                 "installed": matches!(result, Ok(true)),
-            })),
+            }),
+        ),
     );
     if result? {
         sync_plugin_runtime_after_change(state.inner()).await?;
     }
     Ok(())
-}
-
-#[tauri::command]
-fn sandboxie_initialize(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    let project_root = state
-        .projects
-        .active()
-        .ok()
-        .flatten()
-        .map(PathBuf::from)
-        .or_else(|| std::env::current_dir().ok())
-        .unwrap_or_else(std::env::temp_dir);
-    state
-        .sandboxie
-        .initialize_for_project(project_root)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-fn sandboxie_install(state: State<'_, AppState>) -> Result<SandboxieStatusDto, String> {
-    state.sandboxie.install_bundled().map_err(|e| e.to_string())
 }
 
 /// AnySearch API-key state surfaced to the web-search settings panel.
@@ -1878,7 +1918,13 @@ async fn set_plugin_enabled(
             .await?;
     }
     if id == deepagent_app_core::computer_control::PLUGIN_ID {
-        if !enabled { state.computer_control.revoke().await.map_err(|e| e.to_string())?; }
+        if !enabled {
+            state
+                .computer_control
+                .revoke()
+                .await
+                .map_err(|e| e.to_string())?;
+        }
         let _ = state.computer_control.refresh().await;
     }
     if id == deepagent_app_core::agent_cli::PLUGIN_ID {
@@ -2312,9 +2358,23 @@ fn skill_market_cancel(state: State<'_, AppState>, temp_id: String) -> Result<()
 
 // ---- knowledge base -------------------------------------------------------
 
+async fn read_knowledge<T: Send + 'static>(
+    state: State<'_, AppState>,
+    read: impl FnOnce(&KnowledgeService) -> T + Send + 'static,
+) -> Result<T, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        knowledge
+            .ensure_loaded()
+            .map_err(|error| error.to_string())?;
+        Ok(read(&knowledge))
+    })
+    .await
+}
+
 #[tauri::command]
-fn kb_list(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    Ok(state.knowledge.list())
+async fn kb_list(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    read_knowledge(state, KnowledgeService::list).await
 }
 
 #[tauri::command]
@@ -2329,6 +2389,10 @@ async fn kb_summaries(
     run_blocking(move || {
         if rescan {
             knowledge.reload().map_err(|error| error.to_string())?;
+        } else {
+            knowledge
+                .ensure_loaded()
+                .map_err(|error| error.to_string())?;
         }
         Ok(knowledge.summaries(&query, offset, graph))
     })
@@ -2342,24 +2406,29 @@ async fn kb_graph_page(
     scope: deepagent_app_core::knowledge_service::GraphScope,
     page: usize,
 ) -> Result<deepagent_app_core::knowledge_service::KnowledgeGraphPage, String> {
-    let knowledge = state.knowledge.clone();
-    run_blocking(move || Ok(knowledge.graph_page(&query, scope, page))).await
+    read_knowledge(state, move |knowledge| {
+        knowledge.graph_page(&query, scope, page)
+    })
+    .await
 }
 
 #[tauri::command]
-fn kb_search(
+async fn kb_search(
     state: State<'_, AppState>,
     query: String,
     kind: Option<String>,
     limit: Option<usize>,
 ) -> Result<Vec<KnowledgeHitDto>, String> {
     let limit = limit.unwrap_or(10).clamp(1, 50);
-    Ok(state.knowledge.search(&query, kind.as_deref(), limit))
+    read_knowledge(state, move |knowledge| {
+        knowledge.search(&query, kind.as_deref(), limit)
+    })
+    .await
 }
 
 #[tauri::command]
-fn kb_get(state: State<'_, AppState>, id: String) -> Result<Option<KnowledgeDto>, String> {
-    Ok(state.knowledge.get(&id))
+async fn kb_get(state: State<'_, AppState>, id: String) -> Result<Option<KnowledgeDto>, String> {
+    read_knowledge(state, move |knowledge| knowledge.get(&id)).await
 }
 
 #[tauri::command]
@@ -2373,9 +2442,13 @@ fn kb_delete(state: State<'_, AppState>, id: String) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn kb_reload(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    state.knowledge.reload().map_err(|e| e.to_string())?;
-    Ok(state.knowledge.list())
+async fn kb_reload(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    let knowledge = state.knowledge.clone();
+    run_blocking(move || {
+        knowledge.reload().map_err(|error| error.to_string())?;
+        Ok(knowledge.list())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2390,8 +2463,8 @@ fn kb_passive_enabled(state: State<'_, AppState>) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn kb_list_drafts(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
-    Ok(state.knowledge.list_drafts())
+async fn kb_list_drafts(state: State<'_, AppState>) -> Result<Vec<KnowledgeDto>, String> {
+    read_knowledge(state, KnowledgeService::list_drafts).await
 }
 
 #[tauri::command]
@@ -2666,6 +2739,7 @@ async fn start_chat_v2(
                 &run_id,
                 env_mode.as_deref(),
                 connection_id.as_deref(),
+                Some(&prompt),
                 on_event,
                 on_approval,
             )
@@ -2729,7 +2803,13 @@ async fn start_chat_v2(
         pet::notify_completion(&completion_emitter, &completed.status);
         desktop_notifications::completion(&completion_emitter, &completed.status);
         if let Some(session) = completed.session_id.as_deref() {
-            follow_ups::boundary(&completion_emitter, session, &completed.run_id, completed.status == "completed").await;
+            follow_ups::boundary(
+                &completion_emitter,
+                session,
+                &completed.run_id,
+                completed.status == "completed",
+            )
+            .await;
             follow_ups::wake(&completion_emitter, session);
         }
         let _ = completion_emitter.emit("session://completed", completed);
@@ -4090,7 +4170,7 @@ fn set_sandbox_mode(state: State<'_, AppState>, mode: String) -> Result<Settings
         .map_err(|e| e.to_string())
 }
 
-// ---- permission presets (Sandboxie integration) -----------------------------
+// ---- permission presets (native sandbox integration) ------------------------
 
 #[tauri::command]
 fn get_active_permission_preset(state: State<'_, AppState>) -> Result<String, String> {
@@ -4392,6 +4472,7 @@ fn set_skill_install_ai_review_model(
 
 #[tauri::command]
 async fn list_mcp_servers(state: State<'_, AppState>) -> Result<Vec<McpServerDto>, String> {
+    state.mcp.ensure_preparation();
     let plugins = state.plugins.clone();
     let mcp = state.mcp.clone();
     run_blocking(move || {
@@ -8041,7 +8122,9 @@ fn runtime_roots(state: State<'_, AppState>) -> Result<RuntimeRootsDto, String> 
 }
 
 #[tauri::command]
-async fn runtime_migrate_resources(state: State<'_, AppState>) -> Result<Vec<RuntimeStatusDto>, String> {
+async fn runtime_migrate_resources(
+    state: State<'_, AppState>,
+) -> Result<Vec<RuntimeStatusDto>, String> {
     let runtime = state.runtime.clone();
     run_blocking(move || {
         let active_root = runtime.install_root().to_path_buf();
@@ -8102,7 +8185,11 @@ async fn runtime_install(
     id: String,
 ) -> Result<RuntimeStatusDto, String> {
     if id == deepagent_app_core::computer_control::resource::ID {
-        state.computer_control.stop_all().await.map_err(|e| e.to_string())?;
+        state
+            .computer_control
+            .stop_all()
+            .await
+            .map_err(|e| e.to_string())?;
     }
     let runtime = state.runtime.clone();
     let progress = workspace_tools::progress(app, id.clone());
@@ -8113,7 +8200,9 @@ async fn runtime_install(
     if result.is_ok() && runtime.is_sdk(&id) {
         workspace_tools::changed(&state);
     }
-    if id == deepagent_app_core::computer_control::resource::ID { let _ = state.computer_control.refresh().await; }
+    if id == deepagent_app_core::computer_control::resource::ID {
+        let _ = state.computer_control.refresh().await;
+    }
     result
 }
 
@@ -8125,15 +8214,23 @@ async fn runtime_cancel(state: State<'_, AppState>, id: String) -> Result<bool, 
 #[tauri::command]
 async fn runtime_uninstall(state: State<'_, AppState>, id: String) -> Result<bool, String> {
     if id == deepagent_app_core::computer_control::resource::ID {
-        state.computer_control.revoke().await.map_err(|e|e.to_string())?;
+        state
+            .computer_control
+            .revoke()
+            .await
+            .map_err(|e| e.to_string())?;
     }
-    let runtime = state.runtime.clone(); let computer = state.computer_control.clone(); let is_computer = id == deepagent_app_core::computer_control::resource::ID;
+    let runtime = state.runtime.clone();
+    let computer = state.computer_control.clone();
+    let is_computer = id == deepagent_app_core::computer_control::resource::ID;
     let workspace = runtime.is_sdk(&id);
     let result = run_blocking(move || runtime.uninstall(&id).map_err(|e| e.to_string())).await;
     if workspace && matches!(result, Ok(true)) {
         workspace_tools::changed(&state);
     }
-    if is_computer { let _ = computer.refresh().await; }
+    if is_computer {
+        let _ = computer.refresh().await;
+    }
     result
 }
 
@@ -8227,18 +8324,32 @@ fn office_export_minutes_docx(
 
 // ---- mobile device debugging (Android/iOS/Remote Mac) ---------------------
 
+impl AppState {
+    async fn mobile(&self) -> &AppMobileService {
+        self.mobile_ready
+            .get_or_init(|| self.mobile.register_android())
+            .await;
+        &self.mobile
+    }
+}
+
 /// Probe all mobile backends and return their status.
 #[tauri::command]
 async fn mobile_backend_status(
     state: State<'_, AppState>,
 ) -> Result<Vec<BackendStatusDto>, String> {
-    Ok(state.mobile.probe_backends().await)
+    Ok(state.mobile().await.probe_backends().await)
 }
 
 /// List all known mobile devices.
 #[tauri::command]
 async fn mobile_list_devices(state: State<'_, AppState>) -> Result<Vec<DeviceDto>, String> {
-    Ok(state.mobile.list_devices().await)
+    let mobile = state.mobile().await;
+    mobile
+        .ensure_discovery()
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(mobile.list_devices().await)
 }
 
 /// Get device info by ID.
@@ -8248,7 +8359,8 @@ async fn mobile_device_info(
     device_id: String,
 ) -> Result<DeviceDto, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .device_info(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8261,7 +8373,8 @@ async fn mobile_screenshot(
     device_id: String,
 ) -> Result<ArtifactRefDto, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .screenshot(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8274,7 +8387,8 @@ async fn mobile_ui_snapshot(
     device_id: String,
 ) -> Result<deepagent_mobile_protocol::UiSnapshot, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .ui_snapshot_full(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8291,7 +8405,12 @@ async fn mobile_install_app(
         device_id,
         artifact_path,
     };
-    state.mobile.install(&req).await.map_err(|e| e.to_string())
+    state
+        .mobile()
+        .await
+        .install(&req)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Launch an application on a device.
@@ -8307,7 +8426,12 @@ async fn mobile_launch_app(
         package,
         activity,
     };
-    state.mobile.launch(&req).await.map_err(|e| e.to_string())
+    state
+        .mobile()
+        .await
+        .launch(&req)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Stop a running application on a device.
@@ -8319,7 +8443,8 @@ async fn mobile_stop_app(
 ) -> Result<(), String> {
     let target = deepagent_mobile_protocol::AppTarget { device_id, package };
     state
-        .mobile
+        .mobile()
+        .await
         .terminate(&target)
         .await
         .map_err(|e| e.to_string())
@@ -8330,7 +8455,12 @@ async fn mobile_stop_app(
 async fn mobile_list_avds(
     state: State<'_, AppState>,
 ) -> Result<Vec<deepagent_mobile_protocol::AvdInfo>, String> {
-    state.mobile.list_avds().await.map_err(|e| e.to_string())
+    state
+        .mobile()
+        .await
+        .list_avds()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Start an Android Emulator.
@@ -8347,7 +8477,8 @@ async fn mobile_start_emulator(
         boot_timeout_ms: boot_timeout_ms.unwrap_or(60_000),
     };
     state
-        .mobile
+        .mobile()
+        .await
         .start_emulator(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8358,7 +8489,8 @@ async fn mobile_start_emulator(
 async fn mobile_stop_emulator(state: State<'_, AppState>, serial: String) -> Result<(), String> {
     let req = deepagent_mobile_protocol::StopEmulatorRequest { serial };
     state
-        .mobile
+        .mobile()
+        .await
         .stop_emulator(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8377,7 +8509,12 @@ async fn mobile_ui_action(
         snapshot_id,
         action,
     };
-    state.mobile.input(&req).await.map_err(|e| e.to_string())
+    state
+        .mobile()
+        .await
+        .input(&req)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Read device logs (logcat / syslog).
@@ -8394,7 +8531,8 @@ async fn mobile_read_logs(
         since_ms,
     };
     state
-        .mobile
+        .mobile()
+        .await
         .read_logs(&req)
         .await
         .map_err(|e| e.to_string())
@@ -8407,7 +8545,8 @@ async fn mobile_start_network_capture(
     device_id: String,
 ) -> Result<(), String> {
     state
-        .mobile
+        .mobile()
+        .await
         .start_network_capture(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8420,7 +8559,8 @@ async fn mobile_stop_network_capture(
     device_id: String,
 ) -> Result<(), String> {
     state
-        .mobile
+        .mobile()
+        .await
         .stop_network_capture(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8433,7 +8573,8 @@ async fn mobile_get_network_records(
     device_id: String,
 ) -> Result<Vec<deepagent_mobile_protocol::NetworkRecord>, String> {
     state
-        .mobile
+        .mobile()
+        .await
         .get_network_records(&device_id)
         .await
         .map_err(|e| e.to_string())
@@ -8525,6 +8666,44 @@ fn extract_zip_limited(
 /// the hidden `main` window loads. The main window is revealed only when both
 /// the animation has finished and the main window has painted its first frame,
 /// so the user never sees a blank main window or a cut-off animation.
+#[derive(Clone)]
+struct StartupTimeline {
+    started: Arc<std::time::Instant>,
+}
+
+impl StartupTimeline {
+    fn new() -> Self {
+        Self {
+            started: Arc::new(std::time::Instant::now()),
+        }
+    }
+
+    fn mark(&self, phase: &str) {
+        eprintln!(
+            "[startup] phase={phase} elapsed_ms={}",
+            self.started.elapsed().as_millis()
+        );
+    }
+}
+
+struct StartupDeferrals(Mutex<Option<Box<dyn FnOnce() + Send + 'static>>>);
+
+impl StartupDeferrals {
+    fn new(task: impl FnOnce() + Send + 'static) -> Self {
+        Self(Mutex::new(Some(Box::new(task))))
+    }
+
+    fn start(&self) {
+        let task = match self.0.lock() {
+            Ok(mut task) => task.take(),
+            Err(poisoned) => poisoned.into_inner().take(),
+        };
+        if let Some(task) = task {
+            task();
+        }
+    }
+}
+
 #[derive(Default)]
 struct SplashGate {
     animation_done: bool,
@@ -8559,6 +8738,9 @@ fn suppress_startup_transition(window: &tauri::WebviewWindow, suppress: bool) {
 }
 
 fn finish_splash(app: &tauri::AppHandle) {
+    if let Some(deferrals) = app.try_state::<StartupDeferrals>() {
+        deferrals.start();
+    }
     let gate = app.state::<Mutex<SplashGate>>();
     {
         let mut gate = match gate.lock() {
@@ -8576,6 +8758,7 @@ fn finish_splash(app: &tauri::AppHandle) {
         suppress_startup_transition(main, true);
         let _ = main.show();
         let _ = main.set_focus();
+        app.state::<StartupTimeline>().mark("main_window_revealed");
     }
     if let Some(splash) = app.get_webview_window("splashscreen") {
         #[cfg(windows)]
@@ -8609,6 +8792,16 @@ fn splash_signal(
     if window.label() != expected_window {
         return Ok(());
     }
+    app.state::<StartupTimeline>().mark(match kind.as_str() {
+        "animation" => "splash_animation_ready",
+        "ready" => "frontend_first_frame",
+        _ => "splash_signal",
+    });
+    if kind == "ready" {
+        if let Some(deferrals) = app.try_state::<StartupDeferrals>() {
+            deferrals.start();
+        }
+    }
     let should_finish = {
         let mut gate = gate.lock().map_err(|error| error.to_string())?;
         if gate.finished {
@@ -8629,6 +8822,8 @@ fn splash_signal(
 
 /// Entry point invoked by `main.rs`.
 pub fn run() {
+    let startup_timeline = StartupTimeline::new();
+    startup_timeline.mark("process_start");
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_dialog::init())
@@ -8641,8 +8836,10 @@ pub fn run() {
         .manage(workspace_browser::WorkspaceBrowser::default())
         .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
+        .manage(startup_timeline.clone())
         .on_window_event(system_tray::on_window_event)
-        .setup(|app| {
+        .setup(move |app| {
+            startup_timeline.mark("setup_start");
             // Main-window chrome is rendered by React, including after a reload.
             let paths = prepare_data_root(app.handle())?;
             app.manage(desktop_notifications::DesktopNotifications::load(paths.root.join("desktop-notifications.json"))?);
@@ -8753,18 +8950,14 @@ pub fn run() {
             // keychain entries into encrypted SQLite records. The device wrap
             // key remains in the keychain; migrated plaintext entries are
             // removed only after the SQLite write succeeds.
-            let legacy_keychain = KeychainStore::new(KEYCHAIN_SERVICE);
-            for name in [
-                "vision_api_key",
-                "anysearch_api_key",
-                KEYCHAIN_SKILLSMP_KEY_NAME,
-            ] {
-                if sqlite_secrets.get(name).map_err(|e| e.to_string())?.is_none() {
-                    if let Some(value) = legacy_keychain.get(name).map_err(|e| e.to_string())? {
-                        sqlite_secrets.set(name, &value).map_err(|e| e.to_string())?;
-                        legacy_keychain.delete(name).map_err(|e| e.to_string())?;
-                    }
-                }
+            if !data_root::is_explicitly_overridden() {
+                sqlite_secrets
+                    .migrate_legacy_keychain(&[
+                        "vision_api_key",
+                        "anysearch_api_key",
+                        KEYCHAIN_SKILLSMP_KEY_NAME,
+                    ])
+                    .map_err(|error| format!("migrate legacy keychain: {error}"))?;
             }
 
             // SkillsMP API key uses the same encrypted SQLite store. Errors and
@@ -8893,7 +9086,7 @@ pub fn run() {
             // plus a user-global vault (under the data root), loaded into one
             // index. Drives passive injection + the knowledge_search/write tools.
             let knowledge = Arc::new(
-                KnowledgeService::open(&workspace_root, &paths.root)
+                KnowledgeService::open_deferred(&workspace_root, &paths.root)
                     .map_err(|e| format!("failed to open knowledge service: {e}"))?,
             );
 
@@ -8921,7 +9114,13 @@ pub fn run() {
             // `resources/runtimes` remains a read-only fallback, since it ships
             // with the installer and is removed with it.
             let legacy_resource_runtime_dir = preferred_runtime_resource_dir(app.handle());
-            let _ = copy_legacy_runtime_dir(&legacy_resource_runtime_dir, &runtimes_dir);
+            if let Err(error) = import_bundled_runtimes(
+                &legacy_resource_runtime_dir,
+                &runtimes_dir,
+                env!("CARGO_PKG_VERSION"),
+            ) {
+                eprintln!("bundled runtime import incomplete, will retry at next launch: {error}");
+            }
             let legacy_runtime_roots = vec![legacy_resource_runtime_dir];
             let runtime = Arc::new(
                 RuntimeService::with_lookup_roots(
@@ -8934,20 +9133,6 @@ pub fn run() {
             runtime.apply_workspace_tools_enabled(settings_arc.workspace_tools_enabled()
                 .map_err(|error| format!("read workspace tools preference: {error}"))?);
             plugins.attach_workspace_runtime(runtime.clone());
-            // Resource synchronization can walk and copy a large plugin tree on
-            // a fresh install. Keep it off Tauri's setup thread so Windows can
-            // paint the splash and the first window while the managed catalog
-            // finishes warming in the background. Chat preparation below runs
-            // the same sync again before a run if this task has not completed.
-            {
-                let warm_runtime = runtime.clone();
-                let warm_plugins = plugins.clone();
-                rt.spawn_blocking(move || {
-                    if let Err(error) = warm_runtime.sync_plugin_resources(&warm_plugins) {
-                        eprintln!("plugin runtime resource warmup failed: {error}");
-                    }
-                });
-            }
             let runtime_broker = Arc::new(RuntimeBroker::new(runtime.clone()));
             let agent_cli = Arc::new(
                 deepagent_app_core::agent_cli::AgentCliService::new(
@@ -8983,11 +9168,6 @@ pub fn run() {
             );
             app.state::<workspace_browser::WorkspaceBrowser>()
                 .initialize(plugins.clone(), app.handle().clone());
-            // Warm probes only. A process-wide PATH would outlive a toggle or project switch.
-            let warm_broker = runtime_broker.clone();
-            rt.spawn_blocking(move || {
-                let _ = warm_broker.build_process_environment(None);
-            });
             let terminal = Arc::new(TerminalService::new(
                 projects.clone(),
                 workspace_root.to_string_lossy().into_owned(),
@@ -9015,34 +9195,6 @@ pub fn run() {
                     .with_runtime(runtime_broker.clone(), projects.clone())
                     .with_builtin_mcp(builtin_mcp_root.clone(), builtin_mcp_data.clone()),
             );
-            {
-                let mut changes = mcp.subscribe_status_changes();
-                let emitter = app.handle().clone();
-                rt.spawn(async move {
-                    while changes.changed().await.is_ok() {
-                        let revision = *changes.borrow_and_update();
-                        let _ = emitter.emit("deepagent:mcp-status-checked", revision);
-                    }
-                });
-            }
-            let bundled_sandboxie_installer = app
-                .path()
-                .resource_dir()
-                .ok()
-                .and_then(|resource_dir| locate_bundled_sandboxie_installer(&resource_dir));
-            let sandboxie = Arc::new(SandboxieService::new(bundled_sandboxie_installer));
-            if let Ok(Some(_)) = settings_arc.view() {
-                let project_root = projects
-                    .active()
-                    .ok()
-                    .flatten()
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| workspace_root.clone());
-                if let Err(err) = sandboxie.initialize_for_project(project_root) {
-                    eprintln!("sandboxie startup initialize failed: {err}");
-                }
-            }
-
             let computer_control = {
                 // setup runs on the UI thread, outside a Tokio context. Only
                 // schedule the access watcher here; verification stays async.
@@ -9051,17 +9203,6 @@ pub fn run() {
                     settings_arc.clone(), plugins.clone(), runtime.clone(), mcp.clone(), paths.root.join("computer-control"),
                 )
             };
-            {
-                let computer = computer_control.clone(); let emitter = app.handle().clone();
-                let mut changes = computer.subscribe_changes();
-                rt.spawn(async move {
-                    if let Err(error) = computer.refresh().await { eprintln!("computer provider startup verification failed: {error}"); }
-                    while changes.changed().await.is_ok() {
-                        let _ = changes.borrow_and_update();
-                        let _ = emitter.emit("computer:changed", ());
-                    }
-                });
-            }
 
             // Cost tracking: records per-run token cost over the shared DB and
             // enforces optional daily/monthly budget limits using persisted rates.
@@ -9100,25 +9241,6 @@ pub fn run() {
             ));
             let transfers=deepagent_app_core::file_transfer_service::TransferCoordinator::new(service.shared_database(),ssh.clone()).map_err(|error|format!("initialize file transfer queue: {error}"))?;
             let external_editor = deepagent_app_core::external_editor::ExternalEditorService::new(paths.root.join("external-edits"), ssh.clone(), transfers.clone());
-            {
-                let ssh_monitor = ssh.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        tokio::select! {
-                            _ = ssh_monitor_stop.cancelled() => break,
-                            result = ssh_monitor.refresh_due_statuses() => {
-                                if let Err(err) = result {
-                                    eprintln!("ssh background status refresh loop failed: {err}");
-                                }
-                            }
-                        }
-                        tokio::select! {
-                            _ = ssh_monitor_stop.cancelled() => break,
-                            _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
-                        }
-                    }
-                });
-            }
 
             // Canvas model configuration: same database as the main-window
             // settings, same encrypted secret store for api keys. The gateway is
@@ -9171,6 +9293,17 @@ pub fn run() {
             // is attached for passive injection + active tools, and the skill
             // service powers channel-A catalog reminders + the channel-B
             // `skill` tool (skill-marketplace task 14).
+            let default_backend =
+                deepagent_app_core::sandbox_backend::host_default_sandbox_backend();
+            let mut registered_backends =
+                vec![Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>];
+            registered_backends.extend(
+                deepagent_app_core::sandbox_backend::host_sandbox_backends_async_probe(
+                    std::env::temp_dir().join("deepagent-sandbox"),
+                ),
+            );
+            let sandbox_registry =
+                Arc::new(SandboxBackendRegistry::new(default_backend, registered_backends));
             let chat = {
                 let browser = app
                     .state::<workspace_browser::WorkspaceBrowser>()
@@ -9186,31 +9319,6 @@ pub fn run() {
                 let ssh_clone = ssh.clone();
                 let ssh_context = ssh.clone();
                 let ssh_ops = ssh.clone();
-                // Route local command execution through the unified
-                // SandboxBackend boundary. RunEnvironment captures the selected
-                // profile; each execution owns its isolated resource lifecycle.
-                // Backend intent is resolved before execution. A failure in an
-                // isolated backend must never retry the workload on the host.
-                let sandboxie_executor = Arc::new(SandboxieExecutor::new(sandboxie.clone()));
-                let sandbox_backend: Arc<dyn SandboxBackend> =
-                    Arc::new(SandboxieBackend::new(sandboxie_executor.clone()));
-                let default_backend = if cfg!(windows) {
-                    deepagent_app_core::SandboxBackendKind::Sandboxie
-                } else {
-                    // Sandboxie is Windows-only. FullAccess on Windows also
-                    // resolves to Direct at the run policy boundary.
-                    deepagent_app_core::SandboxBackendKind::Direct
-                };
-                let sandbox_backend_registry = Arc::new(SandboxBackendRegistry::new(
-                    default_backend,
-                    vec![
-                        Arc::new(DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>,
-                        sandbox_backend.clone(),
-                        Arc::new(WindowsSandboxBackend::new(
-                            std::env::temp_dir().join("deepagent-windows-sandbox"),
-                        )) as Arc<dyn SandboxBackend>,
-                    ],
-                ));
                 Arc::new(
                     ChatService::new(
                         service.shared_database(),
@@ -9253,8 +9361,7 @@ pub fn run() {
                             connection_id,
                         })
                     })
-                    .with_sandbox_backend_registry(sandbox_backend_registry)
-                    .with_sandboxie_executor(sandboxie_executor)
+                    .with_sandbox_backend_registry(sandbox_registry.clone())
                     .with_remote_context_factory(move |connection_id: String| {
                         build_remote_context(ssh_context.clone(), connection_id)
                     })
@@ -9285,20 +9392,6 @@ pub fn run() {
                 )
             };
 
-            {
-                let host = chat.clone();
-                let emitter = app.handle().clone();
-                let plugins = plugins.clone();
-                let runtime = runtime.clone();
-                rt.spawn(async move {
-                    host.start_plugin_preparation(Arc::new(move || {
-                        if let Err(error) = runtime.sync_plugin_resources(&plugins) {
-                            eprintln!("failed to sync plugin runtime resources: {error}");
-                        }
-                        let _ = emitter.emit("deepagent:plugins-changed", ());
-                    }));
-                });
-            }
             // Initialize and attach Cron service for scheduled tasks
             let run_events = RunEventNotifier::new();
             let progress = run_events.clone();
@@ -9339,10 +9432,7 @@ pub fn run() {
             ));
             app.manage(dictation::Dictation::start(app.handle(), &paths.root, recording.clone(), speech.clone())?);
 
-            // Keep a SQLite metadata projection of every managed file while
-            // leaving file contents on disk. Built-in and workspace roots are
-            // indexed too, so diagnostics can explain where an asset came from.
-            let inventory = Arc::new(ManagedFileInventory::new(service.shared_database()));
+            // Inventory is refreshed only when the user creates a recovery point.
             let mut inventory_roots = vec![
                 ("attachments".to_string(), attachments_dir.clone()),
                 ("recordings".to_string(), recordings_dir.clone()),
@@ -9360,79 +9450,112 @@ pub fn run() {
             }
             let workspace_plugins = workspace_root.join(".deepagent").join("plugins");
             inventory_roots.push(("workspace_plugins".to_string(), workspace_plugins));
-            // Inventory is diagnostic metadata and is not required to render the
-            // first window. Scanning plugin/runtime trees can involve tens of
-            // thousands of files, so never perform the initial refresh on the
-            // Tauri setup thread; doing so makes Windows report the window as
-            // unresponsive during startup.
+            // Forward events without starting ADB or a discovery timer.
+            let mobile = AppMobileService::new();
             {
-                let inventory = inventory.clone();
-                let roots = inventory_roots.clone();
-                let runtime_logs = runtime_logs.clone();
-                tauri::async_runtime::spawn(async move {
-                    loop {
-                        let inventory_for_refresh = inventory.clone();
-                        let roots_for_refresh = roots.clone();
-                        let refresh_result = tauri::async_runtime::spawn_blocking(move || {
-                            let mut failures = Vec::new();
-                            for (category, root) in &roots_for_refresh {
-                                if let Err(error) = inventory_for_refresh.refresh(category, root) {
-                                    failures.push((category.clone(), root.clone(), error));
-                                }
-                            }
-                            failures
-                        })
-                        .await;
-
-                        match refresh_result {
-                            Ok(failures) => {
-                                for (category, root, error) in failures {
-                                    let _ = runtime_logs.append(
-                                        NewRuntimeLogEntry::info(
-                                            "persistence",
-                                            "managed_file_inventory_failed",
-                                        )
-                                        .with_source("desktop-tauri")
-                                        .with_message(format!(
-                                            "background managed-file refresh failed for '{category}': {error}"
-                                        ))
-                                        .with_data(serde_json::json!({
-                                            "category": category,
-                                            "root": root,
-                                        })),
-                                    );
-                                }
-                            }
-                            Err(error) => {
-                                let _ = runtime_logs.append(
-                                    NewRuntimeLogEntry::info(
-                                        "persistence",
-                                        "managed_file_inventory_failed",
-                                    )
-                                    .with_source("desktop-tauri")
-                                    .with_message(format!(
-                                        "background managed-file refresh task failed: {error}"
-                                    )),
-                                );
-                            }
-                        }
-
-                        tokio::time::sleep(std::time::Duration::from_secs(60)).await;
-                    }
+                let _entered = rt.enter();
+                let emitter = app.handle().clone();
+                mobile.start_event_forwarding(move |event| {
+                    let _ = emitter.emit("mobile://event", event);
                 });
             }
-            app.manage(inventory);
 
-            // Initialize mobile service with Android backend and discovery
-            let mobile_service = Arc::new(AppMobileService::new());
-            let mobile_service_for_events = mobile_service.clone();
-            let app_handle = app.handle().clone();
-            tauri::async_runtime::spawn(async move {
-                mobile_service_for_events.init().await;
-                mobile_service_for_events.start_event_forwarding(move |event| {
-                    let _ = app_handle.emit("mobile://event", event);
-                });
+            let deferred_runtime_handle = rt.handle().clone();
+            let deferred_timeline = startup_timeline.clone();
+            let deferred_app = app.handle().clone();
+            let deferred_runtime = runtime.clone();
+            let deferred_plugins = plugins.clone();
+            let deferred_mcp = mcp.clone();
+            let deferred_computer_control = computer_control.clone();
+            let deferred_ssh = ssh.clone();
+            let deferred_chat = chat.clone();
+            let deferred_tasks = StartupDeferrals::new(move || {
+                deferred_timeline.mark("post_frame_tasks_scheduled");
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let runtime = deferred_runtime.clone();
+                    let plugins = deferred_plugins.clone();
+                    deferred_runtime_handle.spawn_blocking(move || {
+                        timeline.mark("plugin_resource_warmup_start");
+                        if let Err(error) = runtime.sync_plugin_resources(&plugins) {
+                            eprintln!("plugin runtime resource warmup failed: {error}");
+                        }
+                        timeline.mark("plugin_resource_warmup_done");
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let mut changes = deferred_mcp.subscribe_status_changes();
+                    let emitter = deferred_app.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("mcp_status_listener_start");
+                        while changes.changed().await.is_ok() {
+                            let revision = *changes.borrow_and_update();
+                            let _ = emitter.emit("deepagent:mcp-status-checked", revision);
+                        }
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let computer = deferred_computer_control.clone();
+                    let emitter = deferred_app.clone();
+                    let mut changes = computer.subscribe_changes();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("computer_control_refresh_start");
+                        if let Err(error) = computer.refresh().await {
+                            eprintln!("computer provider startup verification failed: {error}");
+                        }
+                        while changes.changed().await.is_ok() {
+                            let _ = changes.borrow_and_update();
+                            let _ = emitter.emit("computer:changed", ());
+                        }
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let ssh_monitor = deferred_ssh.clone();
+                    let ssh_monitor_stop = ssh_monitor_stop.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("ssh_status_monitor_start");
+                        loop {
+                            tokio::select! {
+                                _ = ssh_monitor_stop.cancelled() => break,
+                                result = ssh_monitor.refresh_due_statuses() => {
+                                    if let Err(err) = result {
+                                        eprintln!("ssh background status refresh loop failed: {err}");
+                                    }
+                                }
+                            }
+                            tokio::select! {
+                                _ = ssh_monitor_stop.cancelled() => break,
+                                _ = tokio::time::sleep(std::time::Duration::from_secs(15)) => {}
+                            }
+                        }
+                    });
+                }
+
+                {
+                    let timeline = deferred_timeline.clone();
+                    let host = deferred_chat.clone();
+                    let emitter = deferred_app.clone();
+                    let plugins = deferred_plugins.clone();
+                    let runtime = deferred_runtime.clone();
+                    deferred_runtime_handle.spawn(async move {
+                        timeline.mark("plugin_preparation_start");
+                        host.start_plugin_watcher(Arc::new(move || {
+                            if let Err(error) = runtime.sync_plugin_resources(&plugins) {
+                                eprintln!("failed to sync plugin runtime resources: {error}");
+                            }
+                            let _ = emitter.emit("deepagent:plugins-changed", ());
+                        }));
+                    });
+                }
             });
+            app.manage(deferred_tasks);
 
             app.manage(AppState {
                 computer_control,
@@ -9471,23 +9594,28 @@ pub fn run() {
                 runtime,
                 agent_cli,
                 video_trim_operations: Arc::new(Mutex::new(HashMap::new())),
-                sandboxie,
+                sandbox_registry,
                 speech,
                 office,
                 ssh,
                 trust,
-                mobile: mobile_service,
+                mobile,
+                mobile_ready: tokio::sync::OnceCell::new(),
+                inventory_roots,
                 rt,
                 run_events,
             });
 
             pet::setup(app.handle(), paths.files.join("pets"));
             system_tray::install(app.handle());
+            startup_timeline.mark("setup_complete");
 
             // Never leave the user staring at the splash if a signal is lost.
             let splash_app = app.handle().clone();
+            let splash_timeline = startup_timeline.clone();
             tauri::async_runtime::spawn(async move {
                 tokio::time::sleep(SPLASH_FALLBACK).await;
+                splash_timeline.mark("splash_fallback");
                 finish_splash(&splash_app);
             });
             Ok(())
@@ -9579,11 +9707,9 @@ pub fn run() {
             get_personalization,
             update_personalization,
             reset_conversation_memories,
-            sandboxie_status,
+            sandbox_status,
             onboarding_resources,
             initialize_plugin_dependencies,
-            sandboxie_initialize,
-            sandboxie_install,
             get_anysearch_api_key,
             set_anysearch_api_key,
             clear_anysearch_api_key,
@@ -9651,6 +9777,7 @@ pub fn run() {
             workspace_browser::data::browser_clear,
             workspace_browser::data::browser_annotation,
             workspace_browser::browser_tab_bounds,
+            workspace_browser::browser_tab_visibility,
             workspace_browser::get_browser_settings,
             workspace_browser::set_browser_settings,
             workspace_browser::browser_tab_close,
@@ -10008,12 +10135,45 @@ mod tests {
     use std::io::Write;
 
     #[test]
+    fn onboarding_sandbox_status_preserves_a_missing_native_helper() {
+        use deepagent_app_core::sandbox_backend::{PlatformSandboxBackend, SandboxBackendKind};
+        let kind = SandboxBackendKind::WindowsMxc;
+        let backend = PlatformSandboxBackend::unavailable(kind, "missing helper");
+        let registry =
+            SandboxBackendRegistry::new(kind, [Arc::new(backend) as Arc<dyn SandboxBackend>]);
+        let status = current_sandbox_status(&registry);
+        assert_eq!(status.backend, "windows_mxc");
+        assert!(!status.ready && !status.supported && !status.checking);
+        assert_eq!(status.message, "missing helper");
+    }
+
+    #[test]
+    fn startup_deferrals_are_one_shot() {
+        let runs = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let runs_for_task = runs.clone();
+        let deferrals = StartupDeferrals::new(move || {
+            runs_for_task.fetch_add(1, Ordering::SeqCst);
+        });
+
+        deferrals.start();
+        deferrals.start();
+
+        assert_eq!(runs.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
     fn feedback_copy_receipt_limits_windows_and_text() {
         let id = "FB-0123456789ABCDEF";
         assert!(allowed_feedback_receipt("main", id));
         assert!(allowed_feedback_receipt("session-123", id));
         assert!(!allowed_feedback_receipt("splashscreen", id));
-        for invalid in ["", "FB-1234", "FB-0123456789ABCDEF\n", "FB-0123456789ABCDEg", "XX-0123456789ABCDEF"] {
+        for invalid in [
+            "",
+            "FB-1234",
+            "FB-0123456789ABCDEF\n",
+            "FB-0123456789ABCDEg",
+            "XX-0123456789ABCDEF",
+        ] {
             assert!(!allowed_feedback_receipt("main", invalid));
         }
     }

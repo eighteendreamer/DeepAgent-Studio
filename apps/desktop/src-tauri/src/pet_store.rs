@@ -140,7 +140,7 @@ impl Default for Preferences {
             version: 1,
             enabled: false,
             sleeping: false,
-            character_id: "blue-maid".into(),
+            character_id: packs::DEFAULT_ID.into(),
             size: 462,
             always_on_top: true,
             follow_work: true,
@@ -272,6 +272,20 @@ impl PetStore {
     pub fn snapshot_assets(&self) -> Catalog {
         let mut catalog = self.catalog.clone();
         for character in &mut catalog.characters {
+            if character.id == packs::DEFAULT_ID && !self.pack_ready(&character.id) {
+                character.actions.retain(|_, action| {
+                    action.preview = action
+                        .preview
+                        .take()
+                        .filter(|path| packs::bundled_media(path));
+                    packs::bundled_media(&action.file)
+                });
+                for group in &mut character.groups {
+                    group
+                        .actions
+                        .retain(|name| character.actions.contains_key(name));
+                }
+            }
             let prefix = if valid_custom_id(&character.id) {
                 format!("custom/{}", character.id)
             } else {
@@ -402,7 +416,7 @@ impl PetStore {
                 .catalog
                 .files
                 .iter()
-                .filter(|file| !packs::optional_asset(file))
+                .filter(|file| packs::bundled_asset(file))
                 .cloned()
                 .collect(),
             installed: Default::default(),
@@ -712,8 +726,10 @@ mod tests {
         assert!(installed.join("character.png").is_file());
         assert!(!installed.join("ai-pet-7in1/gpt/webm").exists());
         let missing = store.missing_packs();
-        assert_eq!(missing.len(), 6);
-        for id in missing {
+        assert_eq!(missing.len(), 7);
+        assert!(missing.iter().any(|id| id == packs::DEFAULT_ID));
+        assert_eq!(store.snapshot_assets().characters[0].actions.len(), 3);
+        for id in missing.into_iter().filter(|id| id != packs::DEFAULT_ID) {
             let dir = installed.join("ai-pet-7in1").join(id);
             assert!(dir.join("cover.png").is_file());
             assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);

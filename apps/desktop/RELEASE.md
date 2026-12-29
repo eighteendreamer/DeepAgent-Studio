@@ -62,18 +62,20 @@ when the app closes.
 
 ## Desktop pet packs
 
-The installer includes Blue Maid, the catalog and shared notices. Development
-and installer builds verify these files offline with `pnpm prepare:pets`.
-Selecting an uninstalled character downloads only that character's ZIP.
+The installer includes three offline Blue Maid clips, one GIF, the artwork,
+catalog and shared notices. Builds verify these files with `pnpm prepare:pets`.
+Selecting the Blue Maid download card adds the remaining animations and GIFs.
+Existing complete installations reuse their files. Other characters download individually.
 
-To prepare a media release, place the six extracted character directories under
+To prepare a media release, keep the full Blue Maid `webm/` and `preview/`
+directories under `src-tauri/resources/pets/dsh-pet/` and the six AI characters under
 `src-tauri/resources/pets/dsh-pet/ai-pet-7in1/`. From `apps/desktop`, run
 `python scripts/build-pet-packs.py` with Python 3.11 or later. The script checks
 the files against the catalog and writes the ZIP sizes and SHA-256 hashes to
 `src-tauri/pet-packs.json`. Run `pnpm test:pets` and review the index before
 building the client. Debug builds can read the generated ZIPs directly.
 
-Publish `gpt.zip`, `claude.zip`, `gemini.zip`, `glm.zip`, `kimi.zip` and
+Publish `blue-maid.zip`, `gpt.zip`, `claude.zip`, `gemini.zip`, `glm.zip`, `kimi.zip` and
 `grok.zip` from `target/pet-packs/pets-v1/` as separate assets on the
 `pets-v1` GitHub Release. Keep the attribution and CC BY-NC-SA 4.0 notices
 in each archive. Leave the app installer release marked as Latest, since the

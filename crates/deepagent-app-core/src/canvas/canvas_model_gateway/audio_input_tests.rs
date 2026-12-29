@@ -203,13 +203,14 @@ impl Host {
                 Arc::new(crate::http_runtime::public_fixture_client(wire.address));
         }
         let gateway = Arc::new(gateway);
-        let chat = ChatService::new(
+        let chat = ChatService::new_for_test(
             db.clone(),
             settings.clone(),
             Arc::new(MockTransport::default()),
             root,
         )
-        .with_canvas_model(gateway.clone());
+        .with_canvas_model(gateway.clone())
+        .with_sandbox_backend_registry(crate::sandbox_backend::test_isolated_backend_registry());
         Self {
             db,
             settings,
@@ -539,8 +540,8 @@ async fn h249_full_access_never_turns_an_isolated_backend_into_host_network() {
     }
     for kind in [
         SandboxBackendKind::Direct,
-        SandboxBackendKind::Sandboxie,
-        SandboxBackendKind::WindowsSandbox,
+        SandboxBackendKind::LinuxBubblewrap,
+        SandboxBackendKind::WindowsMxc,
     ] {
         let wire = WireServer::start(response("200 OK", "", AUDIO), false).await;
         let root = tempfile::tempdir().unwrap();

@@ -77,6 +77,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
   className = "",
   onOpenUrl,
   fragment,
+  forceMarkdown,
 }: MarkdownTextProps) {
   if (containsMath(text)) {
     return (
@@ -86,7 +87,7 @@ const MarkdownBlock = memo(function MarkdownBlock({
     );
   }
 
-  if (fragment || containsRichMarkdown(text)) {
+  if (fragment || forceMarkdown || containsRichMarkdown(text)) {
     // Keep the component identity stable after the first streamed chunk loads.
     const BasicMarkdownText = fragment ? LazyBasicMarkdownText : loadedBasic ?? LazyBasicMarkdownText;
     return (

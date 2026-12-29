@@ -1,0 +1,194 @@
+#!/usr/bin/env node
+"use strict";
+
+// Build the Windows MXC helper before Tauri starts its Cargo build. The helper
+// is a normal bundled resource, so a clean release cannot accidentally package
+// a stale executable left by an earlier build.
+const fs = require("node:fs");
+const path = require("node:path");
+const crypto = require("node:crypto");
+const os = require("node:os");
+const readline = require("node:readline");
+const { spawn, spawnSync } = require("node:child_process");
+const { prepareNativeBuildEnv } = require("./native-build-env.cjs");
+
+const repoRoot = path.resolve(__dirname, "..", "..", "..");
+
+function rustHost(env) {
+  const result = spawnSync(env.RUSTC || "rustc", ["-vV"], {
+    env,
+    encoding: "utf8",
+    windowsHide: true,
+  });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Cannot query Rust host: ${result.stderr}`);
+  return /^host:\s*(\S+)/m.exec(result.stdout)?.[1];
+}
+
+function buildPlan(mode, env, host) {
+  if (!["dev", "build"].includes(mode)) throw new Error("Expected sandbox helper mode: dev or build");
+  const target = env.TAURI_ENV_TARGET_TRIPLE || host;
+  if (!/^[a-zA-Z0-9_]+(?:-[a-zA-Z0-9_]+){2,}$/.test(target || "")) {
+    throw new Error("Cannot determine a valid Rust target triple for the sandbox helper");
+  }
+  const release = mode === "build" && env.TAURI_ENV_DEBUG !== "true";
+  const args = [
+    "build", "-p", "deepagent-sandbox-runner", "--bin", "deepagent-command-runner",
+    "--locked", "--target", target, "--message-format=json-render-diagnostics",
+  ];
+  if (release) args.push("--release");
+  return { target, release, args };
+}
+
+function runCargo(args, { cwd, env }) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(env.CARGO || "cargo", args, {
+      cwd,
+      env,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    let executable;
+    const lines = readline.createInterface({ input: child.stdout });
+    lines.on("line", (line) => {
+      let message;
+      try { message = JSON.parse(line); } catch {
+        process.stdout.write(line + "\n");
+        return;
+      }
+      if (message.reason === "compiler-artifact" &&
+          message.target?.name === "deepagent-command-runner" &&
+          message.target.kind?.includes("bin") &&
+          message.executable) {
+        executable = message.executable;
+      }
+    });
+    child.on("error", reject);
+    child.on("close", (code, signal) => {
+      if (code !== 0) reject(new Error(`sandbox helper build failed (${signal || code})`));
+      else if (!executable) reject(new Error("Cargo did not report a sandbox helper executable"));
+      else resolve(executable);
+    });
+  });
+}
+
+function sha256(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function copyIfChanged(source, destination) {
+  const copied = !fs.existsSync(destination) || sha256(source) !== sha256(destination);
+  if (!copied) return false;
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  const temporary = `${destination}.${process.pid}.tmp`;
+  try {
+    fs.copyFileSync(source, temporary);
+    fs.renameSync(temporary, destination);
+  } finally {
+    if (fs.existsSync(temporary)) fs.unlinkSync(temporary);
+  }
+  return true;
+}
+
+function signWindowsHelper(file, env = process.env) {
+  const certificate = env.WINDOWS_CERTIFICATE;
+  if (!certificate) throw new Error("WINDOWS_CERTIFICATE is required to sign the Windows sandbox helper");
+  const password = env.WINDOWS_CERTIFICATE_PASSWORD || "";
+  const pfx = path.join(os.tmpdir(), `deepagent-sandbox-${process.pid}.pfx`);
+  try {
+    fs.writeFileSync(pfx, Buffer.from(certificate, "base64"));
+    const lookup = spawnSync("powershell.exe", [
+      "-NoProfile", "-NonInteractive", "-Command",
+      "$candidate = Get-ChildItem 'C:/Program Files (x86)/Windows Kits/10/bin' -Recurse -Filter signtool.exe | Where-Object { $_.DirectoryName -match '[\\\\/]x64$' } | Sort-Object FullName -Descending | Select-Object -First 1; if (-not $candidate) { exit 1 }; $candidate.FullName",
+    ], { encoding: "utf8", windowsHide: true });
+    if (lookup.status !== 0) {
+      throw new Error("signtool.exe was not found");
+    }
+    const signtool = lookup.stdout.trim();
+    const signed = spawnSync(signtool, [
+      "sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "https://timestamp.digicert.com",
+      "/f", pfx, "/p", password, file,
+    ], { stdio: "inherit", windowsHide: true });
+    if (signed.error) throw signed.error;
+    if (signed.status !== 0) throw new Error(`signtool.exe failed with exit code ${signed.status}`);
+  } finally {
+    if (fs.existsSync(pfx)) fs.unlinkSync(pfx);
+  }
+}
+
+function writeRuntimeManifest(source, destination, helperDigest, { signatureRequired }) {
+  const manifest = JSON.parse(fs.readFileSync(source, "utf8"));
+  const windowsHelper = manifest.helpers?.windows?.find(
+    (helper) => helper.id === "deepagent-command-runner",
+  );
+  if (windowsHelper) {
+    windowsHelper.bundled = true;
+    windowsHelper.sha256 = helperDigest;
+  }
+  manifest.verification.signatureRequired = signatureRequired;
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+  fs.writeFileSync(destination, `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+async function prepareSandboxHelper({
+  mode = "dev",
+  root = repoRoot,
+  env = process.env,
+  host,
+  build = runCargo,
+  prepareEnv = prepareNativeBuildEnv,
+} = {}) {
+  host ||= rustHost(env);
+  const plan = buildPlan(mode, env, host);
+  const resourceRoot = path.join(root, "apps/desktop/src-tauri/resources/sandbox");
+  const destination = path.join(resourceRoot, "deepagent-command-runner.exe");
+  const template = path.join(__dirname, "sandbox-manifest.template.json");
+  const manifest = path.join(resourceRoot, "manifest.json");
+  if (!plan.target.includes("-windows-")) {
+    // The same resource tree can be reused for consecutive cross-target builds.
+    if (fs.existsSync(destination)) fs.unlinkSync(destination);
+    copyIfChanged(template, manifest);
+    return { ...plan, skipped: true, reason: "non-Windows target" };
+  }
+
+  env = await prepareEnv({ root, env: { ...env, TAURI_ENV_TARGET_TRIPLE: plan.target } });
+  console.log(`[prepare-sandbox-helper] building ${plan.target} (${plan.release ? "release" : "debug"})`);
+  const executable = await build([
+    ...plan.args, "--manifest-path", path.join(root, "Cargo.toml"),
+  ], { cwd: root, env });
+  const stat = fs.statSync(executable);
+  if (!stat.isFile() || stat.size === 0) throw new Error("sandbox helper executable is missing or empty");
+
+  const profile = plan.release ? "release" : "debug";
+  const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
+  if (plan.release && !env.WINDOWS_CERTIFICATE) {
+    throw new Error("WINDOWS_CERTIFICATE is required for a release Windows sandbox helper");
+  }
+  const copied = copyIfChanged(executable, destination);
+  if (env.WINDOWS_CERTIFICATE) signWindowsHelper(destination, env);
+  const targetCopied = copyIfChanged(destination, targetResource);
+  const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
+  writeRuntimeManifest(template, manifest, sha256(destination), {
+    signatureRequired: plan.release,
+  });
+  copyIfChanged(manifest, runtimeManifest);
+  console.log(`[prepare-sandbox-helper] ${copied || targetCopied ? "prepared" : "unchanged"}: ${destination}`);
+  return {
+    ...plan,
+    skipped: false,
+    executable,
+    destination,
+    targetResource,
+    runtimeManifest,
+    copied: copied || targetCopied,
+  };
+}
+
+module.exports = { buildPlan, prepareSandboxHelper, runCargo };
+
+if (require.main === module) {
+  prepareSandboxHelper({ mode: process.argv[2] || "dev" }).catch((error) => {
+    console.error(`[prepare-sandbox-helper] ${error.message}`);
+    process.exitCode = 1;
+  });
+}

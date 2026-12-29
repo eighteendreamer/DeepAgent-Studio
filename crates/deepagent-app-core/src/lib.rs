@@ -216,8 +216,6 @@ pub mod runtime_service;
 mod runtime_snapshot;
 #[path = "platform/sandbox_backend/mod.rs"]
 pub mod sandbox_backend;
-#[path = "platform/sandboxie_service/mod.rs"]
-pub mod sandboxie_service;
 #[cfg(all(
     feature = "desktop-screen",
     any(windows, target_os = "macos", target_os = "linux")
@@ -361,19 +359,18 @@ pub use runtime_service::{
 };
 pub use sandbox_backend::{
     DirectSandboxBackend, SandboxBackend, SandboxBackendCommandExecutor, SandboxBackendKind,
-    SandboxBackendRegistry, SandboxCapabilities, SandboxExecutionRequest, SandboxExecutionResult,
-    SandboxNetworkPolicy, SandboxieBackend, WindowsSandboxBackend, WindowsSandboxTaskPlan,
-    WindowsSandboxTaskPlanRequest,
+    SandboxBackendRegistry, SandboxCapabilities, SandboxErrorCode, SandboxExecutionAudit,
+    SandboxExecutionRequest, SandboxExecutionResult, SandboxLifecyclePhase, SandboxNetworkPolicy,
+    SandboxPolicy,
 };
-pub use sandboxie_service::{SandboxieExecutor, SandboxieService, SandboxieStatusDto};
 pub use secret_store::{EnvSecretStore, MemorySecretStore, SecretStore, SqliteSecretStore};
 pub use service::AppService;
 pub use session_state_service::SessionStateService;
 pub use settings::{
-    AppSettings, ApprovalPolicy, EffectivePermissionProfile, ExecutionFeatures, LocalExecutionMode,
-    OutputStyle, PermissionPreset, PermissionPresetVisibility, SandboxMode, SettingsService,
-    SettingsView, TerminalShell, VerificationPolicy, WebSearchConfigState, WebSearchEngineId,
-    WebSearchEngineSettings, WebSearchEngineStatus, WebSearchRankingMethod,
+    AppSettings, ApprovalPolicy, ApprovalPrompt, EffectivePermissionProfile, ExecutionFeatures,
+    LocalExecutionMode, OutputStyle, PermissionPreset, PermissionPresetVisibility, SandboxMode,
+    SettingsService, SettingsView, TerminalShell, VerificationPolicy, WebSearchConfigState,
+    WebSearchEngineId, WebSearchEngineSettings, WebSearchEngineStatus, WebSearchRankingMethod,
     WebSearchRankingProfile, WebSearchRankingSettings, WebSearchRequest, WebSearchRuntimeConfig,
     WebSearchSettings, WebSearchSettingsView, WebSearchStrategy,
 };

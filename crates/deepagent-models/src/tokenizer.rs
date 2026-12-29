@@ -1,15 +1,21 @@
 //! Pinned, offline DeepSeek prompt measurement. Never loads a Hub model or
 //! resolves image bytes. These are local template estimates, not billed usage.
 
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use std::io::Read;
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use std::sync::{Arc, OnceLock};
 
 use deepagent_core::error::{CoreError, Result};
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use deepseek_recipe::request::{
     ConversionOptions, ModelVersion, ProtocolRequest, WebSearchBehavior,
 };
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use deepseek_recipe_encoding::v4::{dsv4::DeepseekV4Encoding, dsv41::DeepseekV41Encoding};
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use deepseek_recipe_encoding::{PromptEncoding, PromptTokenizer, TokenizerEncoder};
+#[cfg(feature = "offline-deepseek-tokenizer")]
 use sha2::{Digest, Sha256};
 
 use crate::WireMode;
@@ -68,12 +74,19 @@ impl PromptTemplate {
         })
     }
 
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     fn encoder(self) -> Option<DeepSeekTokenizer> {
         match self {
             Self::DeepSeekV4 => Some(DeepSeekTokenizer::V4),
             Self::DeepSeekV41 => Some(DeepSeekTokenizer::V41),
             Self::Estimate => None,
         }
+    }
+
+    #[cfg(not(feature = "offline-deepseek-tokenizer"))]
+    fn encoder(self) -> Option<DeepSeekTokenizer> {
+        let _ = self;
+        None
     }
 }
 
@@ -155,6 +168,7 @@ impl DeepSeekTokenizer {
         }
     }
 
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     fn tokenizer(self) -> Result<&'static Arc<PromptTokenizer>> {
         static V4: OnceLock<std::result::Result<Arc<PromptTokenizer>, String>> = OnceLock::new();
         static V41: OnceLock<std::result::Result<Arc<PromptTokenizer>, String>> = OnceLock::new();
@@ -179,6 +193,7 @@ impl DeepSeekTokenizer {
 
     /// Plain text, without treating user-written control-token spellings as
     /// template tokens. No padding, truncation, BOS or EOS is added.
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     pub fn count_text(self, text: &str) -> Result<usize> {
         self.tokenizer()?
             .encode_ids(text, &[])
@@ -189,6 +204,7 @@ impl DeepSeekTokenizer {
     /// Count the existing serializer's JSON with the matching official prompt
     /// template. Image placeholders are removed from this text total; the host
     /// adds its routed image reserve separately. No image is decoded/fetched.
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     pub(crate) fn count_wire(self, wire: serde_json::Value, mode: WireMode) -> Result<usize> {
         let model = wire["model"].as_str().unwrap_or_default();
         let version = match self {
@@ -229,6 +245,22 @@ impl DeepSeekTokenizer {
     }
 }
 
+#[cfg(not(feature = "offline-deepseek-tokenizer"))]
+impl DeepSeekTokenizer {
+    pub fn count_text(self, _text: &str) -> Result<usize> {
+        Err(CoreError::other(
+            "offline DeepSeek tokenizer feature is disabled",
+        ))
+    }
+
+    pub(crate) fn count_wire(self, _wire: serde_json::Value, _mode: WireMode) -> Result<usize> {
+        Err(CoreError::other(
+            "offline DeepSeek tokenizer feature is disabled",
+        ))
+    }
+}
+
+#[cfg(feature = "offline-deepseek-tokenizer")]
 fn load_tokenizer(
     bytes: &[u8],
     size: usize,
@@ -254,6 +286,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     #[test]
     fn checked_assets_reproduce_the_original_offline_samples() {
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
@@ -274,6 +307,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     #[test]
     fn digest_damage_and_gzip_damage_are_errors_not_zero_tokens() {
         let bytes = include_bytes!("../assets/deepseek-tokenizers/v4.json.gz");
@@ -284,6 +318,7 @@ mod tests {
         assert!(load_tokenizer(b"broken", 6_367_146, "wrong").is_err());
     }
 
+    #[cfg(feature = "offline-deepseek-tokenizer")]
     #[test]
     fn exact_aliases_only_and_plain_special_spellings_are_not_control_tokens() {
         assert_eq!(

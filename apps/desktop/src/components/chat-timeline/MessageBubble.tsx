@@ -6,7 +6,7 @@ import { memo, useState } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import type { ComposerMention, ComposerSkillSelection } from "../../types";
 import { MarkdownText } from "../MarkdownText";
-import { ListChecks, Paperclip, Pencil } from "lucide-react";
+import { Copy, Download, ListChecks, PanelRightOpen, Paperclip, Pencil } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { GoalTarget } from "../GoalTarget";
 import { ImagePreviewTrigger } from "../ImagePreviewTrigger";
@@ -17,6 +17,7 @@ import { UserInlineContent, USER_SKILL_MARKER, USER_MENTION_MARKER } from "../Us
 import { stripUserMarkers } from "./chatMessageMapper";
 import type { ChatBlock } from "./timelineTypes";
 import { ExpandableText } from "../shadcn/arc/expandable-text";
+import { parseProposedPlan, summarizeProposedPlan } from "./proposedPlan";
 
 const USER_BUBBLE_STYLE = "overflow-hidden rounded-[18px] bg-ui-tint px-4 py-3";
 const USER_BUBBLE_READ = `absolute right-0 top-0 w-max ${USER_BUBBLE_STYLE}`;
@@ -187,29 +188,75 @@ export function proposedPlan(text: string) {
 export function AssistantMessageBubble({
   block,
   onOpenUrl,
+  onOpenPlanPreview,
   streaming,
 }: {
   block: Extract<ChatBlock, { kind: "assistant" }>;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   streaming?: boolean;
 }) {
   const { t } = useTranslation();
-  const plan = proposedPlan(block.text);
-  if (plan && block.tone !== "error") {
+  const parsed = parseProposedPlan(block.text);
+  const summary = summarizeProposedPlan(parsed.plan);
+  const [copied, setCopied] = useState(false);
+  const renderMarkdown = (text: string, key: string) => text.trim() ? (
+    <div key={key} data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
+      <MarkdownText text={text} tone={block.tone} onOpenUrl={onOpenUrl} streaming={streaming} />
+    </div>
+  ) : null;
+  if (parsed.hasPlan && block.tone !== "error") {
+    const copyPlan = async () => {
+      try {
+        await navigator.clipboard.writeText(parsed.plan);
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1200);
+      } catch {
+        setCopied(false);
+      }
+    };
+    const downloadPlan = () => {
+      const blob = new Blob([parsed.plan], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "plan.md";
+      anchor.click();
+      URL.revokeObjectURL(url);
+    };
     return (
-      <section data-assistant-plan data-app-surface="card" className="min-w-0 rounded-xl border border-border-theme bg-elevated-bg">
-        <div className="flex items-center gap-2 border-b border-border-theme px-4 py-2.5 text-xs text-text-secondary">
-          <ListChecks aria-hidden="true" className="size-4" />{t(streaming ? "composer.plan.drafting" : "composer.plan.proposal")}
-        </div>
-        <div className="custom-scrollbar max-h-80 overflow-y-auto px-4 py-3">
-          <MarkdownText
-            text={plan}
-            streaming={streaming}
-            onOpenUrl={onOpenUrl}
-            className="[&_h1]:mb-3 [&_h1]:text-2xl [&_h1]:font-semibold [&_h2]:mb-1 [&_h2]:mt-4 [&_h2]:text-lg [&_h2]:font-semibold [&_h3]:mt-3 [&_h3]:font-semibold [&_ol]:list-decimal [&_ul]:list-disc [&_ol]:pl-6 [&_ul]:pl-6"
-          />
-        </div>
-      </section>
+      <>
+        {renderMarkdown(parsed.before, "before-plan")}
+        <section data-assistant-plan data-app-surface="card" className="min-w-0 overflow-hidden rounded-xl border border-border-theme bg-elevated-bg">
+          <div className="flex items-center gap-2 border-b border-border-theme px-3.5 py-2 text-xs text-text-secondary">
+            <ListChecks aria-hidden="true" className="size-4 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{t(parsed.active ? "composer.plan.drafting" : "composer.plan.proposal")}</span>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button type="button" aria-label="下载计划" onClick={downloadPlan}
+                className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base">
+                <Download aria-hidden="true" className="size-3.5" />
+              </button>
+              <button type="button" aria-label={copied ? "已复制计划" : "复制计划"} onClick={() => void copyPlan()}
+                className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base">
+                <Copy aria-hidden="true" className="size-3.5" />
+              </button>
+              <button type="button" aria-label="在侧边面板中打开计划"
+                onClick={() => onOpenPlanPreview?.(parsed.plan)}
+                disabled={!onOpenPlanPreview}
+                className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base disabled:cursor-not-allowed disabled:opacity-40">
+                <PanelRightOpen aria-hidden="true" className="size-3.5" />
+              </button>
+            </div>
+          </div>
+          <div className="min-h-0 px-3.5 py-3">
+            <h3 className="truncate text-[15px] font-semibold leading-6 text-text-base">{summary.title}</h3>
+            {summary.description && (
+              <p className="mt-1.5 line-clamp-3 text-[13px] leading-5 text-text-secondary">{summary.description}</p>
+            )}
+          </div>
+        </section>
+        {renderMarkdown(parsed.after, "after-plan")}
+      </>
     );
   }
   return (

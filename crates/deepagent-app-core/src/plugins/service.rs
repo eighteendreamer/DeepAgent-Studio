@@ -485,7 +485,9 @@ impl PluginService {
             summary_cache: Mutex::new(None),
             preparation: preparation::PluginPreparation::default(),
         };
-        service.reclaim_decommissioned_marketplace_storage(&plugin_data);
+        if let Err(error) = Self::reclaim_decommissioned_marketplace_storage(&plugin_data) {
+            tracing::warn!(%error, "failed to reclaim decommissioned marketplace storage");
+        }
         service.adopt_unledgered_plugins();
         service
     }
@@ -598,20 +600,25 @@ impl PluginService {
     /// The marketplace feature is gone, but a build that predates its removal
     /// leaves `plugins/marketplaces/` and `plugins/cache/` behind with no UI
     /// path able to delete them. Reclaim both once, at construction.
-    fn reclaim_decommissioned_marketplace_storage(&self, plugin_data: &Path) {
+    fn reclaim_decommissioned_marketplace_storage(plugin_data: &Path) -> Result<()> {
+        use crate::plugin_storage::check_directory;
+        if !check_directory(plugin_data)? {
+            return Ok(());
+        }
+        let marker = plugin_data.join(".marketplace-cleanup-v1");
+        if marker
+            .try_exists()
+            .map_err(|e| CoreError::Persistence(e.to_string()))?
+        {
+            return Ok(());
+        }
         for name in ["marketplaces", "cache"] {
             let dir = plugin_data.join(name);
-            if !dir.exists() {
-                continue;
-            }
-            if let Err(error) = safe_remove_dir(plugin_data, &dir) {
-                tracing::warn!(
-                    path = %dir.display(),
-                    error = %error,
-                    "failed to reclaim decommissioned marketplace storage"
-                );
+            if check_directory(&dir)? {
+                safe_remove_dir(plugin_data, &dir)?;
             }
         }
+        write_file_atomically(&marker, b"done")
     }
 
     pub fn roots(&self) -> &PluginRoots {

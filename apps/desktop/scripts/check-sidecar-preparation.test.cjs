@@ -26,7 +26,10 @@ test("Tauri prepares the required CLI before both development and packaging", ()
   const pkg = JSON.parse(fs.readFileSync(path.join(desktop, "package.json"), "utf8"));
   assert.deepEqual(config.bundle.externalBin, ["binaries/deepagent"]);
   assert.equal(pkg.scripts.tauri, "node scripts/prepare-sidecar.cjs tauri");
-  assert.equal(config.build.beforeDevCommand, "pnpm dev");
+  assert.equal(
+    config.build.beforeDevCommand,
+    "node scripts/prepare-sandbox-helper.cjs dev && pnpm dev",
+  );
   assert.match(config.build.beforeBuildCommand, /^node scripts\/prepare-sidecar\.cjs build && /);
 });
 
@@ -212,4 +215,22 @@ test("the Cargo JSON reader accepts only the CLI bin and preserves subprocess fa
   assert.equal(await runCargo([writer, "success", executable], options), executable);
   await assert.rejects(runCargo([writer, "missing", executable], options), /did not report/);
   await assert.rejects(runCargo([writer, "failure", executable], options), /failed \(9\)/);
+});
+
+
+test("Tauri and CLI use the same verified sandbox helper and manifest", async (t) => {
+  const { prepareSandboxHelper } = require("./prepare-sandbox-helper.cjs");
+  const { root, executable } = fixture(t);
+  const options = { root, host, env: {}, prepareEnv: unchangedEnv, build: async () => executable };
+  await assert.rejects(prepareSandboxHelper({ ...options, mode: "build" }), /WINDOWS_CERTIFICATE/);
+  const result = await prepareSandboxHelper(options);
+  const bundled = path.join(path.dirname(result.destination), "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(bundled, "utf8"));
+  assert.deepEqual(fs.readFileSync(bundled), fs.readFileSync(result.runtimeManifest));
+  assert.deepEqual(fs.readFileSync(result.destination), fs.readFileSync(result.targetResource));
+  const digest = require("node:crypto").createHash("sha256").update(fs.readFileSync(executable)).digest("hex");
+  assert.equal(manifest.helpers.windows[0].sha256, digest);
+  assert.equal(manifest.verification.digestRequired, true);
+  await prepareSandboxHelper({ ...options, host: "x86_64-unknown-linux-gnu" });
+  assert.equal(fs.existsSync(result.destination), false);
 });

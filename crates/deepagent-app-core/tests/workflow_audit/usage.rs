@@ -1,4 +1,5 @@
 //! H-163: real workflow/kernel/finalizer consumers, synthetic local providers.
+use crate::test_chat_service;
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -179,7 +180,7 @@ impl Fixture {
         let artifacts = Arc::new(
             CanvasArtifactService::new(root.path().join("artifacts"), db.clone()).unwrap(),
         );
-        let chat = ChatService::new(db.clone(), settings, transport, root.path())
+        let chat = test_chat_service(db.clone(), settings, transport, root.path())
             .with_canvas_model(Arc::new(
                 CanvasModelGateway::new(providers.clone()).with_artifacts(artifacts.clone()),
             ))

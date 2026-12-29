@@ -254,10 +254,8 @@ impl<R: SubagentRunner> TaskTool<R> {
 
 #[async_trait]
 impl<R: SubagentRunner> Tool for TaskTool<R> {
-    /// A subagent run is a nested run: it carries its own deadline
-    /// (`RuntimeConfig::task_timeout`, enforced in the kernel at
-    /// `deepagent-runtime/src/kernel.rs`, default 30 minutes). Cutting it off at
-    /// the parent's per-tool budget would end every delegation prematurely.
+    /// Nested runs have their own optional task deadline. The parent's
+    /// per-tool wait budget must not cap a long-running delegation.
     fn bounded_by_run_timeout(&self) -> bool {
         false
     }

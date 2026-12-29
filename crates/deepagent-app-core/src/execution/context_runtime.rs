@@ -4182,7 +4182,7 @@ mod tests {
         knowledge
             .save(KnowledgeDraftDto {
                 title: "Windows sandbox stdout relay fix".to_string(),
-                body: "Sandboxie Start.exe does not relay sandboxed stdout. Use the workspace \
+                body: "Windows MXC must relay sandboxed stdout. Use the workspace \
                        redirect readback fix; never revert it, or the model loses tool output."
                     .to_string(),
                 kind: Some("pitfall".to_string()),
@@ -4212,7 +4212,7 @@ mod tests {
             client,
             "deepseek-chat",
             "You are a helpful engineering assistant.",
-            "My Sandboxie sandboxed command shows no stdout output on Windows — what is the fix?",
+            "My Windows MXC sandboxed command shows no stdout output on Windows — what is the fix?",
             vec![],
         )
         .with_relevant_memory_provider(provider)
@@ -4228,7 +4228,7 @@ mod tests {
         let injected = agent
             .conversation()
             .iter()
-            .any(|m| m.content.contains("相关记忆") && m.content.contains("Sandboxie"));
+            .any(|m| m.content.contains("相关记忆") && m.content.contains("Windows MXC"));
         assert!(
             injected,
             "the seeded memory must be injected into the live run's context"

@@ -2565,7 +2565,6 @@ version = "0.1.0"
 dependencies = [
  "deepagent-core",
  "serde",
- "tracing",
 ]
 
 [[package]]
@@ -2579,7 +2578,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
- "time",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2593,8 +2591,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
- "time",
- "uuid",
 ]
 
 [[package]]
@@ -2604,8 +2600,6 @@ dependencies = [
  "deepagent-mobile-core",
  "serde",
  "serde_json",
- "time",
- "uuid",
 ]
 
 [[package]]
@@ -2618,7 +2612,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 1.0.69",
- "time",
  "tokio",
  "tokio-util",
  "tracing",
@@ -2693,7 +2686,6 @@ dependencies = [
  "deepagent-core",
  "serde",
  "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -2740,10 +2732,7 @@ dependencies = [
 name = "deepagent-security"
 version = "0.1.0"
 dependencies = [
- "deepagent-core",
  "serde",
- "serde_json",
- "tracing",
 ]
 
 [[package]]
@@ -2865,6 +2854,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "deepagent-core",
+ "deepagent-mcp",
+ "libc",
  "serde",
  "serde_json",
  "tokio",

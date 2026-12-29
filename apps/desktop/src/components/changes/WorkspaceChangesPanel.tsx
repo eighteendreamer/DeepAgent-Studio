@@ -17,6 +17,7 @@ type Props = {
   sessionId?: string | null;
   projectPath?: string | null;
   revision?: string;
+  runActive?: boolean;
   active?: boolean;
   remote?: boolean;
   onOpenFile?: (path: string) => void;
@@ -35,7 +36,7 @@ const scopeDate = (turn: WorkspaceChangeTurn) => new Date(turn.created_at).toLoc
   month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
 
-export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessionId, projectPath, revision = "", active = true, remote = false, onOpenFile, target }: Props) {
+export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessionId, projectPath, revision = "", runActive = false, active = true, remote = false, onOpenFile, target }: Props) {
   const viewKey = `deepagent:changes-view:${sessionId ?? "new"}:${projectPath ?? ""}`;
   const [view, setView] = useState(() => readView(viewKey));
   const [turns, setTurns] = useState(() => sessionId ? cachedTurns(sessionId) : []);
@@ -64,12 +65,13 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [active, remote, sessionId, revision, refresh]);
   const refreshWorkspace = git.refreshChanges;
+  const liveCurrent = runActive && view.scope === "latest";
   useEffect(() => {
-    if (active && !remote && view.scope === "workspace") void refreshWorkspace();
-  }, [active, remote, view.scope, refreshWorkspace]);
+    if (active && !remote && (view.scope === "workspace" || liveCurrent)) void refreshWorkspace();
+  }, [active, liveCurrent, remote, refreshWorkspace, revision, view.scope]);
   const selected = view.scope === "latest" ? turns[0] : turns.find(t =>
     view.scope.startsWith("run:") ? t.run_id === view.scope.slice(4) : t.checkpoint_id === view.scope);
-  const isWorkspace = view.scope === "workspace";
+  const isWorkspace = view.scope === "workspace" || liveCurrent;
   const root = isWorkspace ? git.changes?.repo_root ?? projectPath : selected?.workspace_root;
   const files = useMemo<FileEntry[]>(() => {
     const list: FileEntry[] = isWorkspace ? (git.changes?.files ?? []).map(f => ({
@@ -82,7 +84,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const additions = files.reduce((n, f) => n + (f.additions ?? 0), 0);
   const deletions = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
   const knownStats = files.some(f => f.additions !== null);
-  const scopeLabel = isWorkspace ? "工作区" : view.scope === "latest" ? selected?.running ? "当前轮" : "上一轮" : selected ? scopeDate(selected) : "历史轮次";
+  const scopeLabel = liveCurrent ? "当前轮" : isWorkspace ? "工作区" : view.scope === "latest" ? selected?.running ? "当前轮" : "上一轮" : selected ? scopeDate(selected) : "历史轮次";
   const expanded = new Set(view.expanded);
   const changeScope = (scope: string) => { setView(v => ({ ...v, scope, expanded: [] })); setLimit(100); };
   const toggleFile = (path: string) => setView(v => ({ ...v, expanded: v.expanded.includes(path)
@@ -131,7 +133,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
       )}
       {visibleError && <div className="px-4 py-3 text-xs text-red-600" role="alert">{visibleError}<Button variant="ghost" size="sm" onClick={refreshAll}>重试</Button></div>}
       {!isWorkspace && selected && !selected.available && <div className="p-4 text-xs text-text-secondary">该轮次未保存差异快照，可切换到工作区查看当前变更</div>}
-      {!visibleError && !busy && !files.length && (!selected || selected.available || isWorkspace) && <div className="p-4 text-xs text-text-secondary">{isWorkspace ? git.changes?.is_repo ? "暂无文件变更" : "当前目录不是 Git 仓库" : "暂无已记录的本轮变更"}</div>}
+      {!visibleError && !busy && !files.length && (!selected || selected.available || isWorkspace) && <div className="p-4 text-xs text-text-secondary">{isWorkspace ? git.changes?.is_repo ? (liveCurrent ? "当前轮暂无文件变更" : "暂无文件变更") : "当前目录不是 Git 仓库" : "暂无已记录的本轮变更"}</div>}
       {files.slice(0, limit).map(file => <ChangeFile key={`${isWorkspace ? "workspace" : selected?.checkpoint_id}:${file.path}`}
         file={file} open={expanded.has(file.path)} onToggle={() => toggleFile(file.path)} onOpen={() => openFile(file)}
         onCopy={() => { void copy(file.path); }} wrap={view.wrap} sessionId={sessionId ?? ""}

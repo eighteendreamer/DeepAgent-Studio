@@ -88,7 +88,8 @@ async fn h104_real_hook_reads_native_snapshot_and_current_workspace_at_each_life
             .to_string(),
         )
         .unwrap();
-    let chat = ChatService::new(db.clone(), settings, super::tests::chat_transport(), &root);
+    let chat =
+        ChatService::new_for_test(db.clone(), settings, super::tests::chat_transport(), &root);
     let id = chat
         .run("H104 synthetic native transcript", |_| {}, |_| {})
         .await
@@ -132,7 +133,7 @@ async fn h104_two_workspaces_and_session_bound_end_never_share_transcript_or_cwd
             .to_string(),
         )
         .unwrap();
-    let chat = ChatService::new(db, settings, super::tests::chat_transport(), &first);
+    let chat = ChatService::new_for_test(db, settings, super::tests::chat_transport(), &first);
     let other = chat.for_workspace(&second);
     let first_id = chat
         .run("first synthetic workspace", |_| {}, |_| {})

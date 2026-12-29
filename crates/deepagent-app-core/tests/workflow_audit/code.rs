@@ -43,7 +43,7 @@ async fn full_access_fixture() -> (tempfile::TempDir, Arc<Database>, ChatService
     settings
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),
@@ -207,7 +207,7 @@ async fn h178_code_explicit_deny_precedes_full_access_and_sdk_resolution() {
             ["canvas_code_execute".into()],
         ))
         .unwrap();
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),

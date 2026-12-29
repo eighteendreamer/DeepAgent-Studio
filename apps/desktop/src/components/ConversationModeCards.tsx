@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ListChecks, Pause, Pencil, Play, Trash2, X } from "lucide-react";
+import { ListChecks, PanelRightOpen, Pause, Pencil, Play, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { MarkdownText } from "./MarkdownText";
 import { GoalTarget } from "./GoalTarget";
@@ -95,8 +95,9 @@ export function ComposerGoalBar({ goal, onToggle, onEdit, onRemove }: {
   );
 }
 
-export function PlanReviewActions({ markdown, onOpenUrl, onAccept, onDismiss, onRevise }: {
+export function PlanReviewActions({ markdown, onOpenUrl, onOpenPlanPreview, onAccept, onDismiss, onRevise }: {
   markdown?: string;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenUrl?: (url: string) => void;
   onAccept: () => void;
   onDismiss: () => void;
@@ -110,6 +111,10 @@ export function PlanReviewActions({ markdown, onOpenUrl, onAccept, onDismiss, on
         <h3 className="flex items-center gap-2 text-base font-bold text-text-base">
           <ListChecks className="size-[18px] text-primary" aria-hidden="true" />{t("composer.plan.confirm")}
         </h3>
+        {markdown && onOpenPlanPreview && (
+          <Button type="button" size="icon" variant="ghost" className="ml-auto mr-1 size-6 text-text-secondary"
+            aria-label="在侧边面板中打开计划" onClick={() => onOpenPlanPreview(markdown)}><PanelRightOpen className="size-4" /></Button>
+        )}
         <HoverInfo content={t("composer.plan.closeReview")}>
           <Button type="button" size="icon" variant="ghost" className="size-6 text-text-secondary"
             aria-label={t("composer.plan.closeReview")} onClick={onDismiss}><X className="size-4" /></Button>

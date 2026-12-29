@@ -352,8 +352,8 @@ async fn streaming_size_limit_applies_without_content_length() {
             Ok,
         )
         .await
-        .unwrap_err()
-        .to_string();
+        .unwrap_err();
+    let error = CoreError::from(error).to_string();
     assert!(error.contains("8 byte limit"), "{error}");
     assert_eq!(server.requests.lock().unwrap().len(), 2);
 }
@@ -426,21 +426,161 @@ async fn malformed_api_content_uses_the_next_channel() {
 }
 
 #[tokio::test]
-async fn exhausted_api_quota_keeps_an_actionable_error() {
-    let server = HttpFixture::start(|_| Reply {
-        status: 403,
-        headers: "X-RateLimit-Remaining: 0\r\n",
-        ..Reply::ok("rate limit exceeded")
-    })
-    .await;
+async fn exhausted_api_quota_stops_retries() {
+    let server = HttpFixture::start(|_| quota()).await;
     let Err(error) = client(&server, vec![])
         .github_snapshot(&locator("skills/foo"))
         .await
     else {
         panic!("an exhausted GitHub quota must fail");
     };
-    let error = error.to_string();
-    assert!(error.contains("GitHub API rate limit exhausted"), "{error}");
+    assert!(matches!(error, FetchError::ApiQuota));
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn git_listing_without_sizes_enforces_remaining_budget_before_writing() {
+    let server = HttpFixture::start(|path| {
+        if path.starts_with("/api/") {
+            return quota();
+        }
+        if path.ends_with("/SKILL.md") {
+            return Reply::ok(SKILL);
+        }
+        Reply {
+            declared_size: Some(MAX_PACKAGE_BYTES as usize),
+            ..Reply::ok("")
+        }
+    })
+    .await;
+    let listing = format!(
+        "100644 blob {}\tSKILL.md\x00100644 blob {ROOT}\tother\0",
+        git_blob_sha(SKILL)
+    );
+    let error = client(&server, vec![])
+        .download_with_fallback(&locator(""), |_| async move {
+            Ok((COMMIT.into(), git_metadata::parse_tree(listing.as_bytes())?))
+        })
+        .await
+        .unwrap_err();
+    let remaining = MAX_PACKAGE_BYTES - SKILL.len() as u64;
+    assert!(
+        error
+            .to_string()
+            .contains(&format!("exceeds {remaining} byte limit")),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn git_fallback_rejects_untrusted_repository_or_ref_before_launch() {
+    let mut loc = locator("skills/foo");
+    for bad_ref in [
+        "--upload-pack=foo",
+        "main:other",
+        "+main",
+        "refs/*",
+        "main\n",
+    ] {
+        assert!(matches!(
+            git_metadata::fetch(&loc, bad_ref.into()).await,
+            Err(CoreError::Invalid(_))
+        ));
+    }
+    loc.owner = "other.example@host/path".into();
+    assert!(matches!(
+        git_metadata::fetch(&loc, "main".into()).await,
+        Err(CoreError::Invalid(_))
+    ));
+}
+
+fn quota() -> Reply {
+    Reply {
+        status: 403,
+        headers: "X-RateLimit-Remaining: 0\r\n",
+        ..Reply::ok("rate limit exceeded")
+    }
+}
+
+#[tokio::test]
+async fn quota_during_lookup_or_tree_walk_keeps_one_revision_and_checks_blobs() {
+    for at_commit in [true, false] {
+        let server = HttpFixture::start(move |path| {
+            if path.starts_with("/api/") && (at_commit || path.contains("/trees/")) {
+                return quota();
+            }
+            if path == format!("/raw/o/r/{COMMIT}/skills/foo/SKILL.md") {
+                return Reply::ok(SKILL);
+            }
+            repository_reply(path, &[], &HashMap::new())
+        })
+        .await;
+        for expected in [SKILL, b"bad hash"] {
+            let result = client(&server, vec![])
+                .download_with_fallback(&locator("skills/foo"), |reference| async move {
+                    assert_eq!(reference, if at_commit { "main" } else { COMMIT });
+                    let listing = format!("100644 blob {}\tSKILL.md\0", git_blob_sha(expected));
+                    Ok((COMMIT.into(), git_metadata::parse_tree(listing.as_bytes())?))
+                })
+                .await;
+            if expected == SKILL {
+                let dir = result.unwrap();
+                assert_eq!(std::fs::read(dir.root.join(SKILL_FILE)).unwrap(), SKILL);
+                assert!(crate::scan_dir(&dir.root).is_ok());
+            } else {
+                assert!(result
+                    .unwrap_err()
+                    .to_string()
+                    .contains("integrity check failed"));
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn ordinary_forbidden_does_not_trigger_git() {
+    let server = HttpFixture::start(|_| Reply {
+        status: 403,
+        ..Reply::ok("forbidden")
+    })
+    .await;
+    let error = client(&server, vec![])
+        .download_with_fallback(&locator("skills/foo"), |_| async {
+            panic!("not a quota error")
+        })
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("403"));
+}
+
+#[tokio::test]
+async fn git_metadata_must_be_complete_and_safe() {
+    assert!(git_metadata::parse_tree(format!("100644 blob {ROOT}\tSKILL.md").as_bytes()).is_err());
+    let server = HttpFixture::start(|_| Reply {
+        status: 429,
+        ..Reply::ok("")
+    })
+    .await;
+    for (mode, path) in [
+        ("120000", "link"),
+        ("100644", "../escape"),
+        ("160000", "module"),
+    ] {
+        let listing = format!("100644 blob {ROOT}\tSKILL.md\0{mode} blob {ROOT}\t{path}\0");
+        let error = client(&server, vec![])
+            .download_with_fallback(&locator(""), |_| async move {
+                Ok((COMMIT.into(), git_metadata::parse_tree(listing.as_bytes())?))
+            })
+            .await
+            .unwrap_err();
+        assert!(matches!(error, CoreError::Invalid(_)));
+    }
+    assert!(server
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|url| url.starts_with("/api/")));
 }
 
 #[tokio::test]
@@ -488,7 +628,15 @@ async fn only_the_selected_subtree_is_enumerated_and_files_use_one_commit() {
     let mut manager = crate::SkillManager::new(None, home.path());
     assert!(crate::scan_dir(&downloaded.root).unwrap().risks.is_empty());
     let installed = manager.install(&downloaded.root).unwrap();
+    assert_eq!(installed.id, "foo");
     assert_eq!(installed.name, "download-test");
+    let again = client(&server, vec![])
+        .download_skill_to_temp(&locator("skills/foo"))
+        .await
+        .unwrap();
+    assert_ne!(again.root, downloaded.root);
+    assert_eq!(manager.install(&again.root).unwrap().id, "foo");
+    assert_eq!(manager.load_all().unwrap(), 1);
     assert_eq!(
         std::fs::read(home.path().join(&installed.id).join("SKILL.md")).unwrap(),
         SKILL
@@ -505,6 +653,7 @@ async fn repository_root_skills_use_the_pinned_root_tree() {
         .await
         .unwrap();
     assert!(downloaded.root.join("SKILL.md").is_file());
+    assert_eq!(downloaded.root.file_name().unwrap(), "r");
     assert_eq!(server.requests.lock().unwrap().len(), 3);
 }
 
@@ -675,6 +824,20 @@ async fn interrupted_response_body_falls_back_to_next_channel() {
 #[ignore = "requires live GitHub or mirror access; downloads only into a temporary directory"]
 async fn live_openclaw_skill_download() {
     let client = SkillsMpClient::new(None);
+    openclaw_smoke(client).await;
+}
+
+#[tokio::test]
+#[ignore = "simulated API quota, real GitHub metadata and raw files, temporary scan only"]
+async fn live_openclaw_skill_download_with_exhausted_quota() {
+    let server = HttpFixture::start(|_| quota()).await;
+    let mut client = SkillsMpClient::new(None);
+    Arc::get_mut(&mut client.github).unwrap().api_base = server.base.clone();
+    openclaw_smoke(client).await;
+    assert_eq!(server.requests.lock().unwrap().len(), 1);
+}
+
+async fn openclaw_smoke(client: SkillsMpClient) {
     let locator = SkillsMpClient::parse_github_url(
         "https://github.com/openclaw/openclaw/tree/main/skills/skill-creator",
     )
@@ -686,6 +849,7 @@ async fn live_openclaw_skill_download() {
     .await
     .expect("live GitHub download exceeded the 90-second smoke-test budget")
     .expect("live skill download failed");
+    assert_eq!(downloaded.root.file_name().unwrap(), "skill-creator");
     assert!(downloaded.root.join("SKILL.md").is_file());
     crate::scan_dir(&downloaded.root).expect("downloaded skill must support the existing scanner");
 }

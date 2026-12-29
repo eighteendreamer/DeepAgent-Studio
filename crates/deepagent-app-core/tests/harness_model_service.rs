@@ -523,6 +523,22 @@ fn fetching_new_models_retains_declared_capacity_and_effort_without_name_guessin
 }
 
 #[test]
+fn zero_catalog_capacity_does_not_abort_model_refresh() {
+    let (service, _) =
+        service_with_models_response(r#"{"data":[{"id":"grok-imagine-video","owned_by":"xai"}]}"#);
+    service
+        .save_provider(input("alpha", Some("test-key")))
+        .unwrap();
+
+    let fetched = futures_block_on(service.fetch_models("alpha")).unwrap();
+
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(fetched[0].model_name, "grok-imagine-video");
+    assert!(fetched[0].output_limit > 0);
+    assert!(fetched[0].context_window > 0);
+}
+
+#[test]
 fn invalid_discovery_metadata_cannot_partially_replace_saved_models() {
     for invalid in [
         serde_json::json!({"id":""}),

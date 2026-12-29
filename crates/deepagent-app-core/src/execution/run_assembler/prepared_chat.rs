@@ -278,6 +278,12 @@ impl RunAssembler<'_> {
         prepared: &mut PreparedChatEnvironment,
         pet_tool: Option<Arc<dyn deepagent_tools::Tool>>,
     ) -> Result<PreparedChatTools> {
+        if let Some(mcp) = &self.mcp {
+            mcp.ensure_preparation();
+        }
+        if let Some(knowledge) = &self.knowledge {
+            knowledge.ensure_loaded()?;
+        }
         let mut preparation_timings_us = BTreeMap::new();
         let mut phase_started = std::time::Instant::now();
         let mut observe_phase = |phase| {
@@ -340,7 +346,7 @@ impl RunAssembler<'_> {
         let browser_tool = (model_plan
             .is_some_and(crate::model_runtime::RunModelPlan::supports_tools)
             && effective_env_mode != Some("remote")
-            && environment.sandbox_backend != Some(SandboxBackendKind::WindowsSandbox))
+            && environment.sandbox_backend != Some(SandboxBackendKind::WindowsMxc))
         .then(|| {
             self.service
                 .desktop_browser_tool(session_id, accepts_tool_images)
@@ -356,9 +362,8 @@ impl RunAssembler<'_> {
             Arc::new(crate::goal_mode::GoalUpdateTool(run.clone()))
                 as Arc<dyn deepagent_tools::Tool>
         });
-        // The direct PTY backend is never a fallback for an isolated or remote
-        // execution environment. Other backends must opt in explicitly later.
-        let host_process_tools = crate::terminal_service::command_sessions_available(
+        // A sandbox PTY does not grant host process or language server access.
+        let host_process_tools = crate::terminal_service::host_process_tools_available(
             effective_env_mode == Some("remote"),
             environment.sandbox_backend,
             environment.local_execution_mode,
@@ -384,7 +389,23 @@ impl RunAssembler<'_> {
         } else {
             None
         };
-        let terminal_tools = if host_process_tools {
+        let terminal_sandbox = match environment.sandbox_backend {
+            Some(kind)
+                if kind != SandboxBackendKind::Direct && effective_env_mode != Some("remote") =>
+            {
+                let (_, backend) = self
+                    .sandbox_backend_registry
+                    .as_ref()
+                    .ok_or_else(|| CoreError::invalid("missing sandbox backend registry"))?
+                    .resolve(Some(kind))?;
+                backend
+                    .capabilities()
+                    .supports_interactive_pty
+                    .then_some(backend)
+            }
+            _ => None,
+        };
+        let terminal_tools = if host_process_tools || terminal_sandbox.is_some() {
             let projects = self
                 .projects
                 .clone()
@@ -404,6 +425,12 @@ impl RunAssembler<'_> {
                 self.settings.terminal_shell()?,
                 self.db.clone(),
             )?;
+            let backend = match terminal_sandbox {
+                Some(sandbox) => {
+                    backend.with_command_sandbox(sandbox, root, environment.profile)?
+                }
+                None => backend,
+            };
             deepagent_builtins::terminal_tools(
                 Arc::new(backend),
                 deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),
@@ -424,7 +451,7 @@ impl RunAssembler<'_> {
             effective_env_mode != Some("remote")
                 && !matches!(
                     environment.sandbox_backend,
-                    Some(SandboxBackendKind::Sandboxie | SandboxBackendKind::WindowsSandbox)
+                    Some(SandboxBackendKind::WindowsMxc)
                 ),
             accepts_tool_images,
         );
@@ -432,8 +459,7 @@ impl RunAssembler<'_> {
             effective_env_mode,
             environment.sandbox_backend,
         );
-        let manage = inspection.is_some()
-            && environment.allows_mcp_management(self.sandboxie_executor.is_some());
+        let manage = inspection.is_some() && environment.allows_mcp_management(false);
         let project_mcp = self
             .mcp
             .as_ref()
@@ -441,7 +467,7 @@ impl RunAssembler<'_> {
             .map(|mcp| mcp.project_service(root))
             .transpose()?;
         if let Some(project) = &project_mcp {
-            project.ensure_project_preparation();
+            project.ensure_preparation();
         }
         if let Some(inspection) = &inspection {
             main_only_tools.extend(inspection.tools());
@@ -489,7 +515,7 @@ impl RunAssembler<'_> {
             ))]
             screen_capture: effective_env_mode != Some("remote")
                 && environment.policy == crate::settings::ApprovalPolicy::AlwaysAsk
-                && environment.sandbox_backend != Some(SandboxBackendKind::WindowsSandbox)
+                && environment.sandbox_backend != Some(SandboxBackendKind::WindowsMxc)
                 && accepts_tool_images,
         })?;
         observe_phase("main_toolset");

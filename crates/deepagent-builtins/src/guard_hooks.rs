@@ -511,7 +511,7 @@ mod tests {
     async fn bash_guard_workspace_mode_allows_write_redirect() {
         use crate::fs_guard::FsAccess;
         let guard = BashGuardHook::new(["echo".to_string()]).with_sandbox_mode(FsAccess::Workspace);
-        // In Workspace mode, write redirects are allowed (Sandboxie handles confinement)
+        // In Workspace mode, write redirects are allowed (the selected native backend handles confinement)
         let out = guard
             .run(&tool_ctx(
                 "bash",

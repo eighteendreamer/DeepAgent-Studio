@@ -1,4 +1,4 @@
-import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleAlert, Info, LoaderCircle, X } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 // SkillInstallDialog — controlled modal that drives the
 // scan → AI review → install flow for a single market skill (R4.1-R4.11).
@@ -34,6 +34,7 @@ import {
   skillMarketInstall,
   skillMarketScan,
 } from "../../api";
+import { message } from "../message";
 import { SkillRiskBadge } from "./SkillRiskBadge";
 
 export interface SkillInstallDialogProps {
@@ -168,42 +169,37 @@ export function SkillInstallDialog({
           reviewError: null,
         });
 
+        let settled = false;
+        function finishReview(verdict: AiReviewResult | null, error: string | null) {
+          if (cancelled || settled || tempIdRef.current !== result.temp_id) return;
+          settled = true;
+          const reviewError = error === null ? null
+            : error.includes("does not support reasoning effort 'off'")
+              ? t("skillInstallDialog.ai_review_off_unsupported")
+              : t("skillInstallDialog.ai_review_error", { error });
+          if (reviewError) message.error(reviewError);
+          setPhase((prev) => prev.kind === "reviewing"
+            ? { ...prev, kind: "ready", verdict: reviewError ? null : verdict, reviewError }
+            : prev);
+          const unlisten = unlistenRef.current;
+          unlistenRef.current = null;
+          if (unlisten) void unlisten();
+        }
+
         const unlisten = await skillMarketAiReviewSubscribe(
           result.temp_id,
           (payload) => {
-            // Append the streamed token. Guard the kind — if we already
-            // settled to "ready" / "error" we ignore late tokens.
+            if (cancelled || settled) return;
             setPhase((prev) =>
               prev.kind === "reviewing"
                 ? { ...prev, reviewText: prev.reviewText + payload.token }
                 : prev
             );
           },
-          (payload) => {
-            setPhase((prev) => {
-              if (prev.kind !== "reviewing") return prev;
-              return {
-                kind: "ready",
-                tempId: prev.tempId,
-                report: prev.report,
-                reviewText: prev.reviewText,
-                verdict: payload.result,
-                reviewError: payload.error,
-              };
-            });
-            // The settle event also signals the listeners are no longer
-            // useful. Detach so we don't leak across reopens.
-            const u = unlistenRef.current;
-            unlistenRef.current = null;
-            if (u) void u();
-          }
+          (payload) => finishReview(payload.result, payload.error)
         );
-
-        if (cancelled) {
-          // Cleanup already torn down the dialog while we were awaiting the
-          // listen handles; release and bail.
+        if (cancelled || settled) {
           await unlisten();
-          await skillMarketCancel(result.temp_id).catch(() => {});
           return;
         }
         unlistenRef.current = unlisten;
@@ -211,25 +207,7 @@ export function SkillInstallDialog({
         try {
           await skillMarketAiReview(result.temp_id);
         } catch (e) {
-          // If `start` itself rejects (e.g. no chat model configured), fall
-          // through to ready with the error inline so the user can still
-          // confirm or cancel.
-          if (cancelled) return;
-          const msg = e instanceof Error ? e.message : String(e);
-          setPhase((prev) => {
-            if (prev.kind !== "reviewing") return prev;
-            return {
-              kind: "ready",
-              tempId: prev.tempId,
-              report: prev.report,
-              reviewText: prev.reviewText,
-              verdict: null,
-              reviewError: msg,
-            };
-          });
-          const u = unlistenRef.current;
-          unlistenRef.current = null;
-          if (u) void u();
+          finishReview(null, e instanceof Error ? e.message : String(e));
         }
       } catch (e) {
         if (cancelled) return;
@@ -476,6 +454,14 @@ function AiReviewSection({
             {t("skillInstallDialog.ai_review_running")}
           </span>
         )}
+        {error && (
+          <HoverInfo content={error}>
+            <span className="inline-flex items-center gap-1 text-[11px] text-text-secondary">
+              <Info className="size-4" aria-hidden="true" />
+              {t("skillInstallDialog.ai_review_incomplete")}
+            </span>
+          </HoverInfo>
+        )}
         {!running && verdict && (
           <span
             className={`inline-flex items-center gap-1 text-[11px] rounded-full px-2 py-0.5 border ${
@@ -491,12 +477,6 @@ function AiReviewSection({
           </span>
         )}
       </div>
-
-      {error && (
-        <div className="text-[12px] text-red-600 bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-2">
-          {t("skillInstallDialog.ai_review_error", { error })}
-        </div>
-      )}
 
       {running ? (
         <pre className="text-[11px] text-text-base whitespace-pre-wrap font-mono leading-relaxed bg-gray-50 border border-border-theme rounded-lg p-3 max-h-48 overflow-y-auto">

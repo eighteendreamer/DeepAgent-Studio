@@ -12,6 +12,8 @@ struct Backend {
     mutate_path: Option<std::path::PathBuf>,
     output_bytes: Option<Mutex<Vec<u8>>>,
     input: Mutex<Vec<Vec<u8>>>,
+    renewals: Mutex<usize>,
+    reject_renewal: bool,
     closed: Mutex<Vec<String>>,
     requests: Mutex<Vec<TerminalOpenRequest>>,
 }
@@ -70,6 +72,19 @@ impl TerminalSessionBackend for Backend {
         }
         Ok(())
     }
+    async fn renew(
+        &self,
+        session: &TerminalSession,
+        lease: &TerminalInputLease,
+    ) -> TerminalResult<()> {
+        assert_eq!(lease.session_id, session.session_id);
+        assert_eq!(lease.epoch, 1);
+        *self.renewals.lock().unwrap() += 1;
+        if self.reject_renewal {
+            return Err(TerminalError::InvalidLease);
+        }
+        Ok(())
+    }
     async fn read(&self, _: &TerminalSession, after: u64) -> TerminalResult<TerminalReadChunk> {
         let bytes = self
             .output_bytes
@@ -120,6 +135,67 @@ impl TerminalSessionBackend for Backend {
         self.closed.lock().unwrap().push(session.session_id.clone());
         Ok(())
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn long_command_renews_its_original_lease_until_cancelled() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = Arc::new(Backend::default());
+    let tools = terminal_tools(backend.clone(), WorkspaceRoot::new(dir.path()), "long-run");
+    let context = ToolExecutionContext::default();
+    let result = tool(&tools, "exec_command")
+        .invoke_with_context(
+            json!({"command":"fixture-command","yield_time_ms":0}),
+            context.clone(),
+        )
+        .await
+        .unwrap();
+    let id = &result.value["session_id"];
+    tokio::task::yield_now().await;
+    for _ in 0..7 {
+        tokio::time::advance(std::time::Duration::from_secs(601)).await;
+        tokio::task::yield_now().await;
+    }
+    assert!(*backend.renewals.lock().unwrap() >= 7);
+    assert!(backend.closed.lock().unwrap().is_empty());
+    tool(&tools, "read_process")
+        .invoke(json!({"session_id":id,"yield_time_ms":0}))
+        .await
+        .unwrap();
+    context.cancellation_token().cancel();
+    tokio::task::yield_now().await;
+    assert_eq!(backend.closed.lock().unwrap().len(), 1);
+    assert!(tool(&tools, "read_process")
+        .invoke(json!({"session_id":id}))
+        .await
+        .is_err());
+}
+
+#[tokio::test(start_paused = true)]
+async fn renewal_failure_closes_the_command_without_reacquiring_input() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = Arc::new(Backend {
+        reject_renewal: true,
+        ..Default::default()
+    });
+    let tools = terminal_tools(
+        backend.clone(),
+        WorkspaceRoot::new(dir.path()),
+        "lease-loss",
+    );
+    let result = tool(&tools, "exec_command")
+        .invoke(json!({"command":"fixture-command","yield_time_ms":0}))
+        .await
+        .unwrap();
+    tokio::task::yield_now().await;
+    tokio::time::advance(std::time::Duration::from_secs(601)).await;
+    tokio::task::yield_now().await;
+    assert_eq!(backend.closed.lock().unwrap().len(), 1);
+    assert!(tool(&tools, "write_stdin")
+        .invoke(json!({"session_id":result.value["session_id"],"chars":"x"}))
+        .await
+        .is_err());
+    assert!(backend.input.lock().unwrap().is_empty());
 }
 
 #[tokio::test]

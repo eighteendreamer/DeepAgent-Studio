@@ -154,6 +154,7 @@ interface Props {
   planMarkdown?: string;
   onConfirmPlan: () => void;
   onDismissPlanReview: () => void;
+  onRevisePlan: () => void;
   /** Explicitly selected project path. Empty means the chat is not project-bound. */
   activeProjectPath?: string | null;
   /** Authoritative current chat repository path, supplied independently of global selection. */
@@ -591,7 +592,7 @@ export function UserTurn({
   };
 
   return (
-    <div className="flex flex-col items-end mb-8 w-full max-w-4xl mx-auto group">
+    <div className="chat-content-width flex flex-col items-end mb-8 w-full mx-auto group">
       {editing ? (
         <div className="w-full max-w-[80%] rounded-2xl rounded-tr-sm bg-sidebar-bg px-4 py-3">
           <textarea
@@ -742,6 +743,7 @@ export function ChatView({
   planMarkdown,
   onConfirmPlan,
   onDismissPlanReview,
+  onRevisePlan,
   activeProjectPath = null,
   repositoryPath = null,
   projectMapOpenSignal = 0,
@@ -1065,6 +1067,20 @@ export function ChatView({
     setIsRightSidebarOpen(true);
   }, [activeProjectPath, envMode, selectedConnection, sessionId, t, ensureBrowserPlugin]);
 
+  const openPlanPreview = useCallback((markdown: string) => {
+    const id = `plan-preview:${sessionId ?? "new"}`;
+    const tab = createPluginTab("file_preview", { activeProjectPath, envMode, selectedConnection, t }, {
+      id,
+      title: t("composer.plan.preview", { defaultValue: "方案预览" }),
+      content: markdown,
+    });
+    setSidebarTabs(tabs => tabs.some(existing => existing.id === id)
+      ? tabs.map(existing => existing.id === id ? tab : existing)
+      : [...tabs, tab]);
+    setActiveSidebarTabId(id);
+    setIsRightSidebarOpen(true);
+  }, [activeProjectPath, envMode, selectedConnection, sessionId, t]);
+
   useEffect(() => {
     const saved = sessionStorage.getItem("workspace-browser-reopen");
     if (!saved) return;
@@ -1186,6 +1202,7 @@ export function ChatView({
         renderContext={{ activeProjectPath, envMode, selectedConnectionId, sessionId,
           changesProjectPath: gitProjectPath,
           changesRevision,
+          runActive: busy,
           onOpenWorkspaceFile: openMessageTarget,
           onProjectMapStatusChange: setMapStatus,
           subagent: subagentSelection ? { agents: subagentAgents, select: openSubagent, locate: locateSubagent } : undefined,
@@ -1270,6 +1287,7 @@ export function ChatView({
               preserveAnchor={historyLoading}
               busy={busy}
               onOpenUrl={openMessageTarget}
+              onOpenPlanPreview={openPlanPreview}
               onOpenChanges={envMode === "local" ? openChanges : undefined}
               onUndoChanges={envMode === "local" && !busy ? undoChanges : undefined}
               undoingRunId={undoingRunId}
@@ -1297,32 +1315,36 @@ export function ChatView({
             style={{ maxHeight: "min(440px, calc(100% - 48px))" }}
           >
             {question ? (
-              <AskUserQuestionCard
-                key={question.question_id}
-                request={question}
-                queueCount={questionQueueCount}
-                onAnswer={(req, answers) => onQuestionAnswer?.(req, answers)}
-                onDecline={(req) => onQuestionAnswer?.(req, null)}
-              />
+              <div className="chat-content-width w-full">
+                <AskUserQuestionCard
+                  key={question.question_id}
+                  request={question}
+                  queueCount={questionQueueCount}
+                  onAnswer={(req, answers) => onQuestionAnswer?.(req, answers)}
+                  onDecline={(req) => onQuestionAnswer?.(req, null)}
+                />
+              </div>
             ) : approval ? (
-              <ApprovalDialog
-                key={approval.call_id}
-                request={approval}
-                queueCount={approvalQueueCount}
-                onApprove={(req, scope) => onApprovalDecision?.(req, true, scope)}
-                onReject={(req) => onApprovalDecision?.(req, false)}
-              />
+              <div className="chat-content-width w-full">
+                <ApprovalDialog
+                  key={approval.call_id}
+                  request={approval}
+                  queueCount={approvalQueueCount}
+                  onApprove={(req, scope) => onApprovalDecision?.(req, true, scope)}
+                  onReject={(req) => onApprovalDecision?.(req, false)}
+                />
+              </div>
             ) : (
-              <PlanReviewActions
-                markdown={planMarkdown}
-                onOpenUrl={openMessageTarget}
-                onAccept={onConfirmPlan}
-                onDismiss={onDismissPlanReview}
-                onRevise={() => {
-                  onDismissPlanReview();
-                  requestAnimationFrame(() => composerFrameRef.current?.querySelector<HTMLTextAreaElement>("textarea.composer-textarea")?.focus());
-                }}
-              />
+              <div className="chat-content-width w-full">
+                <PlanReviewActions
+                  markdown={planMarkdown}
+                  onOpenUrl={openMessageTarget}
+                  onOpenPlanPreview={openPlanPreview}
+                  onAccept={onConfirmPlan}
+                  onDismiss={onDismissPlanReview}
+                  onRevise={onRevisePlan}
+                />
+              </div>
             )}
           </div>
         )}
@@ -1330,7 +1352,7 @@ export function ChatView({
         <SessionUsageBar sessionId={sessionId ?? null} />
 
         <div className="absolute bottom-[30px] left-0 w-full px-6 flex justify-center">
-          <div ref={composerFrameRef} className={`w-full max-w-[882px] relative${decisionVisible ? " invisible" : ""}`}>
+          <div ref={composerFrameRef} className={`chat-content-width w-full relative${decisionVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
               runActive={busy}

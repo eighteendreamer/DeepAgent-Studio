@@ -42,21 +42,14 @@ export function FileGenerationRow({ processing, progress }: {
         : `尚未写入，请求失败（第 ${retry.attempt}/${retry.maxAttempts} 次） · ${retry.reason}`}
     </div>}
     {open && <div className="border-t border-border-theme">
-      <div className="flex gap-2 px-3 py-1 text-[11px] text-text-secondary">
-        <span>{retry ? "上次未完成的草稿，尚未写入" : "内容生成中，尚未写入"}</span>
-        {!!draft?.edit_index && <span>替换片段 {draft.edit_index}</span>}
-        {draft?.truncated && <span className="ml-auto">仅显示末尾片段</span>}
-      </div>
       <div ref={scroller} className="max-h-52 overflow-auto" data-file-draft-code
         onScroll={() => { const element = scroller.current; if (element) follow.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24; }}>
         {draft?.before && <CodeBlock size="sm" className="rounded-none border-0 shadow-none">
-          <div className="px-3 text-[11px] text-text-secondary">原片段 · 从第 {draft.before_start_line} 行</div>
           <CodeBlockContent className="max-h-none overflow-visible bg-red-500/5 text-red-800 dark:text-red-200"><span>{draft.before}</span></CodeBlockContent>
         </CodeBlock>}
         {draft?.after ? <CodeBlock size="sm" className="rounded-none border-0 shadow-none">
-          <div className="px-3 text-[11px] text-text-secondary">{editing ? "替换内容" : "文件内容"} · 从第 {draft.after_start_line} 行</div>
           <CodeBlockContent className="max-h-none overflow-visible bg-emerald-500/5"><span>{draft.after}</span></CodeBlockContent>
-        </CodeBlock> : <div className="px-3 py-2 text-xs text-text-secondary">等待文件内容…</div>}
+        </CodeBlock> : null}
       </div>
     </div>}
   </div>;

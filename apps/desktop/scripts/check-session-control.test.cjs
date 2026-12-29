@@ -4,6 +4,19 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const ts = require("typescript");
+const vm = require("node:vm");
+
+function loadTypeScript(relative) {
+  const module = { exports: {} };
+  const source = fs.readFileSync(path.resolve(__dirname, "../", relative), "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInNewContext(code, { module, exports: module.exports });
+  return module.exports;
+}
+
+const { settlePlanPreview } = loadTypeScript("src/components/conversationModePreview.ts");
 
 function completionFixture(activeRun = "finished-run") {
   const file = path.resolve(__dirname, "../src/App.tsx");
@@ -203,6 +216,8 @@ function planModeEffect(getPlanMode, proposal = null) {
     mapConversationToChatMessages: rows => rows, setMessages() {},
     getPlanReview: async () => ({ active: await getPlanMode(), proposal }),
     activeRunIdsRef: { current: new Map() },
+    dismissedPlanReviewsRef: { current: new Map() },
+    settlePlanPreview,
     updateModePreview: (_, update) => { state.preview = update(state.preview); },
     setDetail: () => {}, setContextUsageByKey: () => {},
     setPlanMode: (value) => { state.mode = value; },
@@ -250,7 +265,7 @@ test("activating a reopened plan session restores the review identity", async ()
   const f = planModeEffect(async () => true, { id: "durable-proposal", markdown: "# A plan" });
   await new Promise(setImmediate);
   assert.equal(f.state.mode, true);
-  assert.deepEqual(f.state.preview.plan, {
+  assert.deepEqual(JSON.parse(JSON.stringify(f.state.preview.plan)), {
     runId: "durable-proposal", proposalId: "durable-proposal", phase: "review", markdown: "# A plan",
   });
 });

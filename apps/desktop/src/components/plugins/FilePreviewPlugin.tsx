@@ -8,6 +8,7 @@ import type { PluginDefinition } from "./pluginTypes";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HtmlFilePreview } from "./HtmlFilePreview";
 import { Button } from "../shadcn/button";
+import { MarkdownText } from "../MarkdownText";
 
 /** Human-readable size. */
 function formatSize(bytes: number): string {
@@ -118,7 +119,15 @@ function SourceLocation({ blob, line, fallback }: { blob: Blob; line: number; fa
   </pre>;
 }
 
-export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: string; initialLine?: number } = {}) {
+export function FilePreviewPlugin({
+  initialPath,
+  initialLine,
+  initialContent,
+}: {
+  initialPath?: string;
+  initialLine?: number;
+  initialContent?: string;
+} = {}) {
   const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -175,9 +184,17 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
   }, []);
 
   useEffect(() => {
+    if (initialContent !== undefined) {
+      setError(null);
+      setLoading(false);
+      setPreview(null);
+      setFileBlob(null);
+      setFileName("plan.md");
+      return () => { requestRef.current += 1; };
+    }
     if (initialPath) void open(initialPath);
     return () => { requestRef.current += 1; };
-  }, [initialPath, open]);
+  }, [initialContent, initialPath, open]);
 
   const choose = async () => {
     const request = requestRef.current;
@@ -192,10 +209,17 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
   return (
     <div className="flex h-full w-full flex-col bg-bg-base">
       <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
-        <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
-          <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-          {t("plugins.filePreview.choose")}
-        </Button>
+        {initialContent !== undefined ? (
+          <div className="flex min-w-0 items-center text-[13px] font-medium text-text-base">
+            <FileText className="mr-2 size-4 shrink-0" aria-hidden="true" />
+            <span className="truncate">{t("composer.plan.preview", { defaultValue: "方案预览" })}</span>
+          </div>
+        ) : (
+          <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
+            <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            {t("plugins.filePreview.choose")}
+          </Button>
+        )}
         <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
         {preview && (
           <div className="ml-auto flex items-center min-w-0">
@@ -223,7 +247,13 @@ export function FilePreviewPlugin({ initialPath, initialLine }: { initialPath?: 
           <div className="h-full p-4 text-[13px] text-red-500 whitespace-pre-wrap">{error}</div>
         )}
 
-        {!loading && !error && !preview && (
+        {!loading && !error && initialContent !== undefined && (
+          <div data-plan-preview-content className="h-full overflow-y-auto bg-bg-base px-6 py-5">
+            <MarkdownText text={initialContent} forceMarkdown />
+          </div>
+        )}
+
+        {!loading && !error && initialContent === undefined && !preview && (
           <div className="h-full flex flex-col items-center justify-center text-text-secondary">
             <FileText className="mb-4 size-8" strokeWidth={1.8} aria-hidden="true" />
             <div className="text-[13px]">{t("plugins.filePreview.empty")}</div>
@@ -288,14 +318,16 @@ const FileViewerBody = memo(function FileViewerBody({
   const [viewerError, setViewerError] = useState<string | null>(null);
 
   useEffect(() => {
-    // 动态导入 full 包，避免构建时缺少依赖报错并直接获得 208+ 格式矩阵。
-    import("@file-viewer/react-full")
+    // The Vite plugin registers the selected core, text, image, media and
+    // common-office renderers. Import the base React wrapper so the full
+    // preset cannot pull every optional renderer into the desktop bundle.
+    import("@file-viewer/react")
       .then((mod) => {
         setFileViewer(() => mod.default);
       })
       .catch((err) => {
-        console.error("Failed to load @file-viewer/react-full:", err);
-        setViewerError("文件预览组件加载失败，请确保已安装 @file-viewer/react-full");
+        console.error("Failed to load @file-viewer/react:", err);
+        setViewerError("文件预览组件加载失败，请确保已安装 @file-viewer/react");
       });
   }, []);
 

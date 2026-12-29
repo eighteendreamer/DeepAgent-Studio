@@ -44,12 +44,18 @@ async function checkRadius(locator, radius) {
   assert.equal(actual, radius + "px", locator.toString());
 }
 
+// Entry animations scale the whole popup. Compare hover bounds at its resting size.
+async function waitForPopupEntry(popup) {
+  await popup.evaluate(el => Promise.all(el.getAnimations().map(animation => animation.finished)));
+}
+
 async function checkMenuHighlight(page) {
   await page.locator(".onboarding-provider-link").click();
   const menu = page.locator(".onboarding-field-menu");
   const items = menu.getByRole("menuitem");
   const sheet = page.locator(".onboarding-provider-sheet");
   await checkRadius(sheet, 24);
+  await waitForPopupEntry(sheet);
   const actions = await sheet.locator(".onboarding-provider-footer button").evaluateAll(buttons =>
     buttons.map(button => button.getBoundingClientRect().height),
   );
@@ -66,6 +72,7 @@ async function checkMenuHighlight(page) {
   for (const name of ["供应商", "协议"]) {
     await page.getByRole("button", { name, exact: true }).click();
     await items.first().waitFor();
+    await waitForPopupEntry(menu);
     const positions = () => items.evaluateAll(rows => rows.map(row => row.getBoundingClientRect().toJSON()));
     const initial = await positions();
     for (const index of [0, 2, 1]) {
@@ -316,7 +323,7 @@ async function main() {
     await page.getByText(require("../src/locales/en.json").onboarding.resourceInit,{exact:true}).waitFor();
     await checkSetupProgress(page, 4);
     await checkRadius(page.locator(".onboarding-sandbox-card"), 20);
-    await page.getByText("Sandboxie-Plus", { exact: true }).waitFor();
+    await page.getByText("Fixture plugin", { exact: true }).waitFor();
     assert.equal(await page.locator(".onboarding-sandbox-card [role=progressbar]").getAttribute("aria-valuenow"), "30");
     assert.equal(await page.locator(".onboarding-resource-timeline [data-status=pending]").count(), 4);
     await shot("resources");
@@ -348,7 +355,7 @@ async function main() {
     await page.locator(".onboarding-back").click();
     await page.locator(".onboarding-field-trigger").waitFor();
     await checkSetupProgress(page, 3, 5);
-    await page.goto(fixture + "?sandbox-only");
+    await page.goto(fixture + "?plugin-only");
     await page.locator("#onboarding-api-key").fill("fixture");
     await page.locator("[data-connect-state]").click();
     await page.locator('[data-connect-state="error"]').waitFor();

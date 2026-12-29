@@ -55,7 +55,7 @@ test('the sidebar waits for plugin data, then removes revoked Browser tabs witho
 
 test('Browser observes plugin revocation independently of browser settings and releases its native tab', async () => {
   const cells = [], effects = [], listeners = new Map(), calls = [];
-  let cursor = 0, installed = false, nextApps, shortcuts;
+  let cursor = 0, installed = false, nextApps, shortcuts, active = true;
   const browserApp = { plugin_id: 'browser@builtin', component: 'builtin:browser' };
   const hooks = {
     useState(initial) {
@@ -85,7 +85,7 @@ test('Browser observes plugin revocation independently of browser settings and r
   global.cancelAnimationFrame = () => {};
   const { BrowserPlugin } = loadTypeScript('../src/components/plugins/BrowserPlugin.tsx', {
     './BrowserAnnotation': { BrowserAnnotation: 'BrowserAnnotation' },
-    react: hooks,
+    react: { ...hooks, useLayoutEffect: hooks.useEffect },
     'react/jsx-runtime': { jsx, jsxs: jsx },
     'react-i18next': { useTranslation: () => ({ t: value => value }) },
     '../../keyboardShortcuts': { useAppKeyboardShortcuts(actions, enabled) { shortcuts = enabled ? actions : null; } },
@@ -103,7 +103,7 @@ test('Browser observes plugin revocation independently of browser settings and r
       },
     },
   });
-  const render = () => { cursor = 0; const tree = BrowserPlugin({}); effects.splice(0).forEach(fn => fn()); return tree; };
+  const render = () => { cursor = 0; const tree = BrowserPlugin({ active }); effects.splice(0).forEach(fn => fn()); return tree; };
   const settle = async () => { await tick(); render(); await tick(); render(); await tick(); };
   try {
     render(); await settle();
@@ -114,6 +114,16 @@ test('Browser observes plugin revocation independently of browser settings and r
     assert.equal(calls.filter(call => call.name === 'browser_tab_open').length, 1);
     listeners.get('workspace-browser://location')({payload:{id:'test-tab',url:'https://example.org/'}});
     render();
+    active = false;
+    render();
+    await tick();
+    assert.deepEqual(calls.filter(call => call.name === 'browser_tab_visibility').at(-1)?.args,
+      { id: 'test-tab', visible: false }, 'closing the sidebar must hide the native webview immediately');
+    active = true;
+    render();
+    await tick();
+    assert.deepEqual(calls.filter(call => call.name === 'browser_tab_visibility').at(-1)?.args,
+      { id: 'test-tab', visible: true }, 'reopening the sidebar must re-arm the native webview');
     shortcuts.reloadBrowserPage();
     shortcuts.forceReloadBrowserPage();
     assert.deepEqual(calls.filter(call => call.name === 'browser_tab_navigate').map(c => c.args), [

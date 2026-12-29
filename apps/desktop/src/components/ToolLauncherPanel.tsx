@@ -75,16 +75,18 @@ export function ToolLauncherPanel<T extends ToolLauncherCard>({
   const { t } = useTranslation();
   const { toolLabel: shortcutFor } = useKeyboardBindings();
   const bottom = variant === "bottom";
+  const codexLauncher = variant === "codex";
   return (
-    <div data-app-surface="workspace" data-tool-launcher={variant} className="min-h-0 w-full flex-1 overflow-y-auto bg-bg-base px-4 pb-3">
+    <div data-app-surface="workspace" data-tool-launcher={variant}
+      className={`min-h-0 w-full flex-1 overflow-y-auto bg-bg-base px-4 pb-3 ${codexLauncher ? "grid place-items-center" : ""}`}>
       {showHeading && (
         <h2 className="flex h-[50px] items-center pr-20 text-sm font-semibold text-text-base">
           {t("chatView.openTools", { defaultValue: "Open tools" })}
         </h2>
       )}
-      <div className={bottom
+      <div className={`${bottom
         ? "mx-auto grid w-full max-w-[1056px] grid-cols-[repeat(auto-fit,minmax(min(100%,238px),1fr))] gap-x-4 gap-y-1 pt-3"
-        : "grid gap-1 pt-1"}>
+        : "grid gap-1 pt-1"} ${codexLauncher ? "max-h-full w-full overflow-y-auto" : ""}`}>
         {cards.map(card => {
           const Icon = toolIconComponent(card.type, "launcher");
           const title = explicitLabel(card.title, card.type)

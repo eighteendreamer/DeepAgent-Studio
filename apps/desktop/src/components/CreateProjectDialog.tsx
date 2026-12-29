@@ -11,14 +11,17 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from "./shadcn/dropdown-menu";
 
-export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }: {
+export function CreateProjectDialog({ open, onClose, onCreate, onOpenFolder, onManageRemote }: {
   open: boolean;
   onClose: () => void;
   onCreate: (parent: string | null, name: string) => Promise<void>;
+  onOpenFolder: (path: string) => Promise<void>;
   onManageRemote: (connectionId?: string) => void;
 }) {
   const [name, setName] = useState("");
   const [folder, setFolder] = useState("");
+  const [selectedFolder, setSelectedFolder] = useState("");
+  const [defaultFolder, setDefaultFolder] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -33,11 +36,12 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
   useEffect(() => {
     generation.current++;
     if (open) {
-      setName(""); setFolder(""); setError(""); setSourceOpen(false);
+      setName(""); setFolder(""); setSelectedFolder(""); setDefaultFolder(""); setError(""); setSourceOpen(false);
       const epoch = generation.current;
       void defaultProjectParent()
         .then(value => {
           if (generation.current !== epoch) return;
+          setDefaultFolder(value);
           setFolder(current => current || value);
         })
         .catch(failure => {
@@ -63,6 +67,7 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
       const value = await pickProjectFolder();
       if (generation.current !== epoch || !value) return;
       setFolder(value);
+      setSelectedFolder(value);
     } catch (failure) {
       if (generation.current === epoch) setError(`选择文件夹失败：${String(failure)}`);
     } finally { pending.current = false; setPicking(false); }
@@ -79,10 +84,11 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
       </DialogHeader>
       <form className="mt-[22px]" onSubmit={async event => {
         event.preventDefault();
-        if (pending.current || !name.trim()) return;
+        if (pending.current || (!selectedFolder && !name.trim())) return;
         pending.current = true; setBusy(true); setError("");
         try {
-          await onCreate(folder || null, name.trim());
+          if (selectedFolder) await onOpenFolder(selectedFolder);
+          else await onCreate(folder || null, name.trim());
           onClose();
         } catch (failure) { setError(String(failure)); }
         finally { pending.current = false; setBusy(false); }
@@ -91,9 +97,14 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
         <Input id="create-project-name" ref={nameInput} aria-label="项目名称" placeholder="输入项目名称" maxLength={128} value={name} disabled={locked}
             className="h-[42px] rounded-xl border border-border-theme bg-bg-base px-3 text-sm shadow-none"
             onChange={event => setName(event.target.value)} />
-        <Label className="mb-2 mt-[22px] block text-sm">工作区位置</Label>
-        <div className="flex flex-wrap items-center gap-2.5">
-          <DropdownMenu open={sourceOpen} onOpenChange={setSourceOpen}>
+        <Label className={`mb-2 mt-4 block text-[13px] ${selectedFolder ? "flex items-center justify-between" : ""}`}>
+          <span>{selectedFolder ? "源文件夹" : "工作区位置"}</span>
+          {selectedFolder && <span className="flex items-center gap-1.5 font-normal text-text-secondary"><Laptop className="size-3.5" aria-hidden="true" />此电脑</span>}
+        </Label>
+        <div className={`flex flex-col justify-center rounded-xl border border-border-theme bg-bg-base ${selectedFolder
+          ? "min-h-0 items-stretch gap-0 px-4 py-2"
+          : "min-h-[104px] items-center gap-2 px-4 py-4"}`}>
+          {!selectedFolder && <DropdownMenu open={sourceOpen} onOpenChange={setSourceOpen}>
             <DropdownMenuTrigger asChild>
               <Button type="button" variant="ghost" aria-label="文件夹来源：此电脑" title="在此电脑上创建工作区" disabled={locked}
                 className="h-[42px] w-[132px] justify-between rounded-xl border border-border-theme px-3 text-sm font-normal">
@@ -131,21 +142,38 @@ export function CreateProjectDialog({ open, onClose, onCreate, onManageRemote }:
                 <Plus className="size-4" aria-hidden="true" />添加远程主机
               </DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="flex h-[42px] min-w-[176px] flex-1 items-center gap-2.5 rounded-xl border border-border-theme pl-3 pr-1">
-            <Folder className="size-4 shrink-0 text-text-secondary" />
-            <HoverInfo content={folder}><span className="min-w-0 flex-1 truncate text-sm">{folder}</span></HoverInfo>
+          </DropdownMenu>}
+          {selectedFolder ? (
+            <>
+              <div className="flex min-w-0 items-center gap-2 px-1 py-2">
+                <Folder className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
+                <HoverInfo content={selectedFolder}><span className="min-w-0 flex-1 truncate text-[13px] text-text-base" aria-label={`已选择文件夹：${selectedFolder}`}>
+                  {selectedFolder.split(/[\\/]/).filter(Boolean).pop() || selectedFolder}
+                </span></HoverInfo>
+                <Button type="button" variant="ghost" size="icon" aria-label="移除文件夹" className="size-7 shrink-0 text-text-secondary"
+                  disabled={locked} onClick={() => { setSelectedFolder(""); setFolder(defaultFolder); }}>
+                  <X className="size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+              <div className="-mx-4 border-t border-border-theme" aria-hidden="true" />
+              <Button type="button" variant="ghost" size="sm" className="h-9 w-full justify-start rounded-none px-1.5 font-normal text-text-secondary" disabled={locked}
+                onClick={() => void chooseFolder()}>
+                <FolderPlus className="size-4" aria-hidden="true" />
+                {picking ? "选择中…" : "添加文件夹"}
+              </Button>
+            </>
+          ) : (
             <Button type="button" variant="secondary" size="sm" className="h-8 rounded-full px-2.5 font-normal" disabled={locked}
               onClick={() => void chooseFolder()}>
               <FolderPlus className="size-4" aria-hidden="true" />
               {picking ? "选择中…" : "更改位置"}
             </Button>
-          </div>
+          )}
         </div>
         {error && <p role="alert" className="mt-2 break-words text-xs text-red-600">{error}</p>}
         <DialogFooter className="mt-[22px] gap-2.5 p-0">
           <Button type="button" variant="secondary" disabled={locked} onClick={onClose}>取消</Button>
-          <Button type="submit" disabled={locked || !name.trim()}>{busy ? "创建中…" : "创建项目"}</Button>
+          <Button type="submit" disabled={locked || (!selectedFolder && !name.trim())}>{busy ? "处理中…" : selectedFolder ? "确认" : "创建项目"}</Button>
         </DialogFooter>
       </form>
     </DialogContent>

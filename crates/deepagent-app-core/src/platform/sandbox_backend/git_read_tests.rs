@@ -56,7 +56,7 @@ async fn git_sdk_host_reads_require_direct_backend_and_full_access() {
             false,
         ),
         (
-            SandboxBackendKind::Sandboxie,
+            SandboxBackendKind::WindowsMxc,
             SandboxMode::FullAccess,
             false,
         ),
@@ -99,7 +99,7 @@ async fn git_sdk_p2_writes_do_not_bypass_readonly_or_selected_backend() {
             false,
         ),
         (
-            SandboxBackendKind::Sandboxie,
+            SandboxBackendKind::WindowsMxc,
             SandboxMode::FullAccess,
             false,
         ),

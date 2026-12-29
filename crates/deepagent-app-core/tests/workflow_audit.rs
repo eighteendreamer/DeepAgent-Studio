@@ -10,15 +10,70 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use async_trait::async_trait;
 use deepagent_app_core::{
-    ChatService, KnowledgeDraftDto, KnowledgeService, MemorySecretStore, SettingsService,
+    ChatService, KnowledgeDraftDto, KnowledgeService, MemorySecretStore, SandboxBackend,
+    SandboxBackendKind, SandboxBackendRegistry, SandboxCapabilities, SandboxExecutionRequest,
+    SandboxExecutionResult, SettingsService,
 };
+use deepagent_core::error::CoreError;
 use deepagent_models::transport::MockTransport;
 use deepagent_persistence::{run_store::RunStore, Database};
 use deepagent_runtime::workflow::{NodeExecutionStatus, WorkflowRequest};
 use deepagent_runtime::RuntimeEvent;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
+
+fn test_sandbox_registry() -> Arc<SandboxBackendRegistry> {
+    #[derive(Debug, Clone, Copy)]
+    struct FixtureBackend;
+
+    #[async_trait]
+    impl SandboxBackend for FixtureBackend {
+        fn capabilities(&self) -> SandboxCapabilities {
+            SandboxCapabilities {
+                kind: SandboxBackendKind::LinuxBubblewrap,
+                available: true,
+                supports_one_shot: true,
+                supports_interactive_pty: false,
+                supports_network_toggle: true,
+                supports_readonly_mapping: true,
+                message: "workflow audit isolated backend".into(),
+            }
+        }
+
+        fn allows_workflow_http_broker(&self) -> bool {
+            true
+        }
+
+        async fn execute(
+            &self,
+            _request: SandboxExecutionRequest,
+        ) -> deepagent_core::error::Result<SandboxExecutionResult> {
+            Err(CoreError::other(
+                "workflow audit fixture must not execute a host command",
+            ))
+        }
+    }
+
+    Arc::new(SandboxBackendRegistry::new(
+        SandboxBackendKind::LinuxBubblewrap,
+        vec![
+            Arc::new(FixtureBackend) as Arc<dyn SandboxBackend>,
+            Arc::new(deepagent_app_core::DirectSandboxBackend::new()) as Arc<dyn SandboxBackend>,
+        ],
+    ))
+}
+
+fn test_chat_service(
+    db: Arc<Database>,
+    settings: Arc<SettingsService>,
+    transport: Arc<dyn deepagent_models::transport::HttpTransport>,
+    workspace: impl Into<std::path::PathBuf>,
+) -> ChatService {
+    ChatService::new(db, settings, transport, workspace)
+        .with_sandbox_backend_registry(test_sandbox_registry())
+}
 
 #[path = "workflow_audit/aggregator.rs"]
 mod aggregator;
@@ -61,6 +116,31 @@ async fn workflow_fixture() -> (tempfile::TempDir, Arc<Database>, ChatService, S
     workflow_fixture_with_database(root, db).await
 }
 
+async fn workflow_fixture_without_sandbox(
+) -> (tempfile::TempDir, Arc<Database>, ChatService, String) {
+    let root = tempfile::tempdir().unwrap();
+    let db = Arc::new(Database::open_in_memory().unwrap());
+    std::fs::write(root.path().join("input.txt"), "audit input").unwrap();
+    let settings = Arc::new(SettingsService::new(
+        db.clone(),
+        Arc::new(MockTransport::with_get_json(
+            r#"{"data":[{"id":"deepseek-v4-flash","object":"deepseek","owned_by":"deepseek"}]}"#,
+        )),
+        Arc::new(MemorySecretStore::new()),
+    ));
+    registry_fixture::configure(&settings, "sk-audit-placeholder")
+        .await
+        .unwrap();
+    let chat = ChatService::new(
+        db.clone(),
+        settings,
+        Arc::new(MockTransport::default()),
+        root.path(),
+    );
+    let session = chat.create_session(None).unwrap();
+    (root, db, chat, session)
+}
+
 async fn workflow_fixture_with_database(
     root: tempfile::TempDir,
     db: Arc<Database>,
@@ -76,12 +156,13 @@ async fn workflow_fixture_with_database(
     crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
         .await
         .unwrap();
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),
         root.path(),
-    );
+    )
+    .with_sandbox_backend_registry(test_sandbox_registry());
     let session = chat.create_session(None).unwrap();
     (root, db, chat, session)
 }
@@ -455,7 +536,7 @@ async fn audit_workflow_knowledge_base_id_is_honored() {
     crate::registry_fixture::configure(&settings, "sk-audit-placeholder")
         .await
         .unwrap();
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),

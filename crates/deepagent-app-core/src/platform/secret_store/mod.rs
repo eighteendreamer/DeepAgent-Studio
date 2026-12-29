@@ -57,6 +57,37 @@ impl SqliteSecretStore {
         Self { db, wrapping }
     }
 
+    /// Import legacy entries once per database. Only the completion flag is
+    /// stored in documents. A failed delete is retried after verifying that
+    /// the encrypted record still contains the same secret.
+    pub fn migrate_legacy_keychain(&self, names: &[&str]) -> Result<()> {
+        use deepagent_core::clock::{Clock, SystemClock};
+        use deepagent_persistence::document_store::DocumentStore;
+
+        let documents = DocumentStore::new(&self.db);
+        for &name in names {
+            let key = format!("keychain-v1-{name}");
+            if documents.get("host_migrations", &key)?.is_some() {
+                continue;
+            }
+            if let Some(legacy) = self.wrapping.get(name)? {
+                match self.get(name)? {
+                    None => {
+                        self.set(name, &legacy)?;
+                        self.wrapping.delete(name)?;
+                    }
+                    Some(current) if current != legacy => {
+                        // A newer SQLite value must never be overwritten.
+                        tracing::warn!("retaining a conflicting legacy keychain entry");
+                    }
+                    Some(_) => self.wrapping.delete(name)?,
+                }
+            }
+            documents.put("host_migrations", &key, "true", None, SystemClock.now())?;
+        }
+        Ok(())
+    }
+
     fn wrapping_key(&self) -> Result<[u8; 32]> {
         let value = match self.wrapping.get(MASTER_WRAP_NAME)? {
             Some(value) if !value.trim().is_empty() => value,
@@ -370,6 +401,23 @@ impl SecretStore for KeychainStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn startup_keychain_import_is_scoped_and_never_resurrects_deleted_keys() {
+        let db = Arc::new(Database::open_in_memory().unwrap());
+        let legacy = Arc::new(MemorySecretStore::new());
+        let store = SqliteSecretStore::new(db.clone(), legacy.clone());
+        legacy.set("example", "fixture").unwrap();
+        store.migrate_legacy_keychain(&["example"]).unwrap();
+        assert_eq!(store.get("example").unwrap().as_deref(), Some("fixture"));
+        assert!(legacy.get("example").unwrap().is_none());
+        store.delete("example").unwrap();
+        legacy.set("example", "late").unwrap();
+        let reopened = SqliteSecretStore::new(db, legacy.clone());
+        reopened.migrate_legacy_keychain(&["example"]).unwrap();
+        assert!(reopened.get("example").unwrap().is_none());
+        assert_eq!(legacy.get("example").unwrap().as_deref(), Some("late"));
+    }
 
     #[test]
     fn memory_store_roundtrip() {

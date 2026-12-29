@@ -40,6 +40,7 @@ export function ChatTimeline({
   onFork,
   reviewMarkdown,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoingRunId,
@@ -57,6 +58,7 @@ export function ChatTimeline({
   reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
@@ -84,6 +86,7 @@ export function ChatTimeline({
       reviewMarkdown={reviewMarkdown}
       onResend={onResend}
       onOpenUrl={onOpenUrl}
+      onOpenPlanPreview={onOpenPlanPreview}
       onOpenChanges={onOpenChanges}
       onUndoChanges={onUndoChanges}
       undoingRunId={undoingRunId}
@@ -104,6 +107,7 @@ function MeasuredChatTimeline({
   onFork,
   reviewMarkdown,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoingRunId,
@@ -120,6 +124,7 @@ function MeasuredChatTimeline({
   reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
@@ -308,7 +313,7 @@ function MeasuredChatTimeline({
   return (
     <>
     {finding && <FindTurn turns={turns} onClose={() => setFinding(false)} onJump={jumpTo} />}
-    <div ref={rootRef} className="mx-auto w-full max-w-[882px]" data-timeline-root>
+    <div ref={rootRef} className="chat-content-width mx-auto w-full" data-timeline-root>
       <div className={virtualized ? "relative w-full" : "flex w-full flex-col gap-8"} style={virtualized ? { height: layout.totalHeight } : undefined}>
         {visibleItems.map((item) => (
           <MeasuredTurn
@@ -323,6 +328,7 @@ function MeasuredChatTimeline({
             reviewMarkdown={item.index === turns.length - 1 ? reviewMarkdown : undefined}
             onResend={onResend}
             onOpenUrl={onOpenUrl}
+            onOpenPlanPreview={onOpenPlanPreview}
             onOpenChanges={onOpenChanges}
             onUndoChanges={onUndoChanges}
             undoing={undoingRunId === item.turn.activity?.id}
@@ -388,6 +394,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onFork,
   reviewMarkdown,
   onOpenUrl,
+  onOpenPlanPreview,
   onOpenChanges,
   onUndoChanges,
   undoing,
@@ -404,6 +411,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   reviewMarkdown?: string;
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
+  onOpenPlanPreview?: (markdown: string) => void;
   onOpenChanges?: (runId: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
@@ -435,6 +443,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
         reviewMarkdown={reviewMarkdown}
         onResend={onResend}
         onOpenUrl={onOpenUrl}
+        onOpenPlanPreview={onOpenPlanPreview}
         onOpenChanges={onOpenChanges}
         onUndoChanges={onUndoChanges}
         undoing={undoing}

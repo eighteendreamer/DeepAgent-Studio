@@ -1,6 +1,10 @@
 {
   "tag": "pets-v1",
   "packs": {
+    "blue-maid": {
+      "bytes": 124822503,
+      "sha256": "c8c1feb830350ee1ed01402594c6003500708e850b862a2033f0dd190b2fe998"
+    },
     "gpt": {
       "bytes": 101116771,
       "sha256": "1fbe10f4917a259d3207b120f13919a2de400de13a011af87b7ad5ca80b838c3"

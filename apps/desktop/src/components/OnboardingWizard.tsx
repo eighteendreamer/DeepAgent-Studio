@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, FolderOpen, LoaderCircle, Lock, LockOpen, MessagesSquare, Monitor, Moon, Sun, Terminal } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { getWelcomeName, isTauri, openExternalUrl, setSandboxMode, setWelcomeName as persistWelcomeName, type SandboxMode } from "../api";
-import type { SandboxieStatus } from "../types";
+import type { SandboxStatus } from "../types";
 import { connectHarnessProvider, getHarnessModelSelection, listHarnessProviders, type HarnessProviderView } from "../harnessModelsApi";
 import { message } from "./message";
 import { useTranslation } from "react-i18next";
@@ -94,7 +94,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   ] as const;
   const [workMode, setWorkMode] = useState<"code" | "daily">("code");
   const [sandboxMode, setSandboxModeState] = useState<SandboxMode>("workspace_write");
-  const [sandboxStatus, setSandboxStatus] = useState<SandboxieStatus | null>(null);
+  const [sandboxStatus, setSandboxStatus] = useState<SandboxStatus | null>(null);
   const [welcomeName, setWelcomeName] = useState(() => localStorage.getItem("userName")?.trim() || "");
 
   useEffect(() => {

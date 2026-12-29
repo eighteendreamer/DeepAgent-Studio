@@ -1002,28 +1002,26 @@ export interface WorkspaceInfo {
   path: string;
 }
 
-export interface SandboxieStatus {
+export interface SandboxStatus {
+  platform: string;
+  backend: string;
   supported: boolean;
+  checking: boolean;
   ready: boolean;
-  box_name: string;
-  install_dir?: string | null;
-  start_exe?: string | null;
-  sbie_ini_exe?: string | null;
-  bundled_installer?: string | null;
   message: string;
 }
 
 /** Backend-filtered resources required by the first-run initialization step. */
 export interface OnboardingResource {
   id: string;
-  kind: "sandbox" | "runtime" | "plugin";
+  kind: "runtime" | "plugin";
   name: string;
   version: string;
   runtime_id: string | null;
 }
 
 export interface OnboardingResources {
-  sandbox: SandboxieStatus;
+  sandbox: SandboxStatus;
   resources: OnboardingResource[];
 }
 

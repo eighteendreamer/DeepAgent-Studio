@@ -15,6 +15,7 @@ import { Button } from "../shadcn/button";
 export interface MarketSkillCardProps {
   skill: MarketSkill;
   installed: boolean;
+  onPrepareInstall: () => void;
   onInstall: (skill: MarketSkill) => void;
 }
 
@@ -38,7 +39,7 @@ function formatUpdated(epochSeconds: number): string {
   }
 }
 
-export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCardProps) {
+export function MarketSkillCard({ skill, installed, onPrepareInstall, onInstall }: MarketSkillCardProps) {
   const { t } = useTranslation();
   return (
     <HoverInfo content={skill.skillUrl}><div
@@ -67,8 +68,9 @@ export function MarketSkillCard({ skill, installed, onInstall }: MarketSkillCard
           </span></HoverInfo>
         ) : (
           <HoverInfo content={t("skillsView.market_install_button")}><Button variant="ghost" size="icon"
+            onPointerEnter={onPrepareInstall}
+            onFocus={onPrepareInstall}
             onClick={() => onInstall(skill)}
-
             className="w-7 h-7 rounded-full border border-border-theme text-text-secondary hover:text-text-base"
             aria-label={t("skillsView.market_install_button")}
           >

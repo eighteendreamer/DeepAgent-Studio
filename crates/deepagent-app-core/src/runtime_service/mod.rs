@@ -37,7 +37,7 @@ use crate::dto::{RuntimeProgressDto, RuntimeStatusDto};
 
 pub(crate) mod inspection;
 mod migration;
-pub use migration::copy_legacy_runtime_dir;
+pub use migration::{copy_legacy_runtime_dir, import_bundled_runtimes};
 pub mod language_servers;
 mod msi;
 mod status_cache;

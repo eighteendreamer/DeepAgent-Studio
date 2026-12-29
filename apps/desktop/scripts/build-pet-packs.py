@@ -7,26 +7,38 @@ from zipfile import ZipFile, ZipInfo
 DESKTOP = Path(__file__).resolve().parents[1]
 MEDIA = DESKTOP / 'src-tauri/resources/pets/dsh-pet'
 INDEX = DESKTOP / 'src-tauri/pet-packs.json'
+PET_PREFIX = 'resources/pets/dsh-pet/'
 
 
 def build():
     catalog = json.loads((MEDIA / 'catalog.json').read_text(encoding='utf8'))
+    resources = json.loads((INDEX.parent / 'tauri.conf.json').read_text(encoding='utf8'))['bundle']['resources']
+    bundled = {name.removeprefix(PET_PREFIX) for name in resources if name.startswith(PET_PREFIX)}
     tag = 'pets-v' + catalog['resourceVersion']
     output = DESKTOP / 'target/pet-packs' / tag
     output.mkdir(parents=True, exist_ok=True)
     packs = {}
     for pet in catalog['characters']:
         key = pet['id']
-        if key == 'blue-maid':
-            continue
-        if not key.isascii() or not key.isalnum() or key in packs:
+        if key in packs or (key != 'blue-maid' and not (key.isascii() and key.isalnum())):
             raise ValueError(key)
-        prefix = f'ai-pet-7in1/{key}/'
-        files = [f for f in catalog['files'] if f['path'].startswith(prefix)]
-        videos = [f for f in files if f['path'].endswith('.webm')]
-        if not files or {f['path'] for f in videos} != {a['file'] for a in pet['actions'].values()}:
-            raise ValueError(f'Invalid animation list for {key}')
-        notices = [f for f in catalog['files'] if f['path'].startswith('ai-pet-7in1/') and f['path'].count('/') == 1]
+        if key == 'blue-maid':
+            media = {f['path'] for f in catalog['files'] if f['path'].startswith(('webm/', 'preview/'))}
+            expected = {a[k] for a in pet['actions'].values() for k in ('file', 'preview') if a.get(k)}
+            if not media or media != expected:
+                raise ValueError('Invalid Blue Maid animation or preview list')
+            optional = media - bundled
+            files = [f for f in catalog['files'] if f['path'] in optional]
+            notices = [f for f in catalog['files'] if f['path'] in ('ATTRIBUTION.md', 'LICENSE.code.txt')]
+            if len(notices) != 2 or not files:
+                raise ValueError('Missing Blue Maid assets or notices')
+        else:
+            prefix = f'ai-pet-7in1/{key}/'
+            files = [f for f in catalog['files'] if f['path'].startswith(prefix)]
+            videos = [f for f in files if f['path'].endswith('.webm')]
+            if not files or {f['path'] for f in videos} != {a['file'] for a in pet['actions'].values()}:
+                raise ValueError(f'Invalid animation list for {key}')
+            notices = [f for f in catalog['files'] if f['path'].startswith('ai-pet-7in1/') and f['path'].count('/') == 1]
         archive = output / f'{key}.zip'
         temporary = archive.with_suffix('.tmp')
         with ZipFile(temporary, 'w') as z:

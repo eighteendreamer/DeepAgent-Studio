@@ -64,12 +64,6 @@ impl RunAssembler<'_> {
         let settings = self.settings.load()?;
         let config = RunConfigOverlay::load(root, serde_json::to_value(overrides)?);
         let trusted = crate::trust_service::TrustService::new(self.db.clone()).is_trusted(root);
-        let legacy_executor = run_id.and_then(|_| {
-            self.sandbox_backend_registry
-                .is_none()
-                .then_some(self.sandboxie_executor.as_ref())
-                .flatten()
-        });
         let environment = RunEnvironment::resolve(
             config,
             SettingsService::permission_profile_from_settings(settings.as_ref()),
@@ -79,7 +73,6 @@ impl RunAssembler<'_> {
             } else {
                 &None
             },
-            legacy_executor,
             self.sandbox_backend_registry
                 .as_ref()
                 .map(|registry| registry.default_kind()),
@@ -129,10 +122,9 @@ impl RunAssembler<'_> {
             .mcp
             .as_ref()
             .map(|mcp| {
-                let project = (trusted
-                    && environment.allows_mcp_management(self.sandboxie_executor.is_some()))
-                .then(|| mcp.project_service(&root))
-                .transpose()?;
+                let project = (trusted && environment.allows_mcp_management(false))
+                    .then(|| mcp.project_service(&root))
+                    .transpose()?;
                 crate::mcp_runtime::runtime_snapshot(mcp, project.as_deref(), plugin_registry)
                     .map(|snapshot| snapshot.generation)
             })

@@ -99,6 +99,7 @@ impl std::error::Error for BodyForInvokeError {}
 #[derive(Debug, Default, Clone)]
 pub struct SkillRegistry {
     skills: BTreeMap<String, Skill>,
+    installed_aliases: BTreeMap<String, String>,
 }
 
 impl SkillRegistry {
@@ -117,17 +118,27 @@ impl SkillRegistry {
     /// Unregister (uninstall) a skill by id. Returns it if present.
     pub fn unregister(&mut self, id: &str) -> Option<Skill> {
         tracing::debug!(id, "unregistering skill");
+        self.installed_aliases.retain(|_, target| target != id);
         self.skills.remove(id)
     }
 
     /// Whether a skill with `id` is registered.
     pub fn contains(&self, id: &str) -> bool {
-        self.skills.contains_key(id)
+        self.get(id).is_some()
     }
 
     /// Look up a skill by id.
     pub fn get(&self, id: &str) -> Option<&Skill> {
-        self.skills.get(id)
+        self.skills.get(id).or_else(|| {
+            let target = self.installed_aliases.get(id)?;
+            self.skills
+                .get(target)
+                .filter(|skill| skill.meta.origin == SkillOrigin::Installed)
+        })
+    }
+
+    pub(crate) fn alias_installed(&mut self, old: String, current: String) {
+        self.installed_aliases.insert(old, current);
     }
 
     /// Number of registered skills.
@@ -226,7 +237,7 @@ impl SkillRegistry {
     /// the body is pulled into context because the skill was chosen (actively
     /// by id, or passively via [`SkillRegistry::best_match`]).
     pub fn activate(&self, id: &str) -> Option<PromptFragment> {
-        let skill = self.skills.get(id)?;
+        let skill = self.get(id)?;
         let resources = resources_for(skill);
         let mut content = format!("# Skill: {}\n\n{}", skill.meta.name, skill.body);
         if !resources.is_empty() {
@@ -382,7 +393,7 @@ impl SkillRegistry {
         id: &str,
         args: Option<&str>,
     ) -> Result<SkillToolOutput, BodyForInvokeError> {
-        let Some(skill) = self.skills.get(id) else {
+        let Some(skill) = self.get(id) else {
             let suggestions = self.fuzzy_suggestions(id);
             return Err(BodyForInvokeError::NotFound {
                 id: id.to_string(),

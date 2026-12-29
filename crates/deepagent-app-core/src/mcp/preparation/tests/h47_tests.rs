@@ -748,7 +748,7 @@ async fn self_mcp_verified_publication_is_scoped_atomic_and_reopens() {
         !attach(Some(&reopened)),
         "a pending project server must mask the global deployment"
     );
-    reopened.ensure_project_preparation();
+    reopened.ensure_preparation();
     let restored = ready(&reopened, "demo", "new").await;
     assert_echo(&restored, "demo", "new").await;
     assert_eq!(fixture.starts("new"), 2);

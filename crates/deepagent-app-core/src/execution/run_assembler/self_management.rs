@@ -67,7 +67,7 @@ impl Inspection {
     ) -> Option<Self> {
         // Like other host metadata, this does not need a local shell. Never
         // substitute the host for a remote project or a separate Windows VM.
-        (mode != Some("remote") && backend != Some(SandboxBackendKind::WindowsSandbox))
+        (mode != Some("remote") && backend != Some(SandboxBackendKind::WindowsMxc))
             .then(Self::default)
     }
 
@@ -1219,7 +1219,11 @@ mod tests {
             .unwrap()
             .id()
             .to_string();
-        let chat = ChatService::new(db, settings.clone(), transport, workspace.path());
+        let chat =
+            ChatService::new(db, settings.clone(), transport, workspace.path())
+                .with_sandbox_backend_registry(
+                    crate::sandbox_backend::test_isolated_backend_registry(),
+                );
         let prepared = chat
             .run_assembler()
             .prepare_chat_run(
@@ -1279,9 +1283,7 @@ mod tests {
             );
         }
         assert!(Inspection::for_local_run(Some("remote"), None).is_none());
-        assert!(
-            Inspection::for_local_run(None, Some(SandboxBackendKind::WindowsSandbox)).is_none()
-        );
+        assert!(Inspection::for_local_run(None, Some(SandboxBackendKind::WindowsMxc)).is_none());
     }
 
     #[test]
