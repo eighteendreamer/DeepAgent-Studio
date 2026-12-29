@@ -3432,6 +3432,7 @@ export function App() {
           onOpenKnowledge={() => navigateFromRail("knowledge")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenDatabase={() => navigateFromRail("database")}
+          onOpenSkydive={() => message.info("DAS-Skydive 入口已预留，实时桌面控制尚未接入。")}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}

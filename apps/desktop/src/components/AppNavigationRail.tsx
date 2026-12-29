@@ -1,4 +1,4 @@
-import { Blocks, Book, Clock, Database, Ellipsis, MessageSquarePlus, Search, Server, SquarePen, type LucideIcon } from "lucide-react";
+import { Blocks, Book, Clock, Database, Ellipsis, MessageSquarePlus, MonitorUp, Search, Server, SquarePen, type LucideIcon } from "lucide-react";
 import { FontAwesomeIcon } from "@fortawesome/react-fontawesome";
 import { faHouse } from "@fortawesome/free-solid-svg-icons";
 import { useTranslation } from "react-i18next";
@@ -32,6 +32,7 @@ interface Props {
   onOpenAutomation: () => void;
   onOpenRemote: () => void;
   onOpenDatabase: () => void;
+  onOpenSkydive?: () => void;
   onFeedback: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -116,6 +117,10 @@ export function AppNavigationRail(props: Props) {
       <SlidingPill style={indicatorStyle} className="left-0 right-0 bg-sidebar-highlight rounded-[10px]" />
     </div>
     <div className="app-navigation-bottom">
+      <HoverInfo content="DAS-Skydive" side="right">
+        <Button variant="ghost" size="icon" className="app-navigation-button" aria-label="DAS-Skydive"
+          data-skydive-open onClick={() => props.onOpenSkydive?.()}><MonitorUp /></Button>
+      </HoverInfo>
       <HoverInfo content={t("feedback.title")} side="right">
         <Button variant="ghost" size="icon" className="app-navigation-button" aria-label={t("feedback.title")}
           data-feedback-open onClick={props.onFeedback}><MessageSquarePlus /></Button>
