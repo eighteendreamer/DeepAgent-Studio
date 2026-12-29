@@ -212,7 +212,7 @@ export function RightSidebarWorkbench({
           </div>;
         })}
         {ordinaryTab ? ordinaryTab.type !== "browser" && renderPluginTab(ordinaryTab, { ...renderContext, toolRequest, active: open && !showingSubagent })
-          : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" showHeading={!showHeader} />}
+          : <ToolLauncherPanel cards={launcherCards} onSelect={handleLauncherSelect} variant="codex" />}
       </div>
       {subagentTab && <div className={showingSubagent ? "flex min-h-0 flex-1 flex-col overflow-hidden" : "hidden"} inert={!showingSubagent}>
         {renderPluginTab(subagentTab, { ...renderContext, subagentVisible: showingSubagent && open })}
