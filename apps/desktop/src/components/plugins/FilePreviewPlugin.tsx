@@ -330,14 +330,16 @@ const FileViewerBody = memo(function FileViewerBody({
   const [viewerError, setViewerError] = useState<string | null>(null);
 
   useEffect(() => {
-    // 动态导入 full 包，避免构建时缺少依赖报错并直接获得 208+ 格式矩阵。
-    import("@file-viewer/react-full")
+    // The Vite plugin registers the selected core, text, image, media and
+    // common-office renderers. Import the base React wrapper so the full
+    // preset cannot pull every optional renderer into the desktop bundle.
+    import("@file-viewer/react")
       .then((mod) => {
         setFileViewer(() => mod.default);
       })
       .catch((err) => {
-        console.error("Failed to load @file-viewer/react-full:", err);
-        setViewerError("文件预览组件加载失败，请确保已安装 @file-viewer/react-full");
+        console.error("Failed to load @file-viewer/react:", err);
+        setViewerError("文件预览组件加载失败，请确保已安装 @file-viewer/react");
       });
   }, []);
 

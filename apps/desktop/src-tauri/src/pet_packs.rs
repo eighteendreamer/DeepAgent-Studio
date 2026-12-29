@@ -31,6 +31,29 @@ pub(super) fn optional_asset(file: &AssetFile) -> bool {
         .is_some_and(|rest| rest.contains('/') && !rest.ends_with("/cover.png"))
 }
 
+const BUNDLED_DEFAULT_ANIMATIONS: [&str; 3] = [
+    "webm/待机呼吸休闲.webm",
+    "webm/原地左转奔跑.webm",
+    "webm/原地小憩沉眠.webm",
+];
+const BUNDLED_DEFAULT_PREVIEW: &str = "preview/daiji-huxi-xiuxian.gif";
+
+/// Keep the default pet usable offline with a small idle/movement set. The
+/// catalog still describes every action, and the player falls back to idle
+/// when an optional animation is not installed.
+pub(super) fn bundled_asset(file: &AssetFile) -> bool {
+    if optional_asset(file) {
+        return false;
+    }
+    if file.path.starts_with("webm/") {
+        return BUNDLED_DEFAULT_ANIMATIONS.contains(&file.path.as_str());
+    }
+    if file.path.starts_with("preview/") {
+        return file.path == BUNDLED_DEFAULT_PREVIEW;
+    }
+    true
+}
+
 pub(crate) struct DownloadPlan {
     root: PathBuf,
     relative: String,

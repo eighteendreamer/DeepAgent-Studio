@@ -7,7 +7,7 @@ const ts = require('typescript');
 const root = path.join(__dirname, '../src-tauri/resources/pets/dsh-pet');
 const catalog = require(path.join(root, 'catalog.json'));
 const character = catalog.characters[0];
-const { isOptionalAsset } = require('./prepare-pet-assets.cjs');
+const { isOptionalAsset, isBundledAsset } = require('./prepare-pet-assets.cjs');
 
 test('Tauri ships the maid, shared notices, and optional character covers, with one separate pack per optional character', () => {
   const { bundle } = require('../src-tauri/tauri.conf.json');
@@ -16,7 +16,7 @@ test('Tauri ships the maid, shared notices, and optional character covers, with 
   const prefix = 'resources/pets/dsh-pet/';
   const shipped = bundle.resources.flatMap(pattern => fs.globSync(pattern, { cwd }))
     .map(file => file.replaceAll('\\', '/')).filter(file => file.startsWith('resources/pets/'));
-  const bundled = catalog.files.filter(file => !isOptionalAsset(file.path));
+  const bundled = catalog.files.filter(file => isBundledAsset(file.path));
   assert.deepEqual(new Set(shipped), new Set([prefix + 'catalog.json', ...bundled.map(f => prefix + f.path)]));
   assert.equal(tag, `pets-v${catalog.resourceVersion}`);
   assert.deepEqual(Object.keys(packs).sort(), catalog.characters.slice(1).map(c => c.id).sort());
@@ -55,7 +55,7 @@ test('the original character, videos, and previews ship with the catalog', () =>
     assert.equal(action.width, character.canvas.width);
     assert.equal(action.height, character.canvas.height);
   }
-  for (const file of catalog.files.filter(file => !isOptionalAsset(file.path))) {
+  for (const file of catalog.files.filter(file => isBundledAsset(file.path))) {
     const data = fs.readFileSync(path.join(root, file.path));
     assert.equal(data.length, file.bytes, file.path);
     assert.equal(crypto.createHash('sha256').update(data).digest('hex'), file.sha256, file.path);

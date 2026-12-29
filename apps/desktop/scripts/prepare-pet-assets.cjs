@@ -88,6 +88,18 @@ async function prepareAssets(assets, destination = root) {
 const isOptionalAsset = file => /^ai-pet-7in1\/[^/]+\//.test(file)
   && !/\/cover\.png$/u.test(file);
 
+const bundledDefaultAnimations = new Set([
+  'webm/待机呼吸休闲.webm',
+  'webm/原地左转奔跑.webm',
+  'webm/原地小憩沉眠.webm',
+]);
+const isBundledAsset = file => {
+  if (isOptionalAsset(file)) return false;
+  if (file.startsWith('webm/')) return bundledDefaultAnimations.has(file);
+  if (file.startsWith('preview/')) return file === 'preview/daiji-huxi-xiuxian.gif';
+  return true;
+};
+
 if (require.main === module) {
   const catalog = JSON.parse(fs.readFileSync(path.join(root, 'catalog.json'), 'utf8'));
   const bundled = catalog.files.filter(asset => !isOptionalAsset(asset.path));
@@ -97,4 +109,4 @@ if (require.main === module) {
   console.log(`[pet-assets] verified ${bundled.length} bundled files offline`);
 }
 
-module.exports = { prepareAssets, verified, digest, root, isOptionalAsset };
+module.exports = { prepareAssets, verified, digest, root, isOptionalAsset, isBundledAsset };

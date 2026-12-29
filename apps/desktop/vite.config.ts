@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import { rmSync } from "node:fs";
 import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { feedbackRelay } from "./scripts/feedback-relay";
@@ -20,6 +21,23 @@ function stripFileViewerFromUtilityWindows(): Plugin {
   };
 }
 
+function removeDevFileViewerAssetsForBuild(command: "build" | "serve"): Plugin {
+  return {
+    name: "deepagent:remove-dev-file-viewer-assets-for-build",
+    apply: "build",
+    buildStart() {
+      if (command !== "build") return;
+      // `predev` materializes the viewer tree under public/ for the dev
+      // server. Vite copies public/ verbatim during a production build, so
+      // remove that dev-only tree before the plugin copies the selected set.
+      rmSync(fileURLToPath(new URL("./public/file-viewer", import.meta.url)), {
+        recursive: true,
+        force: true,
+      });
+    },
+  };
+}
+
 // Tauri expects a fixed dev port and a relative base for the bundled assets.
 export default defineConfig(({ command }) => ({
   plugins: [
@@ -28,8 +46,29 @@ export default defineConfig(({ command }) => ({
     // dev 期 file-viewer 资产已由 package.json 的 predev（file-viewer-copy-assets）
     // 预先复制到 public/file-viewer，插件再复制一遍是重复写入约 2900 个文件，
     // 实测拖慢 dev server 启动约 20 秒。build 期没有 predev，仍交给插件复制。
-    fileViewerRenderers({ copyAssets: command === "build" }),
+    // Keep the offline previewer focused on the formats used by the desktop
+    // workbench. The full preset also copies CAD, Typst, 3D, EDA, Draw.io and
+    // other large WASM/vendor trees into the app bundle.
+    fileViewerRenderers({
+      copyAssets: command === "build",
+      autoPresets: false,
+      formats: [
+        "pdf",
+        "doc",
+        "docx",
+        "xls",
+        "xlsx",
+        "ppt",
+        "pptx",
+        "csv",
+        "tsv",
+        "text",
+        "image",
+        "media",
+      ],
+    }),
     stripFileViewerFromUtilityWindows(),
+    removeDevFileViewerAssetsForBuild(command),
   ],
   resolve: {
     alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) },

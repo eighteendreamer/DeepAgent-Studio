@@ -402,7 +402,7 @@ impl PetStore {
                 .catalog
                 .files
                 .iter()
-                .filter(|file| !packs::optional_asset(file))
+                .filter(|file| packs::bundled_asset(file))
                 .cloned()
                 .collect(),
             installed: Default::default(),
