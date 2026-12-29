@@ -43,7 +43,11 @@ fs.writeFileSync(path.join(output, "fixture.tsx"), `
       <main style={{ padding: 16, maxWidth: 1000 }}>
         <AppContextMenu />
         <span id="selectable" style={{ userSelect: "text" }}>选中这段文字</span>
-        <div id="reply"><TurnFooter answer="answer" /></div>
+        <div id="reply" className="message-action-region flex flex-col">
+          <TurnFooter answer="answer" onFork={() => {}} feedbackRunId="fixture" totalMs={21900}
+            usage={{totalTokens:134802, promptTokens:134400, completionTokens:402,
+              cacheHitTokens:110400, cacheMissTokens:24000, costUsd:0.000043}} />
+        </div>
         <div id="user"><UserTurn message={{ content: "user" }} busy={false} /></div>
         <div id="code"><CodeBlockCopyButton value="code" /></div>
         <div id="table"><MarkdownTableSource.Provider value={markdown}>
@@ -111,6 +115,32 @@ async function main() {
     for (const colorScheme of ["dark", "light"]) {
       await page.emulateMedia({ colorScheme });
       await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, colorScheme === "dark");
+      // Opening a workbench changes the reply width without resizing the window.
+      const reply = page.locator("#reply");
+      for (const width of [680, 520, 360, 280, 960]) {
+        const layout = await reply.evaluate((el, width) => {
+          el.style.width = width + "px";
+          const row = el.querySelector(".turn-footer-metrics");
+          const actions = el.querySelector(".turn-footer-actions").getBoundingClientRect();
+          const total = row.querySelector(".turn-footer-metric");
+          const first = total.getBoundingClientRect();
+          return { fits: row.scrollWidth <= row.clientWidth && first.left >= actions.right &&
+              el.querySelector(".turn-footer").offsetHeight === 30,
+            total: total.textContent.trim(),
+            labels: [...row.querySelectorAll(".turn-footer-label")].filter(label => label.offsetWidth > 1).length };
+        }, width);
+        assert.ok(layout.fits, "reply metrics collided with actions or wrapped at " + width);
+        assert.equal(layout.total, "134.8k tokens");
+        assert.equal(layout.labels, width === 960 ? 6 : 0);
+        if (width === 280) {
+          await reply.locator(".turn-footer-metric").first().hover();
+          const detail = page.locator('[data-slot="hover-card-content"]').filter({ hasText: "缓存未命中 24k" });
+          await detail.waitFor();
+          assert.equal(await detail.locator(".turn-footer-metric").count(), 7);
+          await page.mouse.move(0, 0);
+          await detail.waitFor({ state: "hidden" });
+        }
+      }
       const hover = colorScheme === "dark" ? "rgba(252, 252, 252, 0.12)" : "rgba(24, 24, 27, 0.07)";
       for (const [control, hit, size, radius] of [
         [button("reply"), 30, "28px", "6px"],

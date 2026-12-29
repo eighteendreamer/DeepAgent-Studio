@@ -92,7 +92,7 @@ function MessageTurnComponent({
           />
         </div>
       )}
-      <div className="turn-metrics-container message-action-region flex min-w-0 flex-col gap-3">
+      <div className="message-action-region flex min-w-0 flex-col gap-3">
         <ProcessDetailsContext.Provider value={detailsContext}>
           <div className="flex min-w-0 flex-col">
             {/* Classification controls disclosure, never chronology or React parents. */}

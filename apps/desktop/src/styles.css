@@ -14,7 +14,7 @@
 
 /* The conversation pane can become narrower when the right workbench opens. */
 .conversation-panel { container: conversation / inline-size; }
-.turn-metrics-container { container: turn-metrics / inline-size; }
+.turn-footer-metrics { container: turn-metrics / inline-size; }
 .session-usage-bar { container: session-usage / inline-size; }
 
 @container conversation (max-width: 840px) {
@@ -25,14 +25,24 @@
   .conversation-panel:has(> [data-session-usage-bar]) .composer-shell { bottom: 54px; }
 }
 
-@container turn-metrics (max-width: 680px) {
-  .turn-footer { align-items: flex-start; }
-  .turn-footer-metrics {
-    order: 0;
-    flex-basis: 100%;
-    justify-content: flex-start;
-  }
-  .turn-footer-actions { margin-inline-start: auto; }
+/* Measure only the space left after the reply actions. Keep labels available to screen readers. */
+@container turn-metrics (max-width: 760px) {
+  .turn-footer-label { @apply sr-only; }
+}
+@container turn-metrics (max-width: 540px) {
+  .turn-footer-hit-count, .turn-footer-metric[data-metric="miss"] { @apply sr-only; }
+}
+@container turn-metrics (max-width: 410px) {
+  .turn-footer-metric[data-metric="cost"] { @apply sr-only; }
+}
+@container turn-metrics (max-width: 310px) {
+  .turn-footer-metric[data-metric="hit"] { @apply sr-only; }
+}
+@container turn-metrics (max-width: 250px) {
+  .turn-footer-metric:is([data-metric="input"], [data-metric="output"]) { @apply sr-only; }
+}
+@container turn-metrics (max-width: 130px) {
+  .turn-footer-metric[data-metric="duration"]:not(:first-child) { @apply sr-only; }
 }
 
 @container session-usage (max-width: 520px) {
