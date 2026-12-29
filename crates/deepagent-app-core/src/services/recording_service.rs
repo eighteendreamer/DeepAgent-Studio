@@ -17,6 +17,10 @@ use deepagent_core::error::{CoreError, Result};
 
 use crate::dto::RecordingSessionDto;
 
+/// A non-blocking audio-chunk sink used by live transcription. Implementations
+/// should enqueue quickly and leave inference to a worker thread.
+pub type AudioChunkListener = std::sync::Arc<dyn Fn(&str, &[i16], u32) + Send + Sync>;
+
 /// Abstracts the audio capture backend so the service is testable without a
 /// microphone. The real implementation is [`CpalRecorder`] (feature `audio`).
 pub trait AudioRecorder: Send + Sync {
@@ -30,6 +34,11 @@ pub trait AudioRecorder: Send + Sync {
     fn resume(&self, session_id: &str) -> Result<()>;
     /// Stop capture and finalize the WAV file.
     fn stop(&self, session_id: &str) -> Result<()>;
+    /// Install a process-wide listener for captured PCM chunks. Recorders that
+    /// do not support live capture may keep the default no-op implementation.
+    fn set_chunk_listener(&self, _listener: Option<AudioChunkListener>) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// An [`AudioRecorder`] that always errors — used when the `audio` feature is
@@ -88,6 +97,11 @@ impl RecordingService {
     /// List available input device names.
     pub fn list_input_devices(&self) -> Result<Vec<String>> {
         self.recorder.list_input_devices()
+    }
+
+    /// Route captured PCM chunks to the live transcription pipeline.
+    pub fn set_audio_chunk_listener(&self, listener: Option<AudioChunkListener>) -> Result<()> {
+        self.recorder.set_chunk_listener(listener)
     }
 
     /// The directory recordings (and exported artifacts) are written to.
@@ -327,12 +341,14 @@ mod cpal_impl {
     /// i16 samples to a WAV file at the device's sample rate.
     pub struct CpalRecorder {
         handles: Mutex<HashMap<String, Handle>>,
+        listener: Mutex<Option<AudioChunkListener>>,
     }
 
     impl Default for CpalRecorder {
         fn default() -> Self {
             Self {
                 handles: Mutex::new(HashMap::new()),
+                listener: Mutex::new(None),
             }
         }
     }
@@ -354,12 +370,14 @@ mod cpal_impl {
 
         fn start(&self, session_id: &str, output_path: &Path) -> Result<()> {
             let path = output_path.to_path_buf();
+            let listener = self.listener.lock().map_err(lock_err)?.clone();
+            let session_id_for_stream = session_id.to_string();
             let (tx, rx) = mpsc::channel::<Ctl>();
             let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
 
             let thread = std::thread::spawn(move || {
                 let paused = Arc::new(AtomicBool::new(false));
-                let build = build_stream(&path, paused.clone());
+                let build = build_stream(&path, paused.clone(), listener, session_id_for_stream);
                 let (stream, writer) = match build {
                     Ok(v) => v,
                     Err(e) => {
@@ -418,6 +436,11 @@ mod cpal_impl {
             }
             Ok(())
         }
+
+        fn set_chunk_listener(&self, listener: Option<AudioChunkListener>) -> Result<()> {
+            *self.listener.lock().map_err(lock_err)? = listener;
+            Ok(())
+        }
     }
 
     impl CpalRecorder {
@@ -436,7 +459,12 @@ mod cpal_impl {
     /// Build a cpal input stream on the default device that downmixes to mono
     /// i16 and writes to a hound WAV at the device sample rate. Returns the
     /// stream (kept alive by the caller's thread) + the shared writer.
-    fn build_stream(path: &Path, paused: Arc<AtomicBool>) -> Result<(cpal::Stream, SharedWriter)> {
+    fn build_stream(
+        path: &Path,
+        paused: Arc<AtomicBool>,
+        listener: Option<AudioChunkListener>,
+        session_id: String,
+    ) -> Result<(cpal::Stream, SharedWriter)> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -462,6 +490,8 @@ mod cpal_impl {
             cpal::SampleFormat::F32 => {
                 let w = writer.clone();
                 let p = paused.clone();
+                let l = listener.clone();
+                let id = session_id.clone();
                 device.build_input_stream(
                     &config.into(),
                     move |data: &[f32], _: &_| {
@@ -470,11 +500,16 @@ mod cpal_impl {
                         }
                         if let Ok(mut guard) = w.lock() {
                             if let Some(wr) = guard.as_mut() {
+                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let avg =
                                         frame.iter().copied().sum::<f32>() / channels.max(1) as f32;
                                     let s = (avg.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
                                     let _ = wr.write_sample(s);
+                                    chunk.push(s);
+                                }
+                                if let Some(listener) = l.as_ref() {
+                                    listener(&id, &chunk, sample_rate);
                                 }
                             }
                         }
@@ -486,6 +521,8 @@ mod cpal_impl {
             cpal::SampleFormat::I16 => {
                 let w = writer.clone();
                 let p = paused.clone();
+                let l = listener.clone();
+                let id = session_id.clone();
                 device.build_input_stream(
                     &config.into(),
                     move |data: &[i16], _: &_| {
@@ -494,10 +531,15 @@ mod cpal_impl {
                         }
                         if let Ok(mut guard) = w.lock() {
                             if let Some(wr) = guard.as_mut() {
+                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let sum: i32 = frame.iter().map(|&s| s as i32).sum();
                                     let avg = (sum / channels.max(1) as i32) as i16;
                                     let _ = wr.write_sample(avg);
+                                    chunk.push(avg);
+                                }
+                                if let Some(listener) = l.as_ref() {
+                                    listener(&id, &chunk, sample_rate);
                                 }
                             }
                         }
@@ -509,6 +551,8 @@ mod cpal_impl {
             cpal::SampleFormat::U16 => {
                 let w = writer.clone();
                 let p = paused.clone();
+                let l = listener.clone();
+                let id = session_id.clone();
                 device.build_input_stream(
                     &config.into(),
                     move |data: &[u16], _: &_| {
@@ -517,10 +561,15 @@ mod cpal_impl {
                         }
                         if let Ok(mut guard) = w.lock() {
                             if let Some(wr) = guard.as_mut() {
+                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let sum: i32 = frame.iter().map(|&s| s as i32 - 32768).sum();
                                     let avg = (sum / channels.max(1) as i32) as i16;
                                     let _ = wr.write_sample(avg);
+                                    chunk.push(avg);
+                                }
+                                if let Some(listener) = l.as_ref() {
+                                    listener(&id, &chunk, sample_rate);
                                 }
                             }
                         }

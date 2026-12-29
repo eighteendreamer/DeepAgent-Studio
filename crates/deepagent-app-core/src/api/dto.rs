@@ -1057,6 +1057,13 @@ pub struct TranscriptDocumentDto {
     pub segments: Vec<TranscriptSegmentDto>,
 }
 
+/// Incremental transcript update emitted while a recording is still active.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveTranscriptUpdateDto {
+    pub session_id: String,
+    pub segments: Vec<TranscriptSegmentDto>,
+}
+
 /// Result of a PDF render request (office-agent). Tier R returns page image
 /// paths; Tier C returns extracted text with a note that pdfium is needed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

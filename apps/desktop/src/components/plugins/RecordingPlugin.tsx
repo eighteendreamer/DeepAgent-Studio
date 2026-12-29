@@ -11,6 +11,7 @@ import {
   speechEngineInstalled,
   speechExportTranscript,
   speechGenerateMeetingMinutes,
+  speechLiveTranscriptSubscribe,
   speechModelInstalled,
   speechSpeakerInstalled,
   speechTranscribeFile,
@@ -61,6 +62,15 @@ export function RecordingPlugin() {
     }).catch(() => { if (!cancelled) setSpeechReady(false); });
     return () => { cancelled = true; };
   }, []);
+
+  useEffect(() => {
+    if (!session?.id || !isActive) return undefined;
+    let cleanup: (() => void) | undefined;
+    void speechLiveTranscriptSubscribe(session.id, setSegments).then(unlisten => {
+      cleanup = unlisten;
+    });
+    return () => cleanup?.();
+  }, [session?.id, isActive]);
 
   useEffect(() => {
     if (!isRecording) return undefined;
@@ -121,7 +131,7 @@ export function RecordingPlugin() {
   return (
     <div className="w-full h-full overflow-y-auto bg-white">
       <div className="mx-auto flex min-h-full w-full max-w-2xl flex-col px-8 py-10">
-        {!isDone && !segments ? (
+        {!isDone ? (
           <div className={`flex flex-1 flex-col items-center justify-center ${isActive ? "justify-start pt-16" : ""}`}>
             {isActive && <div className="mb-3 text-sm text-text-secondary">{isPaused ? "已暂停" : "正在录音"}</div>}
             {isActive && <div className="mb-8 font-mono text-5xl font-semibold tabular-nums">{formatDuration(elapsedMs)}</div>}
@@ -133,7 +143,9 @@ export function RecordingPlugin() {
             </div>
             {isActive && <div className="mt-8 w-full rounded-xl border border-border-theme bg-elevated-bg p-4">
               <div className="mb-3 text-sm font-medium">实时转写</div>
-              <div className="h-48 overflow-y-auto text-sm text-text-secondary">等待语音输入…</div>
+              <div className="h-48 overflow-y-auto text-sm text-text-secondary">
+                {segments?.length ? segments.map((segment, i) => <p key={i} className="mb-2"><span className="mr-2 font-mono text-xs">{formatDuration(segment.start_ms)}</span>{segment.text}</p>) : "等待语音输入…"}
+              </div>
             </div>}
             {speechReady === false && <button type="button" onClick={openResources} className="mt-5 text-sm text-primary hover:underline">前往按需下载资源</button>}
           </div>

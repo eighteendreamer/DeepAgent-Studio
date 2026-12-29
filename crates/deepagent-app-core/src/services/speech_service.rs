@@ -7,15 +7,18 @@
 //! Meeting minutes are produced by the system LLM via [`ChatService`], turning
 //! a transcript into a structured document outline.
 
+use std::collections::HashMap;
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
-use std::sync::Arc;
+use std::sync::{mpsc, Arc};
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::ReasoningEffort;
 
 use crate::chat_service::ChatService;
-use crate::dto::{TranscriptDocumentDto, TranscriptSegmentDto};
+use crate::dto::{LiveTranscriptUpdateDto, TranscriptDocumentDto, TranscriptSegmentDto};
+use crate::recording_service::AudioChunkListener;
 use crate::runtime_service::RuntimeService;
 
 /// The capability id a speech model provides (matches the runtime registry).
@@ -295,6 +298,22 @@ impl SpeechService {
         self.transcribe_file_with_prompt(wav_path, "")
     }
 
+    /// Transcribe an already materialized WAV without persisting a sidecar
+    /// transcript. Used by the incremental live worker.
+    pub fn transcribe_wav_segments(&self, wav_path: &Path) -> Result<Vec<TranscriptSegmentDto>> {
+        let model_dir = self
+            .runtime
+            .resolve(SPEECH_MODEL_CAPABILITY)
+            .ok_or_else(|| {
+                CoreError::Other(format!(
+                    "speech model not installed — download runtime '{DEFAULT_MODEL_ID}' first"
+                ))
+            })?;
+        let engine_dir = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
+        self.engine
+            .transcribe(wav_path, &model_dir, engine_dir.as_deref())
+    }
+
     /// Reuses the managed engine/model for short desktop dictation vocabulary.
     pub fn transcribe_file_with_prompt(
         &self,
@@ -359,6 +378,135 @@ impl SpeechService {
             )
             .await
     }
+}
+
+/// Background worker that receives PCM chunks from the recorder and emits a
+/// refreshed transcript every few seconds. The audio callback only performs a
+/// bounded channel send and never starts model inference.
+pub struct LiveTranscriptionWorker {
+    tx: mpsc::Sender<LiveChunk>,
+}
+
+struct LiveChunk {
+    session_id: String,
+    samples: Vec<i16>,
+    sample_rate: u32,
+}
+
+impl LiveTranscriptionWorker {
+    pub fn new(
+        speech: Arc<SpeechService>,
+        on_update: Arc<dyn Fn(LiveTranscriptUpdateDto) + Send + Sync>,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel::<LiveChunk>();
+        std::thread::Builder::new()
+            .name("deepagent-live-transcription".to_string())
+            .spawn(move || {
+                let mut buffers: HashMap<String, LiveBuffer> = HashMap::new();
+                while let Ok(chunk) = rx.recv() {
+                    let buffer =
+                        buffers
+                            .entry(chunk.session_id.clone())
+                            .or_insert_with(|| LiveBuffer {
+                                sample_rate: chunk.sample_rate,
+                                samples: Vec::new(),
+                                last_flush: std::time::Instant::now(),
+                            });
+                    buffer.sample_rate = chunk.sample_rate;
+                    buffer.samples.extend(chunk.samples);
+                    if buffer.last_flush.elapsed() >= std::time::Duration::from_secs(3) {
+                        if let Ok(segments) = transcribe_live_buffer(&speech, buffer) {
+                            on_update(LiveTranscriptUpdateDto {
+                                session_id: chunk.session_id,
+                                segments,
+                            });
+                        }
+                        buffer.last_flush = std::time::Instant::now();
+                    }
+                }
+            })
+            .expect("spawn live transcription worker");
+        Self { tx }
+    }
+
+    pub fn listener(&self) -> AudioChunkListener {
+        let tx = self.tx.clone();
+        Arc::new(move |session_id, samples, sample_rate| {
+            let _ = tx.send(LiveChunk {
+                session_id: session_id.to_string(),
+                samples: samples.to_vec(),
+                sample_rate,
+            });
+        })
+    }
+}
+
+struct LiveBuffer {
+    sample_rate: u32,
+    samples: Vec<i16>,
+    last_flush: std::time::Instant,
+}
+
+fn transcribe_live_buffer(
+    speech: &SpeechService,
+    buffer: &LiveBuffer,
+) -> Result<Vec<TranscriptSegmentDto>> {
+    if buffer.samples.is_empty() {
+        return Ok(Vec::new());
+    }
+    let path = std::env::temp_dir().join(format!(
+        "deepagent-live-{}-{}.wav",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or_default()
+    ));
+    let samples = resample_to_16k(&buffer.samples, buffer.sample_rate);
+    write_pcm_wav(&path, &samples, 16_000)?;
+    let result = speech.transcribe_wav_segments(&path);
+    let _ = std::fs::remove_file(path);
+    result
+}
+
+fn resample_to_16k(samples: &[i16], sample_rate: u32) -> Vec<i16> {
+    if sample_rate == 16_000 || samples.is_empty() {
+        return samples.to_vec();
+    }
+    let target_len = ((samples.len() as u64 * 16_000) / sample_rate.max(1) as u64) as usize;
+    (0..target_len.max(1))
+        .map(|index| {
+            let source = index as f64 * sample_rate as f64 / 16_000.0;
+            let left = (source.floor() as usize).min(samples.len() - 1);
+            let right = (left + 1).min(samples.len() - 1);
+            let ratio = source - left as f64;
+            (samples[left] as f64 * (1.0 - ratio) + samples[right] as f64 * ratio) as i16
+        })
+        .collect()
+}
+
+fn write_pcm_wav(path: &Path, samples: &[i16], sample_rate: u32) -> Result<()> {
+    let data_len = (samples.len() * std::mem::size_of::<i16>()) as u32;
+    let mut file = std::fs::File::create(path)
+        .map_err(|e| CoreError::Other(format!("create live wav: {e}")))?;
+    file.write_all(b"RIFF")
+        .and_then(|_| file.write_all(&(36 + data_len).to_le_bytes()))
+        .and_then(|_| file.write_all(b"WAVEfmt "))
+        .and_then(|_| file.write_all(&16_u32.to_le_bytes()))
+        .and_then(|_| file.write_all(&1_u16.to_le_bytes()))
+        .and_then(|_| file.write_all(&1_u16.to_le_bytes()))
+        .and_then(|_| file.write_all(&sample_rate.to_le_bytes()))
+        .and_then(|_| file.write_all(&(sample_rate * 2).to_le_bytes()))
+        .and_then(|_| file.write_all(&2_u16.to_le_bytes()))
+        .and_then(|_| file.write_all(&16_u16.to_le_bytes()))
+        .and_then(|_| file.write_all(b"data"))
+        .and_then(|_| file.write_all(&data_len.to_le_bytes()))
+        .map_err(|e| CoreError::Other(format!("write live wav header: {e}")))?;
+    for sample in samples {
+        file.write_all(&sample.to_le_bytes())
+            .map_err(|e| CoreError::Other(format!("write live wav samples: {e}")))?;
+    }
+    Ok(())
 }
 
 /// Export the canonical transcript beside the recording in a user-selected
@@ -704,5 +852,12 @@ mod tests {
         .unwrap();
         assert_eq!(doc.version, "transcript.v1");
         assert_eq!(doc.segments[0].text, "hi");
+    }
+
+    #[test]
+    fn resamples_live_audio_to_sensevoice_rate() {
+        let samples = resample_to_16k(&[0, 1000, 2000, 3000], 32_000);
+        assert_eq!(samples.len(), 2);
+        assert_eq!(samples[0], 0);
     }
 }

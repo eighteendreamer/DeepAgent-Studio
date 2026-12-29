@@ -1807,6 +1807,11 @@ export interface TranscriptSegment {
   confidence: number | null;
 }
 
+export interface LiveTranscriptUpdate {
+  session_id: string;
+  segments: TranscriptSegment[];
+}
+
 // ---- managed runtimes (office-agent) --------------------------------------
 
 /** Status of one managed runtime (mirrors RuntimeStatusDto). */

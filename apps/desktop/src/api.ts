@@ -3817,6 +3817,17 @@ export async function speechExportTranscript(wavPath: string, format: string): P
   throw new Error("transcript export requires the desktop app");
 }
 
+export async function speechLiveTranscriptSubscribe(
+  sessionId: string,
+  onSegments: (segments: TranscriptSegment[]) => void,
+): Promise<() => void> {
+  if (!("__TAURI_INTERNALS__" in window)) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen<{ session_id: string; segments: TranscriptSegment[] }>("speech://live-transcript", event => {
+    if (event.payload.session_id === sessionId) onSegments(event.payload.segments);
+  });
+}
+
 /** Generate a structured Markdown meeting-minutes document from a transcript. */
 export async function speechGenerateMeetingMinutes(transcript: string): Promise<string> {
   const invoke = getInvoke();

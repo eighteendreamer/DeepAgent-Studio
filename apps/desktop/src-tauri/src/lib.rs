@@ -9416,6 +9416,19 @@ pub fn run() {
                 runtime.clone(),
                 chat.clone(),
             ));
+            let live_speech = Arc::new(deepagent_app_core::speech_service::LiveTranscriptionWorker::new(
+                speech.clone(),
+                Arc::new({
+                    let emitter = app.handle().clone();
+                    move |update| {
+                        let _ = emitter.emit("speech://live-transcript", update);
+                    }
+                }),
+            ));
+            recording
+                .set_audio_chunk_listener(Some(live_speech.listener()))
+                .map_err(|error| format!("configure live speech listener: {error}"))?;
+            app.manage(live_speech);
             app.manage(dictation::Dictation::start(app.handle(), &paths.root, recording.clone(), speech.clone())?);
 
             // Inventory is refreshed only when the user creates a recovery point.
