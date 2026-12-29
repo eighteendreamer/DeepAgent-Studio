@@ -1,5 +1,86 @@
 use super::*;
-use gpui_kit::component::ActiveTheme;
+use crate::feedback::{copy_progress, copy_text, COPY_HOLD};
+use arc_controls::{Button, ButtonSize, ButtonVariant};
+use arc_gpui::{motion::motion_now, tokens::Typography};
+use gpui_kit::{
+    assets::IconName,
+    component::{ActiveTheme, Icon},
+};
+
+#[derive(Default)]
+struct RecoveryCopy {
+    success: Option<bool>,
+    changed: f64,
+    expiry: Option<Task<()>>,
+}
+
+pub(super) fn copy_button(id: &str, path: &str, window: &mut Window, cx: &mut App) -> Button {
+    const LABEL: &str = "复制恢复路径";
+    let state = window.use_keyed_state(format!("copy-result-{id}"), cx, |_, _| {
+        RecoveryCopy::default()
+    });
+    let (success, changed) = (state.read(cx).success, state.read(cx).changed);
+    let mix = match success {
+        None => 0.,
+        Some(true) if state.read(cx).expiry.is_none() => 1. - copy_progress(changed, window, cx),
+        Some(_) => copy_progress(changed, window, cx),
+    };
+    let (icon, color, status) = match success {
+        Some(false) => (IconName::CircleX, cx.theme().danger, "复制失败，请重试"),
+        _ => (IconName::Check, cx.theme().success, "路径已复制"),
+    };
+    let path = path.to_owned();
+    let face = || {
+        div()
+            .absolute()
+            .inset_0()
+            .flex()
+            .items_center()
+            .justify_center()
+    };
+    Button::new(format!("editor-copy-{id}"))
+        .size(ButtonSize::Sm)
+        .variant(ButtonVariant::Secondary)
+        .accessibility_label(if mix > 0. { status } else { LABEL })
+        .child(
+            div()
+                .relative()
+                // Always measure the original label, including during the return transition.
+                .child(div().opacity(0.).child(LABEL))
+                .child(
+                    face()
+                        .opacity(1. - mix)
+                        .text_size(Typography::TEXT_SM * (1. - mix * 0.5))
+                        .child(LABEL),
+                )
+                .child(
+                    face()
+                        .opacity(mix)
+                        .child(Icon::new(icon).size(px(8. + 8. * mix)).text_color(color)),
+                ),
+        )
+        .on_click(move |_, _, cx| {
+            let copied = copy_text(&path, cx);
+            state.update(cx, |s, cx| {
+                if s.success != Some(copied) || s.expiry.is_none() {
+                    s.changed = motion_now(cx);
+                }
+                s.success = Some(copied);
+                s.expiry = copied.then(|| {
+                    cx.spawn(async move |state, cx| {
+                        cx.background_executor().timer(COPY_HOLD).await;
+                        let _ = state.update(cx, |s, cx| {
+                            s.changed = motion_now(cx);
+                            s.expiry = None;
+                            cx.notify();
+                        });
+                    })
+                });
+                cx.notify();
+            });
+        })
+}
+
 impl FileWorkspace {
     pub fn resolve_editor(
         &mut self,
@@ -51,7 +132,7 @@ impl FileWorkspace {
             },
         );
     }
-    pub fn editor_sessions(&self, cx: &Context<Self>) -> AnyElement {
+    pub fn editor_sessions(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         div()
             .id("file-editor-sessions")
             .max_h(px(150.))
@@ -75,13 +156,10 @@ impl FileWorkspace {
                 if let Some(error) = &e.error {
                     row = row.child(div().text_color(cx.theme().danger).child(error.clone()));
                 }
-                let path = e.local_path.clone();
-                let mut actions = div().flex().flex_wrap().gap_1().child(
-                    self.small(format!("editor-copy-{}", e.id), "复制恢复路径")
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(path.clone()))
-                        })),
-                );
+                let mut actions =
+                    div().flex().flex_wrap().gap_1().child(
+                        copy_button(&e.id, &e.local_path, window, cx).disabled(self.queue_busy),
+                    );
                 for action in [
                     if e.auto_upload { "pause" } else { "resume" },
                     "reload",

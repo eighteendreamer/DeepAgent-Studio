@@ -186,7 +186,7 @@ impl FileWorkspace {
     }
 }
 impl Render for FileWorkspace {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use arc_resizable::{ResizablePanel, ResizablePanels};
         div()
             .id("remote-file-workspace")
@@ -214,7 +214,7 @@ impl Render for FileWorkspace {
                 ),
             )
             .child(self.transfers(cx))
-            .child(self.editor_sessions(cx))
+            .child(self.editor_sessions(window, cx))
             .children(self.dialog.clone())
             .when(self.decision.is_some(), |d| {
                 d.child(self.decision_dialog(cx))

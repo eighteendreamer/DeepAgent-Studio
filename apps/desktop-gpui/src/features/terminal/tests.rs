@@ -229,7 +229,14 @@ fn native_probe_controls_scroll_selection_and_ime_use_real_view(cx: &mut TestApp
         w.drag(from + point(px(1.), px(5.)), to + point(px(1.), px(5.)), cx);
         assert!(!terminal.read(cx).screen.selected_text().unwrap().is_empty());
         w.press("ctrl-shift-c", cx);
-        assert!(cx.read_from_clipboard().unwrap().text().is_some());
+        assert_eq!(
+            cx.read_from_clipboard().unwrap().text(),
+            terminal.read(cx).screen.selected_text()
+        );
+        w.render_frame(cx);
+        let toast = w.find("copy-notification").bounds();
+        assert!((toast.center().x - w.viewport_size().width / 2.).abs() <= px(1.));
+        assert_eq!(w.viewport_size().height - toast.bottom(), px(24.));
         w.click("probe-reset", cx);
         w.render_frame(cx);
         w.click("terminal-surface", cx);
@@ -255,6 +262,17 @@ fn native_probe_controls_scroll_selection_and_ime_use_real_view(cx: &mut TestApp
         assert_eq!(terminal.read(cx).last_input, b"\x03");
     })
     .unwrap();
+    for (elapsed, visible) in [(1799, true), (2, false)] {
+        cx.run_until_parked();
+        cx.executor()
+            .advance_clock(std::time::Duration::from_millis(elapsed));
+        cx.run_until_parked();
+        cx.update_window(h, |_, w, cx| {
+            w.render_frame(cx);
+            assert_eq!(w.try_find("copy-notification").is_some(), visible);
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]
