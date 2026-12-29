@@ -677,6 +677,8 @@ export interface ComputerControlStatus {
     background_input: boolean;
     foreground_input: boolean;
     virtual_cursor: boolean;
+    system_backend?: boolean;
+    observation_only?: boolean;
   };
   supported: boolean;
   plugin_enabled: boolean;

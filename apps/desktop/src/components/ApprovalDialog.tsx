@@ -97,7 +97,7 @@ function computerAuthorizationSummary(request: ApprovalRequest): string[] {
       summary.push("有效期：长期有效，直到撤销");
     }
     if (args.foreground === true) {
-      summary.push("权限：观察、后台输入与前台协作", "前台操作可能切换窗口、移动系统鼠标并使用键盘。", "前台协作期间按 Ctrl+Alt+Shift+F10 可急停并撤销全部授权。");
+      summary.push("权限：观察、后台输入与前台协作", "前台操作可能切换窗口、移动系统鼠标并使用键盘。", args.provider === "macos-ax" || args.provider === "linux-x11-atspi" ? "可在设置的电脑控制页面停止全部操作并撤销授权。" : "前台协作期间按 Ctrl+Alt+Shift+F10 可急停并撤销全部授权。");
     } else if (typeof args.control === "boolean") {
       summary.push(`权限：${args.control ? "观察与后台输入" : "仅观察"}`);
     }

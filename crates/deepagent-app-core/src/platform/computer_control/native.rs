@@ -2,6 +2,7 @@
 use super::*;
 mod browser;
 mod emergency;
+pub(super) mod system;
 pub(super) use browser::{validate_browser_application, BrowserProcess};
 pub(super) use emergency::EmergencyStop;
 

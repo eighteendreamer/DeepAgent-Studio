@@ -14,6 +14,7 @@ use arguments::Delivery;
 use backend::{DesktopBackend, DriverBackend, Observation};
 mod browser;
 mod configuration;
+mod system;
 #[cfg(test)]
 mod tests;
 use arguments::ComputerCall;
@@ -62,10 +63,11 @@ pub(super) struct RunLease {
     server_name: String,
     session: String,
     grant: ResourceGrant,
-    binary: PathBuf,
+    binary: Option<PathBuf>,
     images: bool,
     started: std::sync::atomic::AtomicBool,
     observed_window: Mutex<Option<Observation>>,
+    system_job: Arc<AsyncMutex<()>>,
     emergency: Mutex<Option<Arc<native::EmergencyStop>>>,
     browser: AsyncMutex<Option<OwnedBrowser>>,
     pub(super) cancel: deepagent_runtime::CancellationTree,
@@ -85,6 +87,9 @@ impl RunLease {
         } else {
             let mut call: ComputerCall = serde_json::from_value(arguments)?;
             call.validate(self.images, self.grant.identity())?;
+            if self.binary.is_none() {
+                system::validate(&call, self.grant.identity())?;
+            }
             Ok(ControlCall::Desktop(call))
         }
     }
@@ -94,7 +99,7 @@ impl RunLease {
         session: &str,
         run: &str,
         grant: ComputerGrant,
-        binary: PathBuf,
+        binary: Option<PathBuf>,
         images: bool,
     ) -> Arc<Self> {
         Self::new_scoped(
@@ -119,7 +124,7 @@ impl RunLease {
             session,
             run,
             ResourceGrant::Browser(grant),
-            binary,
+            Some(binary),
             false,
         )
     }
@@ -129,7 +134,7 @@ impl RunLease {
         session: &str,
         run: &str,
         grant: ResourceGrant,
-        binary: PathBuf,
+        binary: Option<PathBuf>,
         images: bool,
     ) -> Arc<Self> {
         let lease = Arc::new(Self {
@@ -142,6 +147,7 @@ impl RunLease {
             images,
             started: std::sync::atomic::AtomicBool::new(false),
             observed_window: Mutex::new(None),
+            system_job: Default::default(),
             emergency: Mutex::new(None),
             browser: AsyncMutex::new(None),
             server_name: format!("managed_computer__{}", deepagent_core::id::EventId::new()),
@@ -241,6 +247,14 @@ impl RunLease {
             {
                 return Err(CoreError::invalid("computer permission changed"));
             }
+            let Some(binary) = binary else {
+                if !grant.identity().all_applications
+                    || grant.identity().provider != Platform::current().provider()
+                {
+                    return Err(CoreError::invalid("native desktop authorization changed"));
+                }
+                return Ok(Vec::new());
+            };
             resource::verify(&binary)?;
             if grant.identity().all_applications {
                 return match pid {
@@ -322,7 +336,10 @@ impl RunLease {
             target.executable = path.display().to_string();
             target.sha256 = hash.clone();
         }
-        let binary = self.binary.clone();
+        let binary = self
+            .binary
+            .clone()
+            .ok_or_else(|| CoreError::invalid("no managed Driver for system backend"))?;
         let session = self.session.clone();
         let run = self.run.clone();
         let (files, config) = tokio::task::spawn_blocking(move || {
@@ -357,6 +374,7 @@ impl RunLease {
     pub(super) async fn close(&self) -> Result<()> {
         self.cancel.cancel();
         let _closing = self.closing.lock().await;
+        let _job = self.system_job.lock().await;
         self.mcp.close_managed_server(&self.name()).await?;
         self.emergency
             .lock()
@@ -397,7 +415,12 @@ impl RunLease {
                     "observe this exact window before every input action",
                 ));
             };
-            if let Err(error) = observed.admit(&call) {
+            let admission = if self.binary.is_none() {
+                observed.admit_element(&call)
+            } else {
+                observed.admit(&call)
+            };
+            if let Err(error) = admission {
                 if call.delivery_mode == Delivery::Foreground {
                     // No dispatch took place. Let the agent refresh stale evidence.
                     return Ok(ToolOutput::failure(error.to_string()));
@@ -405,7 +428,7 @@ impl RunLease {
                 return Err(error);
             }
         }
-        if call.delivery_mode == Delivery::Foreground {
+        if self.binary.is_some() && call.delivery_mode == Delivery::Foreground {
             let pid = call.pid.expect("validated foreground pid");
             if pid == std::process::id() {
                 return Err(CoreError::invalid(
@@ -419,6 +442,10 @@ impl RunLease {
         let visual_window = call.window_id;
         let pids = self.check_identity(call.pid, visual_window).await?;
         self.current()?;
+        if self.binary.is_none() {
+            let backend = system::SystemBackend(self);
+            return self.dispatch(&backend, call, context).await;
+        }
         if call.action == "windows" && self.grant.identity().all_applications {
             let windows =
                 tokio::task::spawn_blocking(move || native::authorized_windows(&[], None))
@@ -448,6 +475,15 @@ impl RunLease {
             *self.emergency.lock().unwrap_or_else(|p| p.into_inner()) = Some(stop);
             self.current()?;
         }
+        self.dispatch(&backend, call, context).await
+    }
+
+    async fn dispatch(
+        &self,
+        backend: &dyn DesktopBackend,
+        call: ComputerCall,
+        context: ToolExecutionContext,
+    ) -> Result<ToolOutput> {
         let mut output = backend.dispatch(&call, context.clone()).await?;
         self.current()?;
         if call.action == "observe" && output.ok {
@@ -566,6 +602,18 @@ impl Tool for ComputerTool {
                 risk: RiskLevel::Medium,
                 required_permissions: permissions.with(Permission::Network),
             };
+        }
+        if self.0.binary.is_none() {
+            let grant = self.0.grant.identity();
+            let instructions = if !grant.control {
+                "Read-only. This Wayland session permits accessibility observation only."
+            } else if grant.foreground {
+                "Start with background click or type at caret. For refused input, key or scroll, re-observe and explicitly use foreground with state_id on the active window. X11 text uses background only. Never replay uncertain input."
+            } else {
+                "Only background accessibility click and type at caret are authorized. Key and scroll require foreground authorization."
+            };
+            return ToolDescriptor { name:"computer".into(), description:format!("Use {} on open local applications. List windows, then observe an exact pid/window_id. Each input requires an element_token from a new observation. No coordinates or screenshots. Verify post_action. {instructions} Use end when finished.",grant.provider),
+                parameters:system::schema(grant), risk:if grant.foreground { RiskLevel::High } else { RiskLevel::Medium }, required_permissions:permissions };
         }
         let target = if self.0.grant.identity().all_applications {
             "all local applications"

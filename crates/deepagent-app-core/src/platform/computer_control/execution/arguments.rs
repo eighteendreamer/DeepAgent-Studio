@@ -12,7 +12,7 @@ pub(super) enum Delivery {
     Foreground,
 }
 
-#[derive(Deserialize, Default)]
+#[derive(Deserialize, Serialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ComputerCall {
     pub action: String,

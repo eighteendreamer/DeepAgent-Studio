@@ -1,5 +1,9 @@
 # Cua 电脑操控：插件与设置联合管理方案
 
+## 当前实现 · 跨平台系统辅助功能
+
+Windows 继续使用受管 Cua Driver。macOS 通过 Accessibility API 与 CGEvent，Linux X11 通过 AT-SPI 和受焦点校验的 XTEST，Linux Wayland 只开放 AT-SPI 观察。四个平台都复用同一个插件声明、`ComputerControlService` 生命周期、授权审批、取消、审计和前端设置桥接。系统后端不执行 shell、AppleScript、外部脚本或用户指定的动态库，输入只接受最新观察返回的元素标识。macOS 的辅助功能授权和 Linux 的 AT-SPI/X11 依赖由宿主环境提供，缺失时显示能力状态并拒绝输入。
+
 ## 当前实现 · Windows 前台协作
 
 本节更新下文历史方案中仅支持后台输入的限制。电脑控制继续由内置插件管理。[桌面执行模块](../crates/deepagent-app-core/src/platform/computer_control/execution.rs) 复用同一份运行租约、取消和审批。[驱动适配器](../crates/deepagent-app-core/src/platform/computer_control/execution/backend.rs) 通过受管 MCP 实例使用 Cua 的光标和输入能力。当前驱动包仅覆盖 Windows x64。

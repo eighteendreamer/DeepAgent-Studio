@@ -63,6 +63,7 @@ impl DesktopBackend for DriverBackend<'_> {
 
 #[derive(Default)]
 pub(super) struct Observation {
+    pub tokens: Vec<String>,
     pub target: (u32, u64),
     pub id: String,
     pub capture: Option<(String, u64, u64)>,
@@ -94,11 +95,34 @@ impl Observation {
             })
             .flatten();
         Ok(Self {
+            tokens: state["elements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|e| e["element_token"].as_str().map(str::to_owned))
+                .collect(),
             target,
             capture,
             at: now_ms(),
             id: deepagent_core::id::EventId::new().to_string(),
         })
+    }
+
+    pub(super) fn admit_element(&self, call: &ComputerCall) -> Result<()> {
+        if Some(self.target) != call.pid.zip(call.window_id)
+            || !(0..=60_000).contains(&(now_ms() - self.at))
+            || call
+                .element_token
+                .as_ref()
+                .is_none_or(|t| !self.tokens.contains(t))
+            || (call.delivery_mode == Delivery::Foreground
+                && call.state_id.as_ref() != Some(&self.id))
+        {
+            return Err(CoreError::invalid(
+                "observe this window again and use a fresh element_token and foreground state_id",
+            ));
+        }
+        Ok(())
     }
 
     pub(super) fn admit(&self, call: &ComputerCall) -> Result<()> {

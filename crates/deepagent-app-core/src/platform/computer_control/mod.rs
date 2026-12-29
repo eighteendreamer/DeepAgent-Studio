@@ -22,6 +22,7 @@ mod grants;
 mod native;
 pub mod resource;
 pub use capabilities::ComputerCapabilities;
+use capabilities::Platform;
 use execution::{ComputerTool, RunLease};
 use grants::ResourceGrant;
 pub use grants::{BrowserGrant, BrowserProfile};
@@ -70,6 +71,8 @@ struct State {
     plugin_enabled: bool,
     policy_allowed: bool,
     driver: Option<PathBuf>,
+    // Some means the system accessibility provider is ready. The bit enables foreground input.
+    system: Option<bool>,
     grant: Option<ComputerGrant>,
     browser_grant: Option<BrowserGrant>,
     stopped: bool,
@@ -198,14 +201,15 @@ impl ComputerControlService {
 
     pub fn status(&self) -> ComputerStatus {
         let state = self.state.lock().unwrap_or_else(|p| p.into_inner());
-        let capabilities = capabilities::current(state.driver.is_some());
+        let platform = Platform::current();
+        let capabilities = platform.capabilities(&state);
         ComputerStatus {
             supported: capabilities.supported,
             capabilities,
             plugin_enabled: state.plugin_enabled,
             policy_allowed: state.policy_allowed,
-            driver_verified: state.driver.is_some(),
-            driver_version: resource::VERSION.into(),
+            driver_verified: state.driver.is_some() || state.system.is_some(),
+            driver_version: platform.version().into(),
             grant: state.grant.clone(),
             browser_grant: state.browser_grant.clone(),
             stopped: state.stopped,
@@ -233,11 +237,15 @@ impl ComputerControlService {
         let service = self.clone();
         let result = tokio::task::spawn_blocking(move || {
             let enabled = service.plugins.computer_provider_enabled()?;
-            let driver = service
-                .runtime
-                .installed_executable(resource::ID)
-                .map(|path| resource::verify(&path).map(|()| path))
-                .transpose()?;
+            let driver = if Platform::current().system() {
+                None
+            } else {
+                service
+                    .runtime
+                    .installed_executable(resource::ID)
+                    .map(|path| resource::verify(&path).map(|()| path))
+                    .transpose()?
+            };
             let grant = service.settings.computer_grant()?;
             let browser = service.settings.browser_grant()?;
             let policy = service
@@ -254,18 +262,26 @@ impl ComputerControlService {
             Err(error) => {
                 let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
                 state.driver = None;
+                state.system = None;
                 state.error = Some(error.to_string());
                 drop(state);
                 self.changed();
                 return Err(error);
             }
         };
+        let platform = Platform::current();
+        let probe = if enabled && platform.system() && platform != Platform::Unsupported {
+            Some(native::system::probe().await)
+        } else {
+            None
+        };
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.system = probe.as_ref().and_then(|v| v.as_ref().ok().copied());
         state.plugin_enabled = enabled;
         state.driver = driver;
         state.grant = grant;
         state.browser_grant = browser;
-        state.error = None;
+        state.error = probe.and_then(|v| v.err()).map(|e| e.to_string());
         state.policy_allowed = policy;
         drop(state);
         self.changed();
@@ -356,15 +372,28 @@ impl ComputerControlService {
                 "foreground input requires desktop control",
             ));
         }
-        let control = if origins.is_none() { true } else { control };
+        let platform = Platform::current();
+        if platform == Platform::Unsupported
+            || (platform.system() && (!all_applications || origins.is_some()))
+        {
+            return Err(CoreError::invalid(
+                "this desktop provider does not support the requested scope",
+            ));
+        }
+        if platform.system() {
+            let available = native::system::probe().await?;
+            if foreground && (!available || platform == Platform::Wayland) {
+                return Err(CoreError::invalid(
+                    "foreground unavailable for this session",
+                ));
+            }
+        }
+        let control = platform != Platform::Wayland && (origins.is_none() || control);
         let generation = self
             .state
             .lock()
             .unwrap_or_else(|p| p.into_inner())
             .generation;
-        if !capabilities::SUPPORTED {
-            return Err(CoreError::invalid("computer control requires Windows x64"));
-        }
         let service = self.clone();
         let grant = tokio::task::spawn_blocking(move || {
             if !service.plugins.computer_provider_enabled()? {
@@ -399,8 +428,8 @@ impl ComputerControlService {
                 }
             }
             let identity = ComputerGrant {
-                provider: "cua-driver".into(),
-                provider_version: resource::VERSION.into(),
+                provider: platform.provider().into(),
+                provider_version: platform.version().into(),
                 host: service.host_identity(),
                 sha256: path
                     .as_deref()
@@ -438,7 +467,11 @@ impl ComputerControlService {
             _ = plugin_changes.changed() => false,
             result = tokio::time::timeout(Duration::from_secs(180), gate.request(ApprovalRequest {
                 call_id: deepagent_core::id::EventId::new().to_string(), tool: AUTHORIZE_TOOL.into(), risk: "high".into(),
-                reason: if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles and desktop foreground input are excluded." } else if grant.identity().foreground { "Authorize foreground and background control for the listed scope until revoked. The selected window can take focus and receive real pointer and keyboard input. Press Ctrl+Alt+Shift+F10 to stop all control and revoke access during foreground collaboration. Window contents may be sent to the configured model." } else if grant.identity().all_applications { "Authorize all local application windows until revoked, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application until revoked. Background input only; window contents may be sent to the configured model." }.into(),
+                reason: if platform == Platform::Wayland {
+                    "Authorize read-only AT-SPI observation of local application windows until revoked. Their contents may be sent to the configured model."
+                } else if platform.system() && foreground {
+                    "Authorize background and foreground input for local applications until revoked. Real keyboard and pointer events may be sent. Stop and revoke in Computer Control settings. Window contents may be sent to the configured model."
+                } else if grant.browser().is_some() { "Authorize a new disposable isolated browser and these exact origins for 8 hours. Page content may be sent to the configured model. Existing profiles and desktop foreground input are excluded." } else if grant.identity().foreground { "Authorize foreground and background control for the listed scope until revoked. The selected window can take focus and receive real pointer and keyboard input. Press Ctrl+Alt+Shift+F10 to stop all control and revoke access during foreground collaboration. Window contents may be sent to the configured model." } else if grant.identity().all_applications { "Authorize all local application windows until revoked, subject to the active permission policy. Background input only; software/OS restrictions may refuse an action. Window content may be sent to the configured model." } else { "Authorize this application until revoked. Background input only; window contents may be sent to the configured model." }.into(),
                 arguments: grant.arguments()?,
             })) => result.is_ok_and(|decision| decision.is_allowed())
         };
@@ -624,7 +657,12 @@ impl ComputerControlService {
         images: bool,
         browser: bool,
     ) -> Option<Arc<dyn Tool>> {
-        if !local || !policy.is_automatic() || !capabilities::SUPPORTED {
+        let platform = Platform::current();
+        if !local
+            || !policy.is_automatic()
+            || platform == Platform::Unsupported
+            || (browser && platform.system())
+        {
             return None;
         }
         let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
@@ -637,8 +675,8 @@ impl ComputerControlService {
         if !state.plugin_enabled
             || !state.policy_allowed
             || state.stopped
-            || identity.provider != "cua-driver"
-            || identity.provider_version != resource::VERSION
+            || identity.provider != platform.provider()
+            || identity.provider_version != platform.version()
             || identity.host != self.host_identity()
             || identity
                 .expires_at
@@ -654,13 +692,27 @@ impl ComputerControlService {
                 return None;
             }
         }
-        let binary = state.driver.clone()?;
         let lease = match scope {
-            ResourceGrant::Desktop(grant) => {
-                RunLease::new(self, session, run, grant, binary, images)
+            ResourceGrant::Desktop(grant) if platform.system() => {
+                let foreground = state.system?;
+                if !grant.all_applications
+                    || (grant.foreground && (!foreground || !grant.control))
+                    || (platform == Platform::Wayland && grant.control)
+                {
+                    return None;
+                }
+                RunLease::new(self, session, run, grant, None, false)
             }
+            ResourceGrant::Desktop(grant) => RunLease::new(
+                self,
+                session,
+                run,
+                grant,
+                Some(state.driver.clone()?),
+                images,
+            ),
             ResourceGrant::Browser(grant) => {
-                RunLease::new_browser(self, session, run, grant, binary)
+                RunLease::new_browser(self, session, run, grant, state.driver.clone()?)
             }
         };
         state.runs.retain(|run| run.strong_count() > 0);

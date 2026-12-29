@@ -1,7 +1,7 @@
 {
   "name": "computer-control",
   "version": "0.1.0",
-  "description": "Observe authorized Windows applications and isolated browser main pages with Cua Driver.",
+  "description": "Control authorized desktop applications through Windows Cua Driver, macOS Accessibility or Linux AT-SPI and X11. Wayland is observation only.",
   "extensions": {
     "com.deepagent.studio": {
       "version": 1,
@@ -39,7 +39,7 @@
   "interface": {
     "displayName": "电脑控制",
     "shortDescription": "控制已授权应用和隔离浏览器",
-    "longDescription": "通过受管理的 Cua Driver 在所有本地应用间进行桌面自动化，或使用临时隔离浏览器。支持观察、后台输入、单独授权的前台协作、虚拟光标和紧急停止；软件和系统不支持的操作返回错误。由程序员Eighteen适配集成。驱动按需下载；受自动审核和完全访问权限控制。",
+    "longDescription": "授权后可观察和操作已打开的应用。Windows 使用按需下载的 Cua Driver，支持隔离浏览器和虚拟光标。macOS 使用系统辅助功能，Linux 使用 AT-SPI 与 X11，Wayland 仅支持观察。前台输入需单独授权，可在设置中停止并撤销。由程序员Eighteen适配集成。",
     "developerName": "Cua 团队",
     "category": "Productivity",
     "capabilities": ["MCP", "Read", "Interactive"],

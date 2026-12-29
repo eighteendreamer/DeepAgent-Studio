@@ -60,7 +60,7 @@ fn fixture_with_permissions(
         "session",
         "run",
         grant,
-        root.path().join("never-launch.exe"),
+        Some(root.path().join("never-launch.exe")),
         false,
     );
     (root, host, ComputerTool(lease))
@@ -247,7 +247,7 @@ async fn permanent_desktop_grant_keeps_a_bounded_driver_manifest() {
     let (files, _) = configuration::prepare(
         root.path(),
         &ResourceGrant::Desktop(grant),
-        &tool.0.binary,
+        tool.0.binary.as_deref().unwrap(),
         "session",
         "run",
     )
@@ -275,7 +275,7 @@ async fn browser_run_rejects_expired_authorization() {
         "session",
         "browser",
         grant,
-        tool.0.binary.clone(),
+        tool.0.binary.clone().unwrap(),
     ));
     let error = browser
         .validate_input(json!({"action":"tabs"}))
@@ -426,7 +426,7 @@ async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
         let (files, _) = configuration::prepare(
             root.path(),
             &ResourceGrant::Desktop(grant.clone()),
-            &tool.0.binary,
+            tool.0.binary.as_deref().unwrap(),
             "s",
             "r",
         )
@@ -453,6 +453,7 @@ async fn foreground_requires_grant_schema_and_fresh_window_evidence() {
     assert_eq!(args["delivery_mode"], "foreground");
     assert!(args.get("state_id").is_none());
     let mut state = Observation {
+        tokens: vec![],
         target: (11, 22),
         id: "latest".into(),
         capture: Some(("frame".into(), 20, 20)),
@@ -521,4 +522,86 @@ async fn hotkey_cancels_live_leases_and_revokes_grants() {
     drop(guard);
     // Shutdown must release the registration for a new explicit authorization.
     drop(native::EmergencyStop::arm(&host).unwrap());
+}
+
+#[test]
+fn wayland_wins_over_xwayland_display_and_cannot_receive_input() {
+    assert_eq!(Platform::linux("wayland", false, ":1"), Platform::Wayland);
+    assert_eq!(Platform::linux("x11", true, ":1"), Platform::Wayland);
+    assert_eq!(Platform::linux("x11", false, ":1"), Platform::X11);
+    assert_eq!(
+        Platform::linux("", false, "localhost:10"),
+        Platform::Unsupported
+    );
+    assert_eq!(Platform::linux("", false, ""), Platform::Unsupported);
+    let state = State {
+        system: Some(true),
+        ..Default::default()
+    };
+    let caps = Platform::Wayland.capabilities(&state);
+    assert!(caps.observation_only && caps.supported);
+    assert!(!caps.foreground_input && !caps.background_input && !caps.virtual_cursor);
+    assert!(Platform::X11.capabilities(&state).foreground_input);
+    assert_ne!(Platform::Wayland.provider(), Platform::X11.provider());
+    assert!(
+        !Platform::Mac
+            .capabilities(&State::default())
+            .foreground_input
+    );
+}
+
+#[tokio::test]
+async fn system_actions_require_recent_observed_elements_and_explicit_scope() {
+    let (_root, _host, tool) = fixture();
+    let mut grant = tool.0.grant.identity().clone();
+    grant.provider = Platform::Wayland.provider().into();
+    grant.control = false;
+    let schema = system::schema(&grant);
+    assert_eq!(
+        schema["properties"]["action"]["enum"],
+        json!(["windows", "observe", "end"])
+    );
+    assert!(schema["properties"].get("text").is_none());
+    let mut call: ComputerCall = serde_json::from_value(
+        json!({"action":"click","pid":1,"window_id":2,"element_token":"target"}),
+    )
+    .unwrap();
+    assert!(system::validate(&call, &grant).is_err());
+    grant.control = true;
+    assert!(system::validate(&call, &grant).is_err());
+    grant.provider = Platform::Mac.provider().into();
+    grant.foreground = true;
+    assert!(system::schema(&grant)["properties"].get("x").is_none());
+    system::validate(&call, &grant).unwrap();
+    let mut state = Observation {
+        target: (1, 2),
+        tokens: vec!["target".into()],
+        id: "state".into(),
+        at: now_ms(),
+        capture: None,
+    };
+    state.admit_element(&call).unwrap();
+    call.delivery_mode = Delivery::Foreground;
+    assert!(state.admit_element(&call).is_err());
+    call.state_id = Some("state".into());
+    state.admit_element(&call).unwrap();
+    call.element_token = Some("unknown".into());
+    assert!(state.admit_element(&call).is_err());
+    call.element_token = Some("target".into());
+    state.at -= 61_000;
+    assert!(state.admit_element(&call).is_err());
+    call.x = Some(5.0);
+    assert!(system::validate(&call, &grant).is_err());
+}
+
+#[tokio::test]
+async fn closing_a_native_lease_waits_for_the_outstanding_operation() {
+    let (_root, _host, tool) = fixture();
+    let job = tool.0.system_job.clone().lock_owned().await;
+    let lease = tool.0.clone();
+    let close = tokio::spawn(async move { lease.close().await });
+    tool.0.cancel.cancelled().await;
+    assert!(!close.is_finished());
+    drop(job);
+    close.await.unwrap().unwrap();
 }

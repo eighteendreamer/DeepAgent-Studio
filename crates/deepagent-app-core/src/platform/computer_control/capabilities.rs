@@ -4,25 +4,95 @@ use super::*;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComputerCapabilities {
     pub platform: String,
+    pub system_backend: bool,
+    pub observation_only: bool,
     pub supported: bool,
     pub background_input: bool,
     pub foreground_input: bool,
     pub virtual_cursor: bool,
 }
 
-pub(super) const SUPPORTED: bool = cfg!(all(windows, target_arch = "x86_64"));
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Platform {
+    Windows,
+    Mac,
+    X11,
+    Wayland,
+    Unsupported,
+}
 
-pub(super) fn current(verified: bool) -> ComputerCapabilities {
-    let available = SUPPORTED && verified;
-    ComputerCapabilities {
-        platform: if SUPPORTED {
-            "windows-x64".into()
+impl Platform {
+    pub(super) fn linux(session: &str, wayland: bool, display: &str) -> Self {
+        if wayland || session.eq_ignore_ascii_case("wayland") {
+            Self::Wayland
+        } else if display.starts_with(':')
+            && (session.is_empty() || session.eq_ignore_ascii_case("x11"))
+        {
+            Self::X11
         } else {
-            format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
-        },
-        supported: SUPPORTED,
-        background_input: available,
-        foreground_input: available,
-        virtual_cursor: available,
+            Self::Unsupported
+        }
+    }
+
+    pub(super) fn current() -> Self {
+        if cfg!(all(windows, target_arch = "x86_64")) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::Mac
+        } else if cfg!(target_os = "linux") {
+            let env = |key| std::env::var(key).unwrap_or_default();
+            Self::linux(
+                &env("XDG_SESSION_TYPE"),
+                !env("WAYLAND_DISPLAY").is_empty(),
+                &env("DISPLAY"),
+            )
+        } else {
+            Self::Unsupported
+        }
+    }
+
+    pub(super) fn provider(self) -> &'static str {
+        match self {
+            Self::Windows => "cua-driver",
+            Self::Mac => "macos-ax",
+            Self::X11 => "linux-x11-atspi",
+            Self::Wayland => "linux-wayland-atspi",
+            Self::Unsupported => "unsupported",
+        }
+    }
+
+    pub(super) fn version(self) -> &'static str {
+        if self == Self::Windows {
+            resource::VERSION
+        } else {
+            "1"
+        }
+    }
+
+    pub(super) fn system(self) -> bool {
+        self != Self::Windows
+    }
+
+    pub(super) fn capabilities(self, state: &State) -> ComputerCapabilities {
+        let ready = if self.system() {
+            state.system.is_some()
+        } else {
+            state.driver.is_some()
+        };
+        let input = ready && !matches!(self, Self::Wayland | Self::Unsupported);
+        ComputerCapabilities {
+            platform: if self == Self::Windows {
+                "windows-x64"
+            } else {
+                self.provider()
+            }
+            .into(),
+            supported: self != Self::Unsupported,
+            system_backend: self.system(),
+            observation_only: self == Self::Wayland,
+            background_input: input,
+            foreground_input: input && (!self.system() || state.system == Some(true)),
+            virtual_cursor: input && self == Self::Windows,
+        }
     }
 }
