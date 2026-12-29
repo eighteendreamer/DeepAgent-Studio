@@ -431,7 +431,7 @@ impl SpeechService {
                 segmentation_model.display()
             ))
             .arg(format!("--embedding.model={}", embedding_model.display()))
-            .arg("--clustering.threshold=0.5")
+            .arg("--clustering.cluster-threshold=0.5")
             .arg(wav_path)
             .current_dir(exe.parent().unwrap_or(&engine_dir));
         configure_hidden_process(&mut command);
@@ -763,6 +763,13 @@ fn walk_files(root: &Path) -> Vec<std::path::PathBuf> {
 fn parse_sherpa_output(output: &str) -> Result<Vec<TranscriptSegmentDto>> {
     let mut segments = Vec::new();
     for line in output.lines() {
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(line.trim()) {
+            let sensevoice_segments = parse_sensevoice_json(&value);
+            if !sensevoice_segments.is_empty() {
+                segments.extend(sensevoice_segments);
+                continue;
+            }
+        }
         let Some((range, text)) = line.split_once(':') else {
             continue;
         };
@@ -789,6 +796,92 @@ fn parse_sherpa_output(output: &str) -> Result<Vec<TranscriptSegmentDto>> {
         ));
     }
     Ok(segments)
+}
+
+fn parse_sensevoice_json(value: &serde_json::Value) -> Vec<TranscriptSegmentDto> {
+    let fallback_text = value
+        .get("text")
+        .and_then(|value| value.as_str())
+        .unwrap_or_default()
+        .trim();
+    if fallback_text.is_empty() {
+        return Vec::new();
+    }
+
+    let Some(timestamps) = value.get("timestamps").and_then(|value| value.as_array()) else {
+        return vec![sensevoice_fallback_segment(value, fallback_text)];
+    };
+    let Some(tokens) = value.get("tokens").and_then(|value| value.as_array()) else {
+        return vec![sensevoice_fallback_segment(value, fallback_text)];
+    };
+    if timestamps.len() != tokens.len() || timestamps.is_empty() {
+        return vec![sensevoice_fallback_segment(value, fallback_text)];
+    }
+
+    let mut segments = Vec::new();
+    let mut text = String::new();
+    let mut start_ms = 0;
+    let mut end_ms = 0;
+    let mut previous_seconds = None;
+    for (timestamp, token) in timestamps.iter().zip(tokens) {
+        let Some(seconds) = timestamp.as_f64() else {
+            continue;
+        };
+        let token = token.as_str().unwrap_or_default();
+        if token.is_empty() {
+            continue;
+        }
+        if !text.is_empty() && previous_seconds.is_some_and(|previous| seconds - previous > 0.8) {
+            segments.push(TranscriptSegmentDto {
+                start_ms,
+                end_ms: end_ms.max(start_ms),
+                text: std::mem::take(&mut text),
+                speaker: None,
+                confidence: None,
+            });
+        }
+        if text.is_empty() {
+            start_ms = (seconds * 1000.0).round() as u64;
+        }
+        end_ms = (seconds * 1000.0).round() as u64;
+        text.push_str(token);
+        previous_seconds = Some(seconds);
+    }
+    if !text.is_empty() {
+        segments.push(TranscriptSegmentDto {
+            start_ms,
+            end_ms: end_ms.max(start_ms),
+            text,
+            speaker: None,
+            confidence: None,
+        });
+    }
+    if segments.is_empty() {
+        vec![sensevoice_fallback_segment(value, fallback_text)]
+    } else {
+        segments
+    }
+}
+
+fn sensevoice_fallback_segment(value: &serde_json::Value, text: &str) -> TranscriptSegmentDto {
+    let timestamps = value.get("timestamps").and_then(|value| value.as_array());
+    let start_ms = timestamps
+        .and_then(|values| values.first())
+        .and_then(|value| value.as_f64())
+        .map(|seconds| (seconds * 1000.0).round() as u64)
+        .unwrap_or(0);
+    let end_ms = timestamps
+        .and_then(|values| values.last())
+        .and_then(|value| value.as_f64())
+        .map(|seconds| (seconds * 1000.0).round() as u64)
+        .unwrap_or(start_ms);
+    TranscriptSegmentDto {
+        start_ms,
+        end_ms: end_ms.max(start_ms),
+        text: text.to_string(),
+        speaker: None,
+        confidence: None,
+    }
 }
 
 fn parse_diarization_output(output: &str) -> Result<Vec<DiarizationSegment>> {
@@ -985,6 +1078,28 @@ mod tests {
         assert_eq!(segments.len(), 2);
         assert_eq!(segments[0].end_ms, 1250);
         assert_eq!(segments[1].start_ms, 1250);
+    }
+
+    #[test]
+    fn parses_sensevoice_json_output() {
+        let segments =
+            parse_sherpa_output(r#"{"text":"你好世界","timestamps":[0.12,0.34,0.56]}"#).unwrap();
+        assert_eq!(segments.len(), 1);
+        assert_eq!(segments[0].start_ms, 120);
+        assert_eq!(segments[0].end_ms, 560);
+        assert_eq!(segments[0].text, "你好世界");
+    }
+
+    #[test]
+    fn splits_sensevoice_json_on_long_pauses() {
+        let segments = parse_sherpa_output(
+            r#"{"text":"你好世界再见","timestamps":[0.1,0.2,2.0,2.1],"tokens":["你","好","世","界"]}"#,
+        )
+        .unwrap();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].text, "你好");
+        assert_eq!(segments[1].text, "世界");
+        assert_eq!(segments[1].start_ms, 2000);
     }
 
     #[test]
