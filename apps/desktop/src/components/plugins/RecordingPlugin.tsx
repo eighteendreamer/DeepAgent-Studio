@@ -25,7 +25,6 @@ import type { PluginDefinition } from "./pluginTypes";
 import { recordingFailure } from "./recordingFailure";
 import { message } from "../message";
 import { Button } from "../shadcn/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../shadcn/collapsible";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -57,7 +56,6 @@ export function RecordingPlugin() {
   const [elapsedMs, setElapsedMs] = useState(0);
   const [segments, setSegments] = useState<TranscriptSegment[] | null>(null);
   const [minutes, setMinutes] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const [generatingMinutes, setGeneratingMinutes] = useState(false);
@@ -101,12 +99,10 @@ export function RecordingPlugin() {
 
   const guard = async (action: () => Promise<void>) => {
     setBusy(true);
-    setError(null);
     try {
       await action();
     } catch (e) {
       const failure = recordingFailure(e);
-      setError(failure.detail);
       message.error(failure.message);
     } finally {
       setBusy(false);
@@ -188,8 +184,6 @@ export function RecordingPlugin() {
     }
   };
 
-  const failure = error ? recordingFailure(error) : null;
-
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-white">
       <div className="min-h-0 flex-1 overflow-y-auto" style={{ scrollbarGutter: "stable" }}>
@@ -219,7 +213,6 @@ export function RecordingPlugin() {
             {minutes && <div className="rounded-xl border border-border-theme p-4"><div className="mb-3 flex items-center justify-between"><div className="font-medium">会议纪要</div><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" size="sm"><Download className="h-4 w-4" />导出<ChevronDown className="h-3.5 w-3.5" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" sideOffset={6} motionTone="compact" className="min-w-40"><DropdownMenuItem onSelect={exportWord}>导出 Word</DropdownMenuItem><DropdownMenuItem onSelect={exportMinutesMarkdown}>导出 Markdown</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div><pre className="whitespace-pre-wrap text-sm font-sans">{minutes}</pre></div>}
           </div>
         )}
-        {failure && <div role="alert" className="mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600"><p>{failure.message}</p>{failure.permissionDenied && <Collapsible className="mt-2"><CollapsibleTrigger>错误详情</CollapsibleTrigger><CollapsibleContent className="break-all pt-2">{failure.detail}</CollapsibleContent></Collapsible>}</div>}
       </div>
       </div>
       {isDone && <div className="shrink-0 border-t border-border-theme bg-white/95 px-8 py-3 backdrop-blur-sm"><div className="mx-auto w-full max-w-2xl"><Button className="w-full" onClick={runMinutes} disabled={busy || generatingMinutes || !segments?.length}><ListChecks className="h-4 w-4" />{generatingMinutes ? "正在生成会议纪要" : minutes ? "重新生成会议纪要" : "生成会议纪要"}</Button></div></div>}
