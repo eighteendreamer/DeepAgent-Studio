@@ -43,14 +43,14 @@ export default defineConfig(({ command }) => ({
   plugins: [
     react(),
     feedbackRelay(),
-    // dev 期 file-viewer 资产已由 package.json 的 predev（file-viewer-copy-assets）
-    // 预先复制到 public/file-viewer，插件再复制一遍是重复写入约 2900 个文件，
-    // 实测拖慢 dev server 启动约 20 秒。build 期没有 predev，仍交给插件复制。
+    // The plugin copies the selected renderer assets for both dev and build.
+    // Keeping this in one place avoids relying on the CLI shipped by a full
+    // viewer package that is intentionally absent from the reduced bundle.
     // Keep the offline previewer focused on the formats used by the desktop
     // workbench. The full preset also copies CAD, Typst, 3D, EDA, Draw.io and
     // other large WASM/vendor trees into the app bundle.
     fileViewerRenderers({
-      copyAssets: command === "build",
+      copyAssets: true,
       autoPresets: false,
       formats: [
         "pdf",
@@ -85,12 +85,18 @@ export default defineConfig(({ command }) => ({
     port: 1420,
     strictPort: true,
     watch: {
-      // public/file-viewer 是 file-viewer 的纯静态产物（约 2900 个文件 / 152MB），
-      // 不在模块图内（HMR 日志全为 "no modules matched"）。一旦被覆盖写入，
-      // chokidar 会逐个派发 file change，实测阻塞 dev server 启动约 74 秒。
+      // File Viewer copies renderer assets into public/vendor and public/wasm.
+      // They are static deployment files outside the module graph. Watching
+      // them on Windows can fail with EBUSY while the plugin is copying them.
       // Rust sources, bundled skills and Cargo outputs have their own watcher.
       // Watching those trees here can fail on Windows and does not serve HMR.
-      ignored: ["**/public/file-viewer/**", "**/src-tauri/**", "**/target/**"],
+      ignored: [
+        "**/public/file-viewer/**",
+        "**/public/vendor/**",
+        "**/public/wasm/**",
+        "**/src-tauri/**",
+        "**/target/**",
+      ],
     },
   },
   build: {
