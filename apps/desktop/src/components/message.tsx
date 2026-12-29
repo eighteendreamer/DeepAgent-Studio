@@ -10,12 +10,17 @@ import type { IconProp } from "@fortawesome/fontawesome-svg-core";
 // renders an animated stack of auto-dismissing notices.
 
 type MessageType = "success" | "error" | "info" | "warning";
+export interface MessageAction {
+  label: string;
+  onClick: () => void | Promise<void>;
+}
 
 interface Notice {
   id: number;
   type: MessageType;
   text: string;
   duration: number;
+  action?: MessageAction;
 }
 
 const TYPE_META: Record<MessageType, { icon: IconProp; color: string }> = {
@@ -66,10 +71,12 @@ function MessageHost() {
             key={n.id}
             role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
             aria-atomic="true"
-            className="message-notice pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[480px]"
+            className={`message-notice pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[560px] ${n.action ? "cursor-pointer" : ""}`}
+            onClick={n.action ? () => void n.action?.onClick() : undefined}
           >
             <FontAwesomeIcon icon={meta.icon} className={`${meta.color} text-sm`} />
-            <span className="text-[13px] text-text-base">{n.text}</span>
+            <span className="min-w-0 flex-1 text-[13px] text-text-base">{n.text}</span>
+            {n.action && <button type="button" className="shrink-0 rounded-md px-2 py-1 text-[12px] font-medium text-primary hover:bg-hover-bg" onClick={(event) => { event.stopPropagation(); void n.action?.onClick(); }}>{n.action.label}</button>}
           </div>
         );
       })}
@@ -77,19 +84,19 @@ function MessageHost() {
   );
 }
 
-function show(type: MessageType, text: string, duration = 3000) {
+function show(type: MessageType, text: string, duration = 3000, action?: MessageAction) {
   ensureHost();
   // Keep startup notices until the lazy host has registered its pusher.
   if (pushNotice) {
-    pushNotice({ type, text, duration });
+    pushNotice({ type, text, duration, action });
   } else {
-    pendingNotices.push({ type, text, duration });
+    pendingNotices.push({ type, text, duration, action });
   }
 }
 
 export const message = {
-  success: (text: string, duration?: number) => show("success", text, duration),
-  error: (text: string, duration?: number) => show("error", text, duration),
-  info: (text: string, duration?: number) => show("info", text, duration),
-  warning: (text: string, duration?: number) => show("warning", text, duration),
+  success: (text: string, duration?: number, action?: MessageAction) => show("success", text, duration, action),
+  error: (text: string, duration?: number, action?: MessageAction) => show("error", text, duration, action),
+  info: (text: string, duration?: number, action?: MessageAction) => show("info", text, duration, action),
+  warning: (text: string, duration?: number, action?: MessageAction) => show("warning", text, duration, action),
 };
