@@ -1,7 +1,8 @@
 //! Pinned raw-text counts from the official offline tokenizer, not online usage.
 
 use deepagent_context::{
-    measure_response_request, ContextMeter, ContextPolicy, ModelTokenCounter, TokenCounter,
+    measure_response_request, ContextMeter, ContextPolicy, HeuristicTokenizer, ModelTokenCounter,
+    TokenCounter,
 };
 use deepagent_models::{
     CapabilitySource, MockTransport, ModelCapability, ModelClient, ModelConfig, ReasoningEffort,
@@ -67,7 +68,7 @@ fn audit_official_offline_text_is_not_underestimated() {
     );
     assert_eq!(
         ModelTokenCounter::for_model("deepseek-flash").count("中文"),
-        6
+        HeuristicTokenizer::new().count("中文")
     );
     let mut undercounted = Vec::new();
     for sample in samples() {

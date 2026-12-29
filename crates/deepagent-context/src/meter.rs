@@ -71,8 +71,9 @@ pub fn measure_response_request(
     measure_routed_request(client, request, image_price, false)
 }
 
-/// Shared by dispatch pressure checks and native compaction. When no template
-/// matches, both use the same mixed-script estimate.
+/// Shared by dispatch pressure checks and native compaction. When no exact
+/// template or remote count is available, both use the same provider-neutral
+/// mixed-script estimate.
 pub fn measure_budgeted_response_request(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
@@ -85,13 +86,13 @@ fn measure_routed_request(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
     image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
-    use_tianshu_estimate: bool,
+    use_generic_estimate: bool,
 ) -> SurfaceTokenBreakdown {
     measure_routed_request_with_count(
         client,
         request,
         image_price,
-        use_tianshu_estimate,
+        use_generic_estimate,
         client.measure_prompt(request),
     )
 }
@@ -120,13 +121,13 @@ fn measure_routed_request_with_count(
     client: &deepagent_models::ModelClient,
     request: &deepagent_models::ResponseRequest,
     mut image_price: impl FnMut(&deepagent_core::message::MessageAttachment) -> usize,
-    use_tianshu_estimate: bool,
+    use_generic_estimate: bool,
     exact: deepagent_core::error::Result<Option<deepagent_models::tokenizer::PromptMeasurement>>,
 ) -> SurfaceTokenBreakdown {
     let original_request = request;
     let request = client.prepare_response_request(request.clone());
-    let counter: &dyn TokenCounter = if use_tianshu_estimate && matches!(exact, Ok(None)) {
-        &crate::tokenizer::TianshuTokenEstimate
+    let counter: &dyn TokenCounter = if use_generic_estimate && matches!(exact, Ok(None)) {
+        &crate::tokenizer::GenericTokenEstimate
     } else {
         &ByteTokenCounter
     };
@@ -149,7 +150,7 @@ fn measure_routed_request_with_count(
             measured.source = count.source;
         }
         Ok(None) => {
-            if !use_tianshu_estimate {
+            if !use_generic_estimate {
                 measured.include_request_byte_estimate(client, original_request);
             }
         }

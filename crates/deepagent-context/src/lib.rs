@@ -7,8 +7,9 @@
 //!   are *structured* (priority + source + content), not raw strings.
 //! - [`budget`]  — the [`budget::PromptBudget`] token-economy system that decides
 //!   which fragments survive when the context window is tight.
-//! - [`tokenizer`] — a pluggable [`tokenizer::TokenCounter`], with pinned offline
-//!   DeepSeek BPE and an explicitly approximate UTF-8 byte fallback.
+//! - [`tokenizer`] — a pluggable [`tokenizer::TokenCounter`], with optional
+//!   model-specific encoders, a provider-neutral mixed-script estimate, and an
+//!   explicitly approximate UTF-8 byte fallback.
 //!
 //! Composed pipeline:
 //! - [`compaction`] — structured-summary compaction (开发提示词.md §4 Layer 2)

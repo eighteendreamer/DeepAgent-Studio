@@ -73,19 +73,22 @@ impl TokenCounter for HeuristicTokenizer {
     }
 }
 
-/// Mixed-script estimate used by Tianshu's request budgeting (`src/compact/micro.ts`).
+/// Provider-neutral estimate used when a route has no exact tokenizer or
+/// remote count endpoint.
 ///
-/// Kept as a named alias so meter routing keeps its own `source()` label; the
-/// estimate itself has a single implementation in [`HeuristicTokenizer`].
-pub(crate) struct TianshuTokenEstimate;
+/// The implementation is intentionally shared with [`HeuristicTokenizer`].
+/// Keeping a separate type gives request metering a stable provenance label and
+/// leaves room for replacing the generic strategy without changing the budget
+/// pipeline.
+pub(crate) struct GenericTokenEstimate;
 
-impl TokenCounter for TianshuTokenEstimate {
+impl TokenCounter for GenericTokenEstimate {
     fn count(&self, text: &str) -> usize {
         HeuristicTokenizer.count(text)
     }
 
     fn source(&self) -> &'static str {
-        "tianshu_mixed_script_estimate"
+        "generic_mixed_script_estimate"
     }
 }
 
@@ -127,20 +130,20 @@ impl TokenCounter for ModelTokenCounter {
         match self.0.count_text(text) {
             Ok(Some(count)) => count,
             Err(_) => {
-                tracing::warn!("offline text encoding failed; using UTF-8 byte estimate");
-                ByteTokenCounter.count(text)
+                tracing::warn!("offline text encoding failed; using generic estimate");
+                GenericTokenEstimate.count(text)
             }
-            Ok(None) => ByteTokenCounter.count(text),
+            Ok(None) => GenericTokenEstimate.count(text),
         }
     }
 
     fn source(&self) -> &'static str {
         // Even a matched text counter is not a full prompt measurement. Its
-        // infallible trait may use byte fallback on an encoder failure.
+        // infallible trait may use the generic fallback on an encoder failure.
         if !self.0.has_encoder() {
-            ByteTokenCounter.source()
+            GenericTokenEstimate.source()
         } else {
-            "model_text_estimate:byte_fallback_possible"
+            "model_text_estimate:generic_fallback_possible"
         }
     }
 }
@@ -187,5 +190,15 @@ mod tests {
         assert_eq!(t.count(&mixed), 10 + 10);
         // English behaviour is unchanged.
         assert_eq!(t.count("hello world"), 3);
+    }
+
+    #[test]
+    fn unknown_models_use_the_provider_neutral_estimate() {
+        let counter = ModelTokenCounter::for_model("openai-gpt-4o");
+        assert_eq!(counter.source(), "generic_mixed_script_estimate");
+        assert_eq!(
+            counter.count("中文 and code"),
+            HeuristicTokenizer.count("中文 and code")
+        );
     }
 }
