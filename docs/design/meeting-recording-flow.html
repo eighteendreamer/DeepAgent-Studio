@@ -91,7 +91,7 @@
       <div class="timer" id="timer">00:00</div>
       <button class="record-button" id="record-button" disabled>●　开始录音</button>
       <div class="resource-gate" id="resource-gate"><div><strong>语音能力未就绪</strong><p>缺少 Sherpa-ONNX、SenseVoiceSmall 和说话人组件</p></div><button id="open-resources">前往按需下载资源</button></div>
-      <div class="live-box">
+      <div class="live-box" id="live-box" hidden>
         <div class="box-head"><strong>实时转写</strong><span class="live-state" id="live-state">等待录音</span></div>
         <div class="transcript-scroll" id="live-transcript"><div class="listening" id="empty-live">点击“开始录音”后，文字会实时出现在这里</div></div>
       </div>
@@ -128,7 +128,7 @@
     const $ = selector => document.querySelector(selector);
     const appTitle = document.querySelector('.title span:last-child');
     const recordingScreen = $('#recording-screen'), resourceScreen = $('#resource-screen'), transcriptScreen = $('#transcript-screen'), minutesScreen = $('#minutes-screen');
-    const timer = $('#timer'), recordButton = $('#record-button'), liveTranscript = $('#live-transcript');
+    const timer = $('#timer'), recordButton = $('#record-button'), liveTranscript = $('#live-transcript'), liveBox = $('#live-box');
     function formatTime(value) { return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`; }
     function segment([time, speaker, text]) { const row = document.createElement('div'); row.className = 'segment'; row.innerHTML = `<span class="time">${time}</span><span class="speaker">${speaker}</span><span>${text}</span>`; return row; }
     function addLiveSegment() { $('#empty-live')?.remove(); const row = segment(samples[sampleIndex % samples.length]); liveTranscript.append(row); liveTranscript.scrollTop = liveTranscript.scrollHeight; sampleIndex += 1; }
@@ -138,10 +138,10 @@
     $('#back-resources').addEventListener('click', () => { appTitle.textContent = '会议记录'; resourceScreen.classList.remove('active'); recordingScreen.classList.add('active'); updateResourceState(); });
     document.querySelectorAll('.download-resource').forEach(button => button.addEventListener('click', () => { const row = button.closest('.resource-row'); const id = row.dataset.resource; const status = row.querySelector('.resource-status'); button.disabled = true; button.textContent = '下载中…'; status.textContent = '下载中…'; setTimeout(() => { installedResources.add(id); status.textContent = '已安装'; status.classList.add('done'); button.textContent = '已安装'; updateResourceState(); }, 500); }));
     updateResourceState();
-    function startRecording() { recording = true; elapsed = 0; sampleIndex = 0; liveTranscript.innerHTML = ''; $('#record-status').textContent = '正在录音'; $('#live-state').textContent = '正在识别'; recordButton.textContent = '■　停止录音'; recordButton.classList.add('stop'); timerId = setInterval(() => { elapsed += 1; timer.textContent = formatTime(elapsed); if (elapsed === 1 || elapsed % 5 === 0) addLiveSegment(); }, 1000); }
+    function startRecording() { recording = true; elapsed = 0; sampleIndex = 0; liveTranscript.innerHTML = ''; liveBox.hidden = false; $('#record-status').textContent = '正在录音'; $('#live-state').textContent = '正在识别'; recordButton.textContent = '■　停止录音'; recordButton.classList.add('stop'); timerId = setInterval(() => { elapsed += 1; timer.textContent = formatTime(elapsed); if (elapsed === 1 || elapsed % 5 === 0) addLiveSegment(); }, 1000); }
     function stopRecording() { recording = false; clearInterval(timerId); if (!liveTranscript.children.length) addLiveSegment(); $('#final-transcript').replaceChildren(...[...liveTranscript.children].map(item => item.cloneNode(true))); $('#segment-count').textContent = liveTranscript.children.length; recordingScreen.classList.remove('active'); transcriptScreen.classList.add('active'); }
     recordButton.addEventListener('click', () => recording ? stopRecording() : startRecording());
-    $('#back-recording').addEventListener('click', () => { transcriptScreen.classList.remove('active'); recordingScreen.classList.add('active'); });
+    $('#back-recording').addEventListener('click', () => { transcriptScreen.classList.remove('active'); recordingScreen.classList.add('active'); liveBox.hidden = true; });
     $('#generate-button').addEventListener('click', () => { transcriptScreen.classList.remove('active'); minutesScreen.classList.add('active'); setTimeout(() => { $('#save-state').classList.remove('pending'); $('#save-state').textContent = '● 已保存到数据库'; $('#minutes-content').innerHTML = '<h2>会议纪要</h2><h3>会议主题</h3><p>项目开发进度同步会议</p><h3>会议摘要</h3><p>本次会议确认了开发完成情况、测试启动时间和文档同步安排。</p><h3>关键决策</h3><p>开发任务按现计划推进，测试明天开始，会议结束后同步项目文档。</p><h3>待办事项</h3><p>测试负责人明天启动测试，项目负责人同步会议文档。</p>'; }, 900); });
     $('#export-word').addEventListener('click', () => { $('#export-notice').textContent = 'Word 文档已生成'; });
     $('#export-md').addEventListener('click', () => { $('#export-notice').textContent = 'Markdown 文档已生成'; });
