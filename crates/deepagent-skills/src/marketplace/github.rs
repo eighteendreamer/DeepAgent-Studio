@@ -451,7 +451,17 @@ impl SkillsMpClient {
         }
         let tmp = tempfile::TempDir::new()
             .map_err(|error| CoreError::other(format!("create skill tempdir: {error}")))?;
-        let root = tmp.path();
+        // The installer derives the public slash id from the source directory.
+        // Keep TempDir's random component one level above the skill itself.
+        let leaf = if path.is_empty() {
+            &loc.repo
+        } else {
+            path.rsplit('/').next().unwrap()
+        };
+        let id = crate::loader::marketplace_id(leaf)
+            .ok_or_else(|| CoreError::invalid("skill directory has no usable id"))?;
+        let skill_root = tmp.path().join(id);
+        let root = &skill_root;
         let commit = commit.as_str();
         // ls-tree has no blob sizes. Stream those files one at a time against
         // the remaining package budget; API-sized downloads stay concurrent.
@@ -511,7 +521,7 @@ impl SkillsMpClient {
             .await?;
         tracing::info!(%commit, path, files_bytes = downloaded.into_inner(), "skill directory downloaded and verified");
         Ok(TempSkillDir {
-            root: tmp.path().to_path_buf(),
+            root: skill_root,
             _tmp: tmp,
         })
     }

@@ -170,6 +170,11 @@ impl SkillManager {
         self.registry.register(skill);
     }
 
+    /// Resolve historical references without listing a second slash command.
+    pub fn alias_installed(&mut self, old: String, current: String) {
+        self.registry.alias_installed(old, current);
+    }
+
     /// The live registry (for catalog / inspection).
     pub fn registry(&self) -> &SkillRegistry {
         &self.registry

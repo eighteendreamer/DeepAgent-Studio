@@ -229,6 +229,17 @@ fn collect_files(base: &Path, root: &Path, kind: ResourceKind, out: &mut Vec<Ski
     }
 }
 
+/// Derive a portable directory component for managed marketplace installs.
+pub fn marketplace_id(name: &str) -> Option<String> {
+    let id = slugify(name);
+    let device = matches!(id.as_str(), "con" | "prn" | "aux" | "nul")
+        || matches!(
+            id.as_bytes(),
+            [b'c', b'o', b'm', b'1'..=b'9'] | [b'l', b'p', b't', b'1'..=b'9']
+        );
+    (!id.is_empty() && !device && id.len() <= 255).then_some(id)
+}
+
 /// Turn a directory name into a stable lower-case slug id.
 pub fn slugify(name: &str) -> String {
     let mut slug = String::with_capacity(name.len());
@@ -255,6 +266,17 @@ mod tests {
             fs::create_dir_all(parent).unwrap();
         }
         fs::write(path, content).unwrap();
+    }
+
+    #[test]
+    fn marketplace_ids_are_portable_directory_components() {
+        assert_eq!(
+            marketplace_id("Skill_Creator").as_deref(),
+            Some("skill-creator")
+        );
+        for invalid in ["..", "NUL", "Com1", "lpt9", ""] {
+            assert_eq!(marketplace_id(invalid), None);
+        }
     }
 
     #[test]

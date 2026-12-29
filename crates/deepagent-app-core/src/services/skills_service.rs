@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use crate::chat_service::ChatService;
 use crate::install_ledger::LedgerStore;
 
+#[path = "skills_service/marketplace_ids.rs"]
+mod marketplace_ids;
+
 /// A serializable view of a skill's Level-1 metadata for the UI.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SkillDto {
@@ -98,6 +101,9 @@ impl SkillsService {
             state_root,
             state_root.join(crate::install_ledger::LEDGER_FILE),
         ));
+        if let Err(error) = self.restore_marketplace_ids() {
+            tracing::warn!(%error, "could not restore marketplace skill ids");
+        }
         self
     }
 
@@ -219,6 +225,12 @@ impl SkillsService {
             self.manager.load_all()?
         };
         self.catalog_snapshot = None;
+        if let Some(ledger) = &self.ledger {
+            match ledger.read() {
+                Ok(state) => self.attach_skill_aliases(&state),
+                Err(error) => tracing::warn!(%error, "could not load marketplace skill aliases"),
+            }
+        }
         Ok(count)
     }
 

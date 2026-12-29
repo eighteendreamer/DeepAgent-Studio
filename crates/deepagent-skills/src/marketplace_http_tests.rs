@@ -628,7 +628,15 @@ async fn only_the_selected_subtree_is_enumerated_and_files_use_one_commit() {
     let mut manager = crate::SkillManager::new(None, home.path());
     assert!(crate::scan_dir(&downloaded.root).unwrap().risks.is_empty());
     let installed = manager.install(&downloaded.root).unwrap();
+    assert_eq!(installed.id, "foo");
     assert_eq!(installed.name, "download-test");
+    let again = client(&server, vec![])
+        .download_skill_to_temp(&locator("skills/foo"))
+        .await
+        .unwrap();
+    assert_ne!(again.root, downloaded.root);
+    assert_eq!(manager.install(&again.root).unwrap().id, "foo");
+    assert_eq!(manager.load_all().unwrap(), 1);
     assert_eq!(
         std::fs::read(home.path().join(&installed.id).join("SKILL.md")).unwrap(),
         SKILL
@@ -645,6 +653,7 @@ async fn repository_root_skills_use_the_pinned_root_tree() {
         .await
         .unwrap();
     assert!(downloaded.root.join("SKILL.md").is_file());
+    assert_eq!(downloaded.root.file_name().unwrap(), "r");
     assert_eq!(server.requests.lock().unwrap().len(), 3);
 }
 
@@ -840,6 +849,7 @@ async fn openclaw_smoke(client: SkillsMpClient) {
     .await
     .expect("live GitHub download exceeded the 90-second smoke-test budget")
     .expect("live skill download failed");
+    assert_eq!(downloaded.root.file_name().unwrap(), "skill-creator");
     assert!(downloaded.root.join("SKILL.md").is_file());
     crate::scan_dir(&downloaded.root).expect("downloaded skill must support the existing scanner");
 }

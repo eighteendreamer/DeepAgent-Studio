@@ -15,6 +15,7 @@
 //! - Bundled source assets are removed with the installer. Their regenerable
 //!   copies under the user data root are recorded as managed caches.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -174,6 +175,9 @@ pub struct InstallLedger {
     pub version: u32,
     #[serde(default)]
     pub entries: Vec<LedgerEntry>,
+    /// Previous marketplace ids, retained across upgrades for saved references.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub skill_aliases: BTreeMap<String, String>,
 }
 
 impl Default for InstallLedger {
@@ -181,6 +185,7 @@ impl Default for InstallLedger {
         Self {
             version: LEDGER_SCHEMA_VERSION,
             entries: Vec::new(),
+            skill_aliases: BTreeMap::new(),
         }
     }
 }
@@ -378,6 +383,12 @@ impl LedgerStore {
             .transpose()?
             .unwrap_or_default();
         let result = change(&mut ledger)?;
+        ledger.skill_aliases.retain(|_, target| {
+            ledger
+                .entries
+                .iter()
+                .any(|e| e.kind == InstallKind::Skill && &e.id == target)
+        });
         ledger.version = LEDGER_SCHEMA_VERSION;
         let bytes = serde_json::to_vec_pretty(&ledger)?;
         if previous.as_deref().map(str::as_bytes) == Some(bytes.as_slice()) {
