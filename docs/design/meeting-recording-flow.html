@@ -23,6 +23,7 @@
     #recording-screen.idle-state .resource-gate { width: 100%; }
     #recording-screen.recording-state { padding-top: 44px; }
     .eyebrow { color: #0485f7; font-size: 13px; text-align: center; }
+    .eyebrow:empty { display: none; }
     h1 { margin: 8px 0 0; font-size: 26px; line-height: 34px; text-align: center; letter-spacing: -.02em; }
     .sub { margin: 8px auto 0; max-width: 520px; color: #71717a; font-size: 13px; line-height: 20px; text-align: center; }
     .timer { margin: 18px 0 22px; font-size: 60px; font-weight: 600; line-height: 1; letter-spacing: -.05em; text-align: center; font-variant-numeric: tabular-nums; }
@@ -93,7 +94,7 @@
     <header class="topbar"><div class="title"><span class="mic">♩</span><span>会议记录</span></div><button class="close" aria-label="关闭">×</button></header>
 
     <section class="screen active idle-state" id="recording-screen">
-      <div class="eyebrow" id="record-status">准备录音</div>
+      <div class="eyebrow" id="record-status" aria-live="polite"></div>
       <div class="timer" id="timer" hidden>00:00</div>
       <button class="record-button" id="record-button" disabled>●　开始录音</button>
       <div class="resource-gate" id="resource-gate"><div><strong>语音能力未就绪</strong><p>缺少 Sherpa-ONNX、SenseVoiceSmall 和说话人组件</p></div><button id="open-resources">前往按需下载资源</button></div>
