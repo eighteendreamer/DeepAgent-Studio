@@ -17,15 +17,25 @@ import "/src/i18n";
 import "/src/icons";
 import "/src/styles.css";
 import {bootstrapTheme} from "/src/theme/themeBootstrap";
-import {SkillInstallDialog} from "/src/components/skills/SkillInstallDialog";
 bootstrapTheme();
 mockWindows("main");
 const mode = location.search.slice(1);
+window.scans = 0;
 const report = {name:"skill-creator", files:[{name:"SKILL.md",size:42,type:".md"}], risks:[], skill_md_content:"# Skill creator"};
 const source = {githubUrl:"https://github.com/example/repo/tree/main/skills/skill-creator",skill:{name:report.name}};
 const error = "invalid input: does not support reasoning effort 'off'";
 mockIPC(async command => {
-  if (command === "skill_market_scan") return {temp_id:"review",report};
+  if (command === "list_skills") return [];
+  if (command === "get_skill_install_ai_review_enabled") return false;
+  if (command === "skill_market_search") return {
+    skills:[{...source.skill,githubUrl:source.githubUrl,id:"demo",author:"example",stars:10,updatedAt:1,description:"Example"}],
+    pagination:{total:1,page:1,hasNext:false}
+  };
+  if (command === "skill_market_scan") {
+    window.scans++;
+    if (mode === "market") return new Promise(()=>{});
+    return {temp_id:"review",report};
+  }
   if (command === "skill_market_cancel") return;
   if (command !== "skill_market_ai_review") throw Error(command);
   if (mode === "start") throw Error("model unavailable");
@@ -37,8 +47,58 @@ mockIPC(async command => {
   await done();
 },{shouldMockEvents:true});
 const root = createRoot(document.getElementById("root"));
-root.render(<SkillInstallDialog source={source} aiReviewEnabled onClose={()=>root.unmount()} />);
+if (mode === "market") {
+  const {SkillsView} = await import("/src/components/SkillsView");
+  root.render(<SkillsView />);
+} else {
+  const {SkillInstallDialog} = await import("/src/components/skills/SkillInstallDialog");
+  root.render(<SkillInstallDialog source={source} aiReviewEnabled onClose={()=>root.unmount()} />);
+}
 `);
+
+async function checkFirstInstall(page, url, trigger) {
+  const moduleUrl = "**/components/skills/SkillInstallDialog.tsx*";
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route(moduleUrl, async route => {
+    requests++;
+    await gate;
+    await route.continue();
+  });
+  try {
+    await page.goto(url + "?market", { waitUntil: "domcontentloaded", timeout: 45000 });
+    await page.getByRole("button", { name: "市场", exact: true }).click();
+    const plus = page.locator('[data-customize-page] button[aria-label="安装"]');
+    await plus.waitFor();
+    const width = () => page.locator("[data-customize-page]").evaluate(el => el.getBoundingClientRect().width);
+    const before = await width();
+    assert.equal(requests, 0);
+    const requested = page.waitForRequest(moduleUrl);
+    if (trigger === "keyboard") await plus.focus();
+    else await plus.hover();
+    await requested;
+    assert.equal(await page.evaluate(() => window.scans), 0);
+    if (trigger === "keyboard") await plus.press("Enter");
+    else await plus.click();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await width(), before, "loading the install dialog must not shrink the market");
+    assert.equal(await page.locator('[data-detail-open] > span[role="status"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.scans), 0);
+    release();
+    await page.getByText("正在下载与扫描…").waitFor();
+    assert.equal(await width(), before);
+    await page.getByText("取消", { exact: true }).click();
+    await plus.click();
+    await page.getByText("正在下载与扫描…").waitFor();
+    assert.equal(await width(), before);
+    assert.equal(requests, 1);
+    assert.equal(await page.evaluate(() => window.scans), 2);
+  } finally {
+    release();
+    await page.unroute(moduleUrl);
+  }
+}
 
 async function main() {
   const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || "msedge" });
@@ -46,6 +106,9 @@ async function main() {
     const page = await browser.newPage({ viewport: { width: 980, height: 720 } });
     page.setDefaultTimeout(8000);
     const url = (process.env.DESKTOP_UI_URL || "http://localhost:1420") + "/target/skill-review-ui/fixture.html";
+    await checkFirstInstall(page, url, "pointer");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await checkFirstInstall(page, url, "keyboard");
     for (const mode of ["event", "start", "failed", "passed"]) {
       await page.emulateMedia({ colorScheme: mode === "start" ? "dark" : "light" });
       await page.goto(url + "?" + mode, { waitUntil: "domcontentloaded", timeout: 45000 });

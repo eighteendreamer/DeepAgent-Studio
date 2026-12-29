@@ -19,7 +19,8 @@ import {
 } from "../api";
 import { MarketSkillCard } from "./skills/MarketSkillCard";
 import { useListBatch } from "./ui/ListBatch";
-import { lazy, Suspense } from "react";
+import { deferredPage } from "./DeferredPage";
+import type { SkillInstallDialogProps } from "./skills/SkillInstallDialog";
 import { SkillsMarketProviderConfig } from "./skills/SkillsMarketProviderConfig";
 import { Button } from "./shadcn/button";
 import { CustomizeHeading, CustomizeItem, CustomizePage, toolbarIconBtn } from "./CustomizePage";
@@ -356,21 +357,32 @@ export function SkillsView() {
 
         {/* Install dialog (controlled by `installSource`) — visible across tabs
             so a transient tab switch doesn't drop a pending scan / review. */}
-        {installSource && <Suspense fallback={<span role="status">{t("skillsView.loading")}</span>}><SkillInstallDialog
-          source={installSource}
-          aiReviewEnabled={aiReviewEnabled}
-          onClose={handleInstallDialogClose}
-        /></Suspense>}
+        {installSource && (
+          <SkillInstallDialog
+            source={installSource}
+            aiReviewEnabled={aiReviewEnabled}
+            onClose={handleInstallDialogClose}
+          />
+        )}
       </div>
     </Sheet>
   );
 }
 
+const SkillInstallDialog = deferredPage<SkillInstallDialogProps>(
+  () => import("./skills/SkillInstallDialog").then(module => ({ default: module.SkillInstallDialog })),
+  "skillInstallDialog.title",
+  // An inline placeholder would become a second flex item beside the market.
+  () => null,
+);
+
+function preloadInstallDialog() {
+  void SkillInstallDialog.preload().catch(() => {});
+}
+
 // =============================================================================
 // Installed tab body
 // =============================================================================
-
-const SkillInstallDialog = lazy(() => import("./skills/SkillInstallDialog").then(module => ({ default: module.SkillInstallDialog })));
 
 interface InstalledBodyProps {
   loading: boolean;
@@ -507,6 +519,7 @@ function MarketBody({
                 key={skill.id}
                 skill={skill}
                 installed={isInstalled(skill)}
+                onPrepareInstall={preloadInstallDialog}
                 onInstall={onInstall}
               />
             ))}
