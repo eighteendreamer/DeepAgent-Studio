@@ -9,7 +9,7 @@ const catalog = require(path.join(root, 'catalog.json'));
 const character = catalog.characters[0];
 const { isOptionalAsset, isBundledAsset } = require('./prepare-pet-assets.cjs');
 
-test('Tauri ships the maid, shared notices, and optional character covers, with one separate pack per optional character', () => {
+test('Tauri ships the maid minimum and keeps one remote pack per character', () => {
   const { bundle } = require('../src-tauri/tauri.conf.json');
   const { tag, packs } = require('../src-tauri/pet-packs.json');
   const cwd = path.resolve(__dirname, '../src-tauri');
@@ -19,7 +19,7 @@ test('Tauri ships the maid, shared notices, and optional character covers, with 
   const bundled = catalog.files.filter(file => isBundledAsset(file.path));
   assert.deepEqual(new Set(shipped), new Set([prefix + 'catalog.json', ...bundled.map(f => prefix + f.path)]));
   assert.equal(tag, `pets-v${catalog.resourceVersion}`);
-  assert.deepEqual(Object.keys(packs).sort(), catalog.characters.slice(1).map(c => c.id).sort());
+  assert.deepEqual(Object.keys(packs).sort(), catalog.characters.map(c => c.id).sort());
   for (const [id, pack] of Object.entries(packs)) {
     assert.match(pack.sha256, /^[a-f0-9]{64}$/);
     assert.ok(Number.isSafeInteger(pack.bytes) && pack.bytes > 0, id);

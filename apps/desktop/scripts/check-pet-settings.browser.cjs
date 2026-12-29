@@ -18,7 +18,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const host = window.parent !== window ? window.parent : window;
     export const harness = host.__petHarness ||= {
       catalog, listeners: new Map(), calls: [], created: 0, model: 'DeepSeek', pendingPreferences: [], deferPreferences: false,
-      missingPacks: catalog.characters.slice(1).map(c=>c.id), downloads: [],
+      missingPacks: catalog.characters.map(c=>c.id), downloads: [],
       work: {activeRuns:0, pendingApprovals:0, runningActions:0},
       preferences: {enabled:true,sleeping:false,characterId:'blue-maid',size:462,alwaysOnTop:true,followWork:true,bubbles:true},
       emit(name,payload) {for(const listener of this.listeners.get('pet://'+name)||[]) listener({payload});}
@@ -138,18 +138,20 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.getByRole('alert').filter({hasText:'test download failed'}).waitFor();
     await presented('blue-maid');
     assert.deepEqual(await downloads(),['gpt']);
-    await pendingCard.click();
-    await cardMeta('gpt').getByText('37%',{exact:true}).waitFor();
     await card('blue-maid').click();
+    await cardMeta('blue-maid').getByText('37%',{exact:true}).waitFor();
     await page.evaluate(()=>window.__petHarness.transfer.resolve());
     await card('gpt').waitFor();
-    assert.equal(await page.evaluate(()=>window.__petHarness.preferences.characterId),'blue-maid');
-    assert.equal(await page.locator('button[aria-pressed] img').count(),catalog.characters.length);
-    await card('gpt').click();
+    assert.deepEqual(await downloads(),['gpt','blue-maid']);
+    await pendingCard.click();
+    await cardMeta('gpt').getByText('37%',{exact:true}).waitFor();
+    await page.evaluate(()=>window.__petHarness.transfer.resolve());
     await presented('gpt');
+    assert.equal(await page.evaluate(()=>window.__petHarness.preferences.characterId),'gpt');
+    assert.equal(await page.locator('button[aria-pressed] img').count(),catalog.characters.length);
     await card('blue-maid').click();
     await presented('blue-maid');
-    assert.deepEqual(await downloads(),['gpt','gpt']);
+    assert.deepEqual(await downloads(),['gpt','blue-maid','gpt']);
     // The rest of the playback suite exercises a fully populated cache.
     await page.evaluate(()=>{const h=window.__petHarness;h.missingPacks=[];h.emit('catalog')});
     await card('claude').waitFor();
