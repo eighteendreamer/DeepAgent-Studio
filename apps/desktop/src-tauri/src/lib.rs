@@ -8292,12 +8292,22 @@ fn speech_speaker_segmentation_installed(state: State<'_, AppState>) -> Result<b
 /// Generate a structured Markdown meeting-minutes document from a transcript.
 #[tauri::command]
 async fn speech_generate_meeting_minutes(
+    webview: tauri::Webview,
     state: State<'_, AppState>,
     transcript: String,
+    on_delta: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> Result<String, String> {
     let speech = state.speech.clone();
+    let mut channel = on_delta.map(|id| id.channel_on(webview));
     speech
-        .generate_meeting_minutes(&transcript)
+        .generate_meeting_minutes_streaming(&transcript, move |delta| {
+            if let Some(stream) = &channel {
+                if let Err(error) = stream.send(delta.to_owned()) {
+                    eprintln!("meeting minutes preview channel disconnected: {error}");
+                    channel = None;
+                }
+            }
+        })
         .await
         .map_err(|e| e.to_string())
 }

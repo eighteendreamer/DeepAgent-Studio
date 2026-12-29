@@ -3835,10 +3835,20 @@ export async function speechLiveTranscriptSubscribe(
 }
 
 /** Generate a structured Markdown meeting-minutes document from a transcript. */
-export async function speechGenerateMeetingMinutes(transcript: string): Promise<string> {
+export async function speechGenerateMeetingMinutes(
+  transcript: string,
+  onDelta?: (delta: string) => void,
+): Promise<string> {
   const invoke = getInvoke();
-  if (invoke) return invoke<string>("speech_generate_meeting_minutes", { transcript });
-  throw new Error("meeting minutes requires the desktop app");
+  if (!invoke) throw new Error("meeting minutes requires the desktop app");
+  const { Channel } = await import("@tauri-apps/api/core");
+  const channel = onDelta ? new Channel<string>(onDelta) : null;
+  try {
+    return await invoke<string>("speech_generate_meeting_minutes", { transcript, onDelta: channel });
+  } finally {
+    // A late preview fragment must never overwrite the final document.
+    if (channel) channel.onmessage = () => {};
+  }
 }
 
 export async function speechSaveMeetingMinutes(

@@ -23,12 +23,13 @@ export interface BreadcrumbItem {
 
 export interface BreadcrumbProps {
   items: BreadcrumbItem[];
+  currentId?: string;
   ariaLabel?: string;
   maxItems?: number;
 }
 
 /** New crumbs slide into place; the current file stays visible on deep paths. */
-export function Breadcrumb({ items, ariaLabel = "Breadcrumb", maxItems = 4 }: BreadcrumbProps) {
+export function Breadcrumb({ items, currentId, ariaLabel = "Breadcrumb", maxItems = 4 }: BreadcrumbProps) {
   const reduced = useReducedMotion() ?? false;
   const still = { duration: 0 };
   const path = items.map(item => item.id ?? item.label).join("/");
@@ -42,7 +43,7 @@ export function Breadcrumb({ items, ariaLabel = "Breadcrumb", maxItems = 4 }: Br
     <ol className={styles.list}>
       <AnimatePresence mode="popLayout" initial={false}>
         {visible.map(({ item, index }) => {
-          const current = index === items.length - 1;
+          const current = currentId === undefined ? index === items.length - 1 : item?.id === currentId;
           return <motion.li key={item?.id ?? `${item?.label ?? "ellipsis"}-${index}`}
             layout={reduced ? false : "position"} layoutDependency={path}
             initial={reduced ? false : { opacity: 0, x: -8, filter: `blur(${motionTokens.blur.subtle}px)` }}

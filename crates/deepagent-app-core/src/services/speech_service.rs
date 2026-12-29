@@ -37,8 +37,8 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 /// System prompt steering the LLM to produce a structured meeting-minutes doc.
 const MINUTES_SYSTEM_PROMPT: &str = "你是会议纪要助手。根据用户提供的录音转写，整理成结构化的中文会议纪要。\
-严格输出以下小节（缺失内容写“（无）”）：会议主题、会议时间、参会人、会议摘要、关键决策、待办事项、风险问题、原始转写。\
-不要编造未在转写中出现的事实。";
+直接输出 Markdown 正文，使用二级标题组织会议主题、会议时间、参会人、会议摘要、关键决策、待办事项和风险问题。\
+缺失内容写“（无）”，多条决策和待办事项使用列表。不要使用包裹全文的代码块，不要附上转写原文，不要编造事实。";
 
 /// Abstracts the transcription engine so the service is testable and so the
 /// native inference runtime remains an on-demand resource.
@@ -454,6 +454,20 @@ impl SpeechService {
     /// Generate a structured Markdown meeting-minutes document from a transcript
     /// (plain text or the joined segment text) via the system LLM.
     pub async fn generate_meeting_minutes(&self, transcript: &str) -> Result<String> {
+        self.generate_meeting_minutes_streaming(transcript, |_| {})
+            .await
+    }
+
+    /// Generate meeting minutes while forwarding each model output fragment to
+    /// the caller. The returned string remains the authoritative final output.
+    pub async fn generate_meeting_minutes_streaming<F>(
+        &self,
+        transcript: &str,
+        on_token: F,
+    ) -> Result<String>
+    where
+        F: FnMut(&str) + Send + 'static,
+    {
         if transcript.trim().is_empty() {
             return Err(CoreError::invalid("transcript is empty"));
         }
@@ -465,7 +479,7 @@ impl SpeechService {
                 &user_prompt,
                 ReasoningEffort::High,
                 3000,
-                |_tok| {},
+                on_token,
             )
             .await
     }
