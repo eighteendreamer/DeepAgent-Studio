@@ -32,7 +32,7 @@ export function DropdownMenu({ label, trailing, items, icon, ariaLabel, classNam
             {item.icon}{item.label}<ChevronDown size={16} strokeWidth={1.8} className="ml-auto -rotate-90" />
           </DropdownPrimitive.SubTrigger>
           <DropdownPrimitive.Portal>
-            <DropdownPrimitive.SubContent asChild className={[styles.menu, popupClassName].filter(Boolean).join(" ")} sideOffset={4} collisionPadding={10}>
+            <DropdownPrimitive.SubContent asChild className={["ui-overlay", styles.menu, popupClassName].filter(Boolean).join(" ")} sideOffset={4} collisionPadding={10}>
               <SpringSurface reveal="menu">
                 {item.children.map(child => <DropdownPrimitive.Item key={child.label} className={styles.item}
                   disabled={child.disabled} onSelect={child.onSelect}>{child.icon}{child.label}</DropdownPrimitive.Item>)}
@@ -44,7 +44,7 @@ export function DropdownMenu({ label, trailing, items, icon, ariaLabel, classNam
   return <DropdownPrimitive.Root modal={false} onOpenChange={open => { if (liquid && open) setPresent(true); }}>
     <DropdownPrimitive.Trigger ref={trigger} className={[styles.trigger, className].filter(Boolean).join(" ")} type="button" aria-label={ariaLabel} disabled={disabled}>{icon && <span className={styles.triggerIcon} aria-hidden="true">{icon}</span>}{label && <><span className={styles.labelText}>{label}</span>{trailing}<ChevronDown className={styles.chevron} size={16} strokeWidth={1.8} aria-hidden="true"/></>}</DropdownPrimitive.Trigger>
     <DropdownPrimitive.Portal forceMount={present || undefined}><DropdownPrimitive.Content asChild={liquid}
-      className={[styles.menu, popupClassName].filter(Boolean).join(" ")} side={side} sideOffset={8} align={align} collisionPadding={12} loop>
+      className={["ui-overlay", styles.menu, popupClassName].filter(Boolean).join(" ")} side={side} sideOffset={8} align={align} collisionPadding={12} loop>
       {liquid ? <SpringSurface reveal="liquid" anchor={trigger} onMotionExit={() => setPresent(false)}>{rows}</SpringSurface> : rows}
     </DropdownPrimitive.Content></DropdownPrimitive.Portal>
   </DropdownPrimitive.Root>;

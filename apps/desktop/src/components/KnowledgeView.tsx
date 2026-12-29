@@ -477,7 +477,8 @@ export function KnowledgeView() {
             <div ref={setReader} className="knowledge-reader relative h-full w-full" />
           </ResizablePanel>
         </ResizablePanels>
-        {detail && <DrawerContent container={detailEditing ? drawerContainer : reader} className="knowledge-detail"
+        {detail && <DrawerContent container={detailEditing ? drawerContainer : reader}
+          className={detailEditing ? "knowledge-detail" : "knowledge-detail shadow-none"}
           title={detailEditing ? t(detailEntry ? "knowledgeView.editTitle" : "knowledgeView.newTitle") : detailEntry ? `${t(`knowledgeView.kind.${detailEntry.kind}`, detailEntry.kind)} · ${t(`knowledgeView.scope.${detailEntry.scope}`, detailEntry.scope)}` : ""}
           closeLabel={t("knowledgeView.close")} closeDisabled={saving}
           onCloseAutoFocus={event => { event.preventDefault(); if (visible) restorePanelFocus(); }}

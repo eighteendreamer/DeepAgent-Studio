@@ -117,7 +117,7 @@ export default function Toast({ title, description, open = true, onOpenChange, d
       {visible && <motion.div
         key="toast"
         ref={surface}
-        className={styles.toast}
+        className={`ui-overlay ${styles.toast}`}
         role="status"
         aria-live="polite"
         aria-atomic="true"

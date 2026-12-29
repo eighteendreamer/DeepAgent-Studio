@@ -49,7 +49,7 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(function Select
           </SelectPrimitive.Icon>
         </SelectPrimitive.Trigger>
         <SelectPrimitive.Portal>
-          <SelectPrimitive.Content className={[styles.content, popupClassName].filter(Boolean).join(" ")} position="popper" sideOffset={4} collisionPadding={12}>
+          <SelectPrimitive.Content className={["ui-overlay", styles.content, popupClassName].filter(Boolean).join(" ")} position="popper" sideOffset={4} collisionPadding={12}>
             <SelectPrimitive.ScrollUpButton className={styles.scrollButton}>
               <ChevronUp size={16} strokeWidth={1.75} aria-hidden="true" />
             </SelectPrimitive.ScrollUpButton>

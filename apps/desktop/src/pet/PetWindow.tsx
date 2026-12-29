@@ -148,7 +148,7 @@ export function PetWindow() {
         else if (entering) setEntering(false);
         else if (cue === "success" || cue === "error") setCompletion(null);
       }} onFailure={report} />
-    {showBubble && <div ref={bubble} role="status" className="pet-bubble" data-cue={cue}>
+    {showBubble && <div ref={bubble} role="status" className="pet-bubble ui-overlay" data-cue={cue}>
       {cue === "success" ? <CircleCheck /> : cue === "error" ? <CircleAlert /> : <Clock />}
       {t(`desktopPet.${cue}`)}
     </div>}

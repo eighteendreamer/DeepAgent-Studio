@@ -70,7 +70,7 @@ function MessageHost() {
             key={n.id}
             role={n.type === "error" || n.type === "warning" ? "alert" : "status"}
             aria-atomic="true"
-            className="message-notice pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[480px]"
+            className="message-notice ui-overlay pointer-events-auto flex items-center gap-2.5 bg-white border border-border-theme rounded-lg shadow-[0_6px_24px_rgb(0,0,0,0.12)] px-4 py-2.5 max-w-[480px]"
           >
             <meta.icon className={`${meta.color} size-4 shrink-0`} />
             <span className="text-[13px] text-text-base">{n.text}</span>
@@ -84,7 +84,7 @@ function MessageHost() {
 
 function CopyNotice({ notice }: { notice: Notice }) {
   const { t } = useTranslation();
-  return <div role="status" aria-atomic="true" className={`copy-notice ${notice.type === "info" ? "text-text-secondary" : "copy-" + notice.type}`}>
+  return <div role="status" aria-atomic="true" className={`copy-notice ui-overlay ${notice.type === "info" ? "text-text-secondary" : "copy-" + notice.type}`}>
     {notice.type === "info" ? <LoaderCircle size={16} className="motion-safe:animate-spin" /> :
       notice.type === "error" ? <CircleAlert size={16} /> : <CircleCheck size={16} />}
     {t(`copyFeedback.${notice.text}`)}

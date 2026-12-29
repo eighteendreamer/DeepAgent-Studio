@@ -41,7 +41,8 @@ function measure(node: HTMLElement, trigger: HTMLElement) {
   const style = getComputedStyle(node);
   return { horizontal, sign, x, y, width, length, span, edge, across, gap, unit, drift, head,
     sourceRadius: parseFloat((feedback ?? getComputedStyle(trigger)).borderTopLeftRadius),
-    color: style.backgroundColor, radius: parseFloat(style.borderTopLeftRadius), shadow: style.boxShadow };
+    color: style.backgroundColor, radius: parseFloat(style.borderTopLeftRadius), shadow: style.boxShadow,
+    liftShadow: style.getPropertyValue("--ui-menu-lift").trim() !== "none" };
 }
 
 type Geometry = ReturnType<typeof measure>;
@@ -87,7 +88,7 @@ function cardFrames(g: Geometry, open: boolean) {
     return {
       transformOrigin, transform: `perspective(${perspective}px) ${pose}`,
       borderRadius: `${g.radius + 10 * (1 - smooth(0, .6, k))}px`,
-      boxShadow: g.shadow === "none" ? lift : `${g.shadow}, ${lift}`,
+      ...(g.liftShadow && { boxShadow: g.shadow === "none" ? lift : `${g.shadow}, ${lift}` }),
       // The live labels share the card's opacity. No separate blur or delay.
       opacity: smooth(.22, .31, p),
       pointerEvents: open && p > .78 ? "auto" : "none",

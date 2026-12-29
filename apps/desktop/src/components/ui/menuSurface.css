@@ -1,6 +1,9 @@
 :root {
   --ui-menu-border: color-mix(in srgb, var(--theme-border, #dfe2e7) 75%, transparent);
-  --studio-menu-shadow: 0 4px 16px -3px rgb(0 0 0 / 8%);
+  --studio-menu-shadow:
+    0 2px 8px rgb(0 0 0 / 6%),
+    0 -6px 12px rgb(0 0 0 / 3%),
+    0 14px 28px rgb(0 0 0 / 8%);
 }
 .dark {
   --ui-menu-border: color-mix(in srgb, var(--theme-fg) 15%, var(--theme-elevated));
@@ -11,9 +14,22 @@
   corner-shape: round;
   border-radius: var(--ui-menu-radius, 16px);
   border-width: 0;
-  outline: 1px solid var(--ui-menu-border);
+  outline: var(--ui-menu-outline, 1px solid var(--ui-menu-border));
   outline-offset: -1px;
   max-width: min(var(--available-width, 100vw), 100vw - 24px);
+}
+/* Figma Light/overlay. Keep the border space for positioning, and leave
+   separators and keyboard focus indicators inside the surface alone. */
+:root:not(.dark) body:not(:has(.studio-canvas)) :is(
+  .ui-menu-surface, .ui-overlay, .floating-menu-panel,
+  [data-app-surface="popover"], [data-app-surface="dialog"], [data-app-surface="sheet"]
+):not(:where(.dark *, [data-theme="dark" i] *)) {
+  --ui-menu-outline: none;
+  --ui-menu-lift: none;
+  border-color: transparent;
+
+  /* Embedded panels (e.g. the Git picker) share the outer shell's shadow. */
+  &:not(.shadow-none) { box-shadow: var(--studio-menu-shadow); }
 }
 .ui-menu-surface[data-spring-tone="hint"] {
   border-radius: var(--ui-icon-radius, 10px);
@@ -33,6 +49,9 @@
   z-index: 20002;
   pointer-events: none;
   filter: drop-shadow(0 3px 5px rgb(0 0 0 / 12%)) drop-shadow(0 0 1px var(--ui-menu-border));
+}
+:root:not(.dark) body:not(:has(.studio-canvas)) .liquid-menu-pull {
+  filter: none;
 }
 
 /* Native CSS popups use the same timing and end poses as animatePanel. */

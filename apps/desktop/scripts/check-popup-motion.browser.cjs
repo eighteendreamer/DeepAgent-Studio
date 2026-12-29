@@ -233,11 +233,33 @@ async function main() {
     await close();
     for (const width of [768, 375]) {
       await page.setViewportSize({width, height:810});
-      await page.evaluate(mode => window.setTheme(mode), width === 768 ? "dark" : "light");
+      const theme = width === 768 ? "dark" : "light";
+      await page.evaluate(mode => window.setTheme(mode), theme);
       for (const [control, name] of [[session,"session"], [trigger,"notification"], [todos,"todos"]]) {
         await control.click();
         await (control === trigger ? expectMotion : expectLiquid)(true);
         await settle();
+        const surface = await panel.evaluate(el => {
+          const style = getComputedStyle(el);
+          return {
+            shadow: style.boxShadow,
+            border: style.borderTopWidth !== "0px" && style.borderTopColor !== "rgba(0, 0, 0, 0)",
+            outline: style.outlineStyle !== "none" && style.outlineColor !== "rgba(0, 0, 0, 0)",
+          };
+        });
+        if (theme === "light") {
+          assert.deepEqual(surface, {
+            shadow: [
+              "rgba(0, 0, 0, 0.06) 0px 2px 8px 0px",
+              "rgba(0, 0, 0, 0.03) 0px -6px 12px 0px",
+              "rgba(0, 0, 0, 0.08) 0px 14px 28px 0px",
+            ].join(", "),
+            border: false,
+            outline: false,
+          }, name);
+        } else if (control === session) {
+          assert.equal(surface.shadow, "rgba(0, 0, 0, 0.24) 0px 4px 16px -3px");
+        }
         const box = await panel.boundingBox();
         assert.ok(box.x >= -1 && box.x + box.width <= width + 1, JSON.stringify(box));
         await page.screenshot({path:path.join(output, "panel-" + width + "-" + name + ".png")});

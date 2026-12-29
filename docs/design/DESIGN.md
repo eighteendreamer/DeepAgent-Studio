@@ -17,7 +17,7 @@ colors:
   light-accent-hover: "#3592F9"
   light-accent-soft-foreground: "#1E63AE"
   light-studio-panel: "#FFFFFF"
-  light-studio-edge: "#E4E4E7B3"
+  light-studio-edge: "#00000000"
   light-studio-alert: "#AD4200"
   light-studio-hover: "#F8F8F8"
   light-studio-title: "#18181B"
@@ -788,7 +788,7 @@ components:
 | 部位 | 浅色 | 深色 |
 | --- | --- | --- |
 | 菜单底板 | #FFFFFF | #232325 |
-| 菜单边框 | #E4E4E7B3 | #434347B3 |
+| 菜单边框 | #00000000 | #434347B3 |
 | 完全访问权限 | #AD4200 | #FF9F43 |
 | 权限行悬停 | #F8F8F8 | #2E2E30 |
 | 菜单标题 | #18181B | #FCFCFC |
@@ -888,12 +888,14 @@ Space 以 4 px 为基础，0_5、1_5、2_5、3_5 用于半档。YAML 中 Space/2
 | --- | --- |
 | Light/surface | 0px 0px 0px 1px #0000000A, 0px 1px 2px 0px #0000000A |
 | Light/field | 0px 0px 0px 1px #0000000A, 0px 1px 2px 0px #0000000A |
-| Light/overlay | 0px 2px 8px 0px #0000000F, 0px -6px 12px 0px #00000008, 0px 14px 28px 0px #00000014 |
+| Light/overlay | 0 2px 8px rgb(0 0 0 / 6%), 0 -6px 12px rgb(0 0 0 / 3%), 0 14px 28px rgb(0 0 0 / 8%) |
 | Dark/surface | 0px 0px 0px 1px #FFFFFF24, 0px 1px 2px 0px #00000066 |
 | Dark/field | 0px 0px 0px 1px #FFFFFF24, 0px 1px 2px 0px #00000066 |
 | Dark/overlay | inset 0px 0px 1px 0px #FFFFFF4D |
 
-权限菜单和模型菜单按场景使用 1 px 内描边与 0 4px 16px -3px 黑色阴影，浅色 8%，深色 24%。权限确认遮罩浅色 22%，深色 60%。
+浅色菜单、子菜单、悬浮提示、对话框和抽屉统一使用 `Light/overlay`。以[项目颜色取色器](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=7-17212)为准，三层柔和投影只作用于最外层面板。外沿无描边、内阴影或硬边投影，开合时不额外加深。保留内部分隔线和键盘焦点。参见[模型菜单](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=76-136787)和[思考强度定稿](https://www.figma.com/design/vOwf1d8YvY7DfJCIS7MxCo/DeepAgent-studio?node-id=144-139318)。
+
+深色权限菜单和模型菜单保留 1 px 内描边和 `0 4px 16px -3px rgb(0 0 0 / 24%)` 投影。权限确认遮罩浅色 22%，深色 60%。
 
 ## Shapes
 

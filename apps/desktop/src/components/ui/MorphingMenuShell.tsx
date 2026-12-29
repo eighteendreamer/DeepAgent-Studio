@@ -142,8 +142,8 @@ export function MorphingMenuShell({ open, onOpenChange, layoutId, trigger, class
         role={panelLabel ? "dialog" : undefined} aria-label={panelLabel}
         onKeyDown={panelLabel ? navigateItems : undefined}
         aria-hidden={!open} tabIndex={-1} onMotionExit={() => setPresent(false)}
-        className={cn("morph-menu-expanded absolute w-max overflow-y-auto overscroll-contain text-text-base", !unstyled && "bg-elevated-bg")}
-        style={{ boxShadow: panelShadow ?? "0 6px 24px rgb(0 0 0 / 0.10)" }}>
+        className={cn("morph-menu-expanded absolute w-max overflow-y-auto overscroll-contain text-text-base shadow-[0_6px_24px_rgba(0,0,0,0.10)]", !unstyled && "bg-elevated-bg")}
+        style={{ boxShadow: panelShadow }}>
         <div className={cn("morph-menu-content max-w-full", panelClassName)}>{children}</div>
       </SpringSurface>}
     </div>

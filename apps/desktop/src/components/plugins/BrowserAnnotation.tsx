@@ -227,7 +227,7 @@ export function BrowserAnnotation({ capture, tabId, sessionId, selectionOnly, on
       </div>
 
       {editing && <div ref={editor} role="group" aria-label={t("settings.browser.note")}
-        className="group absolute w-[min(284px,calc(100%-20px))] max-h-[calc(100%-20px)] rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_8px_30px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.08)]">
+        className="ui-overlay group absolute w-[min(284px,calc(100%-20px))] max-h-[calc(100%-20px)] rounded-2xl border border-border-theme bg-elevated-bg shadow-[0_8px_30px_rgba(0,0,0,0.18),0_2px_6px_rgba(0,0,0,0.08)]">
         <div aria-hidden="true" className="pointer-events-none absolute size-3 border-l border-t border-border-theme bg-elevated-bg group-data-[side=inside]:hidden"
           style={{ left: "var(--tip-x)", top: "var(--tip-y)", transform: "translate(-50%, -50%) rotate(var(--tip-angle))" }} />
         <div className="relative max-h-[calc(100cqh-22px)] overflow-y-auto p-2.5">
