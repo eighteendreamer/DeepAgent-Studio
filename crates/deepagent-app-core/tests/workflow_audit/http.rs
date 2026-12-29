@@ -62,7 +62,7 @@ async fn workflow_http_full_access_uses_the_same_broker_without_a_prompt() {
     let client = Arc::new(RecordingHttp::default());
     // SettingsService owns an instance-local cache. Configure and run through
     // the same instance rather than mutating another instance's backing DB.
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),
@@ -92,8 +92,8 @@ async fn workflow_http_full_access_uses_the_same_broker_without_a_prompt() {
 
 #[tokio::test]
 async fn workflow_http_isolated_backend_without_a_broker_never_falls_back_to_host() {
-    for backend in ["sandboxie", "windows_sandbox"] {
-        let (root, db, chat, session) = workflow_fixture().await;
+    for backend in ["linux_bubblewrap", "windows_mxc"] {
+        let (root, db, chat, session) = workflow_fixture_without_sandbox().await;
         let config = root.path().join(".deepagent");
         std::fs::create_dir_all(&config).unwrap();
         std::fs::write(
@@ -171,7 +171,7 @@ async fn workflow_http_backend_registry_never_turns_isolation_into_host_network(
             .set_active_permission_preset(PermissionPreset::FullAccess)
             .unwrap();
         let client = Arc::new(RecordingHttp::default());
-        let chat = ChatService::new(
+        let chat = test_chat_service(
             db.clone(),
             settings,
             Arc::new(MockTransport::default()),
@@ -266,7 +266,7 @@ async fn workflow_http_explicit_deny_precedes_full_access_and_approval() {
         ))
         .unwrap();
     let client = Arc::new(RecordingHttp::default());
-    let chat = ChatService::new(
+    let chat = test_chat_service(
         db.clone(),
         settings,
         Arc::new(MockTransport::default()),

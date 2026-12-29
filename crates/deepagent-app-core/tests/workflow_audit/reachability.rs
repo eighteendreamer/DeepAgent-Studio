@@ -129,7 +129,7 @@ async fn effectful_orphan(kind: &str, config: Value) {
         .set_active_permission_preset(PermissionPreset::FullAccess)
         .unwrap();
     let probe = Arc::new(DispatchProbe::default());
-    let chat = ChatService::new(db.clone(), settings, probe.clone(), root.path())
+    let chat = test_chat_service(db.clone(), settings, probe.clone(), root.path())
         .with_workflow_http_client(probe.clone());
     let session = chat.create_session(None).unwrap();
     for (index, target) in [Value::Null, json!("orphan"), json!("finish")]

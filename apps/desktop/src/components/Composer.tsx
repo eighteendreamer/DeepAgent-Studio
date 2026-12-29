@@ -1995,7 +1995,7 @@ export function Composer({
                       "flex h-8 max-w-full min-w-0 flex-shrink items-center gap-1.5 whitespace-nowrap rounded-[10px] px-2.5 text-[13px] font-medium",
                       remote && "h-7 rounded px-1 text-xs",
                       MOTION.fast,
-                      remote ? "text-text-secondary hover:bg-ui-tint aria-expanded:bg-ui-tint-strong" : "studio-composer-pill text-text-base",
+                      remote ? "text-text-secondary hover:bg-ui-tint aria-expanded:bg-ui-tint-strong" : "studio-composer-permission text-text-base",
                       selectedApproval?.id === "full" && "[&>*]:text-[color:var(--theme-warning-text)]",
                     )}
                     onClick={() => {

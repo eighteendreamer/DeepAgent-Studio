@@ -59,6 +59,10 @@ struct Tab {
     ai_navigation: AiNavigation,
     parent: String,
     session: Option<String>,
+    /// Whether the owning sidebar currently requests native WebView visibility.
+    /// Bounds updates are ignored while this is false, so a stale resize event
+    /// cannot make a hidden child WebView visible again during panel collapse.
+    visibility_requested: bool,
     visible: bool,
     page_loaded: tokio::sync::watch::Sender<Option<Result<Url, String>>>,
 }
@@ -505,6 +509,7 @@ pub(crate) async fn browser_tab_open(
             ai_navigation,
             parent,
             session: session_id,
+            visibility_requested: bounds.visible(),
             visible: bounds.visible(),
             page_loaded,
         },
@@ -547,12 +552,19 @@ pub(crate) fn browser_tab_bounds(
     {
         let mut tabs = browser.tabs.lock().map_err(|e| e.to_string())?;
         let tab = tabs.get_mut(&id).ok_or("Browser tab was closed")?;
-        if tab.visible != bounds.visible() {
+        let next_visible = tab.visibility_requested && bounds.visible();
+        if tab.visible != next_visible {
             tab.invalidate_approvals();
         }
-        tab.visible = bounds.visible();
+        tab.visible = next_visible;
     }
     if !bounds.visible()
+        || !browser
+            .tabs
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(&id)
+            .is_some_and(|tab| tab.visibility_requested)
         || !view.url().is_ok_and(|url| {
             browser_settings(caller.app_handle())
                 .and_then(|settings| check_navigation(caller.app_handle(), &settings, &url))
@@ -570,6 +582,35 @@ pub(crate) fn browser_tab_bounds(
         view.hide().map_err(|e| e.to_string())
     } else {
         view.show().map_err(|e| e.to_string())
+    }
+}
+
+/// Change native WebView visibility independently from the retained browser
+/// tab. The next bounds update may show it again only when visibility has been
+/// explicitly re-armed by the owning sidebar.
+#[tauri::command]
+pub(crate) fn browser_tab_visibility(
+    caller: Webview,
+    browser: State<'_, WorkspaceBrowser>,
+    id: String,
+    visible: bool,
+) -> Result<(), String> {
+    let view = browser.view(&caller, &id)?;
+    {
+        let mut tabs = browser.tabs.lock().map_err(|e| e.to_string())?;
+        let tab = tabs.get_mut(&id).ok_or("Browser tab was closed")?;
+        if tab.visibility_requested != visible {
+            tab.invalidate_approvals();
+        }
+        tab.visibility_requested = visible;
+        if !visible {
+            tab.visible = false;
+        }
+    }
+    if visible {
+        Ok(())
+    } else {
+        view.hide().map_err(|e| e.to_string())
     }
 }
 

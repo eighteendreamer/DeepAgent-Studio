@@ -1006,6 +1006,7 @@ export interface SandboxStatus {
   platform: string;
   backend: string;
   supported: boolean;
+  checking: boolean;
   ready: boolean;
   message: string;
 }
@@ -1013,7 +1014,7 @@ export interface SandboxStatus {
 /** Backend-filtered resources required by the first-run initialization step. */
 export interface OnboardingResource {
   id: string;
-  kind: "sandbox" | "runtime" | "plugin";
+  kind: "runtime" | "plugin";
   name: string;
   version: string;
   runtime_id: string | null;

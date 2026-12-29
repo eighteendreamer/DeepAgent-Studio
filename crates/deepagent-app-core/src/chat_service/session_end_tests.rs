@@ -67,7 +67,7 @@ async fn h107_explicit_end_is_once_and_future_turns_are_read_only() {
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let id = chat.run("hello", |_| {}, |_| {}).await.unwrap();
     let fork_sequence = EventStore::new(&db)
         .load_session(id.parse().unwrap())
@@ -206,7 +206,7 @@ async fn h107_fork_of_ended_history_starts_a_fresh_independent_lifecycle() {
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
         .id()
@@ -260,12 +260,13 @@ async fn h107_host_drop_and_reopen_do_not_end_a_persistent_conversation() {
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings.clone(), transport.clone(), dir.path());
+    let chat =
+        ChatService::new_for_test(db.clone(), settings.clone(), transport.clone(), dir.path());
     let id = chat.run("hello", |_| {}, |_| {}).await.unwrap();
     drop(chat);
     assert!(!marker.exists());
     assert_eq!(end_events(&db, &id), 0);
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     turn(&chat, &id, "resume after host replacement")
         .await
         .unwrap();
@@ -299,7 +300,7 @@ async fn h107_normal_turn_failure_and_cancellation_never_end_the_session() {
         .unwrap()
         .id()
         .to_string();
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings.clone(),
         Arc::new(FailedModel),
@@ -308,7 +309,7 @@ async fn h107_normal_turn_failure_and_cancellation_never_end_the_session() {
     assert!(turn(&chat, &id, "ordinary failed turn").await.is_err());
     assert!(!marker.exists());
     assert_eq!(end_events(&db, &id), 0);
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings,
         super::tests::chat_transport(),
@@ -345,7 +346,7 @@ async fn h107_normal_turn_failure_and_cancellation_never_end_the_session() {
 async fn h107_busy_session_refuses_end_before_any_new_admission() {
     let (db, settings, dir) = super::tests::seeded().await;
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
         .id()
@@ -366,7 +367,7 @@ async fn h107_cancelled_end_intent_stays_read_only_until_explicit_retry() {
     let marker = dir.path().join("ends.txt");
     configure_end(&settings, &marker);
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
         .id()
@@ -408,7 +409,7 @@ async fn h107_failed_observational_hook_is_not_replayed_by_repeated_end() {
         "command":format!("[System.IO.File]::AppendAllText('{path}', 'effect' + [Environment]::NewLine); exit 17")
     }]}]}}).to_string()).unwrap();
     let transport = Arc::new(CountTransport::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let id = Session::create(&db, &SystemClock, None)
         .unwrap()
         .id()
@@ -457,7 +458,7 @@ async fn h107_command_end_needs_no_login_and_uses_admitted_control() {
         .unwrap()
         .id()
         .to_string();
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path());
+    let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path());
     let run_id = "h107-prepared-end";
     let prepared = chat
         .admit_run_input(run_id, &id, "/end")

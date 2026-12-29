@@ -149,6 +149,10 @@ export function ContextCapacityIndicator({
 
       <HoverCardContent motionTone={snapshot ? "menu" : "hint"} side="top" align="center"
         sideOffset={({ side }) => {
+          // Detailed usage belongs immediately above the ring. The composer
+          // frame includes the draft area, so offsetting by its top would add
+          // the whole editor height to this popover and leave a large gap.
+          if (snapshot) return 6;
           // A single-line hint fits above the ring in an empty editor. Keep details clear of the draft.
           const ring = anchor.current;
           const composer = ring?.closest(".composer-frame");

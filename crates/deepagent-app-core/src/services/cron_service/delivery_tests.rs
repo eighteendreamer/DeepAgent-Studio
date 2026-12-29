@@ -62,7 +62,7 @@ impl Fixture {
             .await
             .unwrap();
         let transport = Arc::new(CountingTransport(Arc::new(AtomicUsize::new(0))));
-        let chat = Arc::new(ChatService::new(
+        let chat = Arc::new(ChatService::new_for_test(
             db.clone(),
             settings.clone(),
             transport.clone(),
@@ -79,7 +79,7 @@ impl Fixture {
     }
     fn reopen_chat(&self) -> Arc<ChatService> {
         let db = Arc::new(Database::open(self.root.as_path().join("state.sqlite")).unwrap());
-        Arc::new(ChatService::new(
+        Arc::new(ChatService::new_for_test(
             db,
             self.settings.clone(),
             self.transport.clone(),

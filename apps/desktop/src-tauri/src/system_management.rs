@@ -25,9 +25,7 @@ fn managed_inventory(
 }
 
 #[tauri::command]
-pub async fn system_management_backup_list(
-    state: State<'_, AppState>,
-) -> Result<Value, String> {
+pub async fn system_management_backup_list(state: State<'_, AppState>) -> Result<Value, String> {
     trace(&state, "backup_list", "started");
     let settings = state.settings.clone();
     let mcp = state.mcp.clone();
@@ -37,14 +35,20 @@ pub async fn system_management_backup_list(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_list", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_list",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
 #[tauri::command]
-pub async fn system_management_backup_create(
-    state: State<'_, AppState>,
-) -> Result<Value, String> {
+pub async fn system_management_backup_create(state: State<'_, AppState>) -> Result<Value, String> {
     trace(&state, "backup_create", "started");
     let settings = state.settings.clone();
     let mcp = state.mcp.clone();
@@ -67,7 +71,9 @@ pub async fn system_management_backup_create(
                 let _ = logs.append(
                     NewRuntimeLogEntry::info("persistence", "managed_file_inventory_failed")
                         .with_source("desktop-tauri")
-                        .with_message(format!("inventory refresh failed for '{category}': {error}")),
+                        .with_message(format!(
+                            "inventory refresh failed for '{category}': {error}"
+                        )),
                 );
             }
         }
@@ -92,11 +98,13 @@ pub async fn system_management_backup_create(
             .active_harness_models()
             .map_err(|error| error.to_string())?
             .into_iter()
-            .map(|(provider, model)| json!({
-                "provider": provider.id,
-                "model": model.model_name,
-                "protocol": model.protocol.unwrap_or(provider.protocol),
-            }))
+            .map(|(provider, model)| {
+                json!({
+                    "provider": provider.id,
+                    "model": model.model_name,
+                    "protocol": model.protocol.unwrap_or(provider.protocol),
+                })
+            })
             .collect();
         settings
             .desktop_create_recovery_point(
@@ -106,7 +114,15 @@ pub async fn system_management_backup_create(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_create", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_create",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
@@ -124,7 +140,15 @@ pub async fn system_management_backup_validate(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_validate", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_validate",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 
@@ -142,7 +166,15 @@ pub async fn system_management_backup_restore(
             .map_err(|error| error.to_string())
     })
     .await;
-    trace(&state, "backup_restore", if result.is_ok() { "completed" } else { "failed" });
+    trace(
+        &state,
+        "backup_restore",
+        if result.is_ok() {
+            "completed"
+        } else {
+            "failed"
+        },
+    );
     result
 }
 

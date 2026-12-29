@@ -564,7 +564,7 @@ async fn h196_real_model_transport_and_registry_tool_still_use_the_shared_kernel
         .await
         .unwrap();
     let model = Arc::new(TargetModel::default());
-    let chat = ChatService::new(db.clone(), settings, model.clone(), root.path());
+    let chat = test_chat_service(db.clone(), settings, model.clone(), root.path());
     let session = chat.create_session(None).unwrap();
     let mut w = workflow("CURRENT_INPUT", Some("target"));
     let middle = w

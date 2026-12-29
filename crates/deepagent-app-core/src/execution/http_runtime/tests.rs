@@ -550,7 +550,7 @@ async fn formal_workflow_real_http_approval_and_sqlite_reopen_do_not_replay() {
         .await
         .unwrap();
     let dns = resolver(&[&["8.8.8.8"]]);
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings.clone(),
         Arc::new(MockTransport::default()),

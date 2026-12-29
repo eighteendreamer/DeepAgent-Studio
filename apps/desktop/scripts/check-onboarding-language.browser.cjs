@@ -70,7 +70,7 @@ async function main() {
     });
     await page.getByRole("button",{name:"Next",exact:true}).click();
     await page.getByText("Initialize system resources",{exact:true}).waitFor();
-    await page.getByRole("button",{name:/Skip and set up/}).click();
+    await page.getByRole("button",{name:/Skip resource initialization/}).click();
     await page.getByText("Sandbox permissions",{exact:true}).waitFor();
     await page.getByRole("button",{name:"Next",exact:true}).click();
     await page.getByText("Work mode",{exact:true}).waitFor();

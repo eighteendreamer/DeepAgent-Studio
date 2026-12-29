@@ -49,12 +49,13 @@ mockIPC(async (command, args) => {
     return;
   }
   if (command === "sandbox_status") {
-    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: false, message: "The native sandbox helper is ready to initialize." };
+    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." };
   }
-  if (command === "sandbox_initialize") {
-    await delay(900);
-    if (failSave) throw new Error("fixture: sandbox install rejected");
-    return { platform: "fixture", backend: "linux_bubblewrap", supported: true, ready: true, message: "The native sandbox is initialized and ready." };
+  if (command === "onboarding_resources") {
+    return {
+      sandbox: { platform: "fixture", backend: "linux_bubblewrap", supported: true, checking: false, ready: true, message: "The native sandbox is ready." },
+      resources: [{ id: "fixture-plugin", kind: "plugin", name: "Fixture plugin", version: "", runtime_id: null }],
+    };
   }
   if (command === "set_sandbox_mode") {
     saveCalls++;

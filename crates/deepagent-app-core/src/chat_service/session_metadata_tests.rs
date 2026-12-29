@@ -64,7 +64,7 @@ async fn h108_real_lifecycle_metadata_is_truthful_and_does_not_change_dispatch_f
             .to_string(),
         )
         .unwrap();
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings.clone(),
         super::tests::chat_transport(),
@@ -75,7 +75,7 @@ async fn h108_real_lifecycle_metadata_is_truthful_and_does_not_change_dispatch_f
     turn(&chat, &id, "/clear").await;
     drop(chat);
     assert_eq!(captured(&path).len(), 1, "turn/clear/host drop are not End");
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings.clone(),
         super::tests::chat_transport(),
@@ -109,7 +109,7 @@ async fn h108_real_lifecycle_metadata_is_truthful_and_does_not_change_dispatch_f
         super::tests::discovery_transport(),
         Arc::new(crate::secret_store::MemorySecretStore::new()),
     ));
-    let chat = ChatService::new(
+    let chat = ChatService::new_for_test(
         db.clone(),
         settings,
         super::tests::chat_transport(),

@@ -52,7 +52,7 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
     <DropdownMenuTrigger asChild>
       {contextMenuPosition ? <span aria-hidden className="pointer-events-none fixed h-px w-px"
         style={{ left: contextMenuPosition.left, top: contextMenuPosition.top }}/>
-        : <Button variant="ghost" className="h-8 max-w-full min-w-0 gap-3 pl-0 pr-2 text-sm font-medium">
+        : <Button variant="ghost" className="app-chat-session-trigger h-8 max-w-full min-w-0 gap-3 pl-0 pr-2 text-sm font-medium">
           <span className="truncate">{title?.trim() || "对话"}</span><Ellipsis strokeWidth={1.8} className="h-4 w-4 shrink-0 text-text-secondary"/>
         </Button>}
     </DropdownMenuTrigger>

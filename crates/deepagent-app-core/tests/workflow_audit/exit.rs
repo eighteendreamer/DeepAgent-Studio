@@ -88,7 +88,7 @@ async fn h192_missing_exit_rejects_effectful_full_and_targeted_graphs_before_dis
         .await
         .unwrap();
     let transport = Arc::new(NoDispatch::default());
-    let chat = ChatService::new(db.clone(), settings, transport.clone(), root.path());
+    let chat = test_chat_service(db.clone(), settings, transport.clone(), root.path());
     let session = chat.create_session(None).unwrap();
     for (index, target) in [Value::Null, json!("write"), json!("model")]
         .into_iter()

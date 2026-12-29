@@ -8,7 +8,6 @@ import {
   onboardingResources,
   runtimeInstall,
   runtimeProgressSubscribe,
-  sandboxInitialize,
 } from "../api";
 import type { OnboardingResource, SandboxStatus } from "../types";
 import { Button } from "./arc/button/button";
@@ -49,7 +48,6 @@ const ease = [0.22, 1, 0.36, 1] as const;
 function resourceDescription(resource: ResourceState, t: (key: string) => string) {
   if (resource.error) return resource.error;
   if (resource.kind === "plugin") return t("onboarding.resourcePluginDescription");
-  if (resource.kind === "sandbox") return t("onboarding.resourceSandboxDescription");
   return t("onboarding.resourceRuntimeDescription");
 }
 
@@ -64,7 +62,7 @@ function ResourceMarker({ resource }: { resource: ResourceState }) {
   if (resource.status === "ready") return <Check aria-hidden="true" />;
   if (resource.status === "installing") return <LoaderCircle className="onboarding-resource-spinner" aria-hidden="true" />;
   if (resource.status === "error") return <AlertCircle aria-hidden="true" />;
-  return <span aria-hidden="true">{resource.kind === "sandbox" ? "S" : resource.name.slice(0, 2)}</span>;
+  return <span aria-hidden="true">{resource.name.slice(0, 2)}</span>;
 }
 
 function resourceStatusClass(resource: ResourceState) {
@@ -176,17 +174,18 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
       onStatusChange(result.sandbox);
       const nextResources = result.resources.map(resource => ({ ...resource, status: "pending" as const }));
       setResources(nextResources);
-      if (!result.sandbox.supported) {
-        setPhase(nextResources.length ? "needs_install" : "unsupported");
-        setProgress(nextResources.length ? 30 : 100);
-      } else if (!nextResources.length) {
+      const sandboxReady = result.sandbox.supported && result.sandbox.ready;
+      if (!nextResources.length && sandboxReady) {
         setPhase("ready");
         setProgress(100);
-      } else {
+      } else if (nextResources.length) {
         setPhase("needs_install");
         setProgress(30);
+      } else {
+        setPhase(result.sandbox.supported ? "unavailable" : "unsupported");
+        setProgress(100);
       }
-      if (!nextResources.length) onNoResourcesRef.current?.();
+      if (!nextResources.length && sandboxReady) onNoResourcesRef.current?.();
     } catch (error) {
       if (!mountedRef.current) return;
       console.error("onboarding resource detection failed:", error);
@@ -222,12 +221,7 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
         current = pending[index];
         updateResource(current.id, { status: "installing", error: undefined });
         setProgress(Math.max(35, Math.round((index / total) * 100)));
-        if (current.kind === "sandbox") {
-          const next = await sandboxInitialize();
-          if (!mountedRef.current) return;
-          onStatusChange(next);
-          if (!next.ready) throw new Error(next.message || t("onboarding.incomplete"));
-        } else if (current.kind === "plugin") {
+        if (current.kind === "plugin") {
           await initializePluginDependencies(current.id);
         } else {
           if (!current.runtime_id) throw new Error(t("onboarding.incomplete"));
@@ -259,24 +253,25 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
     } finally {
       installPendingRef.current = false;
     }
-  }, [onStatusChange, resources, t, updateResource]);
+  }, [resources, t, updateResource]);
 
   const busy = phase === "detecting" || phase === "installing";
-  const boxName = status?.backend || "platform sandbox";
+  const boxName = status?.backend || "windows_mxc";
   const progressLabel =
     phase === "detecting" ? t("onboarding.detectingResources") :
     phase === "needs_install" ? t("onboarding.resourceNeedsInit") :
     phase === "installing" ? t("onboarding.resourceInstalling") :
     phase === "ready" ? t("onboarding.resourceInitReady") :
-    phase === "unsupported" ? t("onboarding.unsupported") :
-    phase === "unavailable" ? t("onboarding.unavailable") :
-    errorText || t("onboarding.unfinished");
+    phase === "unsupported" ? t("onboarding.sandboxUnsupported") :
+    phase === "unavailable" ? (status?.checking ? t("onboarding.sandboxChecking") : t("onboarding.sandboxUnavailable")) :
+    errorText || t("onboarding.resourceInitIncomplete");
 
   const primaryLabel =
     phase === "detecting" ? t("onboarding.detectBusy") :
     phase === "installing" ? t("onboarding.installBusy") :
     phase === "needs_install" ? t("onboarding.installResources") :
-    phase === "error" ? t("onboarding.retryInstall") :
+    phase === "error" ? t("onboarding.retryCheck") :
+    phase === "unavailable" && status?.checking ? t("onboarding.retryCheck") :
     phase === "unsupported" || phase === "unavailable" ? t("onboarding.continue") :
     t("onboarding.next");
 
@@ -288,6 +283,8 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
       }
       if (phase === "error") setResources(items => items.map(item => item.status === "error" ? { ...item, status: "pending", error: undefined } : item));
       void runInstall();
+    } else if (phase === "unavailable" && status?.checking) {
+      void runDetect();
     } else if (phase !== "detecting") {
       onNext();
     }
@@ -298,9 +295,18 @@ export function OnboardingSandboxInstall({ status, onStatusChange, onNoResources
       <div className="onboarding-sandbox-card">
         <Progress value={progress} label={progressLabel} showValue indeterminate={busy} tone={phase === "error" ? "error" : "default"} />
         <ResourceTimeline resources={resources} t={t} reducedMotion={reducedMotion} />
+        {status && !status.ready && (
+          <div className="onboarding-sandbox-status" role="status" data-checking={status.checking ? "true" : "false"}>
+            <AlertCircle aria-hidden="true" />
+            <div>
+              <strong>{status.checking ? t("onboarding.sandboxChecking") : t("onboarding.sandboxUnavailable")}</strong>
+              {status.message && <span>{status.message}</span>}
+            </div>
+          </div>
+        )}
         <div className="onboarding-sandbox-meta">
-          <span>{t("onboarding.box")}<code>{boxName}</code></span>
-          <span>{phase === "unsupported" ? t("onboarding.builtin") : t("onboarding.installOnce")}</span>
+          <span>{t("onboarding.sandboxBackend")}<code>{boxName}</code></span>
+          <span>{status?.ready ? t("onboarding.sandboxBundled") : status?.checking ? t("onboarding.sandboxChecking") : t("onboarding.sandboxUnavailable")}</span>
         </div>
       </div>
 

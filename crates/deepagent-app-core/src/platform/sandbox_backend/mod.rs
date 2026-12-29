@@ -376,6 +376,16 @@ pub struct SandboxCodeRequest {
 pub trait SandboxBackend: Send + Sync {
     fn capabilities(&self) -> SandboxCapabilities;
 
+    /// Allow the typed workflow HTTP broker to make an explicitly approved
+    /// public request on behalf of this backend.
+    ///
+    /// Platform sandboxes keep this disabled because the broker is a host
+    /// network capability. A backend must opt in only when it provides the
+    /// separate containment and audit guarantees required by that workflow.
+    fn allows_workflow_http_broker(&self) -> bool {
+        false
+    }
+
     fn is_supported(&self) -> bool {
         self.capabilities().available
     }
@@ -733,6 +743,10 @@ pub(crate) fn test_isolated_backend_registry() -> Arc<SandboxBackendRegistry> {
                 supports_readonly_mapping: true,
                 message: "test isolated sandbox backend".to_string(),
             }
+        }
+
+        fn allows_workflow_http_broker(&self) -> bool {
+            true
         }
 
         async fn execute(

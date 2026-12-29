@@ -1518,6 +1518,7 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
     platform: "unknown",
     backend: "unknown",
     supported: false,
+    checking: false,
     ready: false,
     message: "Sandbox status requires the desktop app",
   };
@@ -1538,17 +1539,12 @@ export async function onboardingResources(): Promise<OnboardingResources> {
       platform: "unknown",
       backend: "unknown",
       supported: false,
+      checking: false,
       ready: false,
       message: "资源初始化需要桌面应用",
     },
     resources: [],
   };
-}
-
-export async function sandboxInitialize(): Promise<SandboxStatus> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<SandboxStatus>("sandbox_initialize");
-  return sandboxStatus();
 }
 
 // ---- permission presets ------------------------------------------------------

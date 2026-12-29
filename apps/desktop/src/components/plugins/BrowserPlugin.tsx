@@ -1,5 +1,5 @@
 import { HoverInfo } from "../ui/HoverInfo";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useAppKeyboardShortcuts } from "../../keyboardShortcuts";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -61,6 +61,9 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [pluginDisabled, setPluginDisabled] = useState(false);
   const contentRef = useRef<HTMLDivElement>(null);
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const visibilityRevision = useRef(0);
   const canUseNativeWebview = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
   const host = useMemo(() => titleFromUrl(url), [url]);
   useAppKeyboardShortcuts({
@@ -135,7 +138,10 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
     const sync = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        if (!disposed && label) void invoke("browser_tab_bounds", { id: label, bounds: bounds() }).catch(report);
+        if (!disposed && label) {
+          const rect = activeRef.current ? bounds() : { x: 0, y: 0, width: 0, height: 0 };
+          void invoke("browser_tab_bounds", { id: label, bounds: rect }).catch(report);
+        }
       });
     };
     function report(error: unknown) {
@@ -154,7 +160,8 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
         void refreshHistory().catch(report);
       });
       if (disposed) { unlisten(); return; }
-      label = await invoke<string>("browser_tab_open", { sessionId: sessionId ?? null, url: next, bounds: bounds() });
+      const initialBounds = activeRef.current ? bounds() : { x: 0, y: 0, width: 0, height: 0 };
+      label = await invoke<string>("browser_tab_open", { sessionId: sessionId ?? null, url: next, bounds: initialBounds });
       if (disposed) { await invoke("browser_tab_close", { id: label }); return; }
       setTabId(label);
       sync();
@@ -176,6 +183,31 @@ export function BrowserPlugin({ initialUrl = "", sessionId, active = true, focus
       });
     };
   }, [canUseNativeWebview, enabled, initialUrl, sessionId]);
+
+  // The browser tab is retained while the sidebar is collapsed, but its
+  // native Tauri WebView is outside the DOM tree and cannot be clipped by the
+  // panel's CSS animation. Toggle native visibility before the panel moves.
+  // Keep this separate from the tab lifetime effect so reopening does not
+  // recreate the page or lose its history.
+  useLayoutEffect(() => {
+    if (!canUseNativeWebview || !tabId) return;
+    const revision = ++visibilityRevision.current;
+    void (async () => {
+      await invoke("browser_tab_visibility", { id: tabId, visible: active });
+      if (revision !== visibilityRevision.current || !active) return;
+      const rect = contentRef.current?.getBoundingClientRect();
+      if (!rect) return;
+      await invoke("browser_tab_bounds", {
+        id: tabId,
+        bounds: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      });
+    })().catch(error => {
+      if (revision === visibilityRevision.current) setNativeError(String(error));
+    });
+    return () => {
+      visibilityRevision.current += 1;
+    };
+  }, [active, canUseNativeWebview, tabId]);
 
   async function annotate() {
     try {

@@ -1221,7 +1221,8 @@ impl MediaFixture {
             Arc::new(MockTransport::default()),
             root.path(),
         )
-        .with_canvas_model(gateway);
+        .with_canvas_model(gateway)
+        .with_sandbox_backend_registry(crate::sandbox_backend::test_isolated_backend_registry());
         let session = chat.create_session(None).unwrap();
         let workflow = build_workflow(&saved.id);
         let approvals = Arc::new(AtomicUsize::new(0));

@@ -393,6 +393,17 @@ impl ChatService {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn new_for_test(
+        db: Arc<Database>,
+        settings: Arc<SettingsService>,
+        transport: Arc<dyn HttpTransport>,
+        workspace: impl Into<PathBuf>,
+    ) -> Self {
+        Self::new(db, settings, transport, workspace)
+            .with_sandbox_backend_registry(crate::sandbox_backend::test_isolated_backend_registry())
+    }
+
     /// Replace the workflow HTTP broker for a trusted embedding host. The host
     /// must enforce the HttpRequestClient contract; tool capability, approvals
     /// and sandbox admission remain owned by this service and the Kernel.
@@ -2536,7 +2547,7 @@ mod tests {
         settings.set_web_search_settings(search_settings).unwrap();
 
         let no_model = Arc::new(RejectModelTransport::default());
-        let chat = ChatService::new(
+        let chat = ChatService::new_for_test(
             db.clone(),
             settings.clone(),
             no_model.clone(),
@@ -2833,7 +2844,7 @@ mod tests {
     #[tokio::test]
     async fn hook_agent_registry_contains_only_safe_non_recursive_tools() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let (mut source, _) = chat
             .build_registry(
                 dir.path(),
@@ -2870,7 +2881,7 @@ mod tests {
         let (db, settings, dir) = seeded().await;
         let (notify_tx, mut notify_rx) =
             tokio::sync::mpsc::unbounded_channel::<crate::dto::QuestionRequestDto>();
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
             .with_question_notifier(move |question| {
                 let _ = notify_tx.send(question);
             });
@@ -2932,7 +2943,7 @@ mod tests {
     #[tokio::test]
     async fn create_session_is_addressable_before_the_run() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db.clone(), settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), dir.path());
 
         let id = chat.create_session(None).unwrap();
         let parsed = <deepagent_core::id::SessionId as std::str::FromStr>::from_str(&id)
@@ -2965,7 +2976,7 @@ mod tests {
             r#"{"type":"response.output_text.delta","delta":"{\"ok\":false,\"reason\":\"destructive request\"}"}"#.to_string(),
             r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.to_string(),
         ]));
-        let chat = ChatService::new(db, settings, transport, dir.path());
+        let chat = ChatService::new_for_test(db, settings, transport, dir.path());
         let events = Arc::new(std::sync::Mutex::new(Vec::new()));
         let event_sink = events.clone();
         chat.run(
@@ -3289,7 +3300,7 @@ mod tests {
     #[tokio::test]
     async fn streams_a_chat_run_end_to_end() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
 
         let collected = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let sink = collected.clone();
@@ -3322,7 +3333,7 @@ mod tests {
         let logs = Arc::new(
             deepagent_persistence::runtime_log_store::RuntimeLogStore::open_in_memory().unwrap(),
         );
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
             .with_runtime_logs(logs.clone());
         let session_id = chat
             .run("private-prompt-canary", |_| {}, |_| {})
@@ -3366,7 +3377,7 @@ mod tests {
         let logs = Arc::new(
             deepagent_persistence::runtime_log_store::RuntimeLogStore::open_in_memory().unwrap(),
         );
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
             .with_runtime_logs(logs.clone());
         let session_id = chat
             .run("private-prompt-canary", |_| {}, |_| {})
@@ -3441,7 +3452,7 @@ mod tests {
     #[tokio::test]
     async fn preflight_tools_are_persisted_as_session_tool_events() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db.clone(), settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), dir.path());
         let events = Arc::new(std::sync::Mutex::new(Vec::<RuntimeEvent>::new()));
         let sink = events.clone();
 
@@ -3504,7 +3515,7 @@ mod tests {
         let logs = Arc::new(
             deepagent_persistence::runtime_log_store::RuntimeLogStore::open_in_memory().unwrap(),
         );
-        let chat = ChatService::new(db.clone(), settings, transport.clone(), dir.path())
+        let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), dir.path())
             .with_runtime_logs(logs.clone());
 
         let session_id = chat
@@ -3588,7 +3599,7 @@ mod tests {
                 r#"{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"echo ok","timeout":5}]}]}}"#,
             )
             .unwrap();
-        let chat = ChatService::new(_db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, settings, chat_transport(), dir.path());
 
         let session_id = tokio::time::timeout(
             std::time::Duration::from_secs(5),
@@ -3616,7 +3627,7 @@ mod tests {
     #[tokio::test]
     async fn initial_plan_mode_applies_to_preallocated_desktop_session() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let session_id = chat.create_session(None).unwrap();
         assert!(!chat.is_plan_mode(&session_id).unwrap());
         chat.admit_run_input("desktop-planning", &session_id, "Draft a plan")
@@ -3645,7 +3656,7 @@ mod tests {
     #[tokio::test]
     async fn slash_plan_and_execute_toggle_session_state_without_model() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db.clone(), settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), dir.path());
 
         let collected = Arc::new(std::sync::Mutex::new(Vec::<RuntimeEvent>::new()));
         let sink = collected.clone();
@@ -3692,7 +3703,7 @@ mod tests {
     #[tokio::test]
     async fn slash_help_and_thinking_are_handled_without_model() {
         let (_db, settings, dir) = seeded().await;
-        let chat = ChatService::new(_db, settings.clone(), chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, settings.clone(), chat_transport(), dir.path());
 
         let help_events = Arc::new(std::sync::Mutex::new(Vec::<RuntimeEvent>::new()));
         let help_sink = help_events.clone();
@@ -3733,7 +3744,7 @@ mod tests {
             .harness_models()
             .set_model_active("deepseek", "deepseek-v4-pro", false)
             .unwrap();
-        let chat = ChatService::new(_db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, settings, chat_transport(), dir.path());
         let events = Arc::new(std::sync::Mutex::new(Vec::<RuntimeEvent>::new()));
         let sink = events.clone();
 
@@ -3775,7 +3786,7 @@ mod tests {
         let transport = Arc::new(RecordingTransport {
             last_body: last_body.clone(),
         });
-        let chat = ChatService::new(db, settings, transport, dir.path());
+        let chat = ChatService::new_for_test(db, settings, transport, dir.path());
 
         chat.run("/triage issue-42", |_| {}, |_| {}).await.unwrap();
 
@@ -3799,7 +3810,7 @@ mod tests {
         let transport = Arc::new(RecordingTransport {
             last_body: last_body.clone(),
         });
-        let chat = ChatService::new(db, settings.clone(), transport, dir.path());
+        let chat = ChatService::new_for_test(db, settings.clone(), transport, dir.path());
         for (effort, expected_wire) in [
             (ReasoningEffort::None, "none"),
             (ReasoningEffort::Low, "low"),
@@ -3837,7 +3848,7 @@ mod tests {
             secrets,
         ));
         let dir = tempfile::tempdir().unwrap();
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         // No initialize() call → no settings → error.
         let res = chat.run("hi", |_| {}, |_| {}).await;
         assert!(res.is_err());
@@ -3878,8 +3889,13 @@ mod tests {
             let config_path = dir.path().join(file_name);
             std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
             std::fs::write(&config_path, config.to_string()).unwrap();
-            let chat = ChatService::new(db.clone(), settings.clone(), chat_transport(), dir.path())
-                .with_projects(projects.clone());
+            let chat = ChatService::new_for_test(
+                db.clone(),
+                settings.clone(),
+                chat_transport(),
+                dir.path(),
+            )
+            .with_projects(projects.clone());
             // Exercise the full trust lifecycle for both supported project
             // sources: untrusted is denied, an explicit grant runs the hook,
             // and revoking that grant takes effect on the next run.
@@ -3966,8 +3982,8 @@ mod tests {
                 projects: projects.clone(),
                 root,
             });
-            let chat =
-                ChatService::new(db, settings, transport, dir.path()).with_projects(projects);
+            let chat = ChatService::new_for_test(db, settings, transport, dir.path())
+                .with_projects(projects);
             let session_id = chat.run("hello", |_| {}, |_| {}).await.unwrap();
             chat.end_session(&session_id).await.unwrap();
             let contents = std::fs::read_to_string(&marker).unwrap();
@@ -3983,7 +3999,7 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn project_hooks_without_registry_are_skipped_but_user_hooks_run() {
+    async fn hooks_without_registry_fail_closed_before_user_commands_run() {
         let (db, settings, dir) = seeded().await;
         // General workspace trust is not an implicit executable-hook grant.
         crate::trust_service::TrustService::new(db.clone())
@@ -3996,8 +4012,8 @@ mod tests {
             "command":format!("Add-Content -LiteralPath '{quoted}' -Value 'user' -NoNewline")
         }]}]}});
         settings.set_hooks_json(&user.to_string()).unwrap();
-        // Invalid project hooks must be skipped before parsing, not disable
-        // the valid host/user hook or make headless chat fail to start.
+        // Without a registered platform backend, command hooks fail closed.
+        // The user hook must not become a host-execution escape hatch.
         std::fs::create_dir_all(dir.path().join(".deepagent")).unwrap();
         std::fs::write(
             dir.path().join(".deepagent/settings.json"),
@@ -4005,8 +4021,9 @@ mod tests {
         )
         .unwrap();
         let chat = ChatService::new(db, settings, chat_transport(), dir.path());
-        chat.run("hello", |_| {}, |_| {}).await.unwrap();
-        assert_eq!(std::fs::read_to_string(marker).unwrap(), "user");
+        let error = chat.run("hello", |_| {}, |_| {}).await.unwrap_err();
+        assert!(error.to_string().contains("sandbox_unavailable"));
+        assert!(!marker.exists());
     }
 
     #[cfg(windows)]
@@ -4055,8 +4072,8 @@ mod tests {
         )
         .unwrap();
 
-        let chat =
-            ChatService::new(db.clone(), settings, chat_transport(), &root).with_projects(projects);
+        let chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), &root)
+            .with_projects(projects);
         let session_id = if prepared_first_turn {
             let session = deepagent_session::Session::create_in_project(
                 &db,
@@ -4158,7 +4175,8 @@ mod tests {
         )
         .unwrap();
 
-        let chat = ChatService::new(db, settings, chat_transport(), &root).with_projects(projects);
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), &root)
+            .with_projects(projects);
         chat.run("audit base hook payload", |_| {}, |_| {})
             .await
             .unwrap();
@@ -4204,7 +4222,8 @@ mod tests {
         )
         .unwrap();
 
-        let chat = ChatService::new(db, settings, chat_transport(), &root).with_projects(projects);
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), &root)
+            .with_projects(projects);
         chat.run("audit stop hook payload", |_| {}, |_| {})
             .await
             .unwrap();
@@ -4256,7 +4275,8 @@ mod tests {
         )
         .unwrap();
 
-        let chat = ChatService::new(db, settings, chat_transport(), &root).with_projects(projects);
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), &root)
+            .with_projects(projects);
         chat.run("audit stop failure hook payload", |_| {}, |_| {})
             .await
             .unwrap();
@@ -4331,7 +4351,7 @@ mod tests {
             } else {
                 chat_transport()
             };
-            let chat = ChatService::new(db.clone(), settings, transport, dir.path());
+            let chat = ChatService::new_for_test(db.clone(), settings, transport, dir.path());
             let run_id = format!("audit-stop-failure-{label}");
             let result = chat
                 .run_in_session(
@@ -4455,7 +4475,7 @@ mod tests {
             )
             .unwrap();
 
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let session_id = chat
             .run_in_session(
                 "first turn",
@@ -4530,7 +4550,7 @@ mod tests {
             )
             .unwrap();
 
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let session_id = chat
             .run("capture session lifecycle hook input", |_| {}, |_| {})
             .await
@@ -4619,8 +4639,8 @@ mod tests {
             });
             let approvals = Arc::new(std::sync::atomic::AtomicUsize::new(0));
             let approval_sink = approvals.clone();
-            let chat =
-                ChatService::new(db, settings.clone(), transport, &root).with_projects(projects);
+            let chat = ChatService::new_for_test(db, settings.clone(), transport, &root)
+                .with_projects(projects);
             tokio::time::timeout(
                 std::time::Duration::from_secs(8),
                 chat.run(
@@ -4690,11 +4710,12 @@ mod tests {
                     .to_string(),
                 calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
             });
-            let chat = ChatService::new(db, settings.clone(), transport.clone(), dir.path())
-                .with_projects(projects)
-                .with_sandbox_backend_registry(
-                    crate::sandbox_backend::test_isolated_backend_registry(),
-                );
+            let chat =
+                ChatService::new_for_test(db, settings.clone(), transport.clone(), dir.path())
+                    .with_projects(projects)
+                    .with_sandbox_backend_registry(
+                        crate::sandbox_backend::test_isolated_backend_registry(),
+                    );
             for (stage, trusted, explicit, expected_write) in [
                 ("untrusted", false, false, false),
                 ("trusted-with-ceiling", true, false, false),
@@ -4802,7 +4823,7 @@ mod tests {
             calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         });
         let chat = Arc::new(
-            ChatService::new(db, settings.clone(), transport.clone(), dir.path())
+            ChatService::new_for_test(db, settings.clone(), transport.clone(), dir.path())
                 .with_sandbox_backend_registry(
                     crate::sandbox_backend::test_isolated_backend_registry(),
                 ),
@@ -4886,7 +4907,7 @@ mod tests {
             r#"{"type":"response.output_text.delta","delta":"second reply"}"#.to_string(),
             r#"{"type":"response.completed","response":{"id":"fixture-response","object":"response","created_at":1,"model":"deepseek-flash","output":[],"status":"completed"}}"#.to_string(),
         ]));
-        let chat = ChatService::new(db.clone(), settings, transport, dir.path());
+        let chat = ChatService::new_for_test(db.clone(), settings, transport, dir.path());
 
         // First turn → new session.
         let first = chat.run("hello", |_| {}, |_| {}).await.unwrap();
@@ -4938,7 +4959,7 @@ mod tests {
         projects.add_project(registered.to_str().unwrap()).unwrap();
         projects.clear_active().unwrap();
 
-        let chat = ChatService::new(db.clone(), settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), dir.path())
             .with_projects(projects);
         let session_id = chat.run("星轨缓存验收0928", |_| {}, |_| {}).await.unwrap();
         let store = deepagent_persistence::event_store::EventStore::new(&db);
@@ -5189,7 +5210,7 @@ mod tests {
             "PowerShell pipe interrupt",
             "Piping cargo output to Select-String exits -1; redirect to a file.",
         );
-        let chat = ChatService::new(_db.clone(), _settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(_db.clone(), _settings, chat_transport(), dir.path())
             .with_knowledge(kb);
 
         // The main registry must advertise both knowledge tools.
@@ -5221,7 +5242,7 @@ mod tests {
         // `Option`). The CLI and app-server must therefore attach it, and attaching
         // from plain roots alone must be enough to bring the store up.
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
             .with_knowledge_roots(dir.path(), &dir.path().join("global"));
 
         // Vault-backed search lives in the base registry; the memory tools are
@@ -5274,7 +5295,7 @@ mod tests {
             )
             .unwrap();
 
-        let _chat = ChatService::new(db.clone(), settings, chat_transport(), dir.path())
+        let _chat = ChatService::new_for_test(db.clone(), settings, chat_transport(), dir.path())
             .with_knowledge(kb.clone());
 
         let migrated = kb
@@ -5296,7 +5317,7 @@ mod tests {
     #[tokio::test]
     async fn without_knowledge_registers_no_knowledge_tools() {
         let (_db, _settings, dir) = seeded().await;
-        let chat = ChatService::new(_db, _settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, _settings, chat_transport(), dir.path());
         let (registry, _todo_store) = chat
             .build_registry(
                 dir.path(),
@@ -5335,7 +5356,7 @@ mod tests {
                 ..Default::default()
             })
             .unwrap();
-        let chat = ChatService::new(_db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, settings, chat_transport(), dir.path());
         let (registry, _todo_store) = chat
             .build_registry(
                 dir.path(),
@@ -5553,7 +5574,7 @@ mod tests {
             .unwrap(),
         ));
         let transport = Arc::new(RecordingTransport::default());
-        let chat = ChatService::new(db.clone(), settings, transport.clone(), &workspace)
+        let chat = ChatService::new_for_test(db.clone(), settings, transport.clone(), &workspace)
             .with_plugins(plugins.clone())
             .with_mcp(Arc::new(crate::McpService::new(db)))
             .with_skills(skills.clone());
@@ -5649,7 +5670,7 @@ mod tests {
             discovery_transport(),
             secrets,
         ));
-        let chat = ChatService::new(db, settings, chat_transport(), tmp.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), tmp.path())
             .with_plugins(plugins.clone())
             .with_skills(skills.clone());
 
@@ -6435,7 +6456,7 @@ mod tests {
     #[tokio::test]
     async fn discovered_tools_are_run_local_and_restore_only_from_prior_events() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let events = vec![deepagent_core::event::Event {
             id: deepagent_core::id::EventId::new(),
             session_id: deepagent_core::id::SessionId::nil(),
@@ -6511,7 +6532,7 @@ mod tests {
     #[tokio::test]
     async fn p46_replay_orders_skill_dependencies_and_search_before_sorted_deltas() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let requested = |seq, id: &str, name: &str| {
             ev(
                 seq,
@@ -6566,7 +6587,7 @@ mod tests {
     #[tokio::test]
     async fn discovered_tool_names_returns_sorted_snapshot() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         let mut session =
             deepagent_session::Session::create(&chat.db, &deepagent_core::clock::SystemClock, None)
                 .unwrap();
@@ -6592,8 +6613,8 @@ mod tests {
         let kb = Arc::new(
             KnowledgeService::open(&dir.path().join("proj"), &dir.path().join("glob")).unwrap(),
         );
-        let chat =
-            ChatService::new(db, settings, chat_transport(), dir.path()).with_knowledge(kb.clone());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
+            .with_knowledge(kb.clone());
         let sid = chat.run("say hello", |_| {}, |_| {}).await.unwrap();
         assert!(sid.starts_with("ses_"));
         // Give any (incorrectly) spawned capture task a moment; there should be
@@ -6895,7 +6916,7 @@ mod tests {
                 ("bravo", "Bravo", "bravo skill", SkillOrigin::Installed),
             ],
         );
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path())
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
             .with_skills(skills.clone());
 
         // Build the same registry the run uses (built-ins shared between
@@ -6923,7 +6944,7 @@ mod tests {
     #[tokio::test]
     async fn without_skills_does_not_register_skill_tool() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
 
         let (mut registry, _todo) = chat
             .build_registry(
@@ -6951,7 +6972,8 @@ mod tests {
             dir.path(),
             vec![("alpha", "Alpha", "alpha skill", SkillOrigin::User)],
         );
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path()).with_skills(skills);
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
+            .with_skills(skills);
 
         // Seed two sessions' worth of state directly on the inner map.
         {
@@ -6983,7 +7005,8 @@ mod tests {
             dir.path(),
             vec![("alpha", "Alpha", "alpha skill", SkillOrigin::User)],
         );
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path()).with_skills(skills);
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path())
+            .with_skills(skills);
 
         {
             let mut map = chat.skill_catalog_state.lock().unwrap();
@@ -7010,7 +7033,7 @@ mod tests {
     #[tokio::test]
     async fn reset_sent_skills_handles_unknown_session() {
         let (db, settings, dir) = seeded().await;
-        let chat = ChatService::new(db, settings, chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(db, settings, chat_transport(), dir.path());
         // Idempotent: should not panic even with no skills attached.
         chat.reset_sent_skills("never-existed");
         chat.reset_all_sent_skills();
@@ -7055,7 +7078,7 @@ mod tests {
     #[tokio::test]
     async fn a_prefix_answer_persists_through_the_store_chat_service_wires() {
         let (_db, settings, dir) = seeded().await;
-        let chat = ChatService::new(_db, settings.clone(), chat_transport(), dir.path());
+        let chat = ChatService::new_for_test(_db, settings.clone(), chat_transport(), dir.path());
         let pending = chat.pending_approvals();
         let seen = Arc::new(std::sync::Mutex::new(Vec::<ApprovalRequestDto>::new()));
         let notifying = seen.clone();

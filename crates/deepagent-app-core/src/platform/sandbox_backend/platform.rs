@@ -23,6 +23,17 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 
+const MXC_PROBE_PENDING: &str = "Windows MXC strict isolation probe is still running";
+
+impl SandboxCapabilities {
+    /// Report the transient startup probe separately from a terminal failure.
+    pub fn probe_pending(&self) -> bool {
+        self.kind == SandboxBackendKind::WindowsMxc
+            && !self.available
+            && self.message == MXC_PROBE_PENDING
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct PlatformSandboxBackend {
     kind: SandboxBackendKind,
@@ -97,9 +108,7 @@ impl PlatformSandboxBackend {
 
     #[cfg(windows)]
     fn mark_probe_pending(&self) {
-        self.set_reason(Some(
-            "Windows MXC strict isolation probe is still running".to_string(),
-        ));
+        self.set_reason(Some(MXC_PROBE_PENDING.to_string()));
     }
 
     #[cfg(windows)]
@@ -360,7 +369,7 @@ impl SandboxBackend for PlatformSandboxBackend {
 
     fn capabilities(&self) -> SandboxCapabilities {
         let reason = self.current_reason();
-        let ready = self.is_ready();
+        let ready = self.supported && reason.is_none();
         SandboxCapabilities {
             kind: self.kind,
             available: ready,
@@ -810,4 +819,21 @@ fn quote_sbpl_path(path: &Path) -> String {
             .replace('\\', "\\\\")
             .replace('"', "\\\"")
     )
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn sandbox_probe_pending_is_distinct_from_failure_and_readiness() {
+    let mut backend = PlatformSandboxBackend::unavailable(SandboxBackendKind::WindowsMxc, "missing");
+    assert!(!backend.capabilities().probe_pending());
+    backend.supported = true;
+    backend.mark_probe_pending();
+    assert!(backend.capabilities().probe_pending());
+    assert!(!backend.is_ready());
+    backend.set_reason(Some("probe failed".into()));
+    assert!(!backend.capabilities().probe_pending());
+    assert!(!backend.is_ready());
+    backend.set_reason(None);
+    assert!(!backend.capabilities().probe_pending());
+    assert!(backend.is_ready());
 }

@@ -26,7 +26,12 @@ fn fixture() -> (tempfile::TempDir, Arc<CronService>) {
         transport.clone(),
         Arc::new(MemorySecretStore::new()),
     ));
-    let chat = Arc::new(ChatService::new(db, settings, transport, root.path()));
+    let chat = Arc::new(ChatService::new_for_test(
+        db,
+        settings,
+        transport,
+        root.path(),
+    ));
     let cron = Arc::new(CronService::new(root.path(), chat));
     (root, cron)
 }

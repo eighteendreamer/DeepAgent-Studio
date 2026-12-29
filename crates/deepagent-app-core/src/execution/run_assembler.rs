@@ -2027,28 +2027,8 @@ impl<'a> RunAssembler<'a> {
         tool_request.project = session_project.clone();
         tool_request.worktree_session_id = Some(session_id.parse()?);
         let (mut tool_registry, todo_store) = build_base_tool_registry(tool_request)?;
-        // A host broker is not an escape hatch from OS isolation, including the
-        // legacy executor path that predates the backend registry. Use the
-        // resolved execution mode, not an independent permission-preset mapping.
-        let http_enabled = match sandbox_backend {
-            Some(SandboxBackendKind::Direct) => true,
-            Some(_) => false,
-            None => {
-                matches!(
-                    local_execution_mode,
-                    crate::settings::LocalExecutionMode::Direct
-                )
-            }
-        };
-        tool_registry.register(Arc::new(
-            deepagent_builtins::http_request::HttpRequestTool::new(
-                self.workflow_http.clone(),
-                http_enabled,
-            ),
-        ))?;
-        // This binds a capability, not permission to execute. SDK probing and
-        // code dispatch stay inside the approved Kernel invocation. An
-        // explicitly selected isolated backend is never replaced by the host.
+        // Bind the selected backend once. An unavailable isolated backend
+        // must stay unavailable for every capability in this run.
         let code_backend = match (sandbox_backend, self.sandbox_backend_registry.as_ref()) {
             (Some(kind), Some(registry)) => Some(registry.resolve(Some(kind))?.1),
             (Some(SandboxBackendKind::Direct), None) => Some(Arc::new(DirectSandboxBackend::new())
@@ -2064,6 +2044,21 @@ impl<'a> RunAssembler<'a> {
             }
             _ => None,
         };
+        // The HTTP broker is a host-network capability. Direct execution owns
+        // that path, while an isolated backend must explicitly opt in.
+        let http_enabled = code_backend.as_ref().is_some_and(|backend| {
+            backend.capabilities().kind == SandboxBackendKind::Direct
+                || backend.allows_workflow_http_broker()
+        });
+        tool_registry.register(Arc::new(
+            deepagent_builtins::http_request::HttpRequestTool::new(
+                self.workflow_http.clone(),
+                http_enabled,
+            ),
+        ))?;
+        // This binds a capability, not permission to execute. SDK probing and
+        // code dispatch stay inside the approved Kernel invocation. An
+        // explicitly selected isolated backend is never replaced by the host.
         let code_gateway = Arc::new(crate::workflow_code::WorkflowCodeGateway::new(
             self.runtime_broker.clone(),
             code_backend,

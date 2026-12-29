@@ -312,8 +312,11 @@ test("onboarding inserts backend-filtered resource initialization before sandbox
   const detection = backend.slice(backend.indexOf("fn onboarding_resources("), backend.indexOf("fn initialize_plugin_dependencies("));
   assert.match(detection, /service\.missing_sdks\(\)[\s\S]*for runtime in missing[\s\S]*pending_builtin_dependencies\(\)[\s\S]*kind: "plugin"/);
   assert.match(installSource, /runtimeProgressSubscribe/);
-  assert.match(installSource, /sandboxInitialize/);
+  assert.doesNotMatch(installSource, /sandboxInitialize/);
+  assert.match(installSource, /sandboxUnavailable/);
+  assert.match(installSource, /sandboxBackend/);
   assert.doesNotMatch(installSource, /sandboxie/, "onboarding sandbox step must use the native sandbox API");
+  assert.doesNotMatch(detection, /kind:\s*"sandbox"/, "the bundled backend is detected, not installed");
   assert.match(installSource, /onboarding-resource-timeline/);
   assert.match(installSource, /resources\.length === 0 \? null :/);
   assert.match(installSource, /onNoResources/);

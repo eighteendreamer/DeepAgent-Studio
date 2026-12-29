@@ -1,5 +1,6 @@
 use super::*;
 use async_trait::async_trait;
+use deepagent_builtins::bash_tool::CommandExecutor;
 use deepagent_verification::{Command, CommandOutput, CommandRunner, VerificationStep};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use tokio_util::sync::CancellationToken;
@@ -98,6 +99,9 @@ async fn git_p4_desktop_retry_uses_kernel_without_model_and_binds_reviewed_candi
     settings
         .set_active_permission_preset(crate::settings::PermissionPreset::FullAccess)
         .unwrap();
+    settings
+        .set_sandbox_mode(crate::settings::SandboxMode::FullAccess)
+        .unwrap();
     let chat = crate::ChatService::new(db.clone(), settings.clone(), transport, &f.root)
         .with_tool_results_dir(f._temp.path().join("tool-results"));
     assert!(chat
@@ -187,7 +191,15 @@ async fn git_p4_desktop_retry_uses_kernel_without_model_and_binds_reviewed_candi
         Arc::new(deepagent_models::MockTransport::new(Vec::<String>::new())),
         &f.root,
     )
-    .with_tool_results_dir(f._temp.path().join("tool-results"));
+    .with_tool_results_dir(f._temp.path().join("tool-results"))
+    .with_sandbox_backend_registry(Arc::new(crate::SandboxBackendRegistry::new(
+        crate::SandboxBackendKind::LinuxBubblewrap,
+        vec![
+            Arc::new(GitValidationBackend(crate::DirectSandboxBackend::new()))
+                as Arc<dyn crate::SandboxBackend>,
+            Arc::new(crate::DirectSandboxBackend::new()) as Arc<dyn crate::SandboxBackend>,
+        ],
+    )));
     let retried = reopened
         .validate_git_integration(
             &f.root,
@@ -252,10 +264,16 @@ async fn git_p4_desktop_retry_uses_kernel_without_model_and_binds_reviewed_candi
     settings
         .set_approval_policy(crate::settings::ApprovalPolicy::AutoReview)
         .unwrap();
+    settings
+        .set_sandbox_mode(crate::settings::SandboxMode::WorkspaceWrite)
+        .unwrap();
     let process = Arc::new(RetryControlled::default());
-    let cancellable = reopened
-        .clone()
-        .with_local_command_executor(process.clone());
+    let cancellable = reopened.clone().with_sandbox_backend_registry(Arc::new(
+        crate::SandboxBackendRegistry::new(
+            crate::SandboxBackendKind::LinuxBubblewrap,
+            vec![Arc::new(RetryBackend(process.clone())) as Arc<dyn crate::SandboxBackend>],
+        ),
+    ));
     let run = cancellable.validate_git_integration(
         &f.root,
         &entry.id,
@@ -322,6 +340,68 @@ impl deepagent_builtins::CommandExecutor for RetryControlled {
             exit_code: Some(1),
             stdout: String::new(),
             stderr: "fixture cancelled".into(),
+        })
+    }
+}
+struct RetryBackend(Arc<RetryControlled>);
+
+struct GitValidationBackend(crate::DirectSandboxBackend);
+
+#[async_trait]
+impl crate::SandboxBackend for GitValidationBackend {
+    fn capabilities(&self) -> crate::SandboxCapabilities {
+        crate::SandboxCapabilities {
+            kind: crate::SandboxBackendKind::LinuxBubblewrap,
+            available: true,
+            supports_one_shot: true,
+            supports_interactive_pty: false,
+            supports_network_toggle: false,
+            supports_readonly_mapping: true,
+            message: "P4 validation command fixture".into(),
+        }
+    }
+
+    async fn execute(
+        &self,
+        request: crate::SandboxExecutionRequest,
+    ) -> Result<crate::SandboxExecutionResult> {
+        self.0.execute(request).await
+    }
+}
+
+#[async_trait]
+impl crate::SandboxBackend for RetryBackend {
+    fn capabilities(&self) -> crate::SandboxCapabilities {
+        crate::SandboxCapabilities {
+            kind: crate::SandboxBackendKind::LinuxBubblewrap,
+            available: true,
+            supports_one_shot: true,
+            supports_interactive_pty: false,
+            supports_network_toggle: false,
+            supports_readonly_mapping: true,
+            message: "P4 controlled sandbox fixture".into(),
+        }
+    }
+
+    async fn execute(
+        &self,
+        request: crate::SandboxExecutionRequest,
+    ) -> Result<crate::SandboxExecutionResult> {
+        let outcome = self
+            .0
+            .run_controlled_with_environment(
+                &request.command,
+                &request.cwd.to_string_lossy(),
+                request.shell,
+                request.cancel,
+                request.timeout,
+                &request.environment,
+            )
+            .await?;
+        Ok(crate::SandboxExecutionResult {
+            outcome,
+            backend: crate::SandboxBackendKind::LinuxBubblewrap,
+            artifacts: Vec::new(),
         })
     }
 }

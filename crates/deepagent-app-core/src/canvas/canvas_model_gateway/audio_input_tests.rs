@@ -203,13 +203,14 @@ impl Host {
                 Arc::new(crate::http_runtime::public_fixture_client(wire.address));
         }
         let gateway = Arc::new(gateway);
-        let chat = ChatService::new(
+        let chat = ChatService::new_for_test(
             db.clone(),
             settings.clone(),
             Arc::new(MockTransport::default()),
             root,
         )
-        .with_canvas_model(gateway.clone());
+        .with_canvas_model(gateway.clone())
+        .with_sandbox_backend_registry(crate::sandbox_backend::test_isolated_backend_registry());
         Self {
             db,
             settings,

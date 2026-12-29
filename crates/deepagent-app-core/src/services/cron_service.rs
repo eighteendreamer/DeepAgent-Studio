@@ -343,7 +343,7 @@ mod audit_tests {
         ]);
         let commands = Arc::new(AtomicUsize::new(0));
         let chat = Arc::new(
-            ChatService::new(db.clone(), settings, Arc::new(transport), root.path())
+            ChatService::new_for_test(db.clone(), settings, Arc::new(transport), root.path())
                 .with_local_command_executor(Arc::new(NeverExecutes(commands.clone()))),
         );
         let cron = Arc::new(CronService::new(root.path(), chat.clone()));
@@ -463,7 +463,7 @@ mod audit_tests {
             started: started.clone(),
             cancelled: cancelled.clone(),
         });
-        let chat = Arc::new(ChatService::new(
+        let chat = Arc::new(ChatService::new_for_test(
             db.clone(),
             settings,
             transport,
