@@ -30,6 +30,7 @@
     "core:webview:allow-webview-show",
     "dialog:allow-open",
     "dialog:allow-save",
+    "opener:allow-open-path",
     "updater:default",
     "decorum:allow-show-snap-overlay"
   ]
