@@ -1352,7 +1352,7 @@ export function ChatView({
         <SessionUsageBar sessionId={sessionId ?? null} />
 
         <div className="composer-shell absolute bottom-[30px] left-0 w-full px-6 flex justify-center">
-          <div ref={composerFrameRef} className={`chat-content-width w-full relative${decisionVisible ? " invisible" : ""}`}>
+          <div ref={composerFrameRef} className={`chat-content-width w-full max-w-4xl relative${decisionVisible ? " invisible" : ""}`}>
             {hasConversation && <ComposerActivityBar
               key={`${sessionId ?? "pending"}:${gitProjectPath ?? "no-git"}`}
               runActive={busy}

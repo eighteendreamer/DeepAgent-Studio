@@ -9,7 +9,6 @@
 /* Keep the main conversation column aligned across the timeline, composer and usage bar. */
 .chat-content-width {
   width: 80%;
-  max-width: none;
 }
 
 /* The conversation pane can become narrower when the right workbench opens. */

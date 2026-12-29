@@ -845,6 +845,13 @@ async function main() {
     await page.locator('[data-session-id="layout-session"] .sidebar-session-trigger').first().click();
     const chat = page.locator("[data-chat-scroll]");
     await chat.locator('a[href^="https://example.test/"]').waitFor();
+    const chatWidth = page.viewportSize().width;
+    await viewport(1920);
+    const timeline = await chat.locator("[data-timeline-root]").boundingBox();
+    const composer = await page.locator(".composer-shell .composer-frame").boundingBox();
+    assert.ok(Math.abs(composer.width - timeline.width) <= 1,
+      "the main chat composer matches the message column on wide screens");
+    await viewport(chatWidth);
     await checkSessionTitleHover(page);
     await page.getByRole("button", { name: "环境信息", exact: true }).click();
     // An existing local conversation is independent of the new-chat environment.
