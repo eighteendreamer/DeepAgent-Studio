@@ -66,7 +66,7 @@ export const SettingsView = memo(function SettingsView({ activeCategoryId, visib
   return (
     <div ref={viewport} data-settings-viewport data-app-surface="workspace"
       className={`settings-viewport h-full min-h-0 w-full bg-bg-base text-text-base ${split ? "overflow-hidden" : "overflow-y-auto"}`}>
-      <div className={`mx-auto w-full max-w-[840px] ${split ? "h-full min-h-0" : ""}`}>
+      <div className={`mx-auto w-full max-w-[1008px] ${split ? "h-full min-h-0" : ""}`}>
         {categories.filter(id => (!id.startsWith("plugin:") || pluginPages.some(page => page.id === id))).map(id => {
           const page = pluginPages.find(candidate => candidate.id === id);
           const category = page?.category ?? id;
