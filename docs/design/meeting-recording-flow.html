@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>会议记录 · 基于现有资源页的交互方案</title>
+  <style>
+    :root { font-family: Inter, "Noto Sans SC", system-ui, sans-serif; color: #18181b; background: #f5f5f5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 28px; }
+    h1, h2, h3, p { margin: 0; }
+    button { font: inherit; cursor: pointer; }
+    .page { max-width: 1180px; margin: auto; }
+    .intro { margin-bottom: 18px; }
+    .intro h1 { font-size: 24px; letter-spacing: -.02em; }
+    .intro p { margin-top: 8px; color: #696971; font-size: 14px; line-height: 22px; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 14px; }
+    .tab { border: 0; border-radius: 12px; padding: 8px 14px; background: transparent; color: #696971; }
+    .tab.active { background: #18181b; color: #fff; }
+    .board { display: none; gap: 16px; }
+    .board.active { display: grid; }
+    .window { background: #fff; border: 1px solid #e4e4e7; border-radius: 16px; overflow: hidden; box-shadow: 0 1px 2px #0000000a; }
+    .window-bar { height: 48px; border-bottom: 1px solid #e4e4e7; display: flex; align-items: center; justify-content: space-between; padding: 0 16px; }
+    .window-title { font-size: 14px; font-weight: 600; }
+    .window-actions { color: #696971; display: flex; gap: 14px; }
+    .recording { grid-template-columns: minmax(0, 1fr) 300px; }
+    .record-main { padding: 34px 42px 42px; min-height: 620px; }
+    .status { color: #0485f7; font-size: 13px; text-align: center; }
+    .clock { margin-top: 8px; text-align: center; font-size: 64px; font-weight: 600; letter-spacing: -.05em; font-variant-numeric: tabular-nums; }
+    .record-actions { display: flex; justify-content: center; gap: 8px; margin: 24px 0 30px; }
+    .primary, .secondary { border: 0; border-radius: 12px; height: 36px; padding: 0 16px; }
+    .primary { background: #0485f7; color: #fff; }
+    .secondary { background: #ebebec; color: #18181b; }
+    .transcript { border-top: 1px solid #e4e4e7; padding-top: 18px; }
+    .section-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+    .section-head h2 { font-size: 16px; }
+    .section-head span { color: #0485f7; font-size: 13px; }
+    .line { display: grid; grid-template-columns: 60px 84px 1fr; gap: 10px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 20px; }
+    .line:hover { background: #f8f8f8; }
+    .time { color: #71717a; font-variant-numeric: tabular-nums; }
+    .speaker { color: #1e63ae; font-weight: 500; }
+    .rail { padding: 18px; background: #fafafa; border-left: 1px solid #e4e4e7; }
+    .rail h3 { font-size: 14px; margin-bottom: 12px; }
+    .step { display: flex; gap: 10px; padding: 10px 0; border-bottom: 1px solid #e4e4e7; font-size: 13px; }
+    .step b { color: #0485f7; font-variant-numeric: tabular-nums; }
+    .step small { display: block; color: #71717a; margin-top: 3px; line-height: 18px; }
+    .note { margin-top: 18px; padding: 12px; border-radius: 10px; background: #f3f3f4; color: #696971; font-size: 12px; line-height: 18px; }
+    .resources { grid-template-columns: 190px minmax(0, 1fr); min-height: 690px; }
+    .settings-nav { padding: 14px 10px; background: #f5f5f5; border-right: 1px solid #e4e4e7; }
+    .nav-title { padding: 8px 10px 14px; font-size: 13px; font-weight: 600; }
+    .nav-item { padding: 8px 10px; border-radius: 8px; color: #696971; font-size: 13px; }
+    .nav-item.active { background: #fff; color: #18181b; font-weight: 600; }
+    .resource-main { padding: 22px 26px 30px; }
+    .resource-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .resource-top h2 { font-size: 20px; }
+    .resource-top p { margin-top: 5px; color: #71717a; font-size: 13px; }
+    .toolbar { display: flex; gap: 8px; }
+    .toolbar button, .filter button { border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; color: #18181b; padding: 7px 10px; font-size: 12px; }
+    .summary { display: flex; gap: 28px; margin: 20px 0 14px; padding: 14px 16px; border: 1px solid #e4e4e7; border-radius: 12px; color: #71717a; font-size: 12px; }
+    .summary strong { display: block; margin-top: 3px; color: #18181b; font-size: 18px; }
+    .filters { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; gap: 12px; }
+    .filter { display: flex; gap: 4px; }
+    .filter button.active { background: #18181b; border-color: #18181b; color: #fff; }
+    .search { width: 180px; border: 1px solid #e4e4e7; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+    .group { margin-top: 18px; }
+    .group h3 { margin-bottom: 8px; font-size: 14px; }
+    .resource-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid #e4e4e7; border-radius: 12px; margin-bottom: 8px; }
+    .resource-icon { width: 36px; height: 36px; border-radius: 9px; background: #f3f3f4; display: grid; place-items: center; color: #696971; font-weight: 600; }
+    .resource-copy { min-width: 0; flex: 1; }
+    .resource-name { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+    .badge { border-radius: 999px; padding: 2px 7px; background: #e7f8f2; color: #087f5b; font-size: 11px; font-weight: 500; }
+    .resource-meta { display: flex; gap: 10px; margin-top: 4px; color: #71717a; font-size: 12px; }
+    .resource-actions { display: flex; align-items: center; gap: 8px; }
+    .resource-actions button { border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; padding: 6px 10px; font-size: 12px; }
+    .target { border-color: #b9dafe; background: #fbfdff; }
+    .target .badge { background: #e6f2ff; color: #1e63ae; }
+    .caption { margin: 0 0 10px; color: #71717a; font-size: 12px; line-height: 18px; }
+    .export { grid-template-columns: minmax(0, 1fr) 300px; }
+    .export-main { padding: 32px 42px; min-height: 560px; }
+    .export-main h2 { font-size: 20px; }
+    .export-main > p { margin-top: 6px; color: #71717a; font-size: 13px; }
+    .format-list { margin-top: 24px; border-top: 1px solid #e4e4e7; }
+    .format { display: flex; align-items: center; gap: 12px; padding: 15px 0; border-bottom: 1px solid #e4e4e7; }
+    .format-copy { flex: 1; }
+    .format-copy strong { display: block; font-size: 14px; }
+    .format-copy span { display: block; margin-top: 3px; color: #71717a; font-size: 12px; }
+    .format button { border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; padding: 7px 12px; font-size: 12px; }
+    @media (max-width: 820px) { body { padding: 12px; } .recording, .export { grid-template-columns: 1fr; } .rail { border-left: 0; border-top: 1px solid #e4e4e7; } .resources { grid-template-columns: 1fr; } .settings-nav { border-right: 0; border-bottom: 1px solid #e4e4e7; display: flex; overflow: auto; gap: 4px; } .nav-title { display: none; } .nav-item { white-space: nowrap; } .resource-main { padding: 18px 14px; } .summary { gap: 14px; flex-wrap: wrap; } .filters { align-items: stretch; flex-direction: column; } .search { width: 100%; } .resource-row { align-items: flex-start; flex-wrap: wrap; } .resource-actions { width: 100%; justify-content: flex-end; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="intro">
+      <h1>会议记录 · 真实页面复用方案</h1>
+      <p>此稿按当前 RecordingPlugin、RuntimeResourceSettings 和运行时注册表组织。会议记录只负责录音与结果，资源下载继续复用设置里的统一管理页。</p>
+    </header>
+    <nav class="tabs" aria-label="方案页面">
+      <button class="tab active" data-board="recording">会议记录</button>
+      <button class="tab" data-board="resources">按需下载资源</button>
+      <button class="tab" data-board="export">导出与格式</button>
+    </nav>
+
+    <section class="board recording active" id="recording">
+      <div class="window">
+        <div class="window-bar"><span class="window-title">🎙 会议记录</span><div class="window-actions"><span>＋</span><span>□</span><span>×</span></div></div>
+        <div class="record-main">
+          <div class="status">准备录音</div>
+          <div class="clock">00:00</div>
+          <div class="record-actions"><button class="primary">●　开始录音</button></div>
+          <div class="transcript">
+            <div class="section-head"><h2>实时转写</h2><span>等待录音</span></div>
+            <div class="line"><span class="time">00:00</span><span class="speaker">Speaker 1</span><span>录音开始后，转写内容会按时间顺序出现在这里。</span></div>
+            <div class="line"><span class="time">00:00</span><span class="speaker">Speaker 2</span><span>说话人只显示匿名编号，不要求用户提前录入姓名。</span></div>
+          </div>
+        </div>
+      </div>
+      <aside class="window rail"><h3>流程只保留一个入口</h3><div class="step"><b>01</b><div>进入会议记录<small>先检查语音能力是否可用。</small></div></div><div class="step"><b>02</b><div>缺少资源时去统一资源页<small>不在这里重复放下载卡片。</small></div></div><div class="step"><b>03</b><div>开始录音<small>实时显示时间戳和 Speaker 编号。</small></div></div><div class="step"><b>04</b><div>结束后生成结果<small>同一份转写数据用于预览、摘要和导出。</small></div></div><div class="note">当前代码中的旧 Whisper 检测与下载卡片属于迁移前实现。目标实现会改为检查新的语音能力注册项，资源状态由下面的统一页面提供。</div></aside>
+    </section>
+
+    <section class="board resources" id="resources">
+      <aside class="settings-nav"><div class="nav-title">设置</div><div class="nav-item">常规</div><div class="nav-item">模型</div><div class="nav-item active">按需下载资源</div><div class="nav-item">系统管理</div><div class="nav-item">MCP 服务器</div></aside>
+      <div class="window resource-main">
+        <div class="resource-top"><div><h2>按需下载资源</h2><p>现有统一资源管理页，继续使用运行时状态、版本、进度和卸载能力。</p></div><div class="toolbar"><button>迁移资源</button><button>↻ 刷新</button></div></div>
+        <div class="summary"><div>已安装<strong>3 / 10</strong></div><div>已装资源大小<strong>616 MB</strong></div><div>正在下载<strong>0 项</strong></div><div>存储位置<strong style="font-size:12px">…/resources</strong></div></div>
+        <div class="filters"><div class="filter"><button class="active">全部 10</button><button>已安装 3</button><button>未安装 7</button><button>下载中 0</button></div><input class="search" placeholder="搜索资源"></div>
+        <p class="caption">下面第一组是当前注册表的真实语音资源。蓝色行是本次会议记录改造后需要注册到同一列表中的目标资源，仅用于说明接入位置，不代表当前后端已经提供。</p>
+        <div class="group"><h3>语音输入 · 当前注册表</h3>
+          <div class="resource-row"><div class="resource-icon">W</div><div class="resource-copy"><div class="resource-name">Whisper base model <span class="badge">托管已安装</span></div><div class="resource-meta"><span>ggml-base</span><span>142 MB</span></div></div><div class="resource-actions"><button>定位文件</button><button>⋯</button></div></div>
+          <div class="resource-row"><div class="resource-icon">W</div><div class="resource-copy"><div class="resource-name">Whisper small model</div><div class="resource-meta"><span>ggml-small</span><span>466 MB</span></div></div><div class="resource-actions"><button>下载</button></div></div>
+          <div class="resource-row"><div class="resource-icon">W</div><div class="resource-copy"><div class="resource-name">Whisper.cpp CLI <span class="badge">托管已安装</span></div><div class="resource-meta"><span>v1.9.1</span><span>8 MB</span></div></div><div class="resource-actions"><button>定位文件</button><button>⋯</button></div></div>
+        </div>
+        <div class="group"><h3>语音输入 · 目标注册项</h3>
+          <div class="resource-row target"><div class="resource-icon">S</div><div class="resource-copy"><div class="resource-name">Sherpa-ONNX <span class="badge">目标引擎</span></div><div class="resource-meta"><span>本地推理 / 流式识别</span><span>按运行时版本下载</span></div></div><div class="resource-actions"><button>下载</button></div></div>
+          <div class="resource-row target"><div class="resource-icon">SV</div><div class="resource-copy"><div class="resource-name">SenseVoiceSmall <span class="badge">目标模型</span></div><div class="resource-meta"><span>普通话 · 粤语 · 英语 · 日语 · 韩语</span><span>按运行时版本下载</span></div></div><div class="resource-actions"><button>下载</button></div></div>
+          <div class="resource-row target"><div class="resource-icon">V</div><div class="resource-copy"><div class="resource-name">Silero VAD + CAM++ <span class="badge">目标组件</span></div><div class="resource-meta"><span>语音片段检测 · 说话人区分</span><span>按运行时版本下载</span></div></div><div class="resource-actions"><button>下载</button></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="board export" id="export">
+      <div class="window export-main"><h2>导出会议内容</h2><p>只维护一份带时间戳和说话人的转写数据，其他格式由同一份数据生成。</p><div class="format-list"><div class="format"><div class="format-copy"><strong>JSON</strong><span>完整数据，包含开始时间、结束时间、Speaker 和置信度。</span></div><button>导出</button></div><div class="format"><div class="format-copy"><strong>TXT</strong><span>只保留可读文字。</span></div><button>导出</button></div><div class="format"><div class="format-copy"><strong>Markdown</strong><span>保留时间戳、说话人和会议纪要结构。</span></div><button>导出</button></div><div class="format"><div class="format-copy"><strong>SRT / VTT</strong><span>从同一份分段数据生成字幕。</span></div><button>导出</button></div><div class="format"><div class="format-copy"><strong>Word 会议纪要</strong><span>使用现有会议摘要流程生成 docx。</span></div><button>生成</button></div></div></div>
+      <aside class="window rail"><h3>状态与规则</h3><div class="step"><b>1</b><div>录音文件<small>保存原始音频和转写数据。</small></div></div><div class="step"><b>2</b><div>转写结果<small>时间戳与 Speaker 编号是唯一数据源。</small></div></div><div class="step"><b>3</b><div>会议纪要<small>由已有摘要能力生成，不再复制一份转写文本。</small></div></div><div class="step"><b>4</b><div>导出格式<small>JSON、TXT、Markdown、SRT、VTT、Word 共用同一数据源。</small></div></div></aside>
+    </section>
+  </main>
+  <script>
+    const tabs = document.querySelectorAll('.tab');
+    const boards = document.querySelectorAll('.board');
+    tabs.forEach(tab => tab.addEventListener('click', () => {
+      tabs.forEach(item => item.classList.toggle('active', item === tab));
+      boards.forEach(board => board.classList.toggle('active', board.id === tab.dataset.board));
+    }));
+  </script>
+</body>
+</html>
