@@ -24,6 +24,14 @@
     .record-button { display: block; margin: 0 auto 28px; min-width: 136px; height: 42px; border-radius: 21px; background: #0485f7; color: #fff; font-size: 15px; font-weight: 500; }
     .record-button:hover { background: #3592f9; }
     .record-button.stop { background: #ff383c; }
+    .record-button:disabled { cursor: default; background: #a8d4fc; }
+    .resource-gate { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: -10px 0 22px; padding: 12px 14px; border: 1px solid #ffd5d6; border-radius: 10px; background: #fff8f8; }
+    .resource-gate strong { display: block; font-size: 13px; }
+    .resource-gate p { margin: 3px 0 0; color: #71717a; font-size: 12px; line-height: 18px; }
+    .resource-gate button { flex: none; height: 32px; border-radius: 8px; background: #fff; color: #1e63ae; padding: 0 11px; font-size: 12px; box-shadow: inset 0 0 0 1px #b9dafe; }
+    .resource-gate.ready { border-color: #bcebdc; background: #f5fffb; }
+    .resource-gate.ready strong { color: #087f5b; }
+    .resource-gate.ready button { color: #087f5b; box-shadow: inset 0 0 0 1px #bcebdc; }
     .live-box { border: 1px solid #e4e4e7; border-radius: 12px; overflow: hidden; }
     .box-head { height: 44px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid #e4e4e7; }
     .box-head strong { font-size: 14px; }
@@ -56,6 +64,21 @@
     .export-buttons { display: flex; gap: 8px; }
     .export-buttons button { height: 32px; border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; padding: 0 12px; font-size: 12px; }
     .notice { min-height: 20px; margin-top: 12px; color: #087f5b; font-size: 12px; text-align: right; }
+    .resource-screen h1 { text-align: left; margin: 0; }
+    .resource-screen .sub { margin: 5px 0 20px; text-align: left; }
+    .resource-list { border-top: 1px solid #e4e4e7; }
+    .resource-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid #e4e4e7; }
+    .resource-icon { display: grid; width: 34px; height: 34px; flex: none; place-items: center; border-radius: 9px; background: #f3f3f4; color: #696971; font-size: 12px; font-weight: 600; }
+    .resource-copy { min-width: 0; flex: 1; }
+    .resource-name { display: flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; }
+    .resource-meta { margin-top: 3px; color: #71717a; font-size: 12px; line-height: 18px; }
+    .resource-status { color: #71717a; font-size: 12px; white-space: nowrap; }
+    .resource-status.done { color: #087f5b; }
+    .resource-row button { height: 32px; min-width: 54px; border: 1px solid #e4e4e7; border-radius: 8px; background: #fff; padding: 0 10px; font-size: 12px; }
+    .resource-row button:hover { background: #f8f8f8; }
+    .resource-footer { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
+    .resource-footer span { color: #71717a; font-size: 12px; }
+    .resource-footer .primary { min-width: 124px; }
     @media (max-width: 620px) { body { padding: 0; } .app { min-height: 100vh; border: 0; border-radius: 0; } .screen { padding: 32px 18px 40px; } .timer { font-size: 52px; } .segment { grid-template-columns: 48px 66px minmax(0, 1fr); gap: 7px; } .result-head, .minutes-head { display: block; } .result-actions { justify-content: stretch; } .result-actions button { flex: 1; } .export-row { display: block; } .export-buttons { margin-top: 10px; } }
   </style>
 </head>
@@ -66,11 +89,23 @@
     <section class="screen active" id="recording-screen">
       <div class="eyebrow" id="record-status">准备录音</div>
       <div class="timer" id="timer">00:00</div>
-      <button class="record-button" id="record-button">●　开始录音</button>
+      <button class="record-button" id="record-button" disabled>●　开始录音</button>
+      <div class="resource-gate" id="resource-gate"><div><strong>语音能力未就绪</strong><p>缺少 Sherpa-ONNX、SenseVoiceSmall 和说话人组件</p></div><button id="open-resources">前往按需下载资源</button></div>
       <div class="live-box">
         <div class="box-head"><strong>实时转写</strong><span class="live-state" id="live-state">等待录音</span></div>
         <div class="transcript-scroll" id="live-transcript"><div class="listening" id="empty-live">点击“开始录音”后，文字会实时出现在这里</div></div>
       </div>
+    </section>
+
+    <section class="screen resource-screen" id="resource-screen">
+      <div class="result-head"><div><h1>按需下载资源</h1><p class="sub">会议记录需要的模型和引擎统一在这里管理。</p></div></div>
+      <div class="resource-list">
+        <div class="resource-row" data-resource="engine"><div class="resource-icon">SO</div><div class="resource-copy"><div class="resource-name">Sherpa-ONNX</div><div class="resource-meta">本地推理引擎 · 支持实时转写</div></div><span class="resource-status">待下载</span><button class="download-resource">下载</button></div>
+        <div class="resource-row" data-resource="model"><div class="resource-icon">SV</div><div class="resource-copy"><div class="resource-name">SenseVoiceSmall</div><div class="resource-meta">普通话 · 粤语 · 英语 · 日语 · 韩语</div></div><span class="resource-status">待下载</span><button class="download-resource">下载</button></div>
+        <div class="resource-row" data-resource="vad"><div class="resource-icon">V</div><div class="resource-copy"><div class="resource-name">Silero VAD</div><div class="resource-meta">语音片段检测 · 长语音分段</div></div><span class="resource-status">待下载</span><button class="download-resource">下载</button></div>
+        <div class="resource-row" data-resource="speaker"><div class="resource-icon">SP</div><div class="resource-copy"><div class="resource-name">CAM++</div><div class="resource-meta">说话人区分 · 输出 Speaker 1、Speaker 2</div></div><span class="resource-status">待下载</span><button class="download-resource">下载</button></div>
+      </div>
+      <div class="resource-footer"><span id="resource-progress">0 / 4 个资源已安装</span><button class="primary" id="back-resources">返回会议记录</button></div>
     </section>
 
     <section class="screen" id="transcript-screen">
@@ -89,13 +124,20 @@
   </main>
   <script>
     const samples = [['00:00:04', 'Speaker 1', '大家开始今天的项目会议。'], ['00:00:11', 'Speaker 2', '我先汇报本周的开发进度。'], ['00:00:20', 'Speaker 1', '好的，重点看交付时间和当前风险。'], ['00:00:31', 'Speaker 2', '开发任务已经完成，测试预计明天开始。'], ['00:00:43', 'Speaker 1', '那就按这个计划推进，会议结束后同步文档。']];
-    let recording = false, elapsed = 0, timerId, sampleIndex = 0;
+    let recording = false, elapsed = 0, timerId, sampleIndex = 0, resourcesReady = false, installedResources = new Set();
     const $ = selector => document.querySelector(selector);
-    const recordingScreen = $('#recording-screen'), transcriptScreen = $('#transcript-screen'), minutesScreen = $('#minutes-screen');
+    const appTitle = document.querySelector('.title span:last-child');
+    const recordingScreen = $('#recording-screen'), resourceScreen = $('#resource-screen'), transcriptScreen = $('#transcript-screen'), minutesScreen = $('#minutes-screen');
     const timer = $('#timer'), recordButton = $('#record-button'), liveTranscript = $('#live-transcript');
     function formatTime(value) { return `${String(Math.floor(value / 60)).padStart(2, '0')}:${String(value % 60).padStart(2, '0')}`; }
     function segment([time, speaker, text]) { const row = document.createElement('div'); row.className = 'segment'; row.innerHTML = `<span class="time">${time}</span><span class="speaker">${speaker}</span><span>${text}</span>`; return row; }
     function addLiveSegment() { $('#empty-live')?.remove(); const row = segment(samples[sampleIndex % samples.length]); liveTranscript.append(row); liveTranscript.scrollTop = liveTranscript.scrollHeight; sampleIndex += 1; }
+    function updateResourceState() { const gate = $('#resource-gate'); const button = $('#record-button'); const progress = $('#resource-progress'); resourcesReady = installedResources.size === 4; button.disabled = !resourcesReady; gate.classList.toggle('ready', resourcesReady); gate.querySelector('strong').textContent = resourcesReady ? '语音能力已就绪' : '语音能力未就绪'; gate.querySelector('p').textContent = resourcesReady ? '模型和引擎已准备完成，可以开始录音' : '缺少语音模型、引擎和说话人组件'; gate.querySelector('button').textContent = resourcesReady ? '管理按需资源' : '前往按需下载资源'; progress.textContent = `${installedResources.size} / 4 个资源已安装`; }
+    function openResourceScreen() { appTitle.textContent = '按需下载资源'; recordingScreen.classList.remove('active'); resourceScreen.classList.add('active'); }
+    $('#open-resources').addEventListener('click', openResourceScreen);
+    $('#back-resources').addEventListener('click', () => { appTitle.textContent = '会议记录'; resourceScreen.classList.remove('active'); recordingScreen.classList.add('active'); updateResourceState(); });
+    document.querySelectorAll('.download-resource').forEach(button => button.addEventListener('click', () => { const row = button.closest('.resource-row'); const id = row.dataset.resource; const status = row.querySelector('.resource-status'); button.disabled = true; button.textContent = '下载中…'; status.textContent = '下载中…'; setTimeout(() => { installedResources.add(id); status.textContent = '已安装'; status.classList.add('done'); button.textContent = '已安装'; updateResourceState(); }, 500); }));
+    updateResourceState();
     function startRecording() { recording = true; elapsed = 0; sampleIndex = 0; liveTranscript.innerHTML = ''; $('#record-status').textContent = '正在录音'; $('#live-state').textContent = '正在识别'; recordButton.textContent = '■　停止录音'; recordButton.classList.add('stop'); timerId = setInterval(() => { elapsed += 1; timer.textContent = formatTime(elapsed); if (elapsed === 1 || elapsed % 5 === 0) addLiveSegment(); }, 1000); }
     function stopRecording() { recording = false; clearInterval(timerId); if (!liveTranscript.children.length) addLiveSegment(); $('#final-transcript').replaceChildren(...[...liveTranscript.children].map(item => item.cloneNode(true))); $('#segment-count').textContent = liveTranscript.children.length; recordingScreen.classList.remove('active'); transcriptScreen.classList.add('active'); }
     recordButton.addEventListener('click', () => recording ? stopRecording() : startRecording());
