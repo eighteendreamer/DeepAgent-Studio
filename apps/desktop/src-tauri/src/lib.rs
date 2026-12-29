@@ -8284,6 +8284,11 @@ fn speech_speaker_installed(state: State<'_, AppState>) -> Result<bool, String> 
     Ok(state.speech.speaker_installed())
 }
 
+#[tauri::command]
+fn speech_speaker_segmentation_installed(state: State<'_, AppState>) -> Result<bool, String> {
+    Ok(state.speech.speaker_segmentation_installed())
+}
+
 /// Generate a structured Markdown meeting-minutes document from a transcript.
 #[tauri::command]
 async fn speech_generate_meeting_minutes(
@@ -10097,6 +10102,7 @@ pub fn run() {
             speech_engine_installed,
             speech_vad_installed,
             speech_speaker_installed,
+            speech_speaker_segmentation_installed,
             speech_generate_meeting_minutes,
             office_read_text,
             office_create_docx_from_markdown,

@@ -26,6 +26,7 @@ const SPEECH_MODEL_CAPABILITY: &str = "speech-model";
 const SPEECH_ENGINE_CAPABILITY: &str = "speech-engine";
 const SPEECH_VAD_CAPABILITY: &str = "speech-vad";
 const SPEECH_SPEAKER_CAPABILITY: &str = "speech-speaker";
+const SPEECH_SPEAKER_SEGMENTATION_CAPABILITY: &str = "speech-speaker-segmentation";
 /// Default managed resources for the local SenseVoice pipeline.
 const DEFAULT_MODEL_ID: &str = "speech-sensevoice-small";
 const DEFAULT_ENGINE_ID: &str = "speech-sherpa-onnx";
@@ -291,6 +292,15 @@ impl SpeechService {
         self.runtime.resolve(SPEECH_SPEAKER_CAPABILITY).is_some()
     }
 
+    /// True when the Pyannote segmentation model used by speaker diarization
+    /// is installed. CAM++ supplies embeddings, while Pyannote finds speaking
+    /// intervals that are clustered into anonymous speakers.
+    pub fn speaker_segmentation_installed(&self) -> bool {
+        self.runtime
+            .resolve(SPEECH_SPEAKER_SEGMENTATION_CAPABILITY)
+            .is_some()
+    }
+
     /// Transcribe a WAV file to timestamped segments, writing the result next
     /// to the audio as `<stem>_转写.json`. Errors clearly when the model is not
     /// installed (so the UI can offer to download it) or the engine is absent.
@@ -342,6 +352,7 @@ impl SpeechService {
             engine_dir.as_deref(),
             prompt,
         )?;
+        let segments = self.attach_speakers(Path::new(wav_path), segments);
 
         // Persist alongside the audio: <stem>_转写.json
         let transcript_path = transcript_path_for(wav_path);
@@ -358,6 +369,82 @@ impl SpeechService {
             .map_err(|e| CoreError::Other(format!("write transcript: {e}")))?;
 
         Ok(segments)
+    }
+
+    fn attach_speakers(
+        &self,
+        wav_path: &Path,
+        mut transcript: Vec<TranscriptSegmentDto>,
+    ) -> Vec<TranscriptSegmentDto> {
+        let Ok(diarization) = self.diarize_file(wav_path) else {
+            return transcript;
+        };
+        for segment in &mut transcript {
+            let Some((_, speaker)) = diarization
+                .iter()
+                .filter_map(|candidate| {
+                    let overlap_start = segment.start_ms.max(candidate.start_ms);
+                    let overlap_end = segment.end_ms.min(candidate.end_ms);
+                    (overlap_end > overlap_start)
+                        .then_some((overlap_end - overlap_start, candidate.speaker))
+                })
+                .max_by_key(|(overlap, _)| *overlap)
+            else {
+                continue;
+            };
+            segment.speaker = Some(format!("Speaker {}", speaker + 1));
+        }
+        transcript
+    }
+
+    fn diarize_file(&self, wav_path: &Path) -> Result<Vec<DiarizationSegment>> {
+        let engine_dir = self
+            .runtime
+            .resolve(SPEECH_ENGINE_CAPABILITY)
+            .ok_or_else(|| CoreError::Other("speech engine is not installed".to_string()))?;
+        let speaker_dir = self
+            .runtime
+            .resolve(SPEECH_SPEAKER_CAPABILITY)
+            .ok_or_else(|| {
+                CoreError::Other("speaker embedding model is not installed".to_string())
+            })?;
+        let segmentation_dir = self
+            .runtime
+            .resolve(SPEECH_SPEAKER_SEGMENTATION_CAPABILITY)
+            .ok_or_else(|| {
+                CoreError::Other("speaker segmentation model is not installed".to_string())
+            })?;
+        let exe = find_sherpa_speaker_cli(&engine_dir).ok_or_else(|| {
+            CoreError::Other("Sherpa speaker diarization executable is missing".to_string())
+        })?;
+        let segmentation_model =
+            find_named_file(&segmentation_dir, "model.onnx").ok_or_else(|| {
+                CoreError::Other("Pyannote segmentation model.onnx is missing".to_string())
+            })?;
+        let embedding_model = find_named_file(&speaker_dir, "campplus.onnx")
+            .ok_or_else(|| CoreError::Other("CAM++ campplus.onnx is missing".to_string()))?;
+
+        let mut command = Command::new(&exe);
+        command
+            .arg(format!(
+                "--segmentation.pyannote-model={}",
+                segmentation_model.display()
+            ))
+            .arg(format!("--embedding.model={}", embedding_model.display()))
+            .arg("--clustering.threshold=0.5")
+            .arg(wav_path)
+            .current_dir(exe.parent().unwrap_or(&engine_dir));
+        configure_hidden_process(&mut command);
+        let output = command
+            .output()
+            .map_err(|error| CoreError::Other(format!("run speaker diarization: {error}")))?;
+        if !output.status.success() {
+            return Err(CoreError::Other(format!(
+                "speaker diarization failed: {}",
+                String::from_utf8_lossy(&output.stderr).trim()
+            )));
+        }
+        parse_diarization_output(&String::from_utf8_lossy(&output.stdout))
     }
 
     /// Generate a structured Markdown meeting-minutes document from a transcript
@@ -378,6 +465,13 @@ impl SpeechService {
             )
             .await
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct DiarizationSegment {
+    start_ms: u64,
+    end_ms: u64,
+    speaker: u32,
 }
 
 /// Background worker that receives PCM chunks from the recorder and emits a
@@ -631,6 +725,19 @@ fn find_sherpa_cli(root: &Path) -> Option<std::path::PathBuf> {
         })
 }
 
+fn find_sherpa_speaker_cli(root: &Path) -> Option<std::path::PathBuf> {
+    walk_files(root).into_iter().find(|path| {
+        path.file_stem().and_then(|name| name.to_str())
+            == Some("sherpa-onnx-offline-speaker-diarization")
+    })
+}
+
+fn find_named_file(root: &Path, name: &str) -> Option<std::path::PathBuf> {
+    walk_files(root)
+        .into_iter()
+        .find(|path| path.file_name().and_then(|file_name| file_name.to_str()) == Some(name))
+}
+
 fn find_model_file(root: &Path) -> Option<std::path::PathBuf> {
     walk_files(root)
         .into_iter()
@@ -679,6 +786,42 @@ fn parse_sherpa_output(output: &str) -> Result<Vec<TranscriptSegmentDto>> {
     if segments.is_empty() {
         return Err(CoreError::Other(
             "sherpa-onnx returned no transcript segments".to_string(),
+        ));
+    }
+    Ok(segments)
+}
+
+fn parse_diarization_output(output: &str) -> Result<Vec<DiarizationSegment>> {
+    let mut segments = Vec::new();
+    for line in output.lines() {
+        let tokens: Vec<_> = line.split_whitespace().collect();
+        if tokens.len() < 4 || tokens[1] != "--" {
+            continue;
+        }
+        let Some(start_ms) = parse_seconds_ms(tokens[0]) else {
+            continue;
+        };
+        let Some(end_ms) = parse_seconds_ms(tokens[2]) else {
+            continue;
+        };
+        let speaker = tokens[3]
+            .strip_prefix("speaker_")
+            .or_else(|| tokens[3].strip_prefix("Speaker_"))
+            .and_then(|value| value.parse::<u32>().ok());
+        let Some(speaker) = speaker else {
+            continue;
+        };
+        if end_ms > start_ms {
+            segments.push(DiarizationSegment {
+                start_ms,
+                end_ms,
+                speaker,
+            });
+        }
+    }
+    if segments.is_empty() {
+        return Err(CoreError::Other(
+            "speaker diarization returned no segments".to_string(),
         ));
     }
     Ok(segments)
@@ -842,6 +985,16 @@ mod tests {
         assert_eq!(segments.len(), 2);
         assert_eq!(segments[0].end_ms, 1250);
         assert_eq!(segments[1].start_ms, 1250);
+    }
+
+    #[test]
+    fn parses_speaker_diarization_lines() {
+        let segments =
+            parse_diarization_output("0.000 -- 1.250 speaker_00\n1.250 -- 2.500 speaker_01\n")
+                .unwrap();
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].end_ms, 1250);
+        assert_eq!(segments[1].speaker, 1);
     }
 
     #[test]

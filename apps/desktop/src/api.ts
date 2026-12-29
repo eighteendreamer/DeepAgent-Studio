@@ -3811,6 +3811,12 @@ export async function speechSpeakerInstalled(): Promise<boolean> {
   return false;
 }
 
+export async function speechSpeakerSegmentationInstalled(): Promise<boolean> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<boolean>("speech_speaker_segmentation_installed");
+  return false;
+}
+
 export async function speechExportTranscript(wavPath: string, format: string): Promise<string> {
   const invoke = getInvoke();
   if (invoke) return invoke<string>("speech_export_transcript", { wavPath, format });

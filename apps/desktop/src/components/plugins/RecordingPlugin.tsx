@@ -14,6 +14,7 @@ import {
   speechLiveTranscriptSubscribe,
   speechModelInstalled,
   speechSpeakerInstalled,
+  speechSpeakerSegmentationInstalled,
   speechTranscribeFile,
   speechVadInstalled,
 } from "../../api";
@@ -57,8 +58,14 @@ export function RecordingPlugin() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([speechEngineInstalled(), speechModelInstalled(), speechVadInstalled(), speechSpeakerInstalled()]).then(([engine, model, vad, speaker]) => {
-      if (!cancelled) setSpeechReady(engine && model && vad && speaker);
+    Promise.all([
+      speechEngineInstalled(),
+      speechModelInstalled(),
+      speechVadInstalled(),
+      speechSpeakerInstalled(),
+      speechSpeakerSegmentationInstalled(),
+    ]).then(([engine, model, vad, speaker, segmentation]) => {
+      if (!cancelled) setSpeechReady(engine && model && vad && speaker && segmentation);
     }).catch(() => { if (!cancelled) setSpeechReady(false); });
     return () => { cancelled = true; };
   }, []);

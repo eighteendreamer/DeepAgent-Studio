@@ -3358,6 +3358,23 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             probe: "campplus.onnx".to_string(),
             system_probe_paths: vec![],
         },
+        RuntimeEntry {
+            id: "speech-speaker-segmentation".to_string(),
+            name: "Pyannote 说话人分段模型".to_string(),
+            version: "3.0".to_string(),
+            capability: "speech-speaker-segmentation".to_string(),
+            size_bytes: 24 * 1024 * 1024,
+            artifacts: all_platforms(
+                "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+                &["https://gh.llkk.cc/https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2"],
+                None,
+                "speech/speaker-segmentation",
+                "pyannote-segmentation.tar.bz2",
+                ArchiveKind::TarBz2,
+            ),
+            probe: "sherpa-onnx-pyannote-segmentation-3-0/model.onnx".to_string(),
+            system_probe_paths: vec![],
+        },
         // pandoc — high-fidelity Markdown↔docx conversion (Tier R doc-convert).
         RuntimeEntry {
             id: "pandoc".to_string(),
