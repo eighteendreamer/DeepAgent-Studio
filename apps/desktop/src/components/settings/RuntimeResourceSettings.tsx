@@ -369,7 +369,11 @@ export function RuntimeResourceSettings() {
 
   const families = useMemo<RuntimeFamily[]>(() => {
     const grouped = new Map<string, RuntimeStatus[]>();
-    for (const runtime of runtimes) {
+    // The backend resolves `available_for_platform` against the actual
+    // OS/CPU target. Keep unsupported artifacts out of the catalogue instead
+    // of showing a disabled download row for a resource that can never work.
+    const availableRuntimes = runtimes.filter(runtime => runtime.available_for_platform);
+    for (const runtime of availableRuntimes) {
       const family = runtimeFamily(runtime);
       grouped.set(family, [...(grouped.get(family) ?? []), runtime]);
     }
@@ -392,7 +396,9 @@ export function RuntimeResourceSettings() {
     未安装: unverified ? [] : families.filter((family) => family.installed === null && !family.downloading),
     下载中: families.filter((family) => family.downloading),
   };
+  const availableRuntimeCount = families.length;
   const installedSize = runtimes
+    .filter(runtime => runtime.available_for_platform)
     .filter(managedInstalled)
     .reduce((bytes, runtime) => bytes + (runtime.actual_size_bytes ?? runtime.size_bytes ?? 0), 0);
   const needle = query.trim().toLowerCase();
@@ -436,7 +442,7 @@ export function RuntimeResourceSettings() {
             <dt className="sr-only">已安装比例</dt>
             <dd className="h-1.5 overflow-hidden rounded-full bg-hover-bg">
               <div className="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-300"
-                style={{ width: (!unverified && runtimes.length ? byFilter.已安装.length / runtimes.length * 100 : 0) + "%" }} />
+                style={{ width: (!unverified && availableRuntimeCount ? byFilter.已安装.length / availableRuntimeCount * 100 : 0) + "%" }} />
             </dd>
           </div>
           {roots?.active_root && (
