@@ -10,19 +10,19 @@ import {
   Network,
   Puzzle,
   SquareTerminal,
-  Blocks,
   Files,
   MessagesSquare,
   Smartphone,
   Globe,
   Map as MapIcon,
   LayoutDashboard,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
 const TOOL_ICONS: Record<string, LucideIcon> = {
   changes: GitCompareArrows,
-  utilities: Blocks,
+  utilities: Wrench,
   browser: Compass,
   canvas: LayoutGrid,
   chat: MessageSquare,

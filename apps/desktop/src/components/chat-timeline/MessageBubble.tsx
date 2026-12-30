@@ -199,8 +199,6 @@ export function AssistantMessageBubble({
   const { t } = useTranslation();
   const parsed = parseProposedPlan(block.text);
   const summary = summarizeProposedPlan(parsed.plan);
-  const copyContent = useThreadText(block.text);
-  const copy = useCopyFeedback();
   const [copied, setCopied] = useState(false);
   const renderMarkdown = (text: string, key: string) => text.trim() ? (
     <div key={key} data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
@@ -266,20 +264,6 @@ export function AssistantMessageBubble({
       <div data-app-surface="copy" className="min-w-0 max-w-full text-text-base">
         <MarkdownText text={block.text} tone={block.tone} onOpenUrl={onOpenUrl} streaming={streaming} />
       </div>
-      {block.phase === "final" && block.tone !== "error" && block.text.trim() && (
-        <div className="mt-1 flex min-h-7 items-center opacity-0 transition-opacity group-hover/message:opacity-100 focus-within:opacity-100">
-          <HoverInfo content={copy.status || t("contextMenu.copy")}>
-            <button
-              type="button"
-              aria-label={copy.status || t("contextMenu.copy")}
-              className="ui-icon-button grid size-7 place-items-center text-text-secondary transition-colors hover:text-text-base"
-              onClick={() => copy.run(() => copyMessageText(copyContent))}
-            >
-              <CopyIndicator feedback={copy} />
-            </button>
-          </HoverInfo>
-        </div>
-      )}
     </div>
   );
 }
