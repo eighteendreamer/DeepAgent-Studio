@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
+<title>安装 DeepAgent Studio · 交互预览</title>
+<style>
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+:root {
+  color-scheme:light;
+  --ink:#171925; --soft:#676c7b; --surface:#fff; --hover:#f4f5f9; --edge:#e5e7ed;
+  --accent:#3455f5; --btn:#3455f5; --btn-hover:#2847df; --error:#b03520;
+  --desk:#edf0f6; --bar:#f1f2f6; --selected:white; --tint:#f5f7ff;
+  font:14px/1.5 "Segoe UI Variable","Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;
+  color:var(--ink); font-synthesis:none; -webkit-font-smoothing:antialiased
+}
+body { margin:0; display:grid; grid-template-columns:minmax(0,1fr); place-items:center; min-height:100dvh; background:var(--desk) }
+button,input { font:inherit;color:inherit }
+button { border:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:38px;padding:0 14px;border-radius:9px;cursor:pointer;transition:background .16s,color .16s;white-space:nowrap }
+button:hover:enabled { background:var(--hover) }
+button:disabled { cursor:default;opacity:.5 }
+:focus-visible { outline:2px solid var(--accent);outline-offset:3px }
+svg { width:16px;height:16px;display:block;flex:none;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8 }
+h1,h2,p { margin:0 }
+h1,h2 { line-height:1.3;font-weight:650 }
+h1 { font-size:25px;letter-spacing:-.5px }
+h1:focus { outline:none }
+h2 { font-size:21px }
+.stage { width:min(760px,calc(100vw - 40px));position:relative;margin:36px 0 66px }
+.window {
+  height:480px;isolation:isolate;position:relative;overflow:hidden;border-radius:16px;
+  background:var(--surface);box-shadow:0 25px 70px -25px #22366738,0 6px 20px -8px #24335816,0 0 0 1px #1d28420d
+}
+header { position:absolute;z-index:2;inset:0 0 auto;height:48px;display:flex;align-items:center;padding:0 10px 0 21px }
+.brand { display:flex;align-items:center;gap:7px;font-weight:600;font-size:14px;letter-spacing:-.3px }
+.mark { width:28px;height:28px;stroke:none;flex:none }
+.controls { display:flex;margin-left:auto }
+.controls button { height:30px;width:34px;border-radius:6px;padding:0;color:var(--soft) }
+#close:hover:enabled { color:white;background:#c42b1c }
+.art { position:absolute;z-index:-1;inset:0;overflow:hidden;background:linear-gradient(180deg,var(--surface) 40%,var(--tint));pointer-events:none }
+.art svg { position:absolute;width:100%;height:100%;inset:0;stroke:none }
+[data-page="custom"] .art,[data-page="welcome"] .brand { display:none }
+[data-page="custom"] header { background:var(--surface) }
+main,section { height:100% }
+section { animation:enter .26s ease-out both }
+@keyframes enter { from { opacity:0; transform:translateY(5px) } to { opacity:1;transform:none } }
+.center { display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 20px 20px }
+.hero { width:100px;height:100px;margin:0 0 12px;filter:drop-shadow(0 7px 13px #424dfa18) }
+#welcome h1 { font-size:34px;letter-spacing:-1.45px;font-weight:650 }
+.sub { margin-top:8px;font-size:13px;color:var(--soft) }
+.primary { color:white;background:var(--btn);font-weight:600;height:42px;min-width:134px;padding:0 22px;border-radius:10px;box-shadow:0 3px 7px #243ad218 }
+.primary:hover:enabled { background:var(--btn-hover) }
+.primary:active:enabled { box-shadow:none }
+.center .primary { margin:37px 0 6px;width:212px;height:44px;font-size:15px;border-radius:12px }
+.quiet { font-size:13px;color:var(--soft);gap:3px }
+.quiet:hover:enabled { background:transparent;color:var(--ink) }
+.quiet svg { width:14px;height:14px }
+#custom { margin:auto;width:min(520px,calc(100% - 56px));display:flex;flex-direction:column;justify-content:center;padding-top:35px }
+#custom h1 { margin-bottom:25px }
+.line { display:flex;align-items:center;justify-content:space-between;gap:20px;min-height:62px }
+.field { font-weight:550;flex:none }
+.segment { display:flex;background:var(--bar);padding:3px;border-radius:10px;position:relative;isolation:isolate;width:232px }
+.segment:before { content:"";position:absolute;inset:3px auto 3px 3px;width:calc(50% - 3px);background:var(--selected);border-radius:8px;box-shadow:0 1px 4px #1118271c,0 0 0 1px #11182706;z-index:-1;transition:transform .22s cubic-bezier(.2,.7,.3,1) }
+.segment:has(#machine:checked):before { transform:translateX(100%) }
+.segment label { flex:1;position:relative;cursor:pointer;text-align:center;line-height:32px;font-size:13px;color:var(--soft);border-radius:8px }
+.segment input { position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;margin:0 }
+.segment label:has(:checked) { color:var(--ink);font-weight:600 }
+.segment label:has(:focus-visible) { outline:2px solid var(--accent);outline-offset:1px }
+.location { display:flex;align-items:center;gap:12px;min-width:0 }
+#path { color:var(--soft);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;direction:rtl;text-align:right;unicode-bidi:plaintext }
+.link { font-size:13px;color:var(--accent);padding:0 2px;background:transparent }
+.link:hover:enabled { background:transparent;text-decoration:underline }
+.row { width:100%;border-block:1px solid var(--edge) }
+.more { padding:0;border-radius:0;font-size:14px }
+.more:hover:enabled { color:var(--accent);background:transparent }
+.more svg { color:var(--soft);width:17px;height:17px }
+footer { display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:28px }
+#back { padding:0 6px 0 0;color:var(--soft);font-size:14px }
+#back:hover { color:var(--ink);background:none }
+#notice { margin-left:auto;color:var(--soft);font-size:12px }
+#notice.error,.error { color:var(--error) }
+dialog { padding:26px 28px 24px;width:min(420px,calc(100vw - 32px));color:inherit;border:0;border-radius:16px;background:var(--surface);box-shadow:0 14px 64px #0f172a24 }
+dialog::backdrop { background:#161c3247;backdrop-filter:blur(3px) }
+dialog[open] { animation:enter .18s ease-out }
+dialog h2 { margin-bottom:16px }
+dialog .sub { line-height:1.7 }
+.actions { display:flex;justify-content:flex-end;gap:8px;margin-top:24px }
+.actions .primary { height:38px;min-width:90px }
+.preference { display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:45px;cursor:pointer;font-size:14px }
+.preference input { appearance:none;flex:none;margin:0;width:34px;height:20px;padding:3px;border-radius:18px;background:#a5a9b2;transition:background .2s;cursor:pointer }
+.preference input:checked { background:var(--btn) }
+.preference input:before { display:block;content:"";height:14px;width:14px;border-radius:50%;background:white;box-shadow:0 1px 2px #0001;transition:transform .16s }
+.preference input:checked:before { transform:translateX(14px) }
+.group { font-size:12px;color:var(--soft);padding-top:10px }
+.group + .preference { margin-top:2px }
+#directory { width:100%;padding:10px 12px;background:var(--surface);border:1px solid var(--edge);border-radius:8px;font-size:13px }
+#directory:focus { border-color:var(--accent);outline:2px solid #3455f51a }
+#directory[aria-invalid=true] { border-color:var(--error) }
+#pickHint { margin:9px 0 15px;font-size:12px }
+#browse { display:flex;gap:5px;height:32px }
+#access .sub { margin-bottom:12px }
+#access small { display:flex;align-items:center;color:var(--accent);gap:6px;margin-bottom:14px }
+#target { overflow-wrap:anywhere;color:var(--soft);font-size:12px }
+.progress { width:min(360px,92%);margin-top:32px }
+progress { appearance:none;display:block;width:100%;height:6px;background:var(--edge);border:0;border-radius:6px;overflow:hidden }
+progress::-webkit-progress-bar { background:var(--edge) }
+progress::-webkit-progress-value { background:var(--btn);border-radius:6px;transition:width 120ms linear }
+progress::-moz-progress-bar { background:var(--btn) }
+.progress .sub { display:flex;justify-content:space-between;gap:12px;margin-top:12px;font-size:12px;font-variant-numeric:tabular-nums }
+#installing .hero,#done .hero { width:78px;height:78px;margin-bottom:20px }
+#preview { position:absolute;top:calc(100% + 19px);left:0;width:100%;display:flex;align-items:center;justify-content:center;gap:16px;font-size:12px;color:var(--soft) }
+#preview button { padding:0;height:26px;font-size:12px;color:inherit }
+#preview button:hover { background:none;color:var(--ink);text-decoration:underline }
+#preview svg { width:13px;height:13px }
+.stage:has(.window[hidden]) #preview { position:relative;top:0 }
+@media(max-width:800px) {
+  .stage { width:100%;margin:0 }
+  .window { border-radius:0;box-shadow:none }
+  #preview { top:calc(100% + 8px) }
+}
+@media(max-width:580px) {
+  .stage { margin:0 auto 46px;width:calc(100% - 24px) }
+  .window { border-radius:14px;height:520px;box-shadow:0 10px 34px #0e1c3710 }
+  header { padding-left:14px }
+  #custom { width:calc(100% - 44px);padding-top:45px }
+  #custom h1 { margin-bottom:16px;font-size:23px }
+  #welcome h1 { font-size:clamp(22px,7vw,32px);letter-spacing:-1px }
+  .line:not(.more) { flex-direction:column;align-items:stretch;gap:10px;padding:14px 0 }
+  .location { justify-content:space-between }
+  #path { text-align:left;direction:ltr;font-size:12px }
+  .segment { width:100% }
+  footer { position:relative;margin-top:36px }
+  #notice { position:absolute;bottom:calc(100% + 9px);right:0 }
+  #preview { gap:12px;font-size:11px }
+  .art svg { width:135%;left:-17.5% }
+}
+@media(prefers-color-scheme:dark) {
+  :root { color-scheme:dark;--desk:#101115;--ink:#f4f5fc;--soft:#adb2c2;--surface:#1a1b21;--hover:#282a33;--edge:#33353e;--accent:#aab8ff;--btn:#4762eb;--btn-hover:#536cf6;--bar:#101115;--selected:#373943;--tint:#1a1d2e;--error:#ff9686 }
+  .art svg { opacity:.48 }
+  .window { box-shadow:0 20px 60px #0003,0 0 0 1px #ffffff0b }
+}
+@media(prefers-reduced-motion:reduce) { *,*:before { animation:none!important;transition:none!important } }
+</style>
+</head>
+<body>
+<!-- Project whale mark and Lucide icons embedded for offline preview. -->
+<svg aria-hidden="true" style="position:absolute;width:0;height:0"><defs>
+<symbol id="whale" viewBox="0 0 512 512"><defs><linearGradient id="brandA" gradientUnits="userSpaceOnUse" x1="110" y1="100" x2="430" y2="400"><stop offset="0" stop-color="#1865ff"/><stop offset="0.45" stop-color="#3d36ff"/><stop offset="1" stop-color="#8122fc"/></linearGradient></defs><path id="whitesA" fill="#FFFFFF" d="M268.89 227.97 A11.15 11.15 0 0 1 282.28 222.21 A38.62 38.62 0 0 1 310.14 241.61 A60.27 60.27 0 0 1 319.73 260.67 A8.40 8.40 0 0 1 319.43 263.04 A16.31 16.31 0 0 1 300.81 264.24 A15.46 15.46 0 0 1 290.20 247.24 A13.23 13.23 0 0 0 274.98 234.33 A6.48 6.48 0 0 1 268.89 227.97 Z M95.77 227.98 A49.57 49.57 0 0 1 115.78 223.57 A117.96 117.96 0 0 1 195.11 253.51 A327.43 327.43 0 0 1 245.95 307.58 A242.58 242.58 0 0 0 299.40 361.07 A2.88 2.88 0 0 1 301.38 363.21 A76.88 76.88 0 0 1 291.76 372.78 A66.45 66.45 0 0 1 257.95 360.39 A335.15 335.15 0 0 1 223.34 333.42 A73.03 73.03 0 0 0 193.44 317.47 A9.09 9.09 0 0 0 182.08 320.45 A16.53 16.53 0 0 0 187.30 333.96 A38.40 38.40 0 0 1 194.49 347.11 A7.15 7.15 0 0 1 185.78 354.90 A59.69 59.69 0 0 1 154.93 343.37 A136.53 136.53 0 0 1 94.55 234.94 A10.21 10.21 0 0 1 95.77 227.98 Z M270.47 246.86 a6.0 6.0 0 1 0 12.0 0 a6.0 6.0 0 1 0 -12.0 0 Z"/><path fill="url(#brandA)" fill-rule="evenodd" d="M76.00 203.15 A23.66 23.66 0 0 1 76.94 190.88 A167.52 167.52 0 0 1 186.99 71.48 A158.07 158.07 0 0 1 284.11 70.04 L284.62 70.66 A15.28 15.28 0 0 1 283.98 81.38 A9.93 9.93 0 0 1 275.59 80.36 A147.44 147.44 0 0 0 174.64 90.77 A168.07 168.07 0 0 0 99.04 161.61 A193.59 193.59 0 0 0 76.00 203.15 Z M216.90 428.15 L232.35 426.76 A71.61 71.61 0 0 0 273.10 402.08 A875.87 875.87 0 0 0 309.76 364.19 A67.36 67.36 0 0 0 310.46 344.35 A112.44 112.44 0 0 1 326.92 325.97 L344.97 306.72 A12.90 12.90 0 0 0 357.22 302.26 A12.03 12.03 0 1 0 337.55 300.10 A3.40 3.40 0 0 1 338.26 303.08 L304.37 340.29 L303.81 360.21 A3.39 3.39 0 0 1 301.87 362.54 A228.91 228.91 0 0 1 247.81 309.89 A343.88 343.88 0 0 0 195.61 253.89 A121.12 121.12 0 0 0 121.27 223.54 A68.78 68.78 0 0 0 96.30 227.53 A133.18 133.18 0 0 1 95.72 228.06 A40.45 40.45 0 0 0 95.30 246.98 A135.80 135.80 0 0 0 167.39 350.34 A31.78 31.78 0 0 0 191.11 353.71 A7.73 7.73 0 0 0 192.00 341.38 A78.97 78.97 0 0 1 182.08 325.15 A6.24 6.24 0 0 1 189.44 316.83 A57.25 57.25 0 0 1 219.44 330.50 L255.19 358.57 A73.47 73.47 0 0 0 290.68 373.17 A5.45 5.45 0 0 1 287.43 377.41 A309.32 309.32 0 0 1 250.05 413.39 A61.72 61.72 0 0 1 202.26 419.48 A173.62 173.62 0 0 1 107.44 353.50 A168.52 168.52 0 0 1 73.68 239.26 A119.50 119.50 0 0 1 142.24 146.65 A118.78 118.78 0 0 1 228.52 139.39 A10.35 10.35 0 0 0 237.77 139.77 A89.62 89.62 0 0 1 272.45 132.02 A2.58 2.58 0 0 1 273.93 133.79 A6.04 6.04 0 0 1 269.56 138.93 A19.90 19.90 0 0 0 259.83 151.84 A42.28 42.28 0 0 0 273.32 162.73 A352.64 352.64 0 0 1 321.76 204.31 A80.49 80.49 0 0 0 352.97 224.30 A16.30 16.30 0 0 0 372.52 206.90 A11.23 11.23 0 0 0 367.20 194.62 A72.36 72.36 0 0 1 337.39 96.04 A4.75 4.75 0 0 1 342.93 92.56 A10.71 10.71 0 0 1 346.17 99.62 A46.04 46.04 0 0 0 373.47 125.93 A35.34 35.34 0 0 1 393.23 161.36 L393.01 168.45 A4.34 4.34 0 0 0 395.17 164.43 A31.58 31.58 0 0 1 424.92 142.98 A56.97 56.97 0 0 0 460.33 132.99 L468.11 126.23 L468.85 125.92 A8.01 8.01 0 0 1 472.54 135.44 A73.27 73.27 0 0 1 450.91 191.65 A71.09 71.09 0 0 1 409.54 208.56 A3.02 3.02 0 0 0 407.66 209.91 L405.02 241.71 A141.88 141.88 0 0 1 386.75 296.98 L362.64 322.53 L349.98 323.55 A493.63 493.63 0 0 0 322.96 351.90 L322.15 368.53 A1424.25 1424.25 0 0 1 263.83 426.69 A28.37 28.37 0 0 1 245.79 431.97 A95.49 95.49 0 0 1 217.45 428.73 A836.89 836.89 0 0 1 216.90 428.15 Z M319.53 262.64 A28.24 28.24 0 0 0 313.37 246.61 A46.58 46.58 0 0 0 286.61 222.83 A16.68 16.68 0 0 0 269.50 226.08 A7.27 7.27 0 0 0 268.91 228.39 A8.50 8.50 0 0 0 279.39 234.56 A14.14 14.14 0 0 1 290.33 250.07 A16.08 16.08 0 0 0 302.65 265.02 A15.74 15.74 0 0 0 319.17 263.33 L319.53 262.64 Z M274.38 426.91 L323.84 375.89 A15.10 15.10 0 0 0 329.81 368.60 L330.35 354.29 A309.38 309.38 0 0 1 353.80 330.39 L365.69 329.42 A1107.61 1107.61 0 0 0 405.68 289.16 A12.59 12.59 0 1 1 426.81 289.37 A12.26 12.26 0 0 1 412.97 294.81 L355.91 353.07 L379.82 353.54 A241.24 241.24 0 0 0 403.93 330.24 A12.53 12.53 0 1 1 426.49 326.24 A12.80 12.80 0 0 1 410.15 336.27 L384.12 361.00 L368.21 360.85 A37.94 37.94 0 0 0 358.94 370.68 A176.86 176.86 0 0 1 281.09 425.53 L275.00 427.30 A609.34 609.34 0 0 1 274.38 426.91 Z M310.72 421.31 A2.35 2.35 0 0 1 313.22 419.26 A208.56 208.56 0 0 0 368.27 372.43 A42.27 42.27 0 0 1 386.31 372.92 A10.76 10.76 0 0 1 381.33 380.51 A153.31 153.31 0 0 1 310.72 421.31 Z M411.04 282.46 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M342.89 294.33 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M409.12 323.62 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M290.73 78.94 a11.25 11.25 0 1 0 22.5 0 a11.25 11.25 0 1 0 -22.5 0 Z M270.47 246.86 a6.0 6.0 0 1 0 12.0 0 a6.0 6.0 0 1 0 -12.0 0 Z"/></symbol>
+<symbol id="minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+<symbol id="left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+<symbol id="reset-icon" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+</defs></svg>
+<div class="stage">
+<div id="window" class="window" data-page="welcome">
+<div class="art" aria-hidden="true">
+<svg viewBox="0 0 760 480" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="tide" x1="0" x2="1" y1="0" y2=".25">
+      <stop stop-color="#557afa" stop-opacity=".32"/><stop offset=".38" stop-color="#7396ff" stop-opacity=".04"/>
+      <stop offset=".6" stop-color="#8e89ff" stop-opacity=".06"/><stop offset="1" stop-color="#9e8bff" stop-opacity=".36"/>
+    </linearGradient>
+    <linearGradient id="sea" x1="0" x2="1" y1="0" y2="0">
+      <stop stop-color="#537dfa"/><stop offset=".52" stop-color="#799bff" stop-opacity=".22"/><stop offset="1" stop-color="#7e68fc"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#tide)" d="M-20 303C118 344 209 531 441 462S671 324 780 334V490H-20Z"/>
+  <path fill="url(#tide)" opacity=".7" d="M-20 352C152 320 216 477 422 469S661 377 780 268V490H-20Z"/>
+  <g id="waves" stroke="url(#sea)" stroke-width=".8" opacity=".38"></g>
+</svg>
+</div>
+<header>
+ <div class="brand"><svg class="mark"><use href="#whale"/></svg>DeepAgent Studio</div>
+ <div class="controls">
+  <button id="min" aria-label="最小化"><svg><use href="#minus"/></svg></button>
+  <button id="close" aria-label="关闭预览"><svg><use href="#x"/></svg></button>
+ </div>
+</header>
+<main>
+ <section id="welcome" class="center">
+  <svg class="hero mark"><use href="#whale"/></svg>
+  <h1>DeepAgent Studio</h1>
+  <p class="sub" id="summary">Windows x64　·　仅当前用户</p>
+  <button id="quick" class="primary"><svg class="shield" hidden><use href="#shield"/></svg>立即安装</button>
+  <button id="configure" class="quiet">自定义安装<svg><use href="#right"/></svg></button>
+ </section>
+ <section id="custom" hidden>
+  <h1>自定义安装</h1>
+  <div class="line">
+   <span class="field" id="scopeLabel">安装范围</span>
+   <div class="segment" role="radiogroup" aria-labelledby="scopeLabel">
+    <label><input type="radio" name="scope" value="personal" checked>仅当前用户</label>
+    <label><input type="radio" name="scope" value="machine" id="machine">所有用户</label>
+   </div>
+  </div>
+  <div class="line row">
+   <span class="field">安装位置</span>
+   <div class="location"><span id="path"></span><button id="change" class="link" aria-label="更改安装位置">更改</button></div>
+  </div>
+  <button class="line more" id="more">更多选项<svg><use href="#right"/></svg></button>
+  <footer>
+   <button id="back"><svg><use href="#left"/></svg>返回</button>
+   <span id="notice" role="status"></span>
+   <button class="primary" id="start"><svg class="shield" hidden><use href="#shield"/></svg>开始安装</button>
+  </footer>
+ </section>
+ <section id="installing" class="center" hidden>
+  <svg class="hero mark"><use href="#whale"/></svg>
+  <h1>正在安装</h1>
+  <div class="progress"><progress max="100" value="0" aria-label="模拟安装进度"></progress>
+   <div class="sub"><span id="phase" role="status"></span><span id="percent"></span></div>
+  </div>
+ </section>
+ <section id="done" class="center" hidden>
+  <svg class="hero mark"><use href="#whale"/></svg>
+  <h1>安装完成</h1>
+  <p class="sub" id="result"></p>
+  <button id="launch" class="primary">打开 DeepAgent Studio</button>
+  <button id="later" class="quiet">稍后打开</button>
+ </section>
+</main>
+</div>
+<div id="preview"><span id="caption">交互预览 · 不会实际安装</span><button id="reset"><svg><use href="#reset-icon"/></svg>重新预览</button></div>
+</div>
+<dialog id="picker" aria-labelledby="pickerTitle">
+ <h2 id="pickerTitle">安装位置</h2>
+ <form id="editPath">
+  <input id="directory" aria-label="安装路径" autocomplete="off" spellcheck="false" aria-describedby="pickHint">
+  <p id="pickHint" role="status"></p>
+  <button id="browse" class="link" type="button"><svg><use href="#folder"/></svg><span>使用 D 盘示例路径</span></button>
+  <div class="actions"><button type="button" data-cancel>取消</button><button id="savePath" type="submit" class="primary">确定</button></div>
+ </form>
+</dialog>
+<dialog id="options" aria-labelledby="optionsTitle">
+ <h2 id="optionsTitle">更多选项</h2>
+ <form id="preferences">
+  <p class="group" id="shortcutScope">快捷方式</p>
+  <label class="preference">创建桌面快捷方式<input type="checkbox" role="switch" checked></label>
+  <label class="preference">添加到开始菜单<input type="checkbox" role="switch" checked></label>
+  <p class="group">仅当前账户</p>
+  <label class="preference">将 deepagent 加入 PATH<input type="checkbox" role="switch"></label>
+  <label class="preference">登录 Windows 时启动<input type="checkbox" role="switch"></label>
+  <div class="actions"><button type="button" data-cancel>取消</button><button type="submit" class="primary">完成</button></div>
+ </form>
+</dialog>
+<dialog id="access" aria-labelledby="accessTitle">
+ <small><svg><use href="#shield"/></svg>模拟 Windows 授权</small>
+ <h2 id="accessTitle">允许为所有用户安装吗？</h2>
+ <p class="sub">安装需要管理员权限。完成后，应用将以普通权限运行。</p>
+ <p id="target"></p>
+ <div class="actions"><button id="deny" autofocus>取消</button><button id="allow" class="primary">模拟允许</button></div>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const defaults = {
+  personal: "C:\\Users\\Alex\\AppData\\Local\\DeepAgent Studio",
+  machine: "C:\\Program Files\\DeepAgent Studio"
+};
+const paths = {...defaults};
+const switches = [...document.querySelectorAll(".preference input")];
+const initial = switches.map(input => input.defaultChecked);
+const previewText = $("caption").textContent;
+let settings = [...initial], scope = "personal", timer;
+const all = () => scope === "machine";
+const scopeName = () => all() ? "所有用户" : "仅当前用户";
+
+// The bottom contour is confined to the illustration, away from the controls.
+for (let i=0;i<24;i++) {
+  const wave = document.createElementNS("http://www.w3.org/2000/svg","path");
+  const f = i/23;
+  wave.setAttribute("d", "M-10 " + (295+141*f) + " C140 " + (343-34*f) +
+    " 206 " + (517+26*f) + " 431 " + (458+38*f) + " S652 " + (288+178*f) +
+    " 780 " + (330+80*f));
+  $("waves").append(wave);
+}
+function refresh() {
+  $("path").textContent = $("path").title = paths[scope];
+  $("summary").textContent = "Windows x64　·　" + scopeName();
+  $("notice").textContent = all() ? "需要管理员授权" : "";
+  $("shortcutScope").textContent = "快捷方式 · " + scopeName();
+  document.querySelectorAll(".shield").forEach(icon => icon.toggleAttribute("hidden",!all()));
+}
+function show(page) {
+  clearInterval(timer);
+  const minimized = $("window").hidden && page === "done";
+  $("window").dataset.page = page;
+  for (const section of document.querySelectorAll("main > section")) section.hidden = section.id !== page;
+  $("close").disabled = page === "installing";
+  if (minimized) {
+    $("caption").textContent = "模拟安装已完成";
+    return;
+  }
+  $("window").hidden = false;
+  $("caption").textContent = previewText;
+  $("reset").lastChild.textContent = "重新预览";
+  refresh();
+  const heading = $(page).querySelector("h1");
+  heading.tabIndex = -1;
+  heading.focus({preventScroll:true});
+}
+document.querySelectorAll("input[name=scope]").forEach(radio => {
+  radio.onchange = () => { scope = radio.value; refresh(); };
+});
+$("configure").onclick = () => show("custom");
+$("back").onclick = () => show("welcome");
+for (const button of document.querySelectorAll("[data-cancel]")) {
+  button.onclick = () => button.closest("dialog").close();
+}
+$("more").onclick = () => {
+  switches.forEach((input,index) => input.checked = settings[index]);
+  $("options").showModal();
+};
+$("preferences").onsubmit = event => {
+  event.preventDefault();
+  settings = switches.map(input => input.checked);
+  $("options").close();
+};
+function validate() {
+  const path = $("directory").value.trim();
+  const valid = /^[A-Za-z]:\\[^\\]/.test(path) && !/[<>?"|*]/.test(path) &&
+    !path.slice(2).includes(":") && !path.split("\\").some(part => part === "." || part === "..");
+  const protectedPath = !all() && /^C:\\(?:Program Files(?: \(x86\))?|Windows)(?:\\|$)/i.test(path);
+  const invalid = !valid || protectedPath;
+  $("savePath").disabled = invalid;
+  $("directory").setAttribute("aria-invalid",String(invalid));
+  $("pickHint").className = invalid ? "error" : "sub";
+  $("pickHint").textContent = !valid ? "请输入完整的本地文件夹路径" :
+    protectedPath ? "请选择个人目录，或切换至所有用户" :
+    "预计需要 860 MB　·　" + path[0].toUpperCase() + " 盘可用 " + (/^C:/i.test(path) ? "126" : "248") + " GB（示例）";
+  $("browse").querySelector("span").textContent = path === defaults[scope] ? "使用 D 盘示例路径" : "恢复默认位置";
+  return !invalid;
+}
+$("change").onclick = () => {
+  $("directory").value = paths[scope];
+  validate();
+  $("picker").showModal();
+  $("directory").select();
+};
+$("directory").oninput = validate;
+$("browse").onclick = () => {
+  $("directory").value = $("directory").value.trim() === defaults[scope]
+    ? (all() ? "D:\\Program Files\\DeepAgent Studio" : "D:\\Apps\\DeepAgent Studio") : defaults[scope];
+  validate();
+};
+$("editPath").onsubmit = event => {
+  event.preventDefault();
+  if (!validate()) return;
+  paths[scope] = $("directory").value.trim();
+  $("picker").close();
+  refresh();
+};
+$("quick").onclick = $("start").onclick = () => {
+  if (!all()) return install();
+  $("target").textContent = paths[scope];
+  $("access").showModal();
+};
+function decline() {
+  $("access").close();
+  show("custom");
+  $("notice").textContent = "已取消授权，未开始安装";
+  $("start").focus();
+}
+$("access").oncancel = event => {event.preventDefault(); decline();};
+$("deny").onclick = decline;
+$("allow").onclick = () => { $("access").close(); install(); };
+function install() {
+  show("installing");
+  let percent = 0;
+  function tick() {
+    document.querySelector("progress").value = percent;
+    $("percent").textContent = percent + "%";
+    const phase = percent < 12 ? "准备安装包" : percent < 78 ? "安装应用文件" :
+      percent < 91 ? "校验安装文件" : "应用安装选项";
+    if ($("phase").textContent !== phase) $("phase").textContent = phase;
+    if (percent === 100) {
+      $("result").textContent = all() ? "这台电脑上的所有用户均可使用" : "已为当前账户安装 DeepAgent Studio";
+      show("done");
+    }
+    percent += 2;
+  }
+  tick();
+  timer = setInterval(tick,80);
+}
+function hide(message, minimized = false) {
+  $("window").hidden = true;
+  $("caption").textContent = message;
+  $("reset").lastChild.textContent = minimized ? "还原窗口" : "重新预览";
+  $("reset").focus();
+}
+$("min").onclick = () => hide("预览已最小化",true);
+$("close").onclick = $("later").onclick = () => hide("预览已关闭，未更改系统");
+$("launch").onclick = () => hide("演示结束，未启动实际应用");
+$("reset").onclick = () => {
+  if ($("window").hidden && $("reset").textContent === "还原窗口") {
+    $("window").hidden = false;
+    $("caption").textContent = previewText;
+    $("reset").lastChild.textContent = "重新预览";
+    return;
+  }
+  Object.assign(paths,defaults);
+  settings = [...initial];
+  scope = "personal";
+  document.querySelector("[name=scope][value=personal]").checked = true;
+  show("welcome");
+};
+show(location.hash === "#custom" ? "custom" : "welcome");
+</script>
+<!-- Lucide
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+</body>
+</html>
