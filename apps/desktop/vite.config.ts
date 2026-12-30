@@ -113,6 +113,9 @@ export default defineConfig(({ command }) => ({
         tray: fileURLToPath(new URL("./tray.html", import.meta.url)),
       },
       output: {
+        // [extname] includes the dot only when an extension exists. A trailing
+        // dot on LICENSE or NOTICE makes the file unreadable by Tauri on Windows.
+        assetFileNames: "assets/[name]-[hash][extname]",
         // Pin the libraries both windows share into their own chunks. Without
         // this, Rollup folds React into whichever file-viewer renderer chunk
         // first claims it, and any entry that imports React then statically

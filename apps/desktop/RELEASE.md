@@ -8,7 +8,9 @@ The desktop installer version is controlled by:
 - `apps/desktop/src-tauri/Cargo.toml`
 - `apps/desktop/src-tauri/tauri.conf.json`
 
-This release should set all three to the release version, for example `0.0.4`.
+For Windows, match all three to `apps/installer/src-tauri/tauri.conf.json` including any prerelease suffix.
+Follow the [Windows packaging instructions](../installer/README.md) to build the branded Setup for manual installation.
+Only the original NSIS and its matching updater signature belong in the Windows update feed.
 
 ## Updater signing
 

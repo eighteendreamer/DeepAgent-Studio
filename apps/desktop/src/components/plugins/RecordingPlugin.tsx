@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Download, ListChecks, LoaderCircle, Mic, Pause, Play, Square } from "lucide-react";
-import { openPath } from "@tauri-apps/plugin-opener";
 import type { RecordingSession, TranscriptSegment } from "../../types";
 import {
   audioPauseRecording,
@@ -169,33 +168,20 @@ export function RecordingPlugin() {
   const exportTranscript = (format: string) => guard(async () => {
     if (!session?.audio_path) return;
     const output = await speechExportTranscript(session.audio_path, format);
-    message.success(`${format.toUpperCase()} 已导出：${fileName(output)}`, 8000, {
-      label: "打开文件",
-      onClick: () => openExportedFile(output),
-    });
+    message.success(`${format.toUpperCase()} 已导出：${fileName(output)}`, 8000);
   });
 
   const exportWord = () => guard(async () => {
     if (!minutes) return;
     const output = await officeExportMinutesDocx(minutes);
-    message.success(`Word 已导出：${fileName(output)}`, 8000, {
-      label: "打开文件",
-      onClick: () => openExportedFile(output),
-    });
+    message.success(`Word 已导出：${fileName(output)}`, 8000);
   });
 
   const exportMinutesMarkdown = () => guard(async () => {
     if (!minutes) return;
     const output = await officeExportMinutesMarkdown(minutes);
-    message.success(`Markdown 已导出：${fileName(output)}`, 8000, {
-      label: "打开文件",
-      onClick: () => openExportedFile(output),
-    });
+    message.success(`Markdown 已导出：${fileName(output)}`, 8000);
   });
-
-  const openExportedFile = (path: string) => {
-    void openPath(path).catch(error => message.error(`打开文件失败：${String(error)}`));
-  };
 
   const sendTranscript = () => {
     const text = (segments ?? []).map(segment => segment.text).join("\n").trim();
@@ -289,5 +275,5 @@ export function RecordingPlugin() {
 }
 
 export const recordingPluginDefinition: PluginDefinition = {
-  type: "recording", icon: ["fas", "microphone"], titleKey: "recording", descKey: "recordingDesc", fallbackTitle: "Recording", fallbackDesc: "Meeting recording and transcription", getTabTitle: ({ t }) => t?.("chatView.tools.recording", { defaultValue: "Recording" }) || "Recording", render: () => <RecordingPlugin />,
+  type: "recording", titleKey: "recording", descKey: "recordingDesc", fallbackTitle: "Recording", fallbackDesc: "Meeting recording and transcription", getTabTitle: ({ t }) => t?.("chatView.tools.recording", { defaultValue: "Recording" }) || "Recording", render: () => <RecordingPlugin />,
 };

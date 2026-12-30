@@ -17,7 +17,7 @@ Button、Input、Label、Checkbox、Progress 复用桌面端 shadcn/ui 边界。
 - 静默参数为 `/S /NS /D=绝对路径`；`/D` 不带引号且位于最后。不传 `/R`，
   避免 NSIS 与完成页重复启动。拒绝网络、盘符根目录、越界路径与重解析点。
 - 进度是安装清单文件大小观察值，不是 NSIS 的精确百分比；升级时旧文件可能使估值提前到 95%。
-  只有 NSIS 退出成功、所有清单文件 SHA-256 校验成功、选项应用成功才显示完成。
+  释放时校验内嵌 NSIS 的 SHA-256。NSIS 退出成功、清单文件存在且选项应用成功后才显示完成。
   无伪造文件名、运行时间进度或固定“420 MB”。
 - `check_env`、`install(options)`、`apply_options`、`launch_app` 使用同一 Rust 状态；
   选项应用与启动不能绕过安装，安装/启动期间拒绝关闭和重复安装。
@@ -57,9 +57,26 @@ NSIS 夹具验证中文/空格路径、非零退出、缺文件，以及扩展�
 内核 workspace 默认只编译/测试安装器的轻量编排与 helper；`gui` 是 Windows 可选特性，
 不把 Linux WebKit 开发依赖强加给内核 CI。
 
-## 发布
+## Windows 本地打包
 
-1. 正常执行 `apps/desktop` 的 `pnpm tauri build`。前置步骤同时构建 CLI 与选项卸载 helper。
+在仓库根目录使用 PowerShell 7。同步桌面端的 `package.json`、`src-tauri/Cargo.toml`、
+`src-tauri/tauri.conf.json` 和引导程序的 `src-tauri/tauri.conf.json`，包括开发版后缀。
+
+```powershell
+pnpm -C apps/desktop install --frozen-lockfile
+pnpm -C apps/installer install --frozen-lockfile
+./apps/installer/scripts/package-windows.ps1 -Development
+```
+
+`-Development` 仅支持 `x.y.z-dev.N` 本地测试，重新编译开发模式沙箱助手，保留完整前端构建和
+updater 签名。正式打包去掉该开关，需为沙箱助手提供 `WINDOWS_CERTIFICATE` 和对应密码。
+签名密钥从 `TAURI_SIGNING_PRIVATE_KEY` 或桌面端 `.tmp/deepagent-studio-updater.key` 读取。
+手动安装请交付 `target/installer-package/output/<版本>/DeepAgent-Studio-Setup-x64.exe`。
+本地脚本不发布，也不为外层 Setup 签署 Authenticode。
+
+## CI 分步封装
+
+1. 在 `apps/desktop` 执行 `pnpm tauri build --bundles nsis --ci`。前置步骤同时构建 CLI、选项卸载助手和沙箱助手。
 2. 安装本目录前端依赖，执行（路径以实际产物为准）：
 
 ```powershell
@@ -76,7 +93,7 @@ NSIS 夹具验证中文/空格路径、非零退出、缺文件，以及扩展�
 Release workflow 将它作为附加资产上传到原 Release，不覆盖原 NSIS 或 updater JSON。
 可选 Secrets `WINDOWS_CERTIFICATE`（base64 PFX）、`WINDOWS_CERTIFICATE_PASSWORD`
 用于对外层 Setup 做 Authenticode 签名；未配置则明确输出 unsigned。Tauri updater 签名仍独立保留。
-本地不自动发布、不读取签名私钥、不在用户机器实际安装/覆盖现有产品来验证。
+单独运行 `build-bootstrapper.ps1` 不读取签名私钥。请在隔离环境验证安装和卸载。
 
 依据：[Tauri Windows 安装配置](https://v2.tauri.app/distribute/windows-installer/)、
 [NSIS 命令行](https://nsis.sourceforge.io/Docs/Chapter3.html)、

@@ -41,6 +41,9 @@ test("staging uses the actual NSIS file list and digests; malformed/stale packag
 });
 test("configuration keeps the updater on NSIS and enables only the installer's window APIs", () => {
   const desktop = JSON.parse(fs.readFileSync(path.join(repo, "apps/desktop/src-tauri/tauri.conf.json")));
+  const installer = JSON.parse(fs.readFileSync(path.join(repo, "apps/installer/src-tauri/tauri.conf.json")));
+  assert.equal(installer.version, desktop.version, "the branded Setup must accept the desktop payload");
+  assert.equal(desktop.bundle.windows.nsis.installerHooks, "installer/bootstrapper-hooks.nsh");
   assert.equal(desktop.bundle.windows.nsis.installMode, "currentUser");
   assert.deepEqual(desktop.bundle.windows.nsis.languages, ["SimpChinese", "English"]);
   const capabilities = JSON.parse(fs.readFileSync(path.join(repo, "apps/installer/src-tauri/capabilities/default.json")));

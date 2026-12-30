@@ -102,7 +102,7 @@ the ZIP and installed file SHA-256 values. No Driver binary, Spaces, Bench,
 optional perception extension or model artifact is bundled in the installer.
 Source and license: https://github.com/trycua/cua/tree/4faf963cb8744a104d920ad1a822a13d02a219d3
 
-Plugin source content hash: `sha256:ebd886492f8d00369b31b92963596bd9bd1da62628d858ff18493b22bf66d021`.
+Plugin source content hash: `sha256:8338f0642c3f2f53320112adfe9ac7691be32e39744b67d1e71959eb2c0ed89b`.
 
 The Computer Control wrapper now documents opt-in foreground input. The pinned Driver and licenses are unchanged.
 
