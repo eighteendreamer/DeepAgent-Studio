@@ -261,7 +261,26 @@
     },
     "logoutWarning": "Signing out removes all saved Harness API keys from this device. Your model settings and conversations remain. You will need to enter your keys again.",
     "cancelLogout": "Цуцлах",
-    "confirmLogout": "Clear keys and sign out"
+    "confirmLogout": "Clear keys and sign out",
+    "projectMap": "Project map",
+    "section": {
+      "createTitle": "Create section",
+      "create": "Create",
+      "name": "Section name",
+      "namePlaceholder": "Enter section name",
+      "pinUpdateFailed": "Failed to update section pin",
+      "pin": "Pin section",
+      "unpin": "Unpin section",
+      "options": "Section options",
+      "rename": "Rename",
+      "add": "Add section",
+      "remove": "Remove section",
+      "renameTitle": "Rename section",
+      "removeTitle": "Remove section",
+      "archiveTitle": "Archive chats",
+      "removeDescription": "After removing “{{section}}”, its chats return to the original project or recent chats.",
+      "archiveDescription": "Archive {{count}} chats in “{{section}}”?"
+    }
   },
   "settings": {
     "general": {
@@ -4530,7 +4549,10 @@
   },
   "common": {
     "viewAll": "View all",
-    "underConstruction": "Хөгжүүлж байна"
+    "underConstruction": "Хөгжүүлж байна",
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save"
   },
   "createProject": {
     "title": "Төсөл үүсгэх",

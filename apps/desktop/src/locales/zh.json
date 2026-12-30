@@ -434,7 +434,26 @@
     "logoutWarning": "退出后将清除本机所有 Harness 连接保存的 API 密钥。模型配置和对话记录会保留，下次使用需重新填写密钥。",
     "cancelLogout": "取消",
     "confirmLogout": "清除密钥并退出",
-    "logout": "退出登录"
+    "logout": "退出登录",
+    "projectMap": "项目地图",
+    "section": {
+      "createTitle": "创建分区",
+      "create": "创建",
+      "name": "分区名称",
+      "namePlaceholder": "输入分区名称",
+      "pinUpdateFailed": "更新分区置顶失败",
+      "pin": "置顶分区",
+      "unpin": "取消置顶分区",
+      "options": "分区选项",
+      "rename": "重命名",
+      "add": "添加分区",
+      "remove": "移除分区",
+      "renameTitle": "重命名分区",
+      "removeTitle": "移除分区",
+      "archiveTitle": "归档聊天",
+      "removeDescription": "移除“{{section}}”后，其中的会话会回到原项目或最近对话。",
+      "archiveDescription": "归档“{{section}}”中的 {{count}} 个会话？"
+    }
   },
   "remote": {
     "files": {
@@ -4521,7 +4540,10 @@
   },
   "common": {
     "viewAll": "查看全部",
-    "underConstruction": "功能建设中"
+    "underConstruction": "功能建设中",
+    "close": "关闭",
+    "cancel": "取消",
+    "save": "保存"
   },
   "createProject": {
     "title": "创建项目",

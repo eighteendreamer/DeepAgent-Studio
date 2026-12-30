@@ -600,7 +600,26 @@
     },
     "logoutWarning": "退出後將清除本機所有 Harness 連線儲存的 API 金鑰。模型配置和對話記錄會保留，下次使用需重新填寫金鑰。",
     "cancelLogout": "取消",
-    "confirmLogout": "清除金鑰並退出"
+    "confirmLogout": "清除金鑰並退出",
+    "projectMap": "專案地圖",
+    "section": {
+      "createTitle": "建立分區",
+      "create": "建立",
+      "name": "分區名稱",
+      "namePlaceholder": "輸入分區名稱",
+      "pinUpdateFailed": "更新分區置頂失敗",
+      "pin": "置頂分區",
+      "unpin": "取消置頂分區",
+      "options": "分區選項",
+      "rename": "重新命名",
+      "add": "新增分區",
+      "remove": "移除分區",
+      "renameTitle": "重新命名分區",
+      "removeTitle": "移除分區",
+      "archiveTitle": "封存聊天",
+      "removeDescription": "移除「{{section}}」後，其中的對話會回到原專案或最近對話。",
+      "archiveDescription": "封存「{{section}}」中的 {{count}} 個對話？"
+    }
   },
   "settings": {
     "general": {
@@ -4521,7 +4540,10 @@
   },
   "common": {
     "viewAll": "檢視全部",
-    "underConstruction": "功能建設中"
+    "underConstruction": "功能建設中",
+    "close": "關閉",
+    "cancel": "取消",
+    "save": "儲存"
   },
   "createProject": {
     "title": "建立專案",

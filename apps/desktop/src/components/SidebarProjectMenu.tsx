@@ -219,7 +219,7 @@ export function SidebarProjectMenu({
           onClick={() => run(onOpenMap)}
         >
           <Network className={PROJECT_MENU.icon} />
-          项目地图
+          {t("sidebar.projectMap")}
         </button>
         <div className={MENU_LIST.divider} />
         <button type="button" role="menuitem" tabIndex={-1}
@@ -245,8 +245,8 @@ export function SidebarProjectMenu({
   return (
     <div className="relative" onKeyDown={onMenuKey}>
       <MenuTriggerOpenContext.Provider value={open}>
-        <HoverInfo content="项目选项">
-          <Button variant="ghost" size="icon" aria-label="项目选项" aria-haspopup="menu" aria-expanded={open}
+        <HoverInfo content={t("sidebar.projectOptions")}>
+          <Button variant="ghost" size="icon" aria-label={t("sidebar.projectOptions")} aria-haspopup="menu" aria-expanded={open}
             ref={(node) => {
               triggerRef.current = node;
               if (node) onTriggerReady(node);

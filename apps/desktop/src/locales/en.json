@@ -434,7 +434,26 @@
     "logoutWarning": "Signing out removes all saved Harness API keys from this device. Your model settings and conversations remain. You will need to enter your keys again.",
     "cancelLogout": "Cancel",
     "confirmLogout": "Clear keys and sign out",
-    "logout": "Logout"
+    "logout": "Logout",
+    "projectMap": "Project map",
+    "section": {
+      "createTitle": "Create section",
+      "create": "Create",
+      "name": "Section name",
+      "namePlaceholder": "Enter section name",
+      "pinUpdateFailed": "Failed to update section pin",
+      "pin": "Pin section",
+      "unpin": "Unpin section",
+      "options": "Section options",
+      "rename": "Rename",
+      "add": "Add section",
+      "remove": "Remove section",
+      "renameTitle": "Rename section",
+      "removeTitle": "Remove section",
+      "archiveTitle": "Archive chats",
+      "removeDescription": "After removing “{{section}}”, its chats return to the original project or recent chats.",
+      "archiveDescription": "Archive {{count}} chats in “{{section}}”?"
+    }
   },
   "remote": {
     "files": {
@@ -4521,7 +4540,10 @@
   },
   "common": {
     "viewAll": "View all",
-    "underConstruction": "Under construction"
+    "underConstruction": "Under construction",
+    "close": "Close",
+    "cancel": "Cancel",
+    "save": "Save"
   },
   "createProject": {
     "title": "Create project",
