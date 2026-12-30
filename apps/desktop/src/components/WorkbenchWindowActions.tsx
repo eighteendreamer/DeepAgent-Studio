@@ -1,4 +1,5 @@
 import { PanelBottom, PanelRight } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "./shadcn/button";
 import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
@@ -20,9 +21,10 @@ export function WorkbenchWindowActions({
   onToggleBottomPanel,
   className,
 }: Props) {
+  const { t } = useTranslation();
   const { hint } = useKeyboardBindings();
-  const sidebarLabel = isRightSidebarOpen ? "收起侧栏" : "打开右侧栏";
-  const bottomLabel = isBottomPanelOpen ? "收起底部终端" : "打开底部终端";
+  const sidebarLabel = t(isRightSidebarOpen ? "workbench.closeRightSidebar" : "workbench.openRightSidebar");
+  const bottomLabel = t(isBottomPanelOpen ? "workbench.closeBottomPanel" : "workbench.openBottomPanel");
   return (
     <HoverInfoGroup><div className={cn("studio-workbench-actions pointer-events-auto absolute right-4 top-0 z-50 flex items-center gap-1 text-text-secondary", className)}>
       <HoverInfo content={hint(sidebarLabel, "toggleSidePanel")}>

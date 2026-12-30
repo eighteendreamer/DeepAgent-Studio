@@ -361,14 +361,15 @@
       "notifications": {
         "title": "Мэдэгдлүүд",
         "turnDone": "Ээлж дууссан тухай мэдэгдэл",
-        "turnDoneDesc": "Codex даалгавраа дуусгах үед анхааруулах",
+        "turnDoneDesc": "Show a reminder when DeepAgent completes a task",
         "always": "Үргэлж",
         "unfocused": "Зөвхөн апп идэвхгүй үед",
         "never": "Хэзээ ч үгүй",
         "permission": "Зөвшөөрлийн мэдэгдлийг идэвхжүүлэх",
         "permissionDesc": "Хяналт хийх үед хязгаарлагдмал хугацаанд анхааруулга харуулах",
         "issue": "Асуудлын мэдэгдлийг идэвхжүүлэх",
-        "issueDesc": "Оролт шаардлагатай эсвэл алдаа гарах үед анхааруулга харуулах"
+        "issueDesc": "Оролт шаардлагатай эсвэл алдаа гарах үед анхааруулга харуулах",
+        "saveFailed": "Failed to save notification settings"
       },
       "permissionRules": {
         "title": "Хэрэгслийн зөвшөөрлийн дүрэм",
@@ -2086,6 +2087,19 @@
       "noMatches": "No matching subagents",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled"
+    },
+    "projectMapDebug": {
+      "title": "Project map debugging",
+      "section": "Project map",
+      "showButton": "Show debug button",
+      "showButtonDesc": "Show the Debug entry in the project map panel.",
+      "showButtonAria": "Show project map debug button"
+    },
+    "pluginSettings": {
+      "loading": "Loading plugin settings…",
+      "saving": "Saving…",
+      "save": "Save settings",
+      "saved": "Saved"
     }
   },
   "titleBar": {
@@ -4707,5 +4721,11 @@
   "dictation": {
     "recording": "Listening… release the shortcut or press the toggle again to finish",
     "transcribing": "Recognizing speech…"
+  },
+  "workbench": {
+    "closeRightSidebar": "Close right sidebar",
+    "openRightSidebar": "Open right sidebar",
+    "closeBottomPanel": "Close bottom terminal",
+    "openBottomPanel": "Open bottom terminal"
   }
 }

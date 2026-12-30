@@ -940,14 +940,15 @@
       "notifications": {
         "title": "Notifications",
         "turnDone": "Turn Completion Notification",
-        "turnDoneDesc": "Alert when Codex finishes a task",
+        "turnDoneDesc": "Show a reminder when DeepAgent completes a task",
         "always": "Always",
         "unfocused": "Only when app is unfocused",
         "never": "Never",
         "permission": "Enable Permission Notifications",
         "permissionDesc": "Show alert for limited time during review",
         "issue": "Enable Issue Notifications",
-        "issueDesc": "Show alert when input is required or an error occurs"
+        "issueDesc": "Show alert when input is required or an error occurs",
+        "saveFailed": "Failed to save notification settings"
       },
       "permissionRules": {
         "title": "Tool permission rules",
@@ -2605,6 +2606,19 @@
       "noMatches": "No matching subagents",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled"
+    },
+    "projectMapDebug": {
+      "title": "Project map debugging",
+      "section": "Project map",
+      "showButton": "Show debug button",
+      "showButtonDesc": "Show the Debug entry in the project map panel.",
+      "showButtonAria": "Show project map debug button"
+    },
+    "pluginSettings": {
+      "loading": "Loading plugin settings…",
+      "saving": "Saving…",
+      "save": "Save settings",
+      "saved": "Saved"
     }
   },
   "titleBar": {
@@ -4698,5 +4712,11 @@
   "dictation": {
     "recording": "Listening… release the shortcut or press the toggle again to finish",
     "transcribing": "Recognizing speech…"
+  },
+  "workbench": {
+    "closeRightSidebar": "Close right sidebar",
+    "openRightSidebar": "Open right sidebar",
+    "closeBottomPanel": "Close bottom terminal",
+    "openBottomPanel": "Open bottom terminal"
   }
 }

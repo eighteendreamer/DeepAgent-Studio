@@ -361,14 +361,15 @@
       "notifications": {
         "title": "Njoftimet",
         "turnDone": "Njoftimi i përfundimit të radhës",
-        "turnDoneDesc": "Njofto kur Codex përfundon një detyrë",
+        "turnDoneDesc": "Show a reminder when DeepAgent completes a task",
         "always": "Gjithmonë",
         "unfocused": "Vetëm kur aplikacioni nuk është në fokus",
         "never": "Kurrë",
         "permission": "Aktivizo njoftimet e lejeve",
         "permissionDesc": "Shfaq njoftimin për kohë të kufizuar gjatë rishikimit",
         "issue": "Aktivizo njoftimet e problemeve",
-        "issueDesc": "Shfaq njoftimin kur kërkohet hyrje ose ndodh një gabim"
+        "issueDesc": "Shfaq njoftimin kur kërkohet hyrje ose ndodh një gabim",
+        "saveFailed": "Failed to save notification settings"
       },
       "permissionRules": {
         "title": "Rregullat e lejeve të mjeteve",
@@ -2086,6 +2087,19 @@
       "noMatches": "No matching subagents",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled"
+    },
+    "projectMapDebug": {
+      "title": "Project map debugging",
+      "section": "Project map",
+      "showButton": "Show debug button",
+      "showButtonDesc": "Show the Debug entry in the project map panel.",
+      "showButtonAria": "Show project map debug button"
+    },
+    "pluginSettings": {
+      "loading": "Loading plugin settings…",
+      "saving": "Saving…",
+      "save": "Save settings",
+      "saved": "Saved"
     }
   },
   "titleBar": {
@@ -4707,5 +4721,11 @@
   "dictation": {
     "recording": "Listening… release the shortcut or press the toggle again to finish",
     "transcribing": "Recognizing speech…"
+  },
+  "workbench": {
+    "closeRightSidebar": "Close right sidebar",
+    "openRightSidebar": "Open right sidebar",
+    "closeBottomPanel": "Close bottom terminal",
+    "openBottomPanel": "Open bottom terminal"
   }
 }

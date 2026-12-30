@@ -361,14 +361,15 @@
       "notifications": {
         "title": "အကြောင်းကြားချက်များ",
         "turnDone": "အလှည့်ပြီးဆုံးကြောင်း အကြောင်းကြားချက်",
-        "turnDoneDesc": "Codex သည် လုပ်ဆောင်စရာတစ်ခု ပြီးဆုံးသောအခါ အကြောင်းကြားရန်",
+        "turnDoneDesc": "Show a reminder when DeepAgent completes a task",
         "always": "အမြဲတမ်း",
         "unfocused": "အက်ပ်ကို အာရုံမစိုက်ထားသည့်အခါသာ",
         "never": "ဘယ်တော့မှမလုပ်ပါ",
         "permission": "ခွင့်ပြုချက်အကြောင်းကြားချက်များကို ဖွင့်ရန်",
         "permissionDesc": "စစ်ဆေးနေစဥ် အချိန်ကန့်သတ်ချက်အတွက် သတိပေးချက်ပြပါ",
         "issue": "ပြဿနာအကြောင်းကြားချက်များကို ဖွင့်ရန်",
-        "issueDesc": "ထည့်သွင်းမှုလိုအပ်သောအခါ သို့မဟုတ် အမှားအယွင်းဖြစ်ပေါ်သောအခါ သတိပေးချက်ပြပါ"
+        "issueDesc": "ထည့်သွင်းမှုလိုအပ်သောအခါ သို့မဟုတ် အမှားအယွင်းဖြစ်ပေါ်သောအခါ သတိပေးချက်ပြပါ",
+        "saveFailed": "Failed to save notification settings"
       },
       "permissionRules": {
         "title": "ကိရိယာ ခွင့်ပြုချက် စည်းမျဉ်းများ",
@@ -2086,6 +2087,19 @@
       "noMatches": "No matching subagents",
       "statusEnabled": "Enabled",
       "statusDisabled": "Disabled"
+    },
+    "projectMapDebug": {
+      "title": "Project map debugging",
+      "section": "Project map",
+      "showButton": "Show debug button",
+      "showButtonDesc": "Show the Debug entry in the project map panel.",
+      "showButtonAria": "Show project map debug button"
+    },
+    "pluginSettings": {
+      "loading": "Loading plugin settings…",
+      "saving": "Saving…",
+      "save": "Save settings",
+      "saved": "Saved"
     }
   },
   "titleBar": {
@@ -4707,5 +4721,11 @@
   "dictation": {
     "recording": "Listening… release the shortcut or press the toggle again to finish",
     "transcribing": "Recognizing speech…"
+  },
+  "workbench": {
+    "closeRightSidebar": "Close right sidebar",
+    "openRightSidebar": "Open right sidebar",
+    "closeBottomPanel": "Close bottom terminal",
+    "openBottomPanel": "Open bottom terminal"
   }
 }

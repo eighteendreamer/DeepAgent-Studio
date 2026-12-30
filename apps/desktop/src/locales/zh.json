@@ -940,14 +940,15 @@
       "notifications": {
         "title": "通知",
         "turnDone": "轮次完成通知",
-        "turnDoneDesc": "设置 Codex 完成任务时的提醒",
+        "turnDoneDesc": "设置 DeepAgent 完成任务时的提醒",
         "always": "始终",
         "unfocused": "仅当应用失焦时",
         "never": "从不",
         "permission": "启用权限通知",
         "permissionDesc": "在审查通知限时显示提醒",
         "issue": "启用问题通知",
-        "issueDesc": "需要输入或发生错误时显示提醒"
+        "issueDesc": "需要输入或发生错误时显示提醒",
+        "saveFailed": "通知设置保存失败"
       },
       "permissionRules": {
         "title": "工具权限规则",
@@ -2605,6 +2606,19 @@
       "noMatches": "没有匹配的子代理",
       "statusEnabled": "已启用",
       "statusDisabled": "未启用"
+    },
+    "projectMapDebug": {
+      "title": "项目地图调试",
+      "section": "项目地图",
+      "showButton": "显示调试按钮",
+      "showButtonDesc": "在项目地图面板中显示 Debug 入口。",
+      "showButtonAria": "显示面板 Debug 按钮"
+    },
+    "pluginSettings": {
+      "loading": "正在读取插件设置…",
+      "saving": "保存中…",
+      "save": "保存设置",
+      "saved": "已保存"
     }
   },
   "titleBar": {
@@ -4698,5 +4712,11 @@
   "dictation": {
     "recording": "正在听写… 松开快捷键或再次按下切换键结束",
     "transcribing": "正在识别语音…"
+  },
+  "workbench": {
+    "closeRightSidebar": "收起右侧栏",
+    "openRightSidebar": "打开右侧栏",
+    "closeBottomPanel": "收起底部终端",
+    "openBottomPanel": "打开底部终端"
   }
 }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { readPluginSettingsPage, savePluginSettingsPage } from "../../api";
 import { Button } from "../shadcn/button";
 import { Input } from "../shadcn/input";
@@ -23,6 +24,7 @@ export function PluginSettingsSchemaView({
 }: {
   page: { pluginId: string; contributionId: string; title: string };
 }) {
+  const { t } = useTranslation();
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [schema, setSchema] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
@@ -85,7 +87,7 @@ export function PluginSettingsSchemaView({
         {description && <p className="text-[13px] text-text-secondary">{description}</p>}
       </header>
       {loading ? (
-        <p className="text-[13px] text-text-secondary">正在读取插件设置…</p>
+        <p className="text-[13px] text-text-secondary">{t("settings.pluginSettings.loading")}</p>
       ) : (
         <div className="space-y-6">
           {fields.map(([name, field]) => {
@@ -154,9 +156,9 @@ export function PluginSettingsSchemaView({
           })}
           <div className="flex flex-wrap items-center gap-3 border-t border-border-theme pt-6">
             <Button onClick={() => void save()} disabled={saving || loading}>
-              {saving ? "保存中…" : "保存设置"}
+              {saving ? t("settings.pluginSettings.saving") : t("settings.pluginSettings.save")}
             </Button>
-            {saved && <span role="status" className="text-[12px] text-text-secondary">已保存</span>}
+            {saved && <span role="status" className="text-[12px] text-text-secondary">{t("settings.pluginSettings.saved")}</span>}
             {error && <span role="alert" className="text-[12px] text-red-500">{error}</span>}
           </div>
         </div>

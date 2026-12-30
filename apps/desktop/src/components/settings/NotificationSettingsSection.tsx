@@ -35,7 +35,7 @@ export function NotificationSettingsSection() {
     if (!settings || saving) return;
     setSaving(true);
     try { setSettings(await saveNotificationSettings({ ...settings, ...patch })); setError(null); }
-    catch (e) { message.error("通知设置保存失败：" + String(e)); }
+    catch (e) { message.error(`${t("settings.general.notifications.saveFailed")}: ${String(e)}`); }
     finally { setSaving(false); }
   };
   return <section className="mb-12 max-w-[700px]" aria-label={t("settings.general.notifications.title")}>
@@ -43,7 +43,7 @@ export function NotificationSettingsSection() {
     {error && <p className="mb-3 text-[12px] text-red-600" role="status">{error}</p>}
     <div className="preference-card preference-control-list" aria-busy={saving}>
       <div className="preference-row justify-between">
-        <div><div className="mb-1 text-[14px] font-medium">{t("settings.general.notifications.turnDone")}</div><div className="text-[12px] text-text-secondary">设置 DeepAgent 完成任务时的提醒</div></div>
+        <div><div className="mb-1 text-[14px] font-medium">{t("settings.general.notifications.turnDone")}</div><div className="text-[12px] text-text-secondary">{t("settings.general.notifications.turnDoneDesc")}</div></div>
         <Select value={settings?.completion ?? "unfocused"} onValueChange={value => void update({ completion: value as NotificationSettings["completion"] })}>
           <SelectTrigger ref={trigger} disabled={!settings || saving} aria-label={t("settings.general.notifications.turnDone")} className="notification-trigger preference-field"><SelectValue placeholder={t("settings.general.notifications." + (settings?.completion ?? "unfocused"))} /></SelectTrigger>
           <SelectContent reveal="notification">
