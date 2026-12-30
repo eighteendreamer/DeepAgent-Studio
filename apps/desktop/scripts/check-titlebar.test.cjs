@@ -80,6 +80,7 @@ test('both startup windows respect the taskbar, and Restore returns to normal si
   for (const label of ['splashscreen', 'main']) {
     const window = config.app.windows.find(window => window.label === label);
     assert.equal(window.maximized, true, label);
+    assert.equal(window.visible, false, label + ' must stay hidden until native sizing is applied');
     assert.ok(!window.fullscreen, label);
   }
   const h = host(true, 'main', true); h.render(); await settle();

@@ -38,7 +38,8 @@
 }
 
 .opening-board {
-  width: min(76vw, 144vh);
+  /* Limit the wordmark by height on ultrawide screens to leave room for the guides. */
+  width: min(82vw, 150vh);
   aspect-ratio: 1015 / 156;
   position: relative;
   pointer-events: none;

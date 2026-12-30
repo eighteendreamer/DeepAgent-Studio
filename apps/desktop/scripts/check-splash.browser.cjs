@@ -34,7 +34,21 @@ async function checkSplash(browser, reduced) {
   await paper.waitFor();
   const viewport = page.viewportSize();
   assert.deepEqual(await paper.boundingBox(), { x: 0, y: 0, ...viewport });
-  assert.ok((await page.locator(".opening-board").boundingBox()).width >= viewport.width * 0.75);
+  const board = page.locator(".opening-board");
+  const initial = await board.boundingBox();
+  assert.ok(initial.width >= viewport.width * 0.8);
+  if (reduced) {
+    // Check the same stage on rotation and on an ultrawide display.
+    for (const size of [{ width: 900, height: 1440 }, { width: 3440, height: 1440 }, viewport]) {
+      await page.setViewportSize(size);
+      assert.deepEqual(await paper.boundingBox(), { x: 0, y: 0, ...size });
+      const rect = await board.boundingBox();
+      assert.ok(Math.abs(rect.x * 2 + rect.width - size.width) < 1);
+      assert.ok(Math.abs(rect.y * 2 + rect.height - size.height) < 1);
+      assert.ok(rect.width >= size.width * 0.6 && rect.width <= size.width * 0.85);
+      assert.ok(rect.height < size.height * 0.25);
+    }
+  }
   assert.equal(await paper.evaluate(el => getComputedStyle(el).backgroundColor),
     reduced ? "rgb(18, 20, 27)" : "rgb(250, 251, 254)");
   assert.equal(await page.locator(".opening-type-ink").textContent(), "DeepAgent Studio");

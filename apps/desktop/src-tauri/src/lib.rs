@@ -8844,6 +8844,34 @@ fn finish_splash(app: &tauri::AppHandle) {
     }
 }
 
+fn show_startup_splash(app: &tauri::AppHandle) -> tauri::Result<()> {
+    let Some(splash) = app.get_webview_window("splashscreen") else {
+        return Ok(());
+    };
+    // On Windows the borderless, non-resizable splash can report maximized
+    // while retaining its restored origin. Place it before its first show.
+    #[cfg(windows)]
+    {
+        suppress_startup_transition(&splash, true);
+        let main = app.get_webview_window("main");
+        let target = main.as_ref().unwrap_or(&splash);
+        let placement = target.current_monitor().and_then(|monitor| {
+            if let Some(monitor) = monitor {
+                let work = monitor.work_area();
+                splash.set_position(work.position)?;
+                splash.set_size(work.size)?;
+            }
+            Ok(())
+        });
+        if let Err(error) = placement {
+            eprintln!("[startup] failed to fit splash to work area: {error}");
+        }
+    }
+    splash.show()?;
+    app.state::<StartupTimeline>().mark("splash_window_shown");
+    Ok(())
+}
+
 /// Called by the splash (`kind = "animation"`) and by the main window after
 /// its first paint (`kind = "ready"`).
 #[tauri::command]
@@ -8910,6 +8938,9 @@ pub fn run() {
         .on_window_event(system_tray::on_window_event)
         .setup(move |app| {
             startup_timeline.mark("setup_start");
+            if let Err(error) = show_startup_splash(app.handle()) {
+                eprintln!("[startup] failed to show splash: {error}");
+            }
             // Main-window chrome is rendered by React, including after a reload.
             let paths = prepare_data_root(app.handle())?;
             app.manage(desktop_notifications::DesktopNotifications::load(paths.root.join("desktop-notifications.json"))?);

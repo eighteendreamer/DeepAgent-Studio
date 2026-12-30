@@ -16,11 +16,8 @@
         "label": "splashscreen",
         "title": "DeepAgent Studio",
         "url": "splash.html",
-        "width": 960,
-        "height": 240,
-        "center": true,
+        "maximized": true,
         "resizable": false,
-        "maximizable": false,
         "minimizable": false,
         "decorations": false,
         "transparent": false,
@@ -28,7 +25,7 @@
         "alwaysOnTop": true,
         "skipTaskbar": true,
         "focus": false,
-        "visible": true
+        "visible": false
       },
       {
         "label": "main",
