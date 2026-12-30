@@ -82,24 +82,24 @@ function approvalContent(argumentsText: string): string[] {
   }
 }
 
-function computerAuthorizationSummary(request: ApprovalRequest): string[] {
+function computerAuthorizationSummary(request: ApprovalRequest, t: (key: string, options?: Record<string, unknown>) => string): string[] {
   try {
     const args = JSON.parse(request.arguments) as Record<string, unknown>;
     const summary: string[] = [];
     if (args.all_applications === true) {
-      summary.push("授权范围：所有本地应用", "有效期：长期有效，直到撤销");
+      summary.push(t("approvalDialog.authorizationAllApps"), t("approvalDialog.authorizationUntilRevoked"));
     } else if (Array.isArray(args.origins)) {
-      summary.push("授权范围：隔离浏览器");
-      summary.push(`有效期：${typeof args.expires_at === "number" ? "8 小时" : "按授权说明"}`);
+      summary.push(t("approvalDialog.authorizationBrowser"));
+      summary.push(t("approvalDialog.authorizationExpires", { duration: typeof args.expires_at === "number" ? t("approvalDialog.eightHours") : t("approvalDialog.asAuthorized") }));
       summary.push(...args.origins.filter((origin): origin is string => typeof origin === "string"));
     } else if (typeof args.executable === "string") {
-      summary.push("授权范围：指定应用", args.executable);
-      summary.push("有效期：长期有效，直到撤销");
+      summary.push(t("approvalDialog.authorizationApp"), args.executable);
+      summary.push(t("approvalDialog.authorizationUntilRevoked"));
     }
     if (args.foreground === true) {
-      summary.push("权限：观察、后台输入与前台协作", "前台操作可能切换窗口、移动系统鼠标并使用键盘。", args.provider === "macos-ax" || args.provider === "linux-x11-atspi" ? "可在设置的电脑控制页面停止全部操作并撤销授权。" : "前台协作期间按 Ctrl+Alt+Shift+F10 可急停并撤销全部授权。");
+      summary.push(t("approvalDialog.foregroundPermission"), t("approvalDialog.foregroundWarning"), args.provider === "macos-ax" || args.provider === "linux-x11-atspi" ? t("approvalDialog.stopFromSettings") : t("approvalDialog.emergencyStop"));
     } else if (typeof args.control === "boolean") {
-      summary.push(`权限：${args.control ? "观察与后台输入" : "仅观察"}`);
+      summary.push(t(args.control ? "approvalDialog.observeAndInput" : "approvalDialog.observeOnly"));
     }
     return summary;
   } catch {
@@ -137,7 +137,7 @@ export function ApprovalDialog({
   const ToolIcon = isTerminal ? SquareTerminal : ShieldCheck;
 
   if (presentation === "modal") {
-    const summary = isComputerAuthorization ? computerAuthorizationSummary(request) : content;
+    const summary = isComputerAuthorization ? computerAuthorizationSummary(request, t) : content;
     return (
       <Dialog open onOpenChange={() => {}}>
         <DialogContent
@@ -156,11 +156,11 @@ export function ApprovalDialog({
               </span>
             </div>
             <DialogTitle id="approval-modal-title">
-              {isComputerAuthorization ? "确认电脑控制授权" : `${t("approvalDialog.requestTool")}${request.tool}`}
+              {isComputerAuthorization ? t("approvalDialog.confirmComputerAuthorization") : `${t("approvalDialog.requestTool")}${request.tool}`}
             </DialogTitle>
             <DialogDescription id="approval-modal-description">
               {isComputerAuthorization
-                ? "请确认电脑控制权限。窗口内容可能发送到当前配置的模型服务商，操作受当前权限策略和系统能力限制。"
+                ? t("approvalDialog.computerAuthorizationDescription")
                 : request.reason || `${t("approvalDialog.requestTool")}${request.tool}`}
             </DialogDescription>
           </DialogHeader>
@@ -174,7 +174,7 @@ export function ApprovalDialog({
               {t("approvalDialog.reject")}
             </Button>
             <Button disabled={disabled} onClick={() => onApprove(request)}>
-              {isComputerAuthorization ? "确认授权" : t("approvalDialog.approve")}
+              {isComputerAuthorization ? t("approvalDialog.confirmAuthorization") : t("approvalDialog.approve")}
             </Button>
           </DialogFooter>
         </DialogContent>
