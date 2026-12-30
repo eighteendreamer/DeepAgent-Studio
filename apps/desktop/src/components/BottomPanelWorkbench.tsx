@@ -47,22 +47,23 @@ interface Props {
 
 /** Same Arc layout as the sidebars. Collapsing keeps shell sessions mounted. */
 export function BottomPanelWorkbench({ open, onOpenChange, tabs, activeTabId, onSelectTab, onCloseTab, onOpenPlugin, cards, renderContext, children }: Props) {
+  const { t } = useTranslation();
   const id = useId();
   const [expanded, setExpanded] = useState(false);
-  const resizeLabel = expanded ? "还原底部终端" : "最大化底部终端";
+  const resizeLabel = expanded ? t("chatView.bottomPanel.restore") : t("chatView.bottomPanel.maximize");
   const ResizeIcon = expanded ? Minimize2 : Maximize2;
-  return <ResizablePanels direction="vertical" label="工作区与底部终端" className="bottom-workbench-split" overlay={expanded && open ? 1 : undefined}>
-    <ResizablePanel id={`${id}-main`} label="工作区" defaultSize={71} minSize={160}>
+  return <ResizablePanels direction="vertical" label={t("chatView.bottomPanel.workspaceAndTerminal")} className="bottom-workbench-split" overlay={expanded && open ? 1 : undefined}>
+    <ResizablePanel id={`${id}-main`} label={t("chatView.bottomPanel.workspace")} defaultSize={71} minSize={160}>
       {children}
     </ResizablePanel>
-    <ResizablePanel id={`${id}-bottom`} label="底部终端" defaultSize={29} minSize={160} overlaySize={246}
+    <ResizablePanel id={`${id}-bottom`} label={t("chatView.bottomPanel.terminal")} defaultSize={29} minSize={160} overlaySize={246}
       collapsible collapsed={!open} className="bottom-panel-workbench"
       onCollapsedChange={collapsed => {
         if (collapsed) setExpanded(false);
         onOpenChange(!collapsed);
         if (collapsed) requestAnimationFrame(() => document.querySelector<HTMLButtonElement>("[data-workbench-bottom-toggle]")?.focus());
       }}>
-      <section data-app-surface="workspace" aria-label="底部终端" className="flex h-full min-h-0 flex-col overflow-hidden bg-bg-base">
+      <section data-app-surface="workspace" aria-label={t("chatView.bottomPanel.terminal")} className="flex h-full min-h-0 flex-col overflow-hidden bg-bg-base">
         <SidebarPluginHeader tabs={tabs} activeTabId={activeTabId} onSelectTab={onSelectTab} onCloseTab={onCloseTab}
           onShowLauncher={() => onSelectTab("new")} availablePlugins={cards} onSelectPlugin={card => onOpenPlugin(card as PluginToolCard)}
           extraActions={<>
@@ -70,8 +71,8 @@ export function BottomPanelWorkbench({ open, onOpenChange, tabs, activeTabId, on
               aria-label={resizeLabel} aria-pressed={expanded} onClick={() => setExpanded(value => !value)}>
               <ResizeIcon size={16} strokeWidth={1.8} />
             </Button></HoverInfo>
-            <HoverInfo content="收起底部终端"><Button variant="ghost" size="icon" className="size-[26px] rounded-lg"
-              aria-label="收起底部终端" onClick={() => onOpenChange(false)}><X size={16} strokeWidth={1.8} /></Button></HoverInfo>
+            <HoverInfo content={t("chatView.bottomPanel.collapse")}><Button variant="ghost" size="icon" className="size-[26px] rounded-lg"
+              aria-label={t("chatView.bottomPanel.collapse")} onClick={() => onOpenChange(false)}><X size={16} strokeWidth={1.8} /></Button></HoverInfo>
           </>} />
         <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
           {activeTabId === "new" && <ToolLauncherPanel cards={cards} onSelect={onOpenPlugin} variant="bottom" />}

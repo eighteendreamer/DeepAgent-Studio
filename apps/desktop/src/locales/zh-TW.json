@@ -2819,7 +2819,15 @@
     "editResend": "编辑后重发",
     "queueRestartRequired": "重启应用以启用队列",
     "queueUnavailable": "队列暂不可用",
-    "retry": "重试"
+    "retry": "重试",
+    "bottomPanel": {
+      "workspaceAndTerminal": "Workspace and bottom terminal",
+      "workspace": "Workspace",
+      "terminal": "Bottom terminal",
+      "restore": "Restore bottom terminal",
+      "maximize": "Maximize bottom terminal",
+      "collapse": "Collapse bottom terminal"
+    }
   },
   "searchModal": {
     "searchChats": "搜尋對話",

@@ -3021,7 +3021,15 @@
     "editResend": "编辑后重发",
     "queueRestartRequired": "重启应用以启用队列",
     "queueUnavailable": "队列暂不可用",
-    "retry": "重试"
+    "retry": "重试",
+    "bottomPanel": {
+      "workspaceAndTerminal": "工作区与底部终端",
+      "workspace": "工作区",
+      "terminal": "底部终端",
+      "restore": "还原底部终端",
+      "maximize": "最大化底部终端",
+      "collapse": "收起底部终端"
+    }
   },
   "git": {
     "title": "Git",

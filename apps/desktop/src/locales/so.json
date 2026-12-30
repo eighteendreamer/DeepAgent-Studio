@@ -2480,7 +2480,15 @@
     "editResend": "Edit and resend",
     "queueRestartRequired": "Restart the app to enable the queue",
     "queueUnavailable": "Queue is temporarily unavailable",
-    "retry": "Retry"
+    "retry": "Retry",
+    "bottomPanel": {
+      "workspaceAndTerminal": "Workspace and bottom terminal",
+      "workspace": "Workspace",
+      "terminal": "Bottom terminal",
+      "restore": "Restore bottom terminal",
+      "maximize": "Maximize bottom terminal",
+      "collapse": "Collapse bottom terminal"
+    }
   },
   "searchModal": {
     "searchChats": "Raadi sheekooyin",
