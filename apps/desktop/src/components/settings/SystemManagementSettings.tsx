@@ -93,7 +93,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       setBackups(result.backups);
     } catch (error) {
       console.error("system management backups failed:", error);
-      message.error("备份列表加载失败");
+      message.error(t("settings.systemManagement.backupListFailed"));
     } finally {
       setBackupBusy(undefined);
     }
@@ -113,10 +113,10 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
         ? await setSystemIntegrationStartup(enabled)
         : await setSystemIntegrationPath(enabled);
       setIntegration(next);
-      message.success(enabled ? "已启用" : "已关闭");
+      message.success(enabled ? t("settings.systemManagement.enabled") : t("settings.systemManagement.disabled"));
     } catch (error) {
       console.error(`system integration ${kind} failed:`, error);
-      message.error("系统集成设置失败");
+      message.error(t("settings.systemManagement.integrationFailed"));
     } finally {
       setIntegrationBusy(undefined);
     }
@@ -127,10 +127,10 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
     try {
       await systemManagementBackupCreate();
       await refreshBackups();
-      message.success("备份已创建");
+      message.success(t("settings.systemManagement.backupCreated"));
     } catch (error) {
       console.error("system management backup create failed:", error);
-      message.error("备份创建失败");
+      message.error(t("settings.systemManagement.backupCreateFailed"));
       setBackupBusy(undefined);
     }
   };
@@ -148,7 +148,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       }
     } catch (error) {
       console.error("system management backup validate failed:", error);
-      message.error("备份校验失败");
+      message.error(t("settings.systemManagement.backupValidateFailed"));
     } finally {
       setBackupBusy(undefined);
     }
@@ -163,7 +163,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
     } catch (error) {
       setDiagnosisFailed(true);
       console.error("system management diagnosis failed:", error);
-      message.error("诊断失败");
+      message.error(t("settings.systemManagement.diagnosisFailed"));
     } finally {
       setDiagnosisBusy(false);
     }
@@ -173,18 +173,18 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
     try {
       const found = await checkForAvailableUpdateInfo();
       if (hasDownloadedUpdate()) {
-        message.success("更新已下载，退出应用时自动安装");
+        message.success(t("settings.systemManagement.updateDownloadedOnExit"));
         return;
       }
-      message[found ? "success" : "info"](found ? `发现新版本 ${found.version}` : "当前没有可用更新");
+      message[found ? "success" : "info"](found ? t("settings.systemManagement.updateAvailable", { version: found.version }) : t("settings.systemManagement.noUpdate"));
     } catch {
-      message.error("更新检查失败");
+      message.error(t("settings.systemManagement.updateCheckFailed"));
     }
   };
 
   const downloadUpdate = async () => {
-    if (await downloadUpdateForNextShutdown()) message.success("更新已下载");
-    else message.error("更新下载失败");
+    if (await downloadUpdateForNextShutdown()) message.success(t("settings.systemManagement.updateDownloaded"));
+    else message.error(t("settings.systemManagement.updateDownloadFailed"));
   };
 
   const restoreBackup = async () => {
@@ -199,10 +199,10 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       await refreshBackups();
       setSelectedBackup(null);
       setBackupDialogOpen(false);
-      message.success("备份已恢复");
+      message.success(t("settings.systemManagement.backupRestored"));
     } catch (error) {
       console.error("system management backup restore failed:", error);
-      message.error("备份恢复失败");
+      message.error(t("settings.systemManagement.backupRestoreFailed"));
       setBackupBusy(undefined);
     }
   };
@@ -211,36 +211,36 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
   return (
     <div className="preference-block system-preferences">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-2xl font-semibold text-text-base">系统管理</h1>
+        <h1 className="text-2xl font-semibold text-text-base">{t("settings.systemManagement.title")}</h1>
         {diagnosisBusy ? (
           <span role="status" className="preference-tag bg-hover-bg text-text-secondary">
-            <LoaderCircle size={14} className="animate-spin" aria-hidden />诊断中
+            <LoaderCircle size={14} className="animate-spin" aria-hidden />{t("settings.systemManagement.diagnosing")}
           </span>
         ) : needsAttention ? (
           <span role="status" className="preference-tag bg-amber-500/10 text-amber-700 dark:text-amber-400">
-            <CircleAlert size={14} aria-hidden />{diagnosisFailed ? "诊断失败" : "需要检查"}
+            <CircleAlert size={14} aria-hidden />{diagnosisFailed ? t("settings.systemManagement.diagnosisFailed") : t("settings.systemManagement.needsCheck")}
           </span>
         ) : integration && (
           <span className="preference-tag bg-green-500/10 text-green-600 dark:text-green-400">
-            <CheckCircle2 size={14} aria-hidden />运行正常
+            <CheckCircle2 size={14} aria-hidden />{t("settings.systemManagement.runningNormally")}
           </span>
         )}
       </header>
 
-      <Section title="系统集成">
+      <Section title={t("settings.systemManagement.integration")}>
         {integration?.supported === false ? (
           <div role="status" className="px-1 py-2 text-sm text-text-secondary">
-            当前平台暂不提供登录启动和命令行 PATH 集成。
+            {t("settings.systemManagement.integrationUnsupported")}
           </div>
         ) : (
           <>
-            <Row icon={Power} title="登录后启动">
-              <Switch aria-label="登录后启动" checked={integration?.startup_enabled ?? false}
+            <Row icon={Power} title={t("settings.systemManagement.startOnLogin")}>
+              <Switch aria-label={t("settings.systemManagement.startOnLogin")} checked={integration?.startup_enabled ?? false}
                 disabled={integrationBusy !== undefined}
                 onCheckedChange={enabled => void toggleIntegration("startup", enabled)} />
             </Row>
-            <Row icon={Terminal} title="命令行工具 PATH">
-              <Switch aria-label="命令行工具 PATH" checked={integration?.path_enabled ?? false}
+            <Row icon={Terminal} title={t("settings.systemManagement.commandPath")}>
+              <Switch aria-label={t("settings.systemManagement.commandPath")} checked={integration?.path_enabled ?? false}
                 disabled={integrationBusy !== undefined}
                 onCheckedChange={enabled => void toggleIntegration("path", enabled)} />
             </Row>
@@ -248,48 +248,48 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
         )}
       </Section>
 
-      <Section title="环境诊断">
+      <Section title={t("settings.systemManagement.environmentDiagnosis")}>
         <WorkspaceToolsSettings compact onOpenResources={onOpenResources} />
-        <Row icon={Stethoscope} title="系统诊断">
+        <Row icon={Stethoscope} title={t("settings.systemManagement.systemDiagnosis")}>
           <Button className="preference-action" variant="secondary" size="sm" onClick={() => void runDiagnosis()} disabled={diagnosisBusy}>
             {diagnosisBusy ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-            运行诊断
+            {t("settings.systemManagement.runDiagnosis")}
           </Button>
         </Row>
       </Section>
 
-      <Section title="资源维护">
-        <Row icon={Package} title="按需下载资源">
+      <Section title={t("settings.systemManagement.resourceMaintenance")}>
+        <Row icon={Package} title={t("settings.systemManagement.onDemandResources")}>
           <Button className="preference-action" variant="secondary" size="sm" onClick={onOpenResources} disabled={!onOpenResources}>
-            打开资源
+            {t("settings.systemManagement.openResources")}
           </Button>
         </Row>
       </Section>
 
-      <Section title="软件更新">
-        <Row icon={RefreshCw} title="DeepAgent Studio" status={update ? "可更新到 " + update.version : appVersion ? t("settings.about.project.version", { version: appVersion }) : "—"}>
+      <Section title={t("settings.systemManagement.softwareUpdate")}>
+        <Row icon={RefreshCw} title="DeepAgent Studio" status={update ? t("settings.systemManagement.updateTo", { version: update.version }) : appVersion ? t("settings.about.project.version", { version: appVersion }) : "—"}>
           {downloadable ? (
             <Button className="preference-action" variant="secondary" size="sm" disabled={busy} onClick={() => void downloadUpdate()}>
               {snapshot.kind === "downloading" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-              {snapshot.kind === "downloading" ? (downloadPercent == null ? "下载中…" : downloadPercent + "%") : "下载更新"}
+              {snapshot.kind === "downloading" ? (downloadPercent == null ? t("settings.systemManagement.downloading") : downloadPercent + "%") : t("settings.systemManagement.downloadUpdate")}
             </Button>
           ) : (
             <Button className="preference-action" variant="secondary" size="sm" disabled={busy} onClick={() => void checkUpdate()}>
               {snapshot.kind === "checking" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-              检查更新
+              {t("settings.systemManagement.checkUpdate")}
             </Button>
           )}
         </Row>
       </Section>
 
-      <Section title="备份与迁移">
-        <Row icon={Archive} title="备份与恢复" status={backups.length ? `${backups.length} 个本机恢复点` : "暂无本机恢复点"}>
+      <Section title={t("settings.systemManagement.backupMigration")}>
+        <Row icon={Archive} title={t("settings.systemManagement.backupRestore")} status={backups.length ? t("settings.systemManagement.restorePoints", { count: backups.length }) : t("settings.systemManagement.noRestorePoints")}>
           <Button className="preference-action" variant="secondary" size="sm" disabled={backupBusy !== undefined} onClick={() => void createBackup()}>
             {backupBusy === "create" ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : null}
-            创建备份
+            {t("settings.systemManagement.createBackup")}
           </Button>
           <Button className="preference-action" variant="secondary" size="sm" disabled={backupBusy !== undefined} onClick={() => { setValidatedBackupId(null); setValidation(null); setBackupDialogOpen(true); void refreshBackups(); }}>
-            选择备份
+            {t("settings.systemManagement.selectBackup")}
           </Button>
         </Row>
       </Section>
@@ -297,25 +297,25 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       <Dialog open={backupDialogOpen && selectedBackup === null} onOpenChange={open => { if (!backupBusy || backupBusy === "list") setBackupDialogOpen(open); }}>
         <DialogContent className="max-w-[548px] rounded-3xl" closeOnBackdrop={backupBusy !== "restore"} closeOnEscape={backupBusy !== "restore"}>
           <DialogHeader className="items-center pt-6">
-            <DialogTitle>本机备份</DialogTitle>
-            <DialogCloseIcon aria-label="关闭本机备份" disabled={backupBusy === "validate"}><X size={16} aria-hidden /></DialogCloseIcon>
+            <DialogTitle>{t("settings.systemManagement.localBackups")}</DialogTitle>
+            <DialogCloseIcon aria-label={t("settings.systemManagement.closeLocalBackups")} disabled={backupBusy === "validate"}><X size={16} aria-hidden /></DialogCloseIcon>
           </DialogHeader>
           <div className="mx-6 max-h-[45vh] divide-y divide-border-theme overflow-y-auto rounded-2xl border border-border-theme bg-ui-tint px-4 py-1">
             {backups.length === 0 ? (
-              <div role="status" className="py-8 text-center text-sm text-text-secondary">暂无本机备份</div>
+              <div role="status" className="py-8 text-center text-sm text-text-secondary">{t("settings.systemManagement.noBackups")}</div>
             ) : backups.map(backup => (
               <div key={backup.backup_id} className="flex min-h-[84px] flex-wrap items-center gap-3 py-3">
                 {backup.scope === "global" ? <Archive size={18} aria-hidden className="text-text-secondary" /> : <FolderKey size={18} aria-hidden className="text-text-secondary"/>}
                 <div className="min-w-[136px] flex-1 space-y-1">
                   <div className="text-[15px] font-medium tabular-nums">{formatBackupTime(backup.createdAt)}</div>
-                  <div className="text-xs text-text-secondary">{backup.scope === "global" ? "全局设置与 MCP" : "当前项目 MCP"}</div>
+                  <div className="text-xs text-text-secondary">{backup.scope === "global" ? t("settings.systemManagement.globalMcp") : t("settings.systemManagement.projectMcp")}</div>
                 </div>
-                <Button size="sm" variant="ghost" disabled={backupBusy !== undefined} onClick={() => void validateBackup(backup)}>校验</Button>
+                <Button size="sm" variant="ghost" disabled={backupBusy !== undefined} onClick={() => void validateBackup(backup)}>{t("settings.systemManagement.validate")}</Button>
                 <Button size="sm" variant="secondary" disabled={backupBusy !== undefined || (validatedBackupId === backup.backup_id && validation?.state !== "valid")}
                   onClick={() => {
                     if (validatedBackupId === backup.backup_id && validation?.state === "valid") setSelectedBackup(backup);
                     else void validateBackup(backup, true);
-                  }}>恢复</Button>
+                  }}>{t("settings.systemManagement.restore")}</Button>
               </div>
             ))}
           </div>
@@ -326,15 +326,15 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
                 ? <CheckCircle2 className="size-4 shrink-0" aria-hidden />
                 : <CircleAlert className="size-4 shrink-0" aria-hidden />}
               <span>
-                {backups.find(item => item.backup_id === validatedBackupId)?.scope === "global" ? "全局" : "项目"}
+                {backups.find(item => item.backup_id === validatedBackupId)?.scope === "global" ? t("settings.systemManagement.global") : t("settings.systemManagement.project")}
                 {validation.state === "valid"
-                  ? typeof validation.mcpCount === "number" ? `备份校验通过，包含 ${validation.mcpCount} 个 MCP 服务。` : "备份校验通过。"
-                  : "备份校验失败，无法恢复。请选择其他恢复点。"}
+                  ? typeof validation.mcpCount === "number" ? t("settings.systemManagement.validationPassedWithCount", { count: validation.mcpCount }) : t("settings.systemManagement.validationPassed")
+                  : t("settings.systemManagement.validationFailed")}
               </span>
             </div>
           )}
           <DialogFooter className="pb-6">
-            <Button variant="secondary" onClick={() => setBackupDialogOpen(false)} disabled={backupBusy === "restore" || backupBusy === "validate"}>关闭</Button>
+            <Button variant="secondary" onClick={() => setBackupDialogOpen(false)} disabled={backupBusy === "restore" || backupBusy === "validate"}>{t("settings.systemManagement.close")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -342,14 +342,14 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       <Dialog open={diagnosticsOpen} onOpenChange={setDiagnosticsOpen}>
         <DialogContent className="max-w-[520px] rounded-3xl">
           <DialogHeader className="items-center pt-6">
-            <DialogTitle>系统诊断</DialogTitle>
-            <DialogCloseIcon aria-label="关闭系统诊断"><X size={16} aria-hidden /></DialogCloseIcon>
+            <DialogTitle>{t("settings.systemManagement.systemDiagnosis")}</DialogTitle>
+            <DialogCloseIcon aria-label={t("settings.systemManagement.closeDiagnosis")}><X size={16} aria-hidden /></DialogCloseIcon>
           </DialogHeader>
           <div className="mx-6 max-h-[50vh] divide-y divide-border-theme overflow-y-auto rounded-2xl border border-border-theme px-4 py-1">
             {diagnostics.map(result => (
               <div key={result.name} className="flex min-h-[72px] items-center gap-3 py-3">
                 <span className={result.status === "ok" ? "text-green-600" : result.status === "warning" ? "text-amber-600" : "text-red-600"}>
-                  {result.status === "ok" ? <CheckCircle2 size={18} aria-label="正常" /> : result.status === "warning" ? <CircleAlert size={18} aria-label="警告" /> : <CircleX size={18} aria-label="错误" />}
+                  {result.status === "ok" ? <CheckCircle2 size={18} aria-label={t("settings.systemManagement.ok")} /> : result.status === "warning" ? <CircleAlert size={18} aria-label={t("settings.systemManagement.warning")} /> : <CircleX size={18} aria-label={t("settings.systemManagement.error")} />}
                 </span>
                 <div className="min-w-0">
                   <div className="text-sm font-medium">{result.name}</div>
@@ -360,7 +360,7 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
             ))}
           </div>
           <DialogFooter className="pb-6">
-            <Button variant="secondary" onClick={() => setDiagnosticsOpen(false)}>关闭</Button>
+            <Button variant="secondary" onClick={() => setDiagnosticsOpen(false)}>{t("settings.systemManagement.close")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -368,25 +368,25 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       <Dialog open={selectedBackup !== null} onOpenChange={open => { if (!open && backupBusy !== "restore") setSelectedBackup(null); }}>
         <DialogContent className="max-w-[464px] rounded-3xl" closeOnBackdrop={backupBusy !== "restore"} closeOnEscape={backupBusy !== "restore"}>
           <DialogHeader className="items-center pt-6">
-            <DialogTitle>确认恢复备份</DialogTitle>
-            <DialogCloseIcon aria-label="关闭确认恢复备份" disabled={backupBusy === "restore"}><X size={16} aria-hidden /></DialogCloseIcon>
+            <DialogTitle>{t("settings.systemManagement.confirmRestore")}</DialogTitle>
+            <DialogCloseIcon aria-label={t("settings.systemManagement.closeConfirmRestore")} disabled={backupBusy === "restore"}><X size={16} aria-hidden /></DialogCloseIcon>
           </DialogHeader>
           {selectedBackup && <div className="space-y-5 px-6 text-sm">
             <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-ui-tint p-4">
               <Archive size={18} aria-hidden />
               <div className="flex-1">
                 <p className="font-medium">{formatBackupTime(selectedBackup.createdAt)}</p>
-                <p className="text-xs text-text-secondary">{selectedBackup.scope === "global" ? "全局设置与 MCP" : "当前项目 MCP"}</p>
+                <p className="text-xs text-text-secondary">{selectedBackup.scope === "global" ? t("settings.systemManagement.globalMcp") : t("settings.systemManagement.projectMcp")}</p>
               </div>
-              <span className="rounded-full bg-green-500/10 px-2 py-1 text-xs text-green-700 dark:text-green-400">校验通过</span>
+              <span className="rounded-full bg-green-500/10 px-2 py-1 text-xs text-green-700 dark:text-green-400">{t("settings.systemManagement.validationPassedShort")}</span>
             </div>
-            <p className="text-[13px] leading-5 text-text-secondary">将用这份备份恢复{selectedBackup.scope === "global" ? "全局设置和 " : "当前项目的 "}{typeof validation?.mcpCount === "number" ? validation.mcpCount + " 个 " : ""}MCP 服务。请确认恢复点。</p>
+            <p className="text-[13px] leading-5 text-text-secondary">{t("settings.systemManagement.restoreDescription", { scope: selectedBackup.scope === "global" ? t("settings.systemManagement.globalSettings") : t("settings.systemManagement.currentProject"), count: typeof validation?.mcpCount === "number" ? validation.mcpCount : "" })}</p>
           </div>}
           <DialogFooter className="pb-6">
-            <Button variant="secondary" onClick={() => setSelectedBackup(null)} disabled={backupBusy === "restore"}>取消</Button>
+            <Button variant="secondary" onClick={() => setSelectedBackup(null)} disabled={backupBusy === "restore"}>{t("settings.systemManagement.cancel")}</Button>
             <Button onClick={() => void restoreBackup()} disabled={backupBusy === "restore"}>
               {backupBusy === "restore" && <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" />}
-              恢复
+              {t("settings.systemManagement.restore")}
             </Button>
           </DialogFooter>
         </DialogContent>

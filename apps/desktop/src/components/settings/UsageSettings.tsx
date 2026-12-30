@@ -219,9 +219,9 @@ export function UsageSettings() {
           </tr>)}</tbody>
         </table></div>
         {modelPageCount > 1 && <nav className="mt-3 flex items-center justify-end gap-3" aria-label={t("settings.usage.rangeModels")}>
-          <Button variant="outline" size="icon" aria-label="上一页" disabled={currentModelPage === 0} onClick={() => setModelPage(currentModelPage - 1)}><ChevronLeft size={16} /></Button>
+          <Button variant="outline" size="icon" aria-label={t("settings.usage.previousPage")} disabled={currentModelPage === 0} onClick={() => setModelPage(currentModelPage - 1)}><ChevronLeft size={16} /></Button>
           <span className="text-xs tabular-nums">{currentModelPage + 1} / {modelPageCount}</span>
-          <Button variant="outline" size="icon" aria-label="下一页" disabled={currentModelPage + 1 === modelPageCount} onClick={() => setModelPage(currentModelPage + 1)}><ChevronRight size={16} /></Button>
+          <Button variant="outline" size="icon" aria-label={t("settings.usage.nextPage")} disabled={currentModelPage + 1 === modelPageCount} onClick={() => setModelPage(currentModelPage + 1)}><ChevronRight size={16} /></Button>
         </nav>}
       </section>
     </div>

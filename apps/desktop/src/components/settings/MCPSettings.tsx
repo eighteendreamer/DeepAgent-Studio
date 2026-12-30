@@ -74,9 +74,9 @@ function emptyDraft(): McpServer {
   };
 }
 
-function sourceLabel(server: McpServer): string {
-  if (server.source !== "plugin") return "用户配置";
-  return `插件：${server.source_plugin_name || server.source_plugin_id || "unknown"}`;
+function sourceLabel(server: McpServer, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (server.source !== "plugin") return t("settings.mcp.userConfig");
+  return t("settings.mcp.pluginSource", { plugin: server.source_plugin_name || server.source_plugin_id || "unknown" });
 }
 
 export function MCPSettings() {
@@ -556,7 +556,7 @@ export function MCPSettings() {
                           }`}
 
                         >
-                          {sourceLabel(s)}
+                          {sourceLabel(s, t)}
                         </span></HoverInfo>
                       </div>
                       <div className="text-[13px] leading-[18px] text-text-secondary truncate mt-1">
@@ -607,7 +607,7 @@ export function MCPSettings() {
                           <ToggleSwitch aria-label={s.name} checked={s.enabled} onChange={() => onToggle(s)} />
                         </>
                       )}
-                      {s.read_only && <span className="text-[11px] text-text-secondary">在插件页管理</span>}
+                      {s.read_only && <span className="text-[11px] text-text-secondary">{t("settings.mcp.managedInPlugin")}</span>}
                     </div>
                   </div>
                   {isOpen && canExpand && (
