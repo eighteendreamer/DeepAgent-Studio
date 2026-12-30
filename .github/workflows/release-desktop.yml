@@ -102,9 +102,28 @@ jobs:
           assetNamePattern: DeepAgent-Studio-[version]-[platform]-[arch][setup].[ext]
 
       - name: Install bootstrapper frontend dependencies
-        if: matrix.platform == 'windows-latest'
         working-directory: apps/installer
         run: pnpm install --frozen-lockfile
+
+      - name: Build branded macOS or Linux installer
+        id: unix-installer
+        if: runner.os != 'Windows'
+        env:
+          INSTALLER_TARGET: ${{ matrix.rust-targets || 'x86_64-unknown-linux-gnu' }}
+        run: |
+          pnpm -C apps/installer build
+          python3 apps/installer/scripts/package-unix.py "$INSTALLER_TARGET"
+
+      - name: Upload branded macOS or Linux installer
+        if: runner.os != 'Windows'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.desktop-release.outputs.releaseId }}
+          ARCHIVE: ${{ steps.unix-installer.outputs.archive }}
+        run: |
+          [[ "$RELEASE_ID" =~ ^[0-9]+$ && -f "$ARCHIVE" ]]
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq .tag_name)
+          gh release upload "$tag" "$ARCHIVE" --clobber
 
       - name: Build branded Windows bootstrapper
         if: matrix.platform == 'windows-latest'

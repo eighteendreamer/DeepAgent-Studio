@@ -1,8 +1,34 @@
-# Windows 品牌安装引导程序
+# DeepAgent Studio 桌面安装引导程序
 
 按已确认的 [交互稿](demos/scope-minimal.html) 实现，窗口为 760×480，跟随系统明暗主题。自定义安装页提供安装范围、只读路径和“浏览…”按钮。系统文件夹选择器返回父目录时自动追加一次产品名，取消时保留原路径。两种范围分别记住本次选择。“更多选项”里的更改在点击“完成”后生效。
 
-## 安装范围与权限
+## macOS 和 Linux
+
+三端共用界面、原生文件夹选择、安装状态和失败重试。以下为本地设计，兼顾原有发行格式和各系统的权限边界。
+
+| 系统 | 仅当前用户 | 所有用户 | 更多选项 |
+| --- | --- | --- | --- |
+| macOS ARM64 / x86_64 | `~/Applications/DeepAgent Studio.app` | `/Applications/DeepAgent Studio.app` | 当前账户桌面链接 |
+| Linux x64 | `~/Applications/DeepAgent Studio` | `/opt/DeepAgent Studio` | 应用菜单、当前账户桌面快捷方式和登录启动 |
+
+- macOS 解压 ZIP，打开 `DeepAgent Studio Setup.app`。Linux 解压 `.tar.gz`，保留 `desktop.payload` 与 `deepagent-installer` 在同一目录，运行后者。Linux 引导程序依赖 GTK 3 和 WebKitGTK 4.1，运行桌面 AppImage 还需兼容的 FUSE 环境。
+- 用普通账户打开界面。个人安装可选择有写权限的文件夹。全用户安装仅允许在上表系统目录或其受保护的子目录下安装。点击安装后，macOS 通过系统管理员对话框、Linux 通过 `/usr/bin/pkexec` 请求授权。Linux 需要 PolicyKit 与桌面认证代理。取消或授权失败不会转为个人安装。
+- 引导程序在构建时记录载荷摘要。安装进程在目标磁盘私有暂存目录复核 SHA-256，再展开 `.app` 或设置 AppImage 执行权限。升级时选择原位置，识别既有应用后原子交换，磁盘须支持对应的重命名操作。Linux 会保留含有额外文件的目录并拒绝覆盖。两种范围均按选定位置检测，不扫描其他磁盘上的安装。
+- 更新元数据仍由原桌面端生成。全用户版本建议用新版引导程序在原位置升级。卸载时移除已安装的 `.app` 或专用 AppImage 目录，按需移除本次创建的桌面链接、应用菜单和登录启动项。Linux 启动项名为 `com.deepagent.studio.setup.desktop`，分别位于桌面、XDG 数据目录的 `applications`、XDG 配置目录的 `autostart` 或系统 `/usr/share/applications`。保留用户数据。
+
+先在对应系统按发布工作流构建原版桌面端。macOS 须显式指定匹配的 Rust target，Linux 使用默认 x64 target。然后在仓库根目录执行前两行和其中一条打包命令。
+
+```sh
+pnpm -C apps/installer install --frozen-lockfile
+pnpm -C apps/installer build
+python3 apps/installer/scripts/package-unix.py aarch64-apple-darwin
+python3 apps/installer/scripts/package-unix.py x86_64-apple-darwin
+python3 apps/installer/scripts/package-unix.py x86_64-unknown-linux-gnu
+```
+
+脚本从桌面端的 `bundle/macos` 或 `bundle/appimage` 读取原产物，输出到 `target/installer-package/output/`。发布工作流将这些安装器作为独立附件。macOS 外层应用仅做 ad-hoc 签名，未完成 Developer ID 签名和公证，Gatekeeper 可能阻止运行。
+
+## Windows 安装范围与权限
 
 - 面向 Windows x64。一个品牌安装器封装两份 NSIS 包，由 NSIS 负责安装、注册和卸载。
 - 新安装默认仅当前用户，目录为 `%LOCALAPPDATA%\DeepAgent Studio`，可通过“浏览…”更换。所有用户模式默认使用系统的 64 位 Program Files 目录，允许在其下选择父目录。全用户安装不允许把提权后的程序写入任意用户目录。
@@ -41,7 +67,7 @@ node scripts/installer.browser.cjs
 pnpm tauri dev
 ```
 
-从仓库根运行原生测试（NSIS 测试只操作独立临时目录）：
+从仓库根运行原生测试。第一条命令适用于三端，第二条只在 Windows 使用独立临时目录。
 
 ```powershell
 cargo test --locked -p deepagent-installer --features gui --lib
@@ -53,9 +79,8 @@ NSIS 夹具验证中文/空格路径、非零退出、缺文件，以及扩展�
 显式卸载清理与 `/UPDATE` 保留分支；它使用不访问注册表的测试 helper，
 不会执行原有用户数据清理 hook。注册表归属算法另用内存后端测试。
 
-未提供 payload 的 debug 构建可预览界面，但真实安装按钮禁用；release 构建缺包直接失败。
-内核 workspace 默认只编译/测试安装器的轻量编排与 helper；`gui` 是 Windows 可选特性，
-不把 Linux WebKit 开发依赖强加给内核 CI。
+未提供 payload 的 debug 构建可预览界面，安装按钮禁用。release 引导程序构建缺包直接失败。
+内核 workspace 默认只编译轻量编排与 helper。Linux 的 `gui` 测试与全特性检查需要 WebKitGTK 4.1 和 GTK 开发库。
 
 ## Windows 本地打包
 
@@ -74,7 +99,7 @@ updater 签名。正式打包去掉该开关，需为沙箱助手提供 `WINDOWS
 手动安装请交付 `target/installer-package/output/<版本>/DeepAgent-Studio-Setup-x64.exe`。
 本地脚本不发布，也不为外层 Setup 签署 Authenticode。
 
-## CI 分步封装
+## Windows CI 分步封装
 
 1. 在 `apps/desktop` 执行 `pnpm tauri build --bundles nsis --ci`。前置步骤同时构建 CLI、选项卸载助手和沙箱助手。
 2. 安装本目录前端依赖，执行（路径以实际产物为准）：

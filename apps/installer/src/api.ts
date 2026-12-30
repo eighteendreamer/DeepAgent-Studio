@@ -12,6 +12,9 @@ export type InstallOptions = {
   autostart: boolean;
 };
 export type Environment = {
+  platform: "windows" | "macos" | "linux";
+  arch: string;
+  destination_error: string | null;
   scope: Scope;
   directory: string;
   available_bytes: number;

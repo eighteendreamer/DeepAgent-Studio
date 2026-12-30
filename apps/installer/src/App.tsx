@@ -7,6 +7,10 @@ import brand from "./brand.svg";
 type Page = "welcome" | "custom" | "installing" | "failed" | "done";
 const defaults: InstallOptions = { scope: "personal", directory: "", desktop_shortcut: true, start_menu_shortcut: true, add_to_path: false, autostart: false };
 const scopeNames = { personal: "仅当前用户", machine: "所有用户" };
+const platformNames = { windows: "Windows", macos: "macOS", linux: "Linux" };
+function platformLabel({platform, arch}: Environment) {
+  return `${platformNames[platform]} ${arch === "x86_64" ? "x64" : arch === "aarch64" ? "ARM64" : arch}`;
+}
 const phaseText = { preparing: "正在准备安装包", installing: "正在安装文件", verifying: "正在校验安装文件", options: "正在应用安装选项", complete: "安装完成" };
 const initialProgress: InstallProgress = { phase: "preparing", percent: 0, written_bytes: 0, total_bytes: 0 };
 
@@ -32,7 +36,7 @@ const artwork = <div className="art" aria-hidden="true">
   </svg>
 </div>;
 
-function Preferences({ options, save, disabled }: { options: InstallOptions; save: (value: InstallOptions) => void; disabled: boolean }) {
+function Preferences({ options, save, disabled, platform }: { options: InstallOptions; save: (value: InstallOptions) => void; disabled: boolean; platform: Environment["platform"] }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(options);
   function toggle(key: keyof Omit<InstallOptions, "directory" | "scope">, label: string) {
@@ -46,12 +50,25 @@ function Preferences({ options, save, disabled }: { options: InstallOptions; sav
     <dialog ref={dialog} aria-labelledby="optionsTitle">
       <h2 id="optionsTitle">更多选项</h2>
       <form method="dialog" onSubmit={() => save(draft)}>
-        <p className="group">快捷方式 · {scopeNames[options.scope]}</p>
-        {toggle("desktop_shortcut", "创建桌面快捷方式")}
-        {toggle("start_menu_shortcut", "添加到开始菜单")}
-        <p className="group">仅当前账户</p>
-        {toggle("add_to_path", "将 deepagent 加入 PATH")}
-        {toggle("autostart", "登录 Windows 时启动")}
+        {platform === "windows" && <>
+          <p className="group">快捷方式 · {scopeNames[options.scope]}</p>
+          {toggle("desktop_shortcut", "创建桌面快捷方式")}
+          {toggle("start_menu_shortcut", "添加到开始菜单")}
+          <p className="group">仅当前账户</p>
+          {toggle("add_to_path", "将 deepagent 加入 PATH")}
+          {toggle("autostart", "登录 Windows 时启动")}
+        </>}
+        {platform === "linux" && <>
+          <p className="group">{scopeNames[options.scope]}</p>
+          {toggle("start_menu_shortcut", "添加到应用程序菜单")}
+          <p className="group">仅当前账户</p>
+          {toggle("desktop_shortcut", "创建桌面快捷方式")}
+          {toggle("autostart", "登录时启动")}
+        </>}
+        {platform === "macos" && <>
+          <p className="group">仅当前账户</p>
+          {toggle("desktop_shortcut", "在桌面创建应用链接")}
+        </>}
         <div className="actions"><button type="button" onClick={() => dialog.current?.close()}>取消</button><button type="submit" className="primary">完成</button></div>
       </form>
     </dialog>
@@ -80,7 +97,9 @@ export function App() {
       if (revision !== request.current) return;
       paths.current[next.scope] = next.directory;
       setEnvironment(next);
-      setOptions(current => ({ ...current, scope: next.scope, directory: next.directory }));
+      setOptions(current => ({ ...current,
+        ...(!current.directory && {desktop_shortcut: next.platform === "windows", start_menu_shortcut: next.platform !== "macos"}),
+        scope: next.scope, directory: next.directory }));
     } catch (e) {
       if (revision === request.current) setError(String(e));
     } finally { if (revision === request.current) setChecking(false); }
@@ -106,7 +125,7 @@ export function App() {
       await api.applyOptions();
       setPage("done");
     } catch (e) {
-      const cancelled = String(e) === "UAC_CANCELLED";
+      const cancelled = ["UAC_CANCELLED", "AUTH_CANCELLED"].includes(String(e));
       setError(cancelled ? "已取消管理员授权，安装尚未开始。" : String(e));
       setPage(cancelled ? "custom" : "failed");
     } finally { unlisten?.(); setBusy(false); operation.current = false; }
@@ -119,9 +138,10 @@ export function App() {
   }
   const machine = options.scope === "machine";
   const installed = environment?.installed;
+  const locked = !!installed && environment.platform === "windows";
   const lowSpace = environment && environment.available_bytes < environment.required_bytes;
-  const blocked = checking || !environment?.payload_available || Boolean(lowSpace);
-  const notice = error || (lowSpace ? "目标磁盘空间不足，请更换安装位置。" : environment && !environment.payload_available ? "开发预览 · 未嵌入安装包" : "");
+  const blocked = checking || !environment?.payload_available || !!environment.destination_error || Boolean(lowSpace);
+  const notice = error || environment?.destination_error || (lowSpace ? "目标磁盘空间不足，请更换安装位置。" : environment && !environment.payload_available ? "未找到安装包，请检查安装文件是否完整。" : "");
   const close = () => api.closeInstaller().catch(e => setError(String(e)));
   const pending = progress.phase === "installing" || progress.phase === "preparing";
   const hero = <img className="hero mark" src={brand} alt="" />;
@@ -139,7 +159,7 @@ export function App() {
     <main><section key={page} id={page} className={page === "custom" ? "" : "center"}>
       {page === "welcome" && <>
         {hero}{title("DeepAgent Studio")}
-        <p className="sub">Windows x64　·　{scopeNames[options.scope]}</p>
+        <p className="sub">{environment ? `${platformLabel(environment)}　·　${scopeNames[options.scope]}` : "正在检查环境…"}</p>
         <button className="primary" disabled={blocked} onClick={begin}>{machine && <ShieldCheck />}{checking ? "正在检查环境" : installed ? "升级安装" : "立即安装"}</button>
         <button className="quiet" onClick={() => setPage("custom")}>自定义安装<ChevronRight /></button>
       </>}
@@ -150,7 +170,7 @@ export function App() {
           <div className="segment" role="radiogroup" aria-labelledby="scopeLabel">
             {(["personal", "machine"] as const).map(scope => <label key={scope}>
               <input type="radio" name="scope" value={scope} id={scope} checked={scope === options.scope}
-                disabled={checking || (!!installed && scope !== options.scope)} onChange={() => void inspect(scope, paths.current[scope])} />
+                disabled={checking || (locked && scope !== options.scope)} onChange={() => void inspect(scope, paths.current[scope])} />
               {scope === "machine" ? <UsersRound /> : <UserRound />}{scopeNames[scope]}
             </label>)}
           </div>
@@ -159,12 +179,12 @@ export function App() {
           <span className="field-name" id="locationLabel">安装位置</span>
           <div className="location">
             <div className="path-box"><FolderOpen /><output id="path" aria-labelledby="locationLabel" title={options.directory}>{options.directory}</output></div>
-            <button id="change" aria-label="浏览安装文件夹" aria-describedby="path" disabled={checking || !!installed} onClick={browse}>浏览…</button>
+            <button id="change" aria-label="浏览安装文件夹" aria-describedby="path" disabled={checking || locked} onClick={browse}>浏览…</button>
           </div>
         </div>
-        <Preferences options={options} save={setOptions} disabled={checking} />
+        {environment && <Preferences options={options} save={setOptions} disabled={checking} platform={environment.platform} />}
         <footer>
-          <span id="notice" role={notice ? "alert" : "status"} className={notice ? "error" : ""}>{notice || (checking ? "正在检查安装位置…" : [installed && "沿用已有安装范围和位置", machine && "需要管理员授权"].filter(Boolean).join(" · "))}</span>
+          <span id="notice" role={notice ? "alert" : "status"} className={notice ? "error" : ""}>{notice || (checking ? "正在检查安装位置…" : [locked ? "沿用已有安装范围和位置" : installed && "将升级此位置的应用", machine && "需要管理员授权"].filter(Boolean).join(" · "))}</span>
           <button id="back" disabled={checking} onClick={() => { setError(""); setPage("welcome"); }}>返回</button>
           <button className="primary" disabled={blocked} onClick={begin}>{machine && <ShieldCheck />}{installed ? "升级安装" : "开始安装"}</button>
         </footer>

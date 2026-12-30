@@ -8,10 +8,13 @@ const output = path.resolve(__dirname, "../.tmp/browser");
 fs.mkdirSync(output, { recursive: true });
 const stub = `
 const f = window.fixture;
-export const checkEnvironment = async (scope = f.upgrade ? 'machine' : 'personal', directory) => ({scope, directory:directory ?? (scope === 'machine' ? 'C:\\\\Program Files\\\\DeepAgent Studio' : 'G:\\\\隔离验收\\\\DeepAgent Studio'), available_bytes:100*1024**3, required_bytes:700*1024**2, webview_version:'143.0.1.0', installed:f.upgrade ? {machine:true, version:"1.0", directory:"C:/Program Files/DeepAgent Studio"} : null, target_version:'1.0.0',payload_available:!f.noPayload});
-export const chooseDirectory = async () => f.cancelPicker ? null : 'G:\\\\自定义位置\\\\DeepAgent Studio';
+const platform = f.platform || 'windows';
+const system = platform === 'macos' ? '/Applications/DeepAgent Studio.app' : '/opt/DeepAgent Studio';
+const personal = platform === 'macos' ? '/Users/test/Applications/DeepAgent Studio.app' : '/home/test/Applications/DeepAgent Studio';
+export const checkEnvironment = async (scope = f.upgrade ? 'machine' : 'personal', directory) => ({platform, arch: platform === 'macos' ? 'aarch64' : 'x86_64', scope, destination_error: f.badTarget && scope === 'personal' ? '位置冲突' : null, directory:directory ?? (platform !== 'windows' ? (scope === 'personal' ? personal : system) : scope === 'machine' ? 'C:\\\\Program Files\\\\DeepAgent Studio' : 'G:\\\\隔离验收\\\\DeepAgent Studio'), available_bytes:100*1024**3, required_bytes:700*1024**2, webview_version:'143.0.1.0', installed:f.upgrade ? {machine:true, version:"1.0", directory:"C:/Program Files/DeepAgent Studio"} : null, target_version:'1.0.0',payload_available:!f.noPayload});
+export const chooseDirectory = async () => f.cancelPicker ? null : platform !== 'windows' ? personal.replace('Applications','自定义位置') : 'G:\\\\自定义位置\\\\DeepAgent Studio';
 export const onProgress = async callback => { f.progress = callback; return () => f.progress = null; };
-export const install = async options => { f.installs.push(options); if(f.cancelUac) throw "UAC_CANCELLED"; f.progress({phase:'installing',percent:32,written_bytes:200*1024**2,total_bytes:636*1024**2}); await new Promise(resolve => f.release = resolve); if(f.failInstall) throw new Error('fixture: NSIS 退出码 7'); };
+export const install = async options => { f.installs.push(options); if(f.cancelUac) throw platform === "windows" ? "UAC_CANCELLED" : "AUTH_CANCELLED"; f.progress({phase:'installing',percent:32,written_bytes:200*1024**2,total_bytes:636*1024**2}); await new Promise(resolve => f.release = resolve); if(f.failInstall) throw new Error('fixture: NSIS 退出码 7'); };
 export const applyOptions = async () => { f.applies++; if (f.failOptions) throw new Error('fixture: 选项写入失败'); f.progress({phase:'complete',percent:100,written_bytes:636*1024**2,total_bytes:636*1024**2}); };
 export const launchApp = async () => { f.launches++; if(f.failLaunch) throw new Error('fixture: 主程序启动失败'); f.handedOff = true; };
 export const closeInstaller = async () => { f.closed = true; };
@@ -113,6 +116,30 @@ async function screenshot(page, name) {
     assert.ok(await upgrade.getByRole("button",{name:"浏览安装文件夹"}).isDisabled());
     await upgrade.close();
     results.scope = {cancelPicker:true,restorePath:true,upgradeLocked:true,cancelUac:true};
+    for (const platform of ["macos", "linux"]) {
+      const {page: unix, errors} = await pageFor(browser, {platform, cancelUac:true, badTarget:true});
+      await unix.getByText(platform === "macos" ? /macOS ARM64/ : /Linux x64/).waitFor();
+      assert.ok(await unix.getByRole("button", {name:"立即安装"}).isDisabled());
+      await unix.getByRole("button", {name:"自定义安装"}).click();
+      await unix.evaluate(() => window.fixture.badTarget = false);
+      await unix.getByRole("button", {name:"浏览安装文件夹"}).click();
+      assert.match(await unix.locator("#path").innerText(), /自定义位置/);
+      await unix.getByRole("radio", {name:"所有用户"}).check();
+      assert.match(await unix.locator("#path").innerText(), platform === "macos" ? /^\/Applications\/.*\.app$/ : /^\/opt\//);
+      await unix.getByRole("button", {name:"更多选项"}).click();
+      assert.equal(await unix.getByRole("switch").count(), platform === "macos" ? 1 : 3);
+      assert.doesNotMatch(await unix.locator("dialog").innerText(), /Windows|PATH|开始菜单/);
+      await unix.getByRole("button",{name:"取消"}).click();
+      await unix.getByRole("button",{name:"开始安装"}).click();
+      await unix.getByRole("alert").filter({hasText:"已取消管理员授权"}).waitFor();
+      assert.equal(await unix.evaluate(() => window.fixture.applies),0);
+      await unix.getByRole("radio", {name:"仅当前用户"}).check();
+      assert.match(await unix.locator("#path").innerText(), /自定义位置/);
+      await screenshot(unix,platform+"-custom");
+      assert.deepEqual(errors,[]);
+      results[platform] = {customPath:true, scope:true, cancelAuth:true, conflictBlocked:true};
+      await unix.close();
+    }
     const failed = await pageFor(browser,{failInstall:true});
     await failed.page.getByRole("button",{name:"立即安装",exact:true}).click();
     await failed.page.waitForFunction(() => window.fixture.release);

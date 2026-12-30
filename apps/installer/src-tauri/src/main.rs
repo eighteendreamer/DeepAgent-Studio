@@ -19,7 +19,8 @@ fn main() {
         std::process::exit(1);
     }
     #[cfg(not(windows))]
-    {
-        eprintln!("The DeepAgent Studio bootstrapper supports Windows x64 only.");
+    if let Err(error) = deepagent_installer::ui::run() {
+        eprintln!("{error}");
+        std::process::exit(1);
     }
 }

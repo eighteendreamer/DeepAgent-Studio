@@ -1,4 +1,4 @@
-//! Installation orchestration only; NSIS remains the package/update/uninstall authority.
+//! Shared desktop installer orchestration with platform-specific installation backends.
 #[cfg(all(windows, feature = "gui"))]
 mod elevation;
 #[cfg(windows)]
@@ -7,7 +7,7 @@ pub mod options;
 pub mod payload;
 #[cfg(windows)]
 pub mod platform;
-#[cfg(all(windows, feature = "gui"))]
+#[cfg(feature = "gui")]
 pub mod ui;
 
 use serde::{Deserialize, Serialize};

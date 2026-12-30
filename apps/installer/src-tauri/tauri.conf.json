@@ -11,5 +11,5 @@
     "windows": [{ "label": "installer", "title": "DeepAgent Studio 安装程序", "width": 760, "height": 480, "center": true, "decorations": false, "resizable": false, "maximizable": false }],
     "security": { "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost" }
   },
-  "bundle": { "active": false, "icon": ["../../desktop/src-tauri/icons/icon.ico"] }
+  "bundle": { "active": false, "icon": ["../../desktop/src-tauri/icons/icon.ico", "../../desktop/src-tauri/icons/icon.png", "../../desktop/src-tauri/icons/icon.icns"] }
 }

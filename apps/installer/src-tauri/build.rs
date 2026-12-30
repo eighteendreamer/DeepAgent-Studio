@@ -1,4 +1,45 @@
 fn main() {
+    #[cfg(all(unix, feature = "gui"))]
+    {
+        use sha2::{Digest, Sha256};
+        use std::{env, fs, io};
+        println!("cargo:rerun-if-env-changed=DEEPAGENT_INSTALLER_PAYLOAD");
+        println!("cargo:rerun-if-env-changed=DEEPAGENT_INSTALLER_BYTES");
+        let config: serde_json::Value =
+            serde_json::from_slice(&fs::read("tauri.conf.json").unwrap()).unwrap();
+        println!(
+            "cargo:rustc-env=DAS_VERSION={}",
+            config["version"].as_str().unwrap()
+        );
+        let mut hash = String::new();
+        let mut required = 0;
+        if let Some(file) = env::var_os("DEEPAGENT_INSTALLER_PAYLOAD") {
+            let path = fs::canonicalize(file).expect("resolve desktop payload");
+            println!("cargo:rerun-if-changed={}", path.display());
+            let mut digest = Sha256::new();
+            let bytes = io::copy(&mut fs::File::open(path).unwrap(), &mut digest).unwrap();
+            assert!(bytes > 0);
+            hash = format!("{:x}", digest.finalize());
+            required = bytes;
+            if env::var("CARGO_CFG_TARGET_OS").unwrap() == "macos" {
+                let size: u64 = env::var("DEEPAGENT_INSTALLER_BYTES")
+                    .unwrap()
+                    .parse()
+                    .unwrap();
+                assert!(size > 0);
+                required = bytes.checked_add(size).unwrap();
+            }
+        } else {
+            assert_ne!(
+                env::var("PROFILE").unwrap(),
+                "release",
+                "missing desktop payload"
+            );
+        }
+        println!("cargo:rustc-env=DAS_PAYLOAD_HASH={hash}");
+        println!("cargo:rustc-env=DAS_REQUIRED_BYTES={required}");
+        tauri_build::build();
+    }
     #[cfg(all(windows, feature = "gui"))]
     {
         use sha2::{Digest, Sha256};

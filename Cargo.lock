@@ -2414,6 +2414,8 @@ dependencies = [
 name = "deepagent-installer"
 version = "1.0.0"
 dependencies = [
+ "fs2",
+ "libc",
  "serde",
  "serde_json",
  "sha2 0.10.9",
