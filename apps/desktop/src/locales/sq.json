@@ -4063,6 +4063,23 @@
     "deepExplore": "Deep exploration",
     "itemCount": "{{count}} items",
     "toolCount": "{{count}} tools",
-    "receivedChars": "{{count}} characters received"
+    "receivedChars": "{{count}} characters received",
+    "compactionStrategies": {
+      "sessionMemory": "Session notes",
+      "model": "Model summary",
+      "manual": "Manual compaction",
+      "resume": "Compacted on resume",
+      "proactiveThreshold": "Automatic at threshold",
+      "prefirePass2": "Reused pre-compaction",
+      "reactiveModel": "Model summary after overflow",
+      "microCompact": "Cleaned tool output"
+    },
+    "compactedEarlier": "Earlier conversation compacted",
+    "contextSaved": "{{count}} context saved",
+    "collapseSummary": "Collapse summary",
+    "viewSummary": "View summary",
+    "memoriesIncluded": "{{count}} related memories included",
+    "collapseEntries": "Collapse entries",
+    "whichEntries": "Which entries"
   }
 }

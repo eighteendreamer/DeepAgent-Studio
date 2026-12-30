@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Bookmark, ChevronRight, Minimize2 } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { formatMs, formatTokens } from "./format";
@@ -13,14 +14,14 @@ type MarkerBlock = Extract<ChatBlock, { kind: "compaction" | "memories" }>;
  * shown verbatim instead of being relabelled as one it does.
  */
 const STRATEGY_LABELS: Record<string, string> = {
-  session_memory: "按会话笔记",
-  model: "模型总结",
-  manual: "手动压缩",
-  resume: "恢复会话时压缩",
-  proactive_threshold: "超阈值自动",
-  prefire_pass2: "复用预压缩",
-  reactive_model: "溢出后模型总结",
-  micro_compact: "清理工具输出",
+  session_memory: "sessionMemory",
+  model: "model",
+  manual: "manual",
+  resume: "resume",
+  proactive_threshold: "proactiveThreshold",
+  prefire_pass2: "prefirePass2",
+  reactive_model: "reactiveModel",
+  micro_compact: "microCompact",
 };
 
 /**
@@ -30,11 +31,12 @@ const STRATEGY_LABELS: Record<string, string> = {
  * to check that compression kept the thread instead of eating it.
  */
 export function SessionMarkerRow({ block }: { block: MarkerBlock }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(false);
 
   if (block.kind === "compaction") {
     const saved = Math.max(0, block.tokensBefore - block.tokensAfter);
-    const strategy = STRATEGY_LABELS[block.strategy] ?? block.strategy;
+    const strategy = STRATEGY_LABELS[block.strategy] ? t("chatTimeline.compactionStrategies." + STRATEGY_LABELS[block.strategy]) : block.strategy;
     const summary = block.summary.trim();
     return (
       <div className="text-[13px] text-text-secondary">
@@ -42,9 +44,9 @@ export function SessionMarkerRow({ block }: { block: MarkerBlock }) {
           <span className="flex h-5 w-5 items-center justify-center">
             <Minimize2 size={13} />
           </span>
-          <span>已压缩较早的对话</span>
+          <span>{t("chatTimeline.compactedEarlier")}</span>
           <span className="text-[12px]">{`${formatTokens(block.tokensBefore)} → ${formatTokens(block.tokensAfter)}`}</span>
-          {saved > 0 && <span className="text-[12px]">省出 {formatTokens(saved)} 上下文</span>}
+          {saved > 0 && <span className="text-[12px]">{t("chatTimeline.contextSaved", { count: formatTokens(saved) })}</span>}
           <span className="text-[12px]">{strategy}</span>
           {summary && (
             <Button
@@ -57,7 +59,7 @@ export function SessionMarkerRow({ block }: { block: MarkerBlock }) {
                 size={12}
                 className={open ? "rotate-90 transition-transform" : "transition-transform"}
               />
-              {open ? "收起摘要" : "查看摘要"}
+              {open ? t("chatTimeline.collapseSummary") : t("chatTimeline.viewSummary")}
             </Button>
           )}
         </div>
@@ -80,7 +82,7 @@ export function SessionMarkerRow({ block }: { block: MarkerBlock }) {
         <span className="flex h-5 w-5 items-center justify-center">
           <Bookmark size={13} />
         </span>
-        <span>{`已带入 ${block.count} 条相关记忆`}</span>
+        <span>{t("chatTimeline.memoriesIncluded", { count: block.count })}</span>
         {block.latencyMs > 0 && <span className="text-[12px]">{formatMs(block.latencyMs)}</span>}
         {ids.length > 0 && (
           <Button
@@ -93,7 +95,7 @@ export function SessionMarkerRow({ block }: { block: MarkerBlock }) {
               size={12}
               className={open ? "rotate-90 transition-transform" : "transition-transform"}
             />
-            {open ? "收起条目" : "哪几条"}
+            {open ? t("chatTimeline.collapseEntries") : t("chatTimeline.whichEntries")}
           </Button>
         )}
       </div>

@@ -4054,6 +4054,23 @@
     "deepExplore": "深度探索",
     "itemCount": "{{count}} 项",
     "toolCount": "{{count}} 个工具",
-    "receivedChars": "已接收 {{count}} 字符"
+    "receivedChars": "已接收 {{count}} 字符",
+    "compactionStrategies": {
+      "sessionMemory": "按会话笔记",
+      "model": "模型总结",
+      "manual": "手动压缩",
+      "resume": "恢复会话时压缩",
+      "proactiveThreshold": "超阈值自动",
+      "prefirePass2": "复用预压缩",
+      "reactiveModel": "溢出后模型总结",
+      "microCompact": "清理工具输出"
+    },
+    "compactedEarlier": "已压缩较早的对话",
+    "contextSaved": "省出 {{count}} 上下文",
+    "collapseSummary": "收起摘要",
+    "viewSummary": "查看摘要",
+    "memoriesIncluded": "已带入 {{count}} 条相关记忆",
+    "collapseEntries": "收起条目",
+    "whichEntries": "哪几条"
   }
 }
