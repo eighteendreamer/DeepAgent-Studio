@@ -2,7 +2,9 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
+export type Scope = "personal" | "machine";
 export type InstallOptions = {
+  scope: Scope;
   directory: string;
   desktop_shortcut: boolean;
   start_menu_shortcut: boolean;
@@ -10,6 +12,7 @@ export type InstallOptions = {
   autostart: boolean;
 };
 export type Environment = {
+  scope: Scope;
   directory: string;
   available_bytes: number;
   required_bytes: number;
@@ -24,8 +27,8 @@ export type InstallProgress = {
   written_bytes: number;
   total_bytes: number;
 };
-export const checkEnvironment = (directory?: string) => invoke<Environment>("check_env", { directory });
-export const chooseDirectory = () => invoke<string | null>("choose_directory");
+export const checkEnvironment = (scope?: Scope, directory?: string) => invoke<Environment>("check_env", { scope, directory });
+export const chooseDirectory = (directory: string) => invoke<string | null>("choose_directory", { directory });
 export const install = (options: InstallOptions) => invoke<void>("install", { options });
 export const applyOptions = () => invoke<void>("apply_options");
 export const launchApp = () => invoke<void>("launch_app");

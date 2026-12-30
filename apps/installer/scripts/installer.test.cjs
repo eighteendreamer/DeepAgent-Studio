@@ -53,3 +53,27 @@ test("configuration keeps the updater on NSIS and enables only the installer's w
   assert.match(workflow, /includeUpdaterJson: true/); assert.match(workflow, /updaterJsonPreferNsis: true/);
   assert.doesNotMatch(workflow, /uploadUpdaterJson:|releaseAssetNamePattern:/);
 });
+
+test("machine build preserves Tauri files, requires elevated mode and handles the generated UTF-8 BOM", () => {
+  const { machineScript } = require("./machine-payload.cjs");
+  const template = '\uFEFFUnicode true\n' + [
+    '!include "installer\\bootstrapper-hooks.nsh"',
+    '!define ARCH "x64"',
+    '!define OUTFILE "nsis-output.exe"',
+    '!if "${INSTALLMODE}" == "perMachine"',
+    '  RequestExecutionLevel admin',
+    '!endif',
+    nsisSource("fixture"),
+    '  DeleteRegValue HKCU "Software\\Microsoft\\Windows\\CurrentVersion\\Run" "${PRODUCTNAME}"',
+  ].join("\r\n");
+  const result = machineScript(template, "C:\\package folder\\machine.exe");
+  assert.ok(result.startsWith("!define DEEPAGENT_MACHINE\nUnicode true"));
+  assert.match(result, /^!define INSTALLMODE "perMachine"$/m);
+  assert.ok(result.includes('!define OUTFILE "C:\\package folder\\machine.exe"'));
+  assert.doesNotMatch(result, /DeleteRegValue HKCU|currentUser/);
+  assert.deepEqual(parseInstallFiles(result.replace('INSTALLMODE "perMachine"', 'INSTALLMODE "currentUser"')), parseInstallFiles(template));
+  for (const missing of ["RequestExecutionLevel admin", "bootstrapper-hooks.nsh", "nsis-output.exe", "x64"]) {
+    assert.throws(() => machineScript(template.replace(missing, "changed"), "machine.exe"), /template/);
+  }
+  assert.throws(() => machineScript(template, 'bad"\nOutFile other'), /template/);
+});

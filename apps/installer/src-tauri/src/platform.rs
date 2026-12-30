@@ -17,7 +17,8 @@ use windows::{
         },
         UI::{
             Shell::{
-                FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_Programs, IShellLinkW,
+                FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData,
+                FOLDERID_ProgramFilesX64, FOLDERID_Programs, FOLDERID_PublicDesktop, IShellLinkW,
                 SHGetKnownFolderPath, ShellLink, KNOWN_FOLDER_FLAG,
             },
             WindowsAndMessaging::{
@@ -125,29 +126,41 @@ pub struct InstalledVersion {
 }
 
 pub fn installed_version() -> Result<Option<InstalledVersion>, String> {
+    let user = installed_for(false)?;
+    let machine = installed_for(true)?;
+    if user.is_some() && machine.is_some() {
+        return Err("检测到两种安装范围，请先卸载不再使用的版本。".into());
+    }
+    Ok(user.or(machine))
+}
+
+pub fn installed_for(machine: bool) -> Result<Option<InstalledVersion>, String> {
     let key = format!(
         "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\{}",
         crate::PRODUCT
     );
-    for (hive, machine) in [(HKEY_CURRENT_USER, false), (HKEY_LOCAL_MACHINE, true)] {
-        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
-            match RegKey::predef(hive).open_subkey_with_flags(&key, KEY_READ | view) {
-                Ok(key) => {
-                    return Ok(Some(InstalledVersion {
-                        version: key
-                            .get_value("DisplayVersion")
-                            .map_err(|e| format!("已装版本记录无效：{e}"))?,
-                        directory: key
-                            .get_value::<String, _>("InstallLocation")
-                            .map_err(|e| format!("已装位置记录无效：{e}"))?
-                            .trim_matches('"')
-                            .into(),
-                        machine,
-                    }))
-                }
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("读取已装版本失败：{e}")),
+    let hive = if machine {
+        HKEY_LOCAL_MACHINE
+    } else {
+        HKEY_CURRENT_USER
+    };
+    for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+        match RegKey::predef(hive).open_subkey_with_flags(&key, KEY_READ | view) {
+            Ok(key) => {
+                return Ok(Some(InstalledVersion {
+                    version: key
+                        .get_value("DisplayVersion")
+                        .map_err(|e| format!("已装版本记录无效：{e}"))?,
+                    directory: key
+                        .get_value::<String, _>("InstallLocation")
+                        .map_err(|e| format!("已装位置记录无效：{e}"))?
+                        .trim_matches('"')
+                        .into(),
+                    machine,
+                }))
             }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(format!("读取已装版本失败：{e}")),
         }
     }
     Ok(None)
@@ -163,8 +176,27 @@ fn known_folder(id: &windows::core::GUID) -> Result<PathBuf, String> {
     }
 }
 
-pub fn default_directory() -> Result<PathBuf, String> {
-    Ok(known_folder(&FOLDERID_LocalAppData)?.join(crate::PRODUCT))
+pub fn program_files() -> Result<PathBuf, String> {
+    known_folder(&FOLDERID_ProgramFilesX64)
+}
+
+pub fn default_directory(scope: crate::Scope) -> Result<PathBuf, String> {
+    let parent = match scope {
+        crate::Scope::Personal => known_folder(&FOLDERID_LocalAppData)?,
+        crate::Scope::Machine => program_files()?,
+    };
+    Ok(parent.join(crate::PRODUCT))
+}
+
+pub fn selected_directory(folder: PathBuf) -> PathBuf {
+    if folder
+        .file_name()
+        .is_some_and(|s| s.eq_ignore_ascii_case(OsStr::new(crate::PRODUCT)))
+    {
+        folder
+    } else {
+        folder.join(crate::PRODUCT)
+    }
 }
 
 pub fn destination(text: &str) -> Result<PathBuf, String> {
@@ -231,13 +263,23 @@ pub fn nsis_command(exe: &Path, root: &Path) -> Command {
     command
 }
 
-pub fn shortcuts(root: &Path, desktop: bool, menu: bool) -> Result<(), String> {
+pub fn shortcuts(
+    root: &Path,
+    desktop: bool,
+    menu: bool,
+    scope: crate::Scope,
+) -> Result<(), String> {
     let root = root.to_path_buf();
     // A fresh STA thread avoids reusing a pool thread initialized by another
     // native dialog in a different COM apartment.
     std::thread::spawn(move || {
-        let paths = [(FOLDERID_Desktop, desktop), (FOLDERID_Programs, menu)]
+        let folders = match scope {
+            crate::Scope::Personal => [FOLDERID_Desktop, FOLDERID_Programs],
+            crate::Scope::Machine => [FOLDERID_PublicDesktop, FOLDERID_CommonPrograms],
+        };
+        let paths = folders
             .into_iter()
+            .zip([desktop, menu])
             .map(|(folder, enabled)| {
                 Ok((
                     known_folder(&folder)?.join(format!("{}.lnk", crate::PRODUCT)),
@@ -368,6 +410,16 @@ fn remove_shortcuts_at(root: &Path, paths: Vec<PathBuf>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn folder_picker_adds_the_product_name_exactly_once() {
+        let folder = PathBuf::from(r"D:\应用 安装");
+        let product = folder.join(crate::PRODUCT);
+        assert_eq!(selected_directory(folder), product);
+        assert_eq!(selected_directory(product.clone()), product);
+        let lower = PathBuf::from(r"D:\应用 安装\deepagent studio");
+        assert_eq!(selected_directory(lower.clone()), lower);
+    }
+
     #[test]
     fn real_shell_shortcuts_preserve_foreign_targets_and_remove_only_our_link() {
         let temp = tempfile::tempdir().unwrap();

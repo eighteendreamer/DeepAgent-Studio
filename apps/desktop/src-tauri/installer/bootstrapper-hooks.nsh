@@ -1,5 +1,18 @@
-; Additive extension. The existing asset/data cleanup hooks are unchanged.
-!include "${__FILEDIR__}\hooks.nsh"
+; Never run the per-user asset cleanup CLI as an elevated machine uninstaller.
+!ifndef DEEPAGENT_MACHINE
+  !include "${__FILEDIR__}\hooks.nsh"
+
+  ; The published updater is currentUser only. Do not create a shadow copy
+  ; when a machine installation is already registered.
+  !macro NSIS_HOOK_PREINSTALL
+    ReadRegStr $0 HKLM "${UNINSTKEY}" "InstallLocation"
+    ${If} $0 != ""
+      MessageBox MB_OK|MB_ICONEXCLAMATION "请使用 DeepAgent Studio 品牌安装程序升级所有用户版本。" /SD IDOK
+      SetErrorLevel 1
+      Abort
+    ${EndIf}
+  !macroend
+!endif
 !ifndef DEEPAGENT_OPTIONS_HELPER
   !define DEEPAGENT_OPTIONS_HELPER "${__FILEDIR__}\..\binaries\deepagent-install-options.exe"
 !endif

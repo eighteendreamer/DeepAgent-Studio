@@ -16,6 +16,8 @@ $installerVersion = (Get-Content -LiteralPath (Join-Path $root 'apps/installer/s
 if ($version -ne $installerVersion) { throw 'Desktop and installer versions must match' }
 & node (Join-Path $PSScriptRoot 'stage-payload.cjs') $Nsis $NsisScript (Join-Path $root 'apps/desktop/src-tauri/binaries/deepagent-install-options.exe') $payload $version
 if ($LASTEXITCODE) { throw 'Failed to stage original NSIS payload' }
+& node (Join-Path $PSScriptRoot 'machine-payload.cjs') $NsisScript $payload
+if ($LASTEXITCODE) { throw 'Failed to build per-machine NSIS payload' }
 $previous = $env:DEEPAGENT_INSTALLER_PAYLOAD
 try {
     $env:DEEPAGENT_INSTALLER_PAYLOAD = $payload

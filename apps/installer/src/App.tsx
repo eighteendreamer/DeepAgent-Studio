@@ -1,20 +1,61 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronRight, CircleAlert, FolderOpen, HardDrive, Minus, ShieldCheck, X } from "lucide-react";
-import { Button } from "../../desktop/src/components/shadcn/button";
-import { Input } from "../../desktop/src/components/shadcn/input";
-import { Label } from "../../desktop/src/components/shadcn/label";
-import { Checkbox } from "../../desktop/src/components/shadcn/checkbox";
+import { ChevronRight, CircleAlert, FolderOpen, Minus, ShieldCheck, SlidersHorizontal, UserRound, UsersRound, X } from "lucide-react";
 import * as api from "./api";
-import type { Environment, InstallOptions, InstallProgress } from "./api";
+import type { Environment, InstallOptions, InstallProgress, Scope } from "./api";
 import brand from "./brand.svg";
 
 type Page = "welcome" | "custom" | "installing" | "failed" | "done";
-const defaults: InstallOptions = { directory: "", desktop_shortcut: true, start_menu_shortcut: true, add_to_path: false, autostart: false };
-const bytes = (value: number) => value >= 1024 ** 3 ? `${(value / 1024 ** 3).toFixed(1)} GB` : `${Math.ceil(value / 1024 ** 2)} MB`;
-const phaseText: Record<InstallProgress["phase"], string> = { preparing: "正在准备安装包", installing: "正在安装 DeepAgent Studio", verifying: "正在校验安装文件", options: "正在应用安装选项", complete: "安装完成" };
+const defaults: InstallOptions = { scope: "personal", directory: "", desktop_shortcut: true, start_menu_shortcut: true, add_to_path: false, autostart: false };
+const scopeNames = { personal: "仅当前用户", machine: "所有用户" };
+const phaseText = { preparing: "正在准备安装包", installing: "正在安装文件", verifying: "正在校验安装文件", options: "正在应用安装选项", complete: "安装完成" };
+const initialProgress: InstallProgress = { phase: "preparing", percent: 0, written_bytes: 0, total_bytes: 0 };
 
-function Option({ name, title, options, setOptions }: { name: keyof Omit<InstallOptions, "directory">; title: string; options: InstallOptions; setOptions: (value: InstallOptions) => void }) {
-  return <Label htmlFor={name} className="option-row"><Checkbox id={name} checked={options[name]} onCheckedChange={checked => setOptions({ ...options, [name]: checked === true })} /><strong>{title}</strong></Label>;
+const artwork = <div className="art" aria-hidden="true">
+  <svg viewBox="0 0 760 480" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="tide" x1="0" x2="1" y1="0" y2=".25">
+        <stop stopColor="#557afa" stopOpacity=".32"/><stop offset=".38" stopColor="#7396ff" stopOpacity=".04"/>
+        <stop offset=".6" stopColor="#8e89ff" stopOpacity=".06"/><stop offset="1" stopColor="#9e8bff" stopOpacity=".36"/>
+      </linearGradient>
+      <linearGradient id="sea" x1="0" x2="1" y1="0" y2="0">
+        <stop stopColor="#537dfa"/><stop offset=".52" stopColor="#799bff" stopOpacity=".22"/><stop offset="1" stopColor="#7e68fc"/>
+      </linearGradient>
+    </defs>
+    <path fill="url(#tide)" d="M-20 303C118 344 209 531 441 462S671 324 780 334V490H-20Z"/>
+    <path fill="url(#tide)" opacity=".7" d="M-20 352C152 320 216 477 422 469S661 377 780 268V490H-20Z"/>
+    <g stroke="url(#sea)" strokeWidth=".8" opacity=".38">
+      {Array.from({ length: 24 }, (_, i) => {
+        const f = i / 23;
+        return <path key={i} d={`M-10 ${295+141*f} C140 ${343-34*f} 206 ${517+26*f} 431 ${458+38*f} S652 ${288+178*f} 780 ${330+80*f}`} />;
+      })}
+    </g>
+  </svg>
+</div>;
+
+function Preferences({ options, save, disabled }: { options: InstallOptions; save: (value: InstallOptions) => void; disabled: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [draft, setDraft] = useState(options);
+  function toggle(key: keyof Omit<InstallOptions, "directory" | "scope">, label: string) {
+    return <label className="preference">{label}<input type="checkbox" role="switch" checked={draft[key]}
+      onChange={event => setDraft({ ...draft, [key]: event.target.checked })} /></label>;
+  }
+  return <>
+    <button id="more" disabled={disabled} aria-haspopup="dialog" onClick={() => { setDraft(options); dialog.current?.showModal(); }}>
+      <SlidersHorizontal />更多选项<ChevronRight />
+    </button>
+    <dialog ref={dialog} aria-labelledby="optionsTitle">
+      <h2 id="optionsTitle">更多选项</h2>
+      <form method="dialog" onSubmit={() => save(draft)}>
+        <p className="group">快捷方式 · {scopeNames[options.scope]}</p>
+        {toggle("desktop_shortcut", "创建桌面快捷方式")}
+        {toggle("start_menu_shortcut", "添加到开始菜单")}
+        <p className="group">仅当前账户</p>
+        {toggle("add_to_path", "将 deepagent 加入 PATH")}
+        {toggle("autostart", "登录 Windows 时启动")}
+        <div className="actions"><button type="button" onClick={() => dialog.current?.close()}>取消</button><button type="submit" className="primary">完成</button></div>
+      </form>
+    </dialog>
+  </>;
 }
 
 export function App() {
@@ -25,48 +66,50 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [checking, setChecking] = useState(true);
   const [installedFiles, setInstalledFiles] = useState(false);
-  const [progress, setProgress] = useState<InstallProgress>({ phase: "preparing", percent: 0, written_bytes: 0, total_bytes: 0 });
+  const [progress, setProgress] = useState(initialProgress);
+  const paths = useRef<Partial<Record<Scope, string>>>({});
   const request = useRef(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const operation = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    api.checkEnvironment().then(value => {
-      if (!active) return;
-      setEnvironment(value); setOptions(current => ({ ...current, directory: value.directory }));
-    }).catch(e => { if (active) setError(String(e)); }).finally(() => { if (active) setChecking(false); });
-    return () => { active = false; };
-  }, []);
-  useEffect(() => { heading.current?.focus(); }, [page]);
-
-  async function inspect(directory = options.directory) {
+  async function inspect(scope?: Scope, directory?: string) {
     const revision = ++request.current;
     setChecking(true); setError("");
-    try { const next = await api.checkEnvironment(directory); if (revision === request.current) setEnvironment(next); }
-    catch (e) { if (revision === request.current) { setEnvironment(null); setError(String(e)); } }
-    finally { if (revision === request.current) setChecking(false); }
+    try {
+      const next = await api.checkEnvironment(scope, directory);
+      if (revision !== request.current) return;
+      paths.current[next.scope] = next.directory;
+      setEnvironment(next);
+      setOptions(current => ({ ...current, scope: next.scope, directory: next.directory }));
+    } catch (e) {
+      if (revision === request.current) setError(String(e));
+    } finally { if (revision === request.current) setChecking(false); }
   }
+  useEffect(() => { void inspect(); return () => { request.current++; }; }, []);
+  useEffect(() => { heading.current?.focus(); }, [page]);
+
   async function browse() {
-    try { const directory = await api.chooseDirectory(); if (directory) { setOptions(current => ({ ...current, directory })); await inspect(directory); } }
-    catch (e) { setError(String(e)); }
+    setChecking(true); setError("");
+    try {
+      const directory = await api.chooseDirectory(options.directory);
+      if (directory) await inspect(options.scope, directory);
+    } catch (e) { setError(String(e)); }
+    finally { setChecking(false); }
   }
   async function begin() {
-    if (operation.current) return;
-    operation.current = true; setBusy(true); setError(""); setPage("installing");
+    if (operation.current || blocked) return;
+    operation.current = true; setBusy(true); setError(""); setProgress(initialProgress); setPage("installing");
     let unlisten: (() => void) | undefined;
     try {
-      // Subscribe before installation so the first event cannot be missed.
       unlisten = await api.onProgress(setProgress);
       if (!installedFiles) { await api.install(options); setInstalledFiles(true); }
       await api.applyOptions();
-      setProgress(current => ({ ...current, phase: "complete", percent: 100 }));
       setPage("done");
     } catch (e) {
-      setError(String(e));
-      setPage("failed");
-    }
-    finally { unlisten?.(); setBusy(false); operation.current = false; }
+      const cancelled = String(e) === "UAC_CANCELLED";
+      setError(cancelled ? "已取消管理员授权，安装尚未开始。" : String(e));
+      setPage(cancelled ? "custom" : "failed");
+    } finally { unlisten?.(); setBusy(false); operation.current = false; }
   }
   async function launch() {
     if (operation.current) return;
@@ -74,50 +117,83 @@ export function App() {
     try { await api.launchApp(); }
     catch (e) { setError(String(e)); setBusy(false); operation.current = false; }
   }
-  async function close() { try { await api.closeInstaller(); } catch (e) { setError(String(e)); } }
-  const blocked = checking || !environment?.payload_available || environment.installed?.machine || environment.available_bytes < environment.required_bytes;
-  const version = environment?.target_version ?? "1.0.0";
+  const machine = options.scope === "machine";
+  const installed = environment?.installed;
+  const lowSpace = environment && environment.available_bytes < environment.required_bytes;
+  const blocked = checking || !environment?.payload_available || Boolean(lowSpace);
+  const notice = error || (lowSpace ? "目标磁盘空间不足，请更换安装位置。" : environment && !environment.payload_available ? "开发预览 · 未嵌入安装包" : "");
+  const close = () => api.closeInstaller().catch(e => setError(String(e)));
+  const pending = progress.phase === "installing" || progress.phase === "preparing";
+  const hero = <img className="hero mark" src={brand} alt="" />;
+  const title = (text: string) => <h1 ref={heading} tabIndex={-1}>{text}</h1>;
 
-  return <div className="installer-window">
-    <div className="ambient" aria-hidden="true">{[12, 29, 54, 77, 91].map((left, i) => <i key={left} style={{ left: `${left}%`, animationDelay: `${i * -3}s` }} />)}</div>
-    <header data-tauri-drag-region className="titlebar"><span data-tauri-drag-region><b>DeepAgent Studio</b><span className="title-detail">安装程序 <span>·</span> v{version}</span></span><div className="window-controls"><Button size="icon" variant="ghost" aria-label="最小化" onClick={() => void api.minimize().catch(e => setError(String(e)))}><Minus size={15} /></Button><Button size="icon" variant="ghost" aria-label="关闭安装程序" disabled={busy} onClick={() => void close()}><X size={15} /></Button></div></header>
-
-    <main className={`page page-${page}`} key={page}>
+  return <div className="window" data-page={page}>
+    {artwork}
+    <header data-tauri-drag-region>
+      <div className="brand" data-tauri-drag-region><img className="mark" src={brand} alt="" />DeepAgent Studio</div>
+      <div className="controls">
+        <button aria-label="最小化" onClick={() => void api.minimize().catch(e => setError(String(e)))}><Minus /></button>
+        <button id="close" aria-label="关闭安装程序" disabled={busy} onClick={close}><X /></button>
+      </div>
+    </header>
+    <main><section key={page} id={page} className={page === "custom" ? "" : "center"}>
       {page === "welcome" && <>
-        <div className="welcome-art"><div className="orbit" /><img className="brand-mark" src={brand} alt="" /><span className="art-dot" /></div>
-        <div className="hero-copy"><h1 ref={heading} tabIndex={-1}>DeepAgent Studio</h1><p>DeepSeek 原生的智能体工作台</p></div>
-        <div className="welcome-action"><Button className="primary-cta" disabled={Boolean(blocked)} onClick={() => void begin()}>{checking ? "正在检查环境" : environment?.installed ? "升级安装" : "立即安装"}<ArrowRight size={16} /></Button><Button variant="ghost" className="custom-link" onClick={() => setPage("custom")}>自定义安装<ChevronRight size={14} /></Button></div>
-        <div className="welcome-meta"><span><ShieldCheck size={14} />当前用户安装 · 无需管理员权限</span><span>Windows x64</span></div>
+        {hero}{title("DeepAgent Studio")}
+        <p className="sub">Windows x64　·　{scopeNames[options.scope]}</p>
+        <button className="primary" disabled={blocked} onClick={begin}>{machine && <ShieldCheck />}{checking ? "正在检查环境" : installed ? "升级安装" : "立即安装"}</button>
+        <button className="quiet" onClick={() => setPage("custom")}>自定义安装<ChevronRight /></button>
       </>}
-
       {page === "custom" && <>
-        <div className="section-heading"><h1 ref={heading} tabIndex={-1}>自定义安装</h1></div>
-        <section className="location-section"><Label htmlFor="directory">安装位置</Label><div className="path-row"><div className="path-field"><FolderOpen size={16} /><Input id="directory" value={options.directory} onChange={e => { setOptions(current => ({ ...current, directory: e.target.value })); setChecking(true); }} onBlur={() => void inspect()} /></div><Button variant="outline" onClick={() => void browse()}>浏览</Button></div><div className="disk-info"><HardDrive size={13} />{checking ? "正在检查安装位置…" : environment?.payload_available ? `需要 ${bytes(environment.required_bytes)} · 目标磁盘可用 ${bytes(environment.available_bytes)}` : "开发预览：尚未嵌入安装包，未提供虚构容量"}</div></section>
-        <div className="preference-grid"><section><h2>入口与快捷方式</h2><Option name="desktop_shortcut" title="创建桌面快捷方式" options={options} setOptions={setOptions} /><Option name="start_menu_shortcut" title="添加到开始菜单" options={options} setOptions={setOptions} /></section><section><h2>命令行与启动</h2><Option name="add_to_path" title="将 deepagent 加入 PATH" options={options} setOptions={setOptions} /><Option name="autostart" title="登录 Windows 时启动" options={options} setOptions={setOptions} /></section></div>
-        <div className="environment-note"><CheckCircle2 size={14} /><span>{environment?.webview_version ? `WebView2 ${environment.webview_version} 已就绪` : "WebView2 状态尚未确认"}</span></div>
-        <footer className="page-footer"><Button variant="ghost" onClick={() => setPage("welcome")}><ArrowLeft size={14} />返回</Button><Button className="footer-cta" disabled={Boolean(blocked)} onClick={() => void begin()}>开始安装<ArrowRight size={15} /></Button></footer>
+        {title("自定义安装")}
+        <div className="form-field">
+          <span className="field-name" id="scopeLabel">安装范围</span>
+          <div className="segment" role="radiogroup" aria-labelledby="scopeLabel">
+            {(["personal", "machine"] as const).map(scope => <label key={scope}>
+              <input type="radio" name="scope" value={scope} id={scope} checked={scope === options.scope}
+                disabled={checking || (!!installed && scope !== options.scope)} onChange={() => void inspect(scope, paths.current[scope])} />
+              {scope === "machine" ? <UsersRound /> : <UserRound />}{scopeNames[scope]}
+            </label>)}
+          </div>
+        </div>
+        <div className="form-field">
+          <span className="field-name" id="locationLabel">安装位置</span>
+          <div className="location">
+            <div className="path-box"><FolderOpen /><output id="path" aria-labelledby="locationLabel" title={options.directory}>{options.directory}</output></div>
+            <button id="change" aria-label="浏览安装文件夹" aria-describedby="path" disabled={checking || !!installed} onClick={browse}>浏览…</button>
+          </div>
+        </div>
+        <Preferences options={options} save={setOptions} disabled={checking} />
+        <footer>
+          <span id="notice" role={notice ? "alert" : "status"} className={notice ? "error" : ""}>{notice || (checking ? "正在检查安装位置…" : [installed && "沿用已有安装范围和位置", machine && "需要管理员授权"].filter(Boolean).join(" · "))}</span>
+          <button id="back" disabled={checking} onClick={() => { setError(""); setPage("welcome"); }}>返回</button>
+          <button className="primary" disabled={blocked} onClick={begin}>{machine && <ShieldCheck />}{installed ? "升级安装" : "开始安装"}</button>
+        </footer>
       </>}
-
       {page === "installing" && <>
-        <img className="install-brand" src={brand} alt="" /><h1 ref={heading} tabIndex={-1}>{error ? "安装尚未完成" : phaseText[progress.phase]}</h1>
-        <div className="progress-area"><div className="progress-top"><span>{progress.phase === "installing" ? "安装状态" : "安装进度"}</span><strong>{progress.phase === "installing" ? "安装中" : <>{progress.percent}<small>%</small></>}</strong></div><div className={`progress-track${progress.phase === "installing" ? " progress-track-indeterminate" : ""}`} role="progressbar" aria-label="安装进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.phase === "installing" ? undefined : progress.percent} aria-valuetext={progress.phase === "installing" ? "安装中" : `${progress.percent}%`}><div className="progress-indicator" style={progress.phase === "installing" ? undefined : { width: `${progress.percent}%` }} /></div><div className="progress-caption"><span>{progress.phase === "installing" ? "已检测到安装文件，正在由系统安装" : `${bytes(progress.written_bytes)} / ${bytes(progress.total_bytes)}`}</span><span>{progress.phase === "installing" ? "安装器正在处理文件" : "完成后将校验文件完整性"}</span></div></div>
+        {hero}{title("正在安装")}
+        <div className="progress">
+          <progress max="100" value={pending ? undefined : progress.percent} aria-label="安装进度" />
+          <div className="sub" role="status"><span>{phaseText[progress.phase]}</span><span>{pending ? scopeNames[options.scope] : `${progress.percent}%`}</span></div>
+        </div>
       </>}
-
       {page === "failed" && <>
-        <div className="failure-symbol"><CircleAlert size={30} strokeWidth={1.8} /></div><h1 ref={heading} tabIndex={-1}>安装失败</h1>
-        <p className="failure-copy">{installedFiles ? "安装文件已保留，请重试应用选项。" : "请检查安装位置后重试。"}</p>
-        <div className="failure-detail" role="alert"><CircleAlert size={15} /><span>{error}</span></div>
-        <div className="retry-row"><Button onClick={() => void begin()}>{installedFiles ? "重试应用选项" : "重试安装"}</Button><Button variant="outline" onClick={() => setPage("custom")}>返回安装设置</Button><Button variant="ghost" onClick={() => void close()}>退出安装</Button></div>
+        <CircleAlert className="failure" />{title("安装失败")}
+        {installedFiles && <p className="sub">安装文件已保留，请重试应用选项。</p>}
+        <p className="error" role="alert">{error}</p>
+        <div className="actions">
+          <button onClick={close}>退出安装</button>
+          {!installedFiles && <button onClick={() => { setError(""); setPage("custom"); }}>返回安装设置</button>}
+          <button className="primary" onClick={begin}>{installedFiles ? "重试应用选项" : "重试安装"}</button>
+        </div>
       </>}
-
       {page === "done" && <>
-        <div className="success-symbol"><Check size={32} strokeWidth={1.7} /></div><h1 ref={heading} tabIndex={-1}>安装完成</h1><p className="done-copy">打开 DeepAgent Studio，开始第一次协作。</p><Button className="primary-cta done-cta" onClick={() => void launch()} disabled={busy}>{busy ? "正在交接到工作台" : "立即体验"}<ArrowRight size={16} /></Button><Button variant="ghost" className="later-button" disabled={busy} onClick={() => void close()}>稍后打开</Button><div className="done-location"><FolderOpen size={13} /><span title={options.directory}>{options.directory}</span></div>
+        {hero}{title("安装完成")}<p className="sub">已为{machine ? "所有用户" : "当前用户"}安装 DeepAgent Studio</p>
+        <button className="primary" onClick={launch} disabled={busy}>{busy ? "正在启动…" : "打开 DeepAgent Studio"}</button>
+        <button className="quiet" disabled={busy} onClick={close}>稍后打开</button>
       </>}
-    </main>
-    {!busy && environment && !environment.payload_available && page !== "installing" && <div className="preview-note">开发预览 · 未嵌入 NSIS 包，安装按钮不可用</div>}
-    {environment?.installed?.machine && <div className="message-strip" role="alert"><CircleAlert size={14} />检测到全用户安装，请使用原 NSIS 安装包维护。</div>}
-    {environment && environment.available_bytes < environment.required_bytes && <div className="message-strip" role="alert"><CircleAlert size={14} />目标磁盘空间不足，请更换安装位置。</div>}
-    {error && page !== "failed" && <div className="message-strip error-strip" role="alert"><CircleAlert size={14} /><span>{error}</span>{page !== "installing" && <Button variant="ghost" size="sm" disabled={busy} onClick={() => void inspect()}>重新检查</Button>}</div>}
-    {page === "welcome" && <div className="bottom-line"><span>MITNC-1.0 许可</span></div>}
+    </section></main>
+    {notice && (page === "welcome" || page === "done") && <div className="message" role="alert">{notice}
+      {!environment && <button onClick={() => void inspect()}>重新检查</button>}
+    </div>}
   </div>;
 }

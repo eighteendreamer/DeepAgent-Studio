@@ -1,31 +1,29 @@
 # Windows 品牌安装引导程序
 
-基于用户选定的 `A-abyss.html`：一键安装、二级自定义、进度、完成四页。
-改用主程序一致的浅色灰阶主题（primary `#111827` / hover `#000000` /
-text `#1F2937` / secondary `#6B7280` / border `#E5E7EB`），760×480 固定无边框窗口。
-Button、Input、Label、Checkbox、Progress 复用桌面端 shadcn/ui 边界。
+按已确认的 [交互稿](demos/scope-minimal.html) 实现，窗口为 760×480，跟随系统明暗主题。自定义安装页提供安装范围、只读路径和“浏览…”按钮。系统文件夹选择器返回父目录时自动追加一次产品名，取消时保留原路径。两种范围分别记住本次选择。“更多选项”里的更改在点击“完成”后生效。
 
-## 边界
+## 安装范围与权限
 
-- 仅 Windows x64；原 NSIS 负责安装、注册卸载与升级，未另造安装数据库。
-- `currentUser` 与原 NSIS 默认一致，默认 `%LOCALAPPDATA%/DeepAgent Studio`。
-  不做管理员提权；以管理员身份运行会拒绝，避免把后续智能体/终端也提权。
-  不把当前用户安装迁移为全用户安装。已有安装只允许原位置升级。
+- 面向 Windows x64。一个品牌安装器封装两份 NSIS 包，由 NSIS 负责安装、注册和卸载。
+- 新安装默认仅当前用户，目录为 `%LOCALAPPDATA%\DeepAgent Studio`，可通过“浏览…”更换。所有用户模式默认使用系统的 64 位 Program Files 目录，允许在其下选择父目录。全用户安装不允许把提权后的程序写入任意用户目录。
+- 正常启动的界面、个人选项和完成页打开的应用都使用桌面用户身份。右键以管理员身份启动时，先使用未提权的桌面令牌重新打开界面。无法取得普通桌面令牌时停止，避免应用继承管理员权限。
+- 选择所有用户后，点击“开始安装”才通过 Windows UAC 启动安装进程。取消授权保留当前设置。管理员进程只执行内嵌的全用户 NSIS 和公共快捷方式操作，独立检查参数、目录和 HKLM 安装记录。全用户卸载不执行个人资源清理脚本。PATH 和登录启动只作用于发起安装的当前账户，其他账户执行卸载时不能清理原账户的个人设置。
+- 已有安装锁定原范围和位置。切换范围或迁移目录需先卸载。全用户版使用新版品牌安装器手动升级，原 Tauri 更新通道仍只分发当前用户包，检测到机器安装记录时该包拒绝覆盖。
 - 创建任何 WebView 之前检查 Microsoft 公布的 HKCU/HKLM WebView2 `pv` 注册表值。
-  缺失时直接释放并等待原 NSIS 向导。此路径不依赖 HTML。
+  缺失时新装和个人版升级回退到当前用户 NSIS 向导。已有全用户版本时提示先安装 WebView2。此路径不依赖 HTML。
   原 NSIS 默认会联网下载缺少的运行时，不承诺离线或策略阻断时也能成功安装。
 - 静默参数为 `/S /NS /D=绝对路径`；`/D` 不带引号且位于最后。不传 `/R`，
   避免 NSIS 与完成页重复启动。拒绝网络、盘符根目录、越界路径与重解析点。
-- 进度是安装清单文件大小观察值，不是 NSIS 的精确百分比；升级时旧文件可能使估值提前到 95%。
+- 准备和安装文件阶段使用不定进度条，避免将旧文件大小误报为安装进度。
   释放时校验内嵌 NSIS 的 SHA-256。NSIS 退出成功、清单文件存在且选项应用成功后才显示完成。
   无伪造文件名、运行时间进度或固定“420 MB”。
 - `check_env`、`install(options)`、`apply_options`、`launch_app` 使用同一 Rust 状态；
   选项应用与启动不能绕过安装，安装/启动期间拒绝关闭和重复安装。
-  选项失败可单独重试，不重跑 NSIS。启动失败保留安装器显示错误；进程成功创建且
+  个人选项失败可单独重试，不重跑 NSIS。启动失败保留安装器显示错误；进程成功创建且
   没有立即退出后，安装器退出，主程序现有 splash 负责完整启动动画。
 - PATH 仅修改 HKCU，保留 REG_SZ/REG_EXPAND_SZ 类型；登录启动默认关闭，打开的是正常窗口，
   不声称有尚不存在的“托盘常驻”。自动更新沿用主程序，不新增无效开关。
-- 原 `installer/hooks.nsh` 逐字不变。新增 `bootstrapper-hooks.nsh` 引用原文件，
+- 当前用户版通过 `bootstrapper-hooks.nsh` 引用原 `installer/hooks.nsh`，
   打包小型 `deepagent-install-options.exe`，显式卸载后只撤销本安装器记录为自己新增的
   PATH/Run 值，不覆盖其他程序/用户后续变更；`/UPDATE` 升级保留选项。
   失败保留归属记录和 helper 以便修复；不删除用户数据。
@@ -38,6 +36,8 @@ cd apps/installer
 pnpm install --frozen-lockfile
 pnpm build
 pnpm test
+# 需要 apps/desktop 的 Playwright 和 Chrome，使用模拟 IPC
+node scripts/installer.browser.cjs
 pnpm tauri dev
 ```
 
@@ -85,7 +85,7 @@ updater 签名。正式打包去掉该开关，需为沙箱助手提供 `WINDOWS
   -NsisScript './apps/desktop/src-tauri/target/release/nsis/x64/installer.nsi'
 ```
 
-脚本从当前 Tauri 生成的 NSIS 文件清单生成大小/摘要 manifest，将原 NSIS 嵌入 EXE。
+脚本从 Tauri 生成的 NSIS 文件清单生成大小和摘要，并在独立暂存目录编译 perMachine 变体。默认使用 `%LOCALAPPDATA%\tauri\NSIS\makensis.exe`，可通过 `DEEPAGENT_NSIS` 指定编译器。构建时校验两份包的 SHA-256，通过 Windows RCDATA 资源嵌入同一个 EXE，释放时再次校验。
 无法识别指令、版本/安装范围不一致、缺文件时停止，不静默打空包。
 输出 `target/installer-package/output/DeepAgent-Studio-Setup-x64.exe`。
 二进制、payload、缓存、日志不提交。

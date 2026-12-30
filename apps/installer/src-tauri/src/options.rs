@@ -98,7 +98,12 @@ pub fn apply(reg: &impl Registry, dir: &str, path: bool, autostart: bool) -> Res
         remove_run(reg, &command)?;
         record.run_added = false;
     }
-    save_record(reg, &record)
+    if record.path_added || record.run_added {
+        save_record(reg, &record)
+    } else {
+        // A shared install with both personal options off owns nothing in HKCU.
+        reg.delete(RECORD_KEY, "Record")
+    }
 }
 
 fn remove_path(reg: &impl Registry, dir: &str) -> Result<(), String> {
@@ -161,6 +166,12 @@ mod tests {
             self.0.borrow_mut().remove(&(k.into(), n.into()));
             Ok(())
         }
+    }
+    #[test]
+    fn default_machine_options_leave_no_account_ownership_record() {
+        let reg = Memory::default();
+        apply(&reg, r"C:\Program Files\DeepAgent Studio", false, false).unwrap();
+        assert!(reg.0.borrow().is_empty());
     }
     #[test]
     fn options_are_idempotent_and_cleanup_preserves_user_additions_and_value_type() {

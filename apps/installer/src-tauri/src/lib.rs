@@ -1,4 +1,6 @@
 //! Installation orchestration only; NSIS remains the package/update/uninstall authority.
+#[cfg(all(windows, feature = "gui"))]
+mod elevation;
 #[cfg(windows)]
 pub mod engine;
 pub mod options;
@@ -15,9 +17,19 @@ pub const MAIN_EXE: &str = "deepagent-desktop.exe";
 pub const CLI_EXE: &str = "deepagent.exe";
 pub const OPTIONS_EXE: &str = "deepagent-install-options.exe";
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    Personal,
+    Machine,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct InstallOptions {
+    #[serde(default)]
+    pub scope: Scope,
     pub directory: String,
     pub desktop_shortcut: bool,
     pub start_menu_shortcut: bool,
