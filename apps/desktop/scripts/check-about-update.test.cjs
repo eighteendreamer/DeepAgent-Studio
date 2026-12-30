@@ -74,7 +74,7 @@ test('About settings, update lifecycle and team actions', async t => {
   assert.deepEqual(await page.evaluate(() => window.updates), ['check', 'download']);
 
   const links = page.getByRole('link');
-  assert.equal(await page.locator('.about-acknowledgement').count(), 26);
+  assert.equal(await page.locator('.about-acknowledgement').count(), 25);
   assert.equal(await links.count(), 34);
   for (const link of await links.all()) await link.click();
   await page.waitForFunction(() => window.urls.length === 34);

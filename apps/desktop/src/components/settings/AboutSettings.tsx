@@ -41,7 +41,6 @@ const OPEN_SOURCE_GROUPS = [
       ["cockpit-tools", "jlcodes99/cockpit-tools", "https://github.com/jlcodes99/cockpit-tools"],
       ["CUA", "trycua/cua", "https://github.com/trycua/cua"],
       ["Codex", "openai/codex", "https://github.com/openai/codex"],
-      ["Claude Code", "anthropics/claude-code", "https://github.com/anthropics/claude-code"],
       ["Dify", "langgenius/dify", "https://github.com/langgenius/dify"],
       ["DeepSeek Harness", "deepseek-ai/deepseek-harness", "https://github.com/deepseek-ai/deepseek-harness"],
       ["Tianshu Harness", "Primordial-Order/Tianshu-harness", "https://github.com/Primordial-Order/Tianshu-harness"],
@@ -80,6 +79,11 @@ const OPEN_SOURCE_GROUPS = [
     ],
   },
 ] as const;
+
+const CLAUDE_CODE_ORIGIN = {
+  repository: "anthropics/claude-code",
+  href: "https://github.com/anthropics/claude-code",
+} as const;
 
 const SOCIAL = [
   ["xiaohongshu", "xiaohongshu", "https://www.xiaohongshu.com/user/profile/6099461d000000000100a198"],
@@ -312,6 +316,17 @@ function OpenSourceAcknowledgements() {
           <p>感谢这些开源项目为 DeepAgent Studio 的设计、实现与验证提供参考，列表会持续补充。</p>
         </div>
         <span className="about-acknowledgements-count">{OPEN_SOURCE_GROUPS.reduce((count, group) => count + group.items.length, 0)} 个项目</span>
+      </div>
+      <div className="about-origin">
+        <div className="about-origin-copy">
+          <span className="about-origin-icon"><Mark name="github" size={17} /></span>
+          <div>
+            <strong>项目起源 · Claude Code 源码</strong>
+          </div>
+        </div>
+        <ExternalLink href={CLAUDE_CODE_ORIGIN.href} label="打开 Claude Code 上游项目" className="about-origin-link">
+          查看上游项目
+        </ExternalLink>
       </div>
       <div className="about-acknowledgements-groups">
         {OPEN_SOURCE_GROUPS.map(group => (
