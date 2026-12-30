@@ -1,5 +1,6 @@
 import type { KeyboardEventHandler, ReactNode } from "react";
 import { Search, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { Button } from "../../shadcn/button";
 import { Input } from "../../shadcn/input";
 import { GlobalModal } from "../../ui/GlobalModal";
@@ -26,6 +27,7 @@ export function CommandPalette({
   children,
   footer,
 }: CommandPaletteProps) {
+  const { t } = useTranslation();
   return (
     <GlobalModal
       open={open}
@@ -46,7 +48,7 @@ export function CommandPalette({
           aria-label={placeholder}
           className="h-8 flex-1 rounded-lg border-0 bg-transparent px-0 text-sm shadow-none focus-visible:ring-0"
         />
-        <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={onClose} aria-label="关闭搜索">
+        <Button variant="ghost" size="icon" className="size-7 rounded-lg" onClick={onClose} aria-label={t("arc.commandPalette.closeSearch")}>
           <X className="size-4" aria-hidden="true" />
         </Button>
       </div>

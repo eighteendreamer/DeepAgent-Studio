@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, FocusEvent, KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode, WheelEvent } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, usePresence, useReducedMotion, useTransform } from "framer-motion";
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { motionTokens } from "../motion-tokens";
 import styles from "./bottom-sheet.module.css";
 
@@ -81,7 +82,9 @@ export function BottomSheet({ trigger, open: openProp, defaultOpen = false, onOp
   </DialogPrimitive.Root>;
 }
 
-function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, onDetentChange, closeLabel = "Close", className, children, onDismiss }: Omit<BottomSheetProps, "trigger" | "open" | "defaultOpen" | "onOpenChange"> & { onDismiss: () => void }) {
+function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, onDetentChange, closeLabel, className, children, onDismiss }: Omit<BottomSheetProps, "trigger" | "open" | "defaultOpen" | "onOpenChange"> & { onDismiss: () => void }) {
+  const { t } = useTranslation();
+  const effectiveCloseLabel = closeLabel ?? t("arc.bottomSheet.close");
   const [isPresent, safeToRemove] = usePresence();
   const reduced = useReducedMotion() ?? false;
   const detentKey = detents.join(",");
@@ -133,13 +136,13 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
       detentRef.current = stop;
       setDetent(stop);
       onDetentChange?.(stop);
-      setAnnouncement(stop === top ? "面板已展开" : stop === 0 ? "面板已收起" : `面板高度 ${Math.round(stops[stop]! * 100)}%`);
+      setAnnouncement(stop === top ? t("arc.bottomSheet.expanded") : stop === 0 ? t("arc.bottomSheet.collapsed") : t("arc.bottomSheet.height", { percent: Math.round(stops[stop]! * 100) }));
     }
     // Collapsing takes the content back to its start, so the peek always shows the top of it.
     const body = bodyRef.current;
     if (stop !== top && body && body.scrollTop > 0) body.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
     go(stop, velocity);
-  }, [go, onDetentChange, reduced, stops, top]);
+  }, [go, onDetentChange, reduced, stops, t, top]);
 
   // Enter, leave, and a reopen caught mid-exit all retarget the same motion value from wherever it is.
   useLayoutEffect(() => {
@@ -368,7 +371,7 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
     >
       <motion.div ref={sheetRef} className={["ui-overlay", styles.sheet, className].filter(Boolean).join(" ")} style={style} data-expanded={expanded ? "" : undefined} onKeyDown={sheetKey}>
         <div className={styles.header} onPointerDown={headerDown} onPointerMove={headerMove} onPointerUp={headerUp} onPointerCancel={headerUp}>
-          <button type="button" className={styles.grabber} data-grabber="" aria-label={expanded ? "收起面板" : "展开面板"} aria-expanded={expanded} onClick={grabberClick} onKeyDown={grabberKey}>
+          <button type="button" className={styles.grabber} data-grabber="" aria-label={expanded ? t("arc.bottomSheet.collapse") : t("arc.bottomSheet.expand")} aria-expanded={expanded} onClick={grabberClick} onKeyDown={grabberKey}>
             <span className={styles.grabberBar} aria-hidden="true" />
           </button>
           <div className={styles.headRow}>
@@ -376,7 +379,7 @@ function Sheet({ title, description, detents = [.45, .92], initialDetent = 0, on
               <DialogPrimitive.Title className={styles.title}>{title}</DialogPrimitive.Title>
               {description ? <DialogPrimitive.Description className={styles.description}>{description}</DialogPrimitive.Description> : null}
             </div>
-            <DialogPrimitive.Close className={styles.close} aria-label={closeLabel}>
+            <DialogPrimitive.Close className={styles.close} aria-label={effectiveCloseLabel}>
               <X size={16} strokeWidth={1.75} aria-hidden="true" />
             </DialogPrimitive.Close>
           </div>

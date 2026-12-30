@@ -3415,5 +3415,18 @@
     "exit": "退出",
     "untitled": "未命名对话",
     "show": "显示主窗口"
+  },
+  "arc": {
+    "commandPalette": {
+      "closeSearch": "关闭搜索"
+    },
+    "bottomSheet": {
+      "close": "关闭面板",
+      "expanded": "面板已展开",
+      "collapsed": "面板已收起",
+      "height": "面板高度 {{percent}}%",
+      "collapse": "收起面板",
+      "expand": "展开面板"
+    }
   }
 }

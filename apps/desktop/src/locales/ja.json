@@ -3415,5 +3415,18 @@
     "name": "File name copied",
     "path": "Path copied",
     "text": "Text copied"
+  },
+  "arc": {
+    "commandPalette": {
+      "closeSearch": "Close search"
+    },
+    "bottomSheet": {
+      "close": "Close",
+      "expanded": "Panel expanded",
+      "collapsed": "Panel collapsed",
+      "height": "Panel height {{percent}}%",
+      "collapse": "Collapse panel",
+      "expand": "Expand panel"
+    }
   }
 }
