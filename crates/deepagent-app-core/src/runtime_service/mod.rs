@@ -1358,9 +1358,16 @@ impl RuntimeService {
         entries
     }
 
+    fn available_catalog_entries(&self) -> Vec<RuntimeEntry> {
+        self.catalog_entries()
+            .into_iter()
+            .filter(|entry| entry.artifact().is_some())
+            .collect()
+    }
+
     /// Display metadata only. Installation fields are placeholders until list() completes.
     pub fn catalog(&self) -> Vec<RuntimeStatusDto> {
-        self.catalog_entries()
+        self.available_catalog_entries()
             .iter()
             .map(|entry| self.describe(entry, None, None))
             .collect()
@@ -1369,7 +1376,7 @@ impl RuntimeService {
     /// Live inspection for callers such as onboarding. Only the resources UI
     /// may use persisted snapshots.
     pub fn list(&self) -> Vec<RuntimeStatusDto> {
-        self.catalog_entries()
+        self.available_catalog_entries()
             .iter()
             .map(|entry| self.status_of(entry))
             .collect()
@@ -4561,6 +4568,32 @@ fn main() {{
                 .unwrap()
                 .dest_subdir
         );
+    }
+
+    #[test]
+    fn runtime_catalog_hides_entries_without_a_host_artifact() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut entry = raw_entry(None);
+        entry.id = "unsupported-platform-model".to_string();
+        let artifact = entry.artifacts.remove(&Platform::current()).unwrap();
+        let other_platform = if matches!(Platform::current(), Platform::WindowsX64) {
+            Platform::LinuxX64
+        } else {
+            Platform::WindowsX64
+        };
+        entry.artifacts.insert(other_platform, artifact);
+        let service = RuntimeService::with_registry(
+            &[dir.path().to_path_buf()],
+            Arc::new(UnavailableDownloader),
+            vec![entry],
+        );
+
+        assert!(service.list().is_empty());
+        assert!(service.catalog().is_empty());
+        assert!(!service
+            .status("unsupported-platform-model")
+            .unwrap()
+            .available_for_platform);
     }
 
     #[test]
