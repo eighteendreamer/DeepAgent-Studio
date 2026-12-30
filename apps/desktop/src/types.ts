@@ -213,7 +213,8 @@ export interface ToolCall {
 /** One ordered segment of an assistant turn, in the order it streamed in. */
 export type MessagePart =
   | { kind: "reasoning"; text: string }
-  | { kind: "text"; text: string; tone?: "normal" | "error" }
+  /** Visible agent text. `phase` is optional for older persisted transcripts. */
+  | { kind: "text"; text: string; tone?: "normal" | "error"; phase?: "commentary" | "final" }
   | { kind: "tool"; tool: ToolCall; timelineId?: string }
   /** Local display state only; never an executable tool or persisted draft. */
   | { kind: "tool_draft"; timelineId: string; progress: import("./components/chat-timeline/processDisclosure").TurnProgress }

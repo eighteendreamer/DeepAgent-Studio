@@ -173,10 +173,15 @@ function mapAssistantPart(part: MessagePart, messageIndex: number, partIndex: nu
     return { kind: "tool_draft", id: `${messageKey}-${part.timelineId}`, progress: part.progress };
   }
   if (!part.text.trim()) return null;
+  const finalAnswer = message.turn?.finalAnswer?.trim();
+  const hasLaterText = message.parts?.slice(partIndex + 1).some((candidate) =>
+    candidate.kind === "text" && candidate.text.trim());
+  const inferredFinal = message.turn?.phase === "settled" && message.turn.finalAnswer !== null && !hasLaterText;
   return {
     kind: "assistant",
     id: `${messageKey}-p${partIndex}-assistant`,
     text: part.text,
+    phase: part.phase ?? (finalAnswer && part.text.trim() === finalAnswer || inferredFinal ? "final" : "commentary"),
     tone: part.tone ?? message.tone,
     usage: message.usage,
     runMs: message.runMs,
@@ -220,6 +225,7 @@ function mapMessageToBlocks(message: ChatMessage, messageIndex: number): ChatBlo
       kind: "assistant",
       id: `${messageKey}-assistant`,
       text: message.content,
+      phase: "final",
       tone: message.tone,
       usage: message.usage,
       runMs: message.runMs,

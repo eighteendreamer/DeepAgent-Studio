@@ -2,6 +2,10 @@ import type { ChatBlock, ProcessSection, Turn, TurnSections } from "./timelineTy
 
 /** Answer metadata controls copy/disclosure only. Every block keeps its slot. */
 function findFinalAssistantContentIndex(blocks: ChatBlock[]): number {
+  for (let index = blocks.length - 1; index >= 0; index -= 1) {
+    const block = blocks[index];
+    if (block.kind === "assistant" && block.phase === "final" && block.text.trim()) return index;
+  }
   let lastContent = -1;
   for (let index = blocks.length - 1; index >= 0; index -= 1) {
     const block = blocks[index];
@@ -41,7 +45,7 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
       return;
     }
     if (block.kind === "assistant") {
-      if (inferFinalAnswer ? index === finalAssistantContentIndex : block === finalBlock) {
+      if (block.phase === "final" || (inferFinalAnswer ? index === finalAssistantContentIndex : block === finalBlock)) {
         assistantContentBlocks.push(block);
       } else {
         processBlocks.push(block);
@@ -59,6 +63,7 @@ export function deriveTurnSections(turn: Turn, _isProcessing: boolean): TurnSect
         id: `${turn.activity!.id}-final`,
         text: finalAnswer,
         tone: turn.blocks.find((block) => block.kind === "assistant")?.tone,
+        phase: "final",
         source,
       });
     }

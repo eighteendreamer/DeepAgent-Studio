@@ -44,7 +44,7 @@ function StandardToolRow({ tool }: { tool: ToolCall }) {
   const Icon = images.length || tool.name === "screen_capture" ? ImageIcon : icons[summary.kind as keyof typeof icons] || Wrench;
   const browser = tool.name === "workspace_browser";
   const canOpen = Boolean(browser || images.length || tool.output != null || tool.detail || tool.args || tool.meta);
-  return <div className="min-w-0">
+  return <div className="min-w-0" data-codex-item="tool" data-tool-name={tool.name} data-tool-status={tool.status}>
     <Button variant="ghost" aria-expanded={open && canOpen} onClick={() => canOpen && toggle()}
       aria-label={[label, summary.target, status.label].filter(Boolean).join(" · ")}
       className="group/tool h-auto w-full min-w-0 justify-start gap-2 rounded-md px-1 py-1 text-left text-[13px] font-normal leading-5 hover:bg-hover-bg">

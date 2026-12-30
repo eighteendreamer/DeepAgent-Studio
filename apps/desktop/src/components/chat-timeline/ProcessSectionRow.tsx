@@ -39,7 +39,7 @@ function ProcessBlockDetail({ block, onOpenUrl, streaming }: { block: ChatBlock;
  * flat instead of behind a collapsible header of its own. */
 function ProcessOutputRow({ section, onOpenUrl }: { section: ProcessSection; onOpenUrl?: (target: string) => void }) {
   return (
-    <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5">
+    <div className="flex min-w-0 flex-col gap-1 px-1 py-0.5" data-codex-item="agentMessage" data-codex-phase="commentary">
       {section.blocks.map((block) => (
         <ProcessBlockDetail key={block.id} block={block} onOpenUrl={onOpenUrl} />
       ))}
@@ -68,7 +68,7 @@ function ProcessCollapsibleRow({
   const Icon = sectionIcon(section);
 
   return (
-    <div className="min-w-0">
+    <div className="min-w-0" data-codex-item={section.kind === "reasoning" ? "reasoning" : "work"} data-codex-phase="commentary">
       <Button
         variant="ghost"
         aria-expanded={open && canOpen}

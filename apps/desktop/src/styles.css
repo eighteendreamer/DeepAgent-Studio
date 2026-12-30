@@ -1728,6 +1728,21 @@ button#decorum-tb-close:hover {
   background-color: #e81123 !important;
 }
 [data-process-turn] .process-details-enter { animation: process-details-enter 100ms ease-out; }
+[data-process-turn] .codex-final-item {
+  min-width: 0;
+  color: var(--theme-fg, #1F2937);
+}
+[data-process-turn] .codex-work-item {
+  min-width: 0;
+}
+[data-process-turn] .codex-work-panel:not([hidden]) {
+  margin-left: .5rem;
+  border-left: 1px solid color-mix(in srgb, var(--theme-border, #D1D5DB) 75%, transparent);
+  padding-left: .625rem;
+}
+[data-process-turn] [data-codex-item="agentMessage"][data-codex-phase="commentary"] {
+  color: var(--theme-text-secondary, #6B7280);
+}
 @keyframes process-details-enter { from { opacity: .6; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) {
   [data-process-turn] .process-details-enter { animation: none; }

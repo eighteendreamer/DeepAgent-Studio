@@ -9,6 +9,8 @@ import { RollingNumber } from "../arc/input/input";
 export function WorkMetaRow({
   processing,
   totalMs,
+  itemCount = 0,
+  toolCount = 0,
   expanded,
   onToggle,
   activity,
@@ -16,6 +18,8 @@ export function WorkMetaRow({
 }: {
   processing: boolean;
   totalMs: number;
+  itemCount?: number;
+  toolCount?: number;
   expanded: boolean;
   onToggle: () => void;
   activity?: TurnActivity;
@@ -43,6 +47,11 @@ export function WorkMetaRow({
         <WorkingOrb active={processing} />
       </span>
       <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : "深度探索"}</span>
+      {!processing && itemCount > 0 && (
+        <span className="text-xs font-normal text-text-secondary/80">
+          · {itemCount} 项{toolCount > 0 ? `，${toolCount} 个工具` : ""}
+        </span>
+      )}
       {processing && activity?.progress?.retry && <span className="truncate text-xs font-normal">{activity.progress.retry.reason}</span>}
       {processing && activity?.progress?.kind === "tool_arguments" && !!activity.progress.argumentChars &&
         <span className="text-xs font-normal tabular-nums">已接收 {activity.progress.argumentChars.toLocaleString()} 字符</span>}

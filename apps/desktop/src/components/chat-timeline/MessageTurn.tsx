@@ -70,6 +70,8 @@ function MessageTurnComponent({
   const expanded = snapshot.open;
   const detailsContext = useMemo(() => ({ snapshot, setDetail }), [snapshot, setDetail]);
   const totalMs = turn.runMs ?? totalToolMs(turn);
+  const processItemCount = processBlocks.length;
+  const processToolCount = processBlocks.filter((block) => block.kind === "tool").length;
   const agents = turn.activity?.subagents;
   const hasProcess = processBlocks.length > 0 || !!agents?.length;
   const editedFiles = useMemo(
@@ -85,6 +87,8 @@ function MessageTurnComponent({
           <WorkMetaRow
             processing={processing}
             totalMs={totalMs}
+            itemCount={processItemCount}
+            toolCount={processToolCount}
             activity={turn.activity}
             collapsible={hasProcess}
             expanded={expanded}
@@ -96,21 +100,35 @@ function MessageTurnComponent({
         <ProcessDetailsContext.Provider value={detailsContext}>
           <div className="flex min-w-0 flex-col">
             {/* Classification controls disclosure, never chronology or React parents. */}
-            {orderedBlocks.map((block, index) => block === reviewing ? null : (
-              <CollapseBlurPanel key={block.id}
-                open={expanded || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
-                className={index === orderedBlocks.length - 1 ? undefined : block.kind === "assistant" ? "pb-3" : "pb-1"}>
-                {block.kind === "assistant" ? (
-                  <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} onOpenPlanPreview={onOpenPlanPreview} streaming={processing && index === orderedBlocks.length - 1} />
-                ) : block.kind === "tool_draft" ? (
-                  <FileGenerationRow processing={processing} progress={block.progress} />
-                ) : (
-                  <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
-                    kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
-                    processing={processing && index === orderedBlocks.length - 1} onOpenUrl={onOpenUrl} />
-                )}
-              </CollapseBlurPanel>
-            ))}
+            {orderedBlocks.map((block, index) => block === reviewing ? null : (() => {
+              // `assistantContentBlocks` also contains the inferred final item
+              // from legacy parts that predate the explicit phase field.
+              const finalAnswer = block.kind === "assistant" &&
+                (block.phase === "final" || assistantContentBlocks.includes(block));
+              const isLast = index === orderedBlocks.length - 1;
+              return (
+                <div
+                  key={block.id}
+                  data-codex-slot={finalAnswer ? "agentMessage" : block.kind}
+                  className={finalAnswer ? "codex-final-item" : "codex-work-item"}
+                >
+                  <CollapseBlurPanel
+                    open={expanded || finalAnswer || (block.kind === "assistant" && assistantContentBlocks.includes(block))}
+                    className={`${!isLast && block.kind === "assistant" ? "pb-3" : !isLast ? "pb-1" : ""} ${!finalAnswer ? "codex-work-panel" : ""}`.trim() || undefined}
+                  >
+                    {block.kind === "assistant" ? (
+                      <AssistantMessageBubble block={block} onOpenUrl={onOpenUrl} onOpenPlanPreview={onOpenPlanPreview} streaming={processing && isLast} />
+                    ) : block.kind === "tool_draft" ? (
+                      <FileGenerationRow processing={processing} progress={block.progress} />
+                    ) : (
+                      <ProcessSectionRow section={{ id: `${block.kind}-${block.id}`,
+                        kind: block.kind === "reasoning" ? "reasoning" : "execution", blocks: [block] }}
+                        processing={processing && isLast} onOpenUrl={onOpenUrl} />
+                    )}
+                  </CollapseBlurPanel>
+                </div>
+              );
+            })())}
             {!!agents?.length && <CollapseBlurPanel open={expanded}><SubagentGroup agents={agents} /></CollapseBlurPanel>}
           </div>
         </ProcessDetailsContext.Provider>

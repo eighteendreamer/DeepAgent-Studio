@@ -22,6 +22,8 @@ export type ChatBlock =
       kind: "assistant";
       id: string;
       text: string;
+      /** Codex-style item phase. Legacy transcripts omit this and are inferred. */
+      phase?: "commentary" | "final";
       tone?: "normal" | "error";
       usage?: TokenUsage;
       runMs?: number;
