@@ -34,38 +34,34 @@ const STACK = [
 
 const OPEN_SOURCE_GROUPS = [
   {
-    title: "智能体与桌面自动化",
+    title: "核心架构参考",
     items: [
       ["CC Switch", "farion1231/cc-switch", "https://github.com/farion1231/cc-switch"],
+      ["Kun", "KunAgent/Kun", "https://github.com/KunAgent/Kun"],
       ["cockpit-tools", "jlcodes99/cockpit-tools", "https://github.com/jlcodes99/cockpit-tools"],
       ["CUA", "trycua/cua", "https://github.com/trycua/cua"],
       ["Codex", "openai/codex", "https://github.com/openai/codex"],
+      ["Claude Code", "anthropics/claude-code", "https://github.com/anthropics/claude-code"],
+      ["Dify", "langgenius/dify", "https://github.com/langgenius/dify"],
       ["DeepSeek Harness", "deepseek-ai/deepseek-harness", "https://github.com/deepseek-ai/deepseek-harness"],
       ["Tianshu Harness", "Primordial-Order/Tianshu-harness", "https://github.com/Primordial-Order/Tianshu-harness"],
       ["NextCoWork", "AIDotNet/NextCoWork", "https://github.com/AIDotNet/NextCoWork"],
       ["OpenSkydive", "Mars-CRM-Agent/OpenSkydive", "https://github.com/Mars-CRM-Agent/OpenSkydive"],
       ["antigravity-computer-use", "CarlWilliam0112/antigravity-computer-use", "https://github.com/CarlWilliam0112/antigravity-computer-use"],
+      ["claude-mem", "thedotmack/claude-mem", "https://github.com/thedotmack/claude-mem"],
+      ["Navop", "feigeCode/navop", "https://github.com/feigeCode/navop"],
+      ["AnySearch", "anysearch.com", "https://www.anysearch.com/"],
     ],
   },
   {
-    title: "开发工具与工作台",
+    title: "界面与交互参考",
     items: [
       ["Warp", "warpdotdev/warp", "https://github.com/warpdotdev/warp"],
       ["file-viewer", "flyfish-dev/file-viewer", "https://github.com/flyfish-dev/file-viewer"],
       ["REA", "morluto/rea", "https://github.com/morluto/rea"],
-      ["Navop", "feigeCode/navop", "https://github.com/feigeCode/navop"],
-      ["AnySearch", "anysearch.com", "https://www.anysearch.com/"],
       ["Penguin Magic", "leishifu666/Penguin-Magic", "https://github.com/leishifu666/Penguin-Magic"],
-    ],
-  },
-  {
-    title: "界面与基础设施",
-    items: [
       ["shadcn/ui", "shadcn-ui/ui", "https://github.com/shadcn-ui/ui"],
       ["UIArc", "kuratlielia/uiarc", "https://github.com/kuratlielia/uiarc"],
-      ["async-openai", "64bit/async-openai", "https://github.com/64bit/async-openai"],
-      ["anthropic-sdk-rs", "Haleclipse/anthropic-sdk-rs", "https://github.com/Haleclipse/anthropic-sdk-rs"],
-      ["ai-pet-7in1", "Houraiji9/ai-pet-7in1", "https://github.com/Houraiji9/ai-pet-7in1"],
     ],
   },
   {
@@ -73,6 +69,14 @@ const OPEN_SOURCE_GROUPS = [
     items: [
       ["CodeGraph", "colbymchenry/codegraph", "https://github.com/colbymchenry/codegraph"],
       ["Gource", "acaudwell/gource", "https://github.com/acaudwell/gource"],
+    ],
+  },
+  {
+    title: "第三方依赖与 SDK",
+    items: [
+      ["async-openai", "64bit/async-openai", "https://github.com/64bit/async-openai"],
+      ["anthropic-sdk-rs", "Haleclipse/anthropic-sdk-rs", "https://github.com/Haleclipse/anthropic-sdk-rs"],
+      ["ai-pet-7in1", "Houraiji9/ai-pet-7in1", "https://github.com/Houraiji9/ai-pet-7in1"],
     ],
   },
 ] as const;
