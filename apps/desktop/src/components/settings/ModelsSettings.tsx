@@ -1,5 +1,6 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ExternalLink, Pencil, Plus, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { Checkbox } from "../shadcn/checkbox";
@@ -34,10 +35,10 @@ function formatContextWindow(value: number): string {
   return value.toLocaleString();
 }
 
-function modelCapabilitySummary(model: HarnessModelView): string {
+function modelCapabilitySummary(model: HarnessModelView, labels: { image: string; reasoning: string }): string {
   const summary = [formatContextWindow(model.protocolContextWindow ?? model.contextWindow)];
-  if (model.inputModalities?.includes("image")) summary.push("图片");
-  if (model.supportsThinking) summary.push("思考");
+  if (model.inputModalities?.includes("image")) summary.push(labels.image);
+  if (model.supportsThinking) summary.push(labels.reasoning);
   return summary.join(" · ");
 }
 
@@ -46,7 +47,11 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   onEdit: (model: HarnessModelView) => void;
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
-  const capability = modelCapabilitySummary(model);
+  const { t } = useTranslation();
+  const capability = modelCapabilitySummary(model, {
+    image: t("settings.models.imageCapability"),
+    reasoning: t("settings.models.reasoningCapability"),
+  });
   return <div data-app-surface="card" data-model-name={model.modelName} className="models-table-line items-center border-b border-border-theme py-3">
     <HoverInfo content={model.displayName}>
       <div className="min-w-0 truncate text-[13px] font-medium">{model.displayName}</div>
@@ -56,15 +61,16 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
     </HoverInfo>
     <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString()}</span>
     <div className="flex items-center justify-end gap-2">
-      <Checkbox aria-label={`激活 ${model.modelName}`} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
-      <HoverInfo content="编辑模型">
-        <Button variant="ghost" size="icon" aria-label={`编辑 ${model.modelName}`} onClick={() => onEdit(model)}><Pencil size={16} /></Button>
+      <Checkbox aria-label={t("settings.models.activate", { model: model.modelName })} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
+      <HoverInfo content={t("settings.models.editModel")}>
+        <Button variant="ghost" size="icon" aria-label={t("settings.models.editModelFor", { model: model.modelName })} onClick={() => onEdit(model)}><Pencil size={16} /></Button>
       </HoverInfo>
     </div>
   </div>;
 });
 
 export function ModelsSettings() {
+  const { t } = useTranslation();
   const [providers, setProviders] = useState<HarnessProviderView[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [modelCache, setModelCache] = useState<Record<string, HarnessModelView[]>>({});
@@ -188,7 +194,7 @@ export function ModelsSettings() {
         setModelErrors(current => { const updated = { ...current }; delete updated[providerId]; return updated; });
       }
     } catch (failure) {
-      if (request === modelRequests.current.get(providerId)) message.error(`拉取模型失败（${selected?.channel ?? providerId}）：${errorText(failure)}`);
+      if (request === modelRequests.current.get(providerId)) message.error(t("settings.models.fetchFailed", { provider: selected?.channel ?? providerId, error: errorText(failure) }));
     } finally {
       setFetchingId(null);
     }
@@ -218,27 +224,27 @@ export function ModelsSettings() {
 
   return (
     <div className="models-settings-page models-settings-surface flex h-full min-h-0 min-w-0 flex-col gap-6 overflow-hidden">
-      <h1 data-settings-copy className="shrink-0">模型</h1>
+      <h1 data-settings-copy className="shrink-0">{t("settings.models.title")}</h1>
       {error && <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
       <div className="models-settings-layout grid min-h-0 min-w-0 flex-1 overflow-hidden">
-        <aside aria-label="供应商" className="models-settings-providers flex min-h-0 min-w-0 flex-col border-r border-border-theme">
+        <aside aria-label={t("settings.models.providers")} className="models-settings-providers flex min-h-0 min-w-0 flex-col border-r border-border-theme">
           <div className="mb-1 flex shrink-0 items-center justify-between pl-2">
-            <span data-settings-copy className="text-xs font-medium text-text-secondary">供应商 <span className="ml-1 tabular-nums">{providers.length}</span></span>
-            <HoverInfo content="添加供应商">
-              <Button variant="ghost" size="icon" aria-label="添加供应商" onClick={() => editProvider(null)} disabled={busy}>
+            <span data-settings-copy className="text-xs font-medium text-text-secondary">{t("settings.models.providers")} <span className="ml-1 tabular-nums">{providers.length}</span></span>
+            <HoverInfo content={t("settings.models.addProvider")}>
+              <Button variant="ghost" size="icon" aria-label={t("settings.models.addProvider")} onClick={() => editProvider(null)} disabled={busy}>
                 <Plus size={16} aria-hidden />
               </Button>
             </HoverInfo>
           </div>
           <div data-provider-scroll className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overscroll-contain">
           {providers.map(provider => (
-            <Button key={provider.id} data-app-surface="card" variant="ghost" aria-label={`选择供应商 ${provider.channel}`} aria-pressed={provider.id === selectedId}
+            <Button key={provider.id} data-app-surface="card" variant="ghost" aria-label={t("settings.models.selectProvider", { provider: provider.channel })} aria-pressed={provider.id === selectedId}
               onClick={() => selectProvider(provider)} disabled={busy}
               className={`h-auto min-w-0 shrink-0 justify-start gap-2.5 rounded-[12px] px-2 py-3 text-left ${provider.id === selectedId ? "bg-hover-bg text-text-base" : "hover:bg-hover-bg"}`}>
               <ProviderLogo logo={provider.logo} name={provider.channel} className="size-8 rounded-lg" />
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-[13px] font-medium text-text-base">{provider.channel}</span>
-                <span className="truncate text-[11px] font-normal text-text-secondary">{provider.enabled ? PROTOCOL_LABEL[provider.protocol] : "已停用"}</span>
+                <span className="truncate text-[11px] font-normal text-text-secondary">{provider.enabled ? PROTOCOL_LABEL[provider.protocol] : t("settings.models.disabled")}</span>
               </span>
             </Button>
           ))}
@@ -250,50 +256,50 @@ export function ModelsSettings() {
               <ProviderLogo logo={selected.logo} name={selected.channel} className="size-10 rounded-lg" />
               <div className="min-w-0 flex-1 pt-0.5">
                 <h3 className="truncate text-base font-semibold">{selected.channel}</h3>
-                <div className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary"><span className={`size-1.5 rounded-full ${selected.enabled && selected.hasApiKey ? "bg-emerald-500" : "bg-gray-400"}`} />{!selected.enabled ? "已停用" : selected.hasApiKey ? "已配置密钥" : "未配置密钥"}</div>
+                <div className="mt-1 flex items-center gap-1.5 text-xs text-text-secondary"><span className={`size-1.5 rounded-full ${selected.enabled && selected.hasApiKey ? "bg-emerald-500" : "bg-gray-400"}`} />{!selected.enabled ? t("settings.models.disabled") : selected.hasApiKey ? t("settings.models.configuredKey") : t("settings.models.missingKey")}</div>
               </div>
-              <Button variant="secondary" className="preference-action" size="sm" aria-label="编辑供应商" onClick={() => editProvider(selected)} disabled={busy}>配置</Button>
-              <HoverInfo content="删除供应商">
-                <Button variant="ghost" size="icon" className="size-8 hover:text-red-600" aria-label="删除供应商" onClick={() => setDeleting(true)} disabled={busy}><Trash2 size={16} /></Button>
+              <Button variant="secondary" className="preference-action" size="sm" aria-label={t("settings.models.editProvider")} onClick={() => editProvider(selected)} disabled={busy}>{t("settings.models.configure")}</Button>
+              <HoverInfo content={t("settings.models.deleteProvider")}>
+                <Button variant="ghost" size="icon" className="size-8 hover:text-red-600" aria-label={t("settings.models.deleteProvider")} onClick={() => setDeleting(true)} disabled={busy}><Trash2 size={16} /></Button>
               </HoverInfo>
             </div>
             <div data-app-surface="card" className="mt-3 flex h-9 min-w-0 shrink-0 items-center gap-2 rounded-lg text-xs text-text-secondary">
               <span className="rounded-md bg-hover-bg px-2 py-1">{PROTOCOL_LABEL[selected.protocol]}</span>
               <span className="min-w-0 flex-1 truncate">{selected.modelUrl}</span>
               <span className="flex h-8 w-[104px] shrink-0 justify-end">
-                {selected.websiteUrl ? <Button variant="outline" size="sm" className="h-8 gap-1.5 text-text-base" onClick={() => void openExternalUrl(selected.websiteUrl).catch(failure => setError(errorText(failure)))}>访问官网<ExternalLink className="size-3.5" aria-hidden /></Button> : <span aria-hidden="true" />}
+                {selected.websiteUrl ? <Button variant="outline" size="sm" className="h-8 gap-1.5 text-text-base" onClick={() => void openExternalUrl(selected.websiteUrl).catch(failure => setError(errorText(failure)))}>{t("settings.models.visitWebsite")}<ExternalLink className="size-3.5" aria-hidden /></Button> : <span aria-hidden="true" />}
               </span>
             </div>
             <div data-app-surface="card" className="mt-5 flex shrink-0 items-center justify-between border-t border-border-theme pt-4">
-              <h4 className="text-sm font-semibold">模型 <span className="ml-1 font-normal tabular-nums text-text-secondary">{models.filter(model => model.active).length} / {models.length}</span></h4>
+              <h4 className="text-sm font-semibold">{t("settings.models.models")} <span className="ml-1 font-normal tabular-nums text-text-secondary">{models.filter(model => model.active).length} / {models.length}</span></h4>
               <Button variant="secondary" className="preference-action" size="sm" onClick={fetchModels} disabled={busy || fetchingId !== null || !selected.hasApiKey}>
-                <RefreshCw className={`size-3.5 ${fetchingId === selectedId ? "animate-spin" : ""}`} aria-hidden />拉取模型
+                <RefreshCw className={`size-3.5 ${fetchingId === selectedId ? "animate-spin" : ""}`} aria-hidden />{t("settings.models.fetchModels")}
               </Button>
             </div>
-            <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label="搜索模型" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索模型" disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
+            <div className="relative mt-4 h-10 shrink-0"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-text-secondary" /><Input aria-label={t("settings.models.searchModels")} value={query} onChange={event => setQuery(event.target.value)} placeholder={t("settings.models.searchModels")} disabled={models.length === 0} className="h-10 pl-9 shadow-none" /></div>
             <div data-app-surface="card" className="models-table-header models-table-line mt-4 shrink-0 items-center rounded-[10px] bg-hover-bg py-2 text-xs text-text-secondary">
-              <span>模型</span>
-              <span className="models-table-capability">能力</span>
-              <span className="models-table-output">输出上限</span>
-              <span className="text-right">启用</span>
+              <span>{t("settings.models.models")}</span>
+              <span className="models-table-capability">{t("settings.models.capability")}</span>
+              <span className="models-table-output">{t("settings.models.outputLimit")}</span>
+              <span className="text-right">{t("settings.models.enabled")}</span>
             </div>
             <div aria-busy={modelsLoading} className="relative min-h-0 flex-1">
               <VirtualList key={selectedId} items={visibleModels} itemKey={modelKey} renderItem={renderModel}
-                estimatedHeight={53} itemHeight={53} position={listPosition} label="模型列表" empty={null}
+                estimatedHeight={53} itemHeight={53} position={listPosition} label={t("settings.models.modelList")} empty={null}
                 className="h-full overflow-y-auto overscroll-contain" />
               {modelErrors[selected.id] && <p role="alert" className="absolute inset-x-0 top-0 z-10 rounded-lg bg-elevated-bg px-3 py-2 text-sm text-red-700">{modelErrors[selected.id]}</p>}
-              {!modelErrors[selected.id] && modelsLoading && <div className="pointer-events-none absolute inset-0 flex justify-center pt-6 text-sm text-text-secondary">正在读取已保存的模型…</div>}
+              {!modelErrors[selected.id] && modelsLoading && <div className="pointer-events-none absolute inset-0 flex justify-center pt-6 text-sm text-text-secondary">{t("settings.models.loading")}</div>}
               {!modelErrors[selected.id] && !modelsLoading && models.length === 0 && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-text-secondary">
-                  <p className="text-sm">{selected.hasApiKey ? "暂无模型" : "添加 API Key 后拉取模型"}</p>
-                  {!selected.hasApiKey && <Button variant="outline" size="sm" onClick={() => editProvider(selected)}>配置供应商</Button>}
+                  <p className="text-sm">{selected.hasApiKey ? t("settings.models.noModels") : t("settings.models.addKeyHint")}</p>
+                  {!selected.hasApiKey && <Button variant="outline" size="sm" onClick={() => editProvider(selected)}>{t("settings.models.configureProvider")}</Button>}
                 </div>
               )}
               {!modelErrors[selected.id] && !modelsLoading && models.length > 0 && visibleModels.length === 0 && (
-                <p className="pointer-events-none absolute inset-x-0 top-0 py-10 text-center text-sm text-text-secondary">没有匹配的模型</p>
+                <p className="pointer-events-none absolute inset-x-0 top-0 py-10 text-center text-sm text-text-secondary">{t("settings.models.noMatches")}</p>
               )}
             </div>
-          </> : <div className="flex min-h-80 items-center justify-center text-sm text-text-secondary"><p data-settings-copy>{loading ? "加载供应商…" : "添加供应商以配置模型"}</p></div>}
+          </> : <div className="flex min-h-80 items-center justify-center text-sm text-text-secondary"><p data-settings-copy>{loading ? t("settings.models.loadingProviders") : t("settings.models.addProviderHint")}</p></div>}
         </section>
       </div>
       <Dialog open={providerEditorOpen} onOpenChange={setProviderEditorOpen}>

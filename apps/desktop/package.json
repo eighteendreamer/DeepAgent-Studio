@@ -13,6 +13,7 @@
     "prebundle-cli": "node scripts/prepare-sidecar.cjs dev",
     "test:sidecar": "node --test scripts/check-sidecar-preparation.test.cjs scripts/check-native-build-env.test.cjs scripts/check-native-build-cache.test.cjs",
     "check-plugin-licenses": "node scripts/check-plugin-licenses.cjs",
+    "audit:i18n": "node scripts/audit-i18n.cjs",
     "test:plugin-logos": "node --test scripts/check-bundled-plugin-logos.test.cjs scripts/check-plugin-license-hash.test.cjs",
     "test:skills": "node --test scripts/check-skill-activation.test.cjs",
     "test:plugin-detail": "node --test scripts/check-plugin-detail-metrics.test.cjs",

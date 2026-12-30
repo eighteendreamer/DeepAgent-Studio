@@ -3,6 +3,7 @@ import type { Resource } from "i18next";
 import { initReactI18next } from "react-i18next";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
+import en from "./locales/en.json";
 import zh from "./locales/zh.json";
 import {
   APP_LANGUAGE_KEY,
@@ -33,22 +34,21 @@ async function loadLanguage(language: SupportedLanguage) {
   if (language === FALLBACK_LANGUAGE) return;
   if (i18n.hasResourceBundle(language, "translation")) return;
   const module = await localeLoaders[language]();
-  // A locale can have settings translations but still lack newer onboarding keys.
-  if (language !== "en" && !language.startsWith("zh-")) {
-    const { default: en } = await localeLoaders.en();
-    i18n.addResourceBundle(language, "translation", { onboarding: en.onboarding, advancedConfig: en.advancedConfig }, true, true);
-  }
   i18n.addResourceBundle(language, "translation", module.default, true, true);
 }
 
 const resources: Resource = {
   [FALLBACK_LANGUAGE]: { translation: zh },
+  en: { translation: en },
 };
 
 i18n.use(initReactI18next).init({
   resources,
   lng: FALLBACK_LANGUAGE,
-  fallbackLng: FALLBACK_LANGUAGE,
+  // Chinese variants fall back to Simplified Chinese. Other locales fall back
+  // to English so an incomplete translation never silently mixes in Chinese.
+  fallbackLng: (language?: string) => language?.startsWith("zh-") ? [FALLBACK_LANGUAGE, "en"]
+    : language === FALLBACK_LANGUAGE ? ["en"] : ["en"],
   interpolation: {
     escapeValue: false,
   },

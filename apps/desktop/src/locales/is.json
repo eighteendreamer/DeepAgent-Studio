@@ -117,18 +117,67 @@
     "resourcePending": "Waiting",
     "resourceError": "Initialization failed",
     "installResources": "Install and initialize",
-    "sponsor": "Featured provider for DeepAgent Studio",
+    "sponsor": {
+      "title": "Switch between models",
+      "detail": "Set up your LAYSO API key once.",
+      "label": "Official sponsor"
+    },
     "ideas": "Bring your ideas to life",
     "ideasHint": "One workspace for multiple model protocols",
     "graph": "Project code graph",
     "graphHint": "Explore dependencies and context",
-    "history": "Run history",
+    "history": {
+      "title": "Review each step",
+      "detail": "See which files the agent read, created, or edited.",
+      "read": "Read",
+      "create": "Created",
+      "edit": "Edited"
+    },
     "historyHint": "Review tool calls and reasoning step by step",
     "sandbox": "Sandbox and approvals",
     "sandboxHint": "Control where commands run and files change",
     "features": "DeepAgent Studio features",
     "slide": "Slide {{index}} of {{count}}",
-    "slideLabel": "Show slide {{index}}, {{title}}"
+    "slideLabel": "Show slide {{index}}, {{title}}",
+    "stepLabel": "Setup {{step}} / {{total}}",
+    "pauseSlides": "Pause slideshow",
+    "resumeSlides": "Resume slideshow",
+    "openSponsor": "Open the Layso website",
+    "getKey": "Get API key",
+    "keyPageFailed": "Couldn’t open the provider’s website.",
+    "sandboxBackend": "Sandbox backend ",
+    "sandboxUnavailable": "Native isolation backend unavailable",
+    "sandboxUnsupported": "No native isolation backend is available on this platform",
+    "sandboxChecking": "Checking the native isolation backend…",
+    "sandboxBundled": "Bundled with the app · Used after a successful check",
+    "resourceInitIncomplete": "Resource initialization incomplete",
+    "composer": {
+      "title": "Code by chatting",
+      "detail": "Pick a project and a model, then describe the change.",
+      "prompt": "Add a dark mode switch to Settings"
+    },
+    "map": {
+      "title": "Explore your project",
+      "detail": "Follow file dependencies on the project map."
+    },
+    "approval": {
+      "title": "Review commands",
+      "detail": "When a command needs approval, you decide if it runs.",
+      "request": "Allow the agent to run tests?"
+    },
+    "resourceDetectHint": "Checking the sandbox and local runtimes.",
+    "resourceReadyHint": "All resources are ready. You can set permissions now.",
+    "resourceRetryHint": "Completed items are kept. Retry from the failed item.",
+    "resourceCount_one": "{{count}} resource to install",
+    "resourceCount_other": "{{count}} resources to install",
+    "resourceRunning": "Installing {{name}}",
+    "resourceInstallStatus": "Installing",
+    "resourceNodeDescription": "Run JavaScript tools",
+    "resourcePythonDescription": "Run Python scripts",
+    "resourceJavaDescription": "Run Java tools",
+    "resourceSandboxLabel": "Sandbox engine",
+    "resourceInterrupted": "Setup incomplete",
+    "resourceCount": "{{count}} resources to install"
   },
   "sidebar": {
     "projects": "Verkefni",
@@ -581,7 +630,9 @@
       "openUtilities": "Open Utilities",
       "openUtilitiesDesc": "View workspace utilities",
       "openCanvasDesc": "Open Studio Canvas in a new window",
-      "toolUnavailable": "Enable {{tool}} in Plugins first"
+      "toolUnavailable": "Enable {{tool}} in Plugins first",
+      "alternative": "or",
+      "openCanvas": "Open Studio Canvas"
     },
     "worktrees": {
       "title": "Vinnutré",
@@ -662,7 +713,13 @@
       "separateThemeModes": "Configure light and dark modes separately",
       "italic": "Italic",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "Spell Check"
+      "spellCheck": "Spell Check",
+      "themeDesc": "Use light, dark, or match system settings",
+      "usePointerCursorDesc": "Switch to pointer cursor when hovering over interactive elements",
+      "reduceMotionDesc": "Reduce animation effects or match system settings",
+      "uiFontSizeDesc": "Adjust the base font size used by Codex UI",
+      "codeFontSizeDesc": "Adjust the base font size used for code in chat and diff views",
+      "diffMarkersDesc": "Use colored bars and backgrounds, or show \"+\" and \"-\" symbols on each changed line"
     },
     "config": {
       "title": "Stilling",
@@ -1025,7 +1082,9 @@
           "forwarding": "Forwarding",
           "advanced": "Advanced",
           "identities": "Identities"
-        }
+        },
+        "passwordPlaceholder": "Enter password",
+        "passphrasePlaceholder": "Enter passphrase"
       },
       "hostDisplayName": "Host name",
       "hostDisplayNamePlaceholder": "e.g. Production server",
@@ -1390,7 +1449,19 @@
       "includes": "Includes",
       "browserExtension": "Browser Extension",
       "skills": "Skills",
-      "features": "Features"
+      "features": "Features",
+      "foreground": "Background input and foreground collaboration",
+      "systemBackend": "System accessibility",
+      "noDesktop": "No supported local graphical session",
+      "nativeUnavailable": "System accessibility is unavailable. Check the requirements below and refresh.",
+      "macBackend": "macOS Accessibility",
+      "x11Backend": "Linux · X11 and AT-SPI",
+      "waylandBackend": "Linux · Wayland and AT-SPI",
+      "macInfo": "Allow DeepAgent Studio in System Settings → Privacy & Security → Accessibility, then refresh. Only accessibility elements are supported.",
+      "x11Info": "Requires system Python 3, PyGObject, AT-SPI 2 and python-xlib. Foreground actions require XTEST and the active target window.",
+      "waylandInfo": "Read-only access to AT-SPI windows and elements. Requires system Python 3, PyGObject and AT-SPI 2. Keyboard and mouse input is disabled.",
+      "nativeForeground": "Foreground actions may use the system mouse and keyboard. Use Stop all and revoke access on this page to stop control.",
+      "foregroundInfo": "Background input is the default. Foreground actions show an agent cursor and may switch windows, move the system pointer and use the keyboard. During foreground collaboration press Ctrl+Alt+Shift+F10 to stop and revoke all access."
     },
     "usage": {
       "title": "Usage statistics",
@@ -1468,12 +1539,13 @@
       "contact": {
         "title": "Quick Contact",
         "github": "View the project, open an issue, or contribute on GitHub",
-        "repository": "Personal code repository"
+        "repository": "访问 {{handle}} 的 GitHub 主页"
       },
       "actions": {
         "contact": "Quick Contact",
         "support": "Support Project",
-        "close": "Close"
+        "close": "Close",
+        "openFailed": "Could not open the link. Try again."
       },
       "contactDialog": {
         "title": "Contact Developer",
@@ -1482,7 +1554,9 @@
         "qq": "QQ",
         "wechat": "WeChat",
         "clickToCopy": "Click to copy",
-        "copied": "Copied"
+        "copied": "Copied",
+        "pending": "Copying",
+        "failed": "Copy failed. Retry"
       },
       "developers": {
         "eighteen": {
@@ -1522,8 +1596,61 @@
         "pending": "Thank you for your support.",
         "wechat": "WeChat Pay",
         "alipay": "Alipay",
-        "notAvailable": "Payment QR code not configured for this developer"
+        "notAvailable": "Payment QR code not configured for this developer",
+        "method": "Payment method",
+        "person": "Support {{name}}",
+        "scan": "Scan with {{method}} to support"
+      },
+      "update": {
+        "check": "Check for updates",
+        "checking": "Checking…",
+        "available": "Version {{version}} is available",
+        "current": "You’re up to date",
+        "failed": "Could not check for updates. Try again later."
+      },
+      "social": {
+        "xiaohongshu": "RedNote",
+        "douyin": "Douyin",
+        "channels": "Channels",
+        "channelHint": "Channels · Scan with WeChat, then tap the author’s avatar for the LSF日常 profile",
+        "bilibili": "Bilibili",
+        "x": "profile",
+        "account": "WeChat",
+        "follow": "Follow on WeChat"
       }
+    },
+    "models": {
+      "title": "Models",
+      "providers": "Providers",
+      "addProvider": "Add provider",
+      "selectProvider": "Select provider {{provider}}",
+      "disabled": "Disabled",
+      "configuredKey": "API key configured",
+      "missingKey": "API key missing",
+      "editProvider": "Edit provider",
+      "configure": "Configure",
+      "deleteProvider": "Delete provider",
+      "visitWebsite": "Visit website",
+      "models": "Models",
+      "fetchModels": "Fetch models",
+      "searchModels": "Search models",
+      "capability": "Capabilities",
+      "outputLimit": "Output limit",
+      "enabled": "Enabled",
+      "modelList": "Model list",
+      "loading": "Reading saved models…",
+      "noModels": "No models yet",
+      "addKeyHint": "Add an API key to fetch models",
+      "configureProvider": "Configure provider",
+      "noMatches": "No matching models",
+      "loadingProviders": "Loading providers…",
+      "addProviderHint": "Add a provider to configure models",
+      "activate": "Activate {{model}}",
+      "editModel": "Edit model",
+      "editModelFor": "Edit {{model}}",
+      "fetchFailed": "Failed to fetch models for {{provider}}: {{error}}",
+      "imageCapability": "Image",
+      "reasoningCapability": "Reasoning"
     }
   },
   "titleBar": {
@@ -1708,7 +1835,14 @@
     "moreScopes": "More approval options",
     "approveSession": "Allow for this session",
     "approvePrefix": "Always allow \"{{prefix}}\"",
-    "grantRefused": "Could not save that allowance: {{error}}"
+    "grantRefused": "Could not save that allowance: {{error}}",
+    "confirmCommand": "Allow this command?",
+    "levels": {
+      "high": "High risk",
+      "medium": "Medium risk",
+      "low": "Low risk",
+      "ask": "Confirmation required"
+    }
   },
   "automationView": {
     "viewTemplates": "Skoða sniðmát",
@@ -1903,7 +2037,8 @@
     "market_already_installed": "Installed",
     "market_install_button": "Install",
     "market_provider_config": "Configure SkillsMP API key",
-    "market_search_placeholder": "Search skills..."
+    "market_search_placeholder": "Search skills...",
+    "uploadZip": "Upload ZIP skill"
   },
   "plugins": {
     "files": {
@@ -1958,7 +2093,11 @@
       "minutes": "Meeting minutes",
       "exportWord": "Export Word",
       "exportedTo": "Saved to",
-      "sendToChat": "Send to chat"
+      "sendToChat": "Send to chat",
+      "engineTitle": "Transcription engine",
+      "engineDesc": "The app will download whisper.cpp into its own folder and verify it before use.",
+      "downloadEngine": "Download engine",
+      "pendingDownload": "Not downloaded"
     }
   },
   "commandPalette": {
@@ -3113,5 +3252,13 @@
     "loadFailed": "Could not load the execution record.",
     "close": "Close subagent tab",
     "retry": "Retry"
+  },
+  "copyFeedback": {
+    "pending": "Copying",
+    "copied": "Copied",
+    "failed": "Copy failed. Try again",
+    "name": "File name copied",
+    "path": "Path copied",
+    "text": "Text copied"
   }
 }

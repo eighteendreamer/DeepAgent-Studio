@@ -149,7 +149,26 @@
     "resourceReady": "Ready",
     "resourcePending": "Waiting",
     "resourceError": "Initialization failed",
-    "installResources": "Install and initialize"
+    "installResources": "Install and initialize",
+    "sandboxBackend": "隔离后端：",
+    "sandboxUnavailable": "原生隔离后端不可用",
+    "sandboxUnsupported": "当前平台没有可用的原生隔离后端",
+    "sandboxChecking": "正在检测原生隔离后端…",
+    "sandboxBundled": "随应用内置 · 检测通过后自动调用",
+    "resourceInitIncomplete": "资源初始化未完成",
+    "resourceDetectHint": "正在检查沙箱和本机运行环境。",
+    "resourceReadyHint": "所需资源已就绪，可以继续设置权限。",
+    "resourceRetryHint": "已完成的项目会保留，重试时从失败项继续。",
+    "resourceCount_one": "{{count}} resource to install",
+    "resourceCount_other": "{{count}} resources to install",
+    "resourceRunning": "正在安装 {{name}}",
+    "resourceInstallStatus": "安装中",
+    "resourceNodeDescription": "运行 JavaScript 工具",
+    "resourcePythonDescription": "运行 Python 脚本",
+    "resourceJavaDescription": "运行 Java 工具",
+    "resourceSandboxLabel": "隔离引擎",
+    "resourceInterrupted": "初始化未完成",
+    "resourceCount": "{{count}} 项资源待安装"
   },
   "advancedConfig": {
     "deepseek": "請在「模型」設定中啟用 DeepSeek 官方供應商并配置 API Key。",
@@ -950,7 +969,9 @@
       "openUtilities": "Open Utilities",
       "openUtilitiesDesc": "View workspace utilities",
       "openCanvasDesc": "Open Studio Canvas in a new window",
-      "toolUnavailable": "Enable {{tool}} in Plugins first"
+      "toolUnavailable": "Enable {{tool}} in Plugins first",
+      "alternative": "或",
+      "openCanvas": "打开工作画布"
     },
     "worktrees": {
       "title": "工作樹",
@@ -1031,7 +1052,13 @@
       "separateThemeModes": "Configure light and dark modes separately",
       "italic": "Italic",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "Spell Check"
+      "spellCheck": "Spell Check",
+      "themeDesc": "使用浅色、深色，或匹配系统设置",
+      "usePointerCursorDesc": "悬停交互元素时切换为指针光标",
+      "reduceMotionDesc": "减少动画效果或匹配系统设置",
+      "uiFontSizeDesc": "调整 Codex UI 使用的基础字号",
+      "codeFontSizeDesc": "调整聊天和差异视图中代码使用的基础字号",
+      "diffMarkersDesc": "使用彩色条和背景，或在每个更改行上显示 \"+\" 和 \"-\" 符号"
     },
     "config": {
       "title": "設定檔",
@@ -1403,7 +1430,9 @@
           "forwarding": "Forwarding",
           "advanced": "Advanced",
           "identities": "Identities"
-        }
+        },
+        "passwordPlaceholder": "输入密码",
+        "passphrasePlaceholder": "输入口令"
       },
       "hostDisplayName": "Host name",
       "hostDisplayNamePlaceholder": "e.g. Production server",
@@ -1759,7 +1788,19 @@
       "includes": "Includes",
       "browserExtension": "Browser Extension",
       "skills": "Skills",
-      "features": "Features"
+      "features": "Features",
+      "foreground": "后台输入与前台协作",
+      "systemBackend": "系统辅助功能",
+      "noDesktop": "当前没有受支持的本地图形桌面",
+      "nativeUnavailable": "系统辅助功能未就绪，请检查下方说明后刷新",
+      "macBackend": "macOS 辅助功能",
+      "x11Backend": "Linux · X11 与 AT-SPI",
+      "waylandBackend": "Linux · Wayland 与 AT-SPI",
+      "macInfo": "请在「系统设置 → 隐私与安全性 → 辅助功能」中允许 DeepAgent Studio，然后刷新。仅支持通过辅助功能控件操作。",
+      "x11Info": "需要系统 Python 3、PyGObject、AT-SPI 2 和 python-xlib。前台操作还需要 XTEST，且目标窗口必须处于活动状态。",
+      "waylandInfo": "本次会话仅允许读取 AT-SPI 提供的窗口和控件。需要系统 Python 3、PyGObject 和 AT-SPI 2。无法注入键盘或鼠标事件。",
+      "nativeForeground": "前台操作可能使用系统鼠标和键盘。请在此页点击「停止全部并撤销授权」来终止操作。",
+      "foregroundInfo": "默认使用后台输入。前台操作会显示虚拟光标，可能切换窗口、移动系统鼠标并使用键盘。前台协作期间按 Ctrl+Alt+Shift+F10 可停止并撤销全部授权。"
     },
     "usage": {
       "title": "Usage statistics",
@@ -1837,12 +1878,13 @@
       "contact": {
         "title": "Quick Contact",
         "github": "View the project, open an issue, or contribute on GitHub",
-        "repository": "Personal code repository"
+        "repository": "访问 {{handle}} 的 GitHub 主页"
       },
       "actions": {
         "contact": "Quick Contact",
         "support": "Support Project",
-        "close": "Close"
+        "close": "Close",
+        "openFailed": "链接打开失败，请重试"
       },
       "contactDialog": {
         "title": "Contact Developer",
@@ -1851,7 +1893,9 @@
         "qq": "QQ",
         "wechat": "WeChat",
         "clickToCopy": "Click to copy",
-        "copied": "Copied"
+        "copied": "Copied",
+        "pending": "复制中",
+        "failed": "复制失败，重试"
       },
       "developers": {
         "eighteen": {
@@ -1891,8 +1935,61 @@
         "pending": "Thank you for your support.",
         "wechat": "WeChat Pay",
         "alipay": "Alipay",
-        "notAvailable": "Payment QR code not configured for this developer"
+        "notAvailable": "Payment QR code not configured for this developer",
+        "method": "支付方式",
+        "person": "支持{{name}}",
+        "scan": "使用{{method}}扫码支持"
+      },
+      "update": {
+        "check": "检查更新",
+        "checking": "检查中…",
+        "available": "可更新到 {{version}}",
+        "current": "当前已是最新版本",
+        "failed": "更新检查失败，请稍后重试"
+      },
+      "social": {
+        "xiaohongshu": "小红书",
+        "douyin": "抖音",
+        "channels": "视频号",
+        "channelHint": "视频号 · 微信扫码看「LSF日常」的作品，点头像进入主页",
+        "bilibili": "B 站",
+        "x": "主页",
+        "account": "公众号",
+        "follow": "微信扫码关注"
       }
+    },
+    "models": {
+      "title": "模型",
+      "providers": "供应商",
+      "addProvider": "添加供应商",
+      "selectProvider": "选择供应商 {{provider}}",
+      "disabled": "已停用",
+      "configuredKey": "已配置密钥",
+      "missingKey": "未配置密钥",
+      "editProvider": "编辑供应商",
+      "configure": "配置",
+      "deleteProvider": "删除供应商",
+      "visitWebsite": "访问官网",
+      "models": "模型",
+      "fetchModels": "拉取模型",
+      "searchModels": "搜索模型",
+      "capability": "能力",
+      "outputLimit": "输出上限",
+      "enabled": "启用",
+      "modelList": "模型列表",
+      "loading": "正在读取已保存的模型…",
+      "noModels": "暂无模型",
+      "addKeyHint": "添加 API Key 后拉取模型",
+      "configureProvider": "配置供应商",
+      "noMatches": "没有匹配的模型",
+      "loadingProviders": "加载供应商…",
+      "addProviderHint": "添加供应商以配置模型",
+      "activate": "激活 {{model}}",
+      "editModel": "编辑模型",
+      "editModelFor": "编辑 {{model}}",
+      "fetchFailed": "拉取模型失败（{{provider}}）：{{error}}",
+      "imageCapability": "图片",
+      "reasoningCapability": "思考"
     }
   },
   "titleBar": {
@@ -2077,7 +2174,14 @@
     "moreScopes": "More approval options",
     "approveSession": "Allow for this session",
     "approvePrefix": "Always allow \"{{prefix}}\"",
-    "grantRefused": "Could not save that allowance: {{error}}"
+    "grantRefused": "Could not save that allowance: {{error}}",
+    "confirmCommand": "允许运行此命令？",
+    "levels": {
+      "high": "高风险",
+      "medium": "中等风险",
+      "low": "低风险",
+      "ask": "需确认"
+    }
   },
   "automationView": {
     "viewTemplates": "檢視範本",
@@ -2272,7 +2376,8 @@
     "market_already_installed": "Installed",
     "market_install_button": "Install",
     "market_provider_config": "Configure SkillsMP API key",
-    "market_search_placeholder": "Search skills..."
+    "market_search_placeholder": "Search skills...",
+    "uploadZip": "上传技能压缩包"
   },
   "plugins": {
     "files": {
@@ -2327,7 +2432,11 @@
       "minutes": "Meeting minutes",
       "exportWord": "Export Word",
       "exportedTo": "Saved to",
-      "sendToChat": "Send to chat"
+      "sendToChat": "Send to chat",
+      "engineTitle": "转写引擎",
+      "engineDesc": "whisper.cpp 将下载到应用目录，并在使用前校验。",
+      "downloadEngine": "下载转写引擎",
+      "pendingDownload": "待下载"
     }
   },
   "commandPalette": {
@@ -3134,5 +3243,13 @@
     "loadFailed": "Could not load the execution record.",
     "close": "Close subagent tab",
     "retry": "Retry"
+  },
+  "copyFeedback": {
+    "pending": "复制中",
+    "copied": "已复制",
+    "failed": "复制失败，请重试",
+    "name": "文件名已复制",
+    "path": "路径已复制",
+    "text": "文本已复制"
   }
 }

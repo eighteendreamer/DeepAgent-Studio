@@ -244,7 +244,8 @@
     "resourceJavaDescription": "Run Java tools",
     "resourceSandboxLabel": "Sandbox engine",
     "resourceInterrupted": "Setup incomplete",
-    "resourcePluginDescription": "Install and verify plugin dependencies"
+    "resourcePluginDescription": "Install and verify plugin dependencies",
+    "resourceCount": "{{count}} resources to install"
   },
   "advancedConfig": {
     "deepseek": "Enable the official DeepSeek provider in Models and set its API key.",
@@ -2127,6 +2128,39 @@
       "browserExtension": "Browser Extension",
       "skills": "Skills",
       "features": "Features"
+    },
+    "models": {
+      "title": "Models",
+      "providers": "Providers",
+      "addProvider": "Add provider",
+      "selectProvider": "Select provider {{provider}}",
+      "disabled": "Disabled",
+      "configuredKey": "API key configured",
+      "missingKey": "API key missing",
+      "editProvider": "Edit provider",
+      "configure": "Configure",
+      "deleteProvider": "Delete provider",
+      "visitWebsite": "Visit website",
+      "models": "Models",
+      "fetchModels": "Fetch models",
+      "searchModels": "Search models",
+      "capability": "Capabilities",
+      "outputLimit": "Output limit",
+      "enabled": "Enabled",
+      "modelList": "Model list",
+      "loading": "Reading saved models…",
+      "noModels": "No models yet",
+      "addKeyHint": "Add an API key to fetch models",
+      "configureProvider": "Configure provider",
+      "noMatches": "No matching models",
+      "loadingProviders": "Loading providers…",
+      "addProviderHint": "Add a provider to configure models",
+      "activate": "Activate {{model}}",
+      "editModel": "Edit model",
+      "editModelFor": "Edit {{model}}",
+      "fetchFailed": "Failed to fetch models for {{provider}}: {{error}}",
+      "imageCapability": "Image",
+      "reasoningCapability": "Reasoning"
     }
   },
   "titleBar": {

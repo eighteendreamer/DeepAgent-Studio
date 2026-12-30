@@ -243,7 +243,9 @@
     "resourceJavaDescription": "运行 Java 工具",
     "resourceSandboxLabel": "隔离引擎",
     "resourceInterrupted": "初始化未完成",
-    "resourcePluginDescription": "安装并校验插件依赖"
+    "resourcePluginDescription": "安装并校验插件依赖",
+    "resourceCount_one": "{{count}} resource to install",
+    "resourceCount_other": "{{count}} resources to install"
   },
   "advancedConfig": {
     "deepseek": "请在「模型」设置中启用 DeepSeek 官方供应商并配置 API Key。",
@@ -2126,6 +2128,39 @@
       "browserExtension": "浏览器扩展",
       "skills": "技能",
       "features": "特性"
+    },
+    "models": {
+      "title": "模型",
+      "providers": "供应商",
+      "addProvider": "添加供应商",
+      "selectProvider": "选择供应商 {{provider}}",
+      "disabled": "已停用",
+      "configuredKey": "已配置密钥",
+      "missingKey": "未配置密钥",
+      "editProvider": "编辑供应商",
+      "configure": "配置",
+      "deleteProvider": "删除供应商",
+      "visitWebsite": "访问官网",
+      "models": "模型",
+      "fetchModels": "拉取模型",
+      "searchModels": "搜索模型",
+      "capability": "能力",
+      "outputLimit": "输出上限",
+      "enabled": "启用",
+      "modelList": "模型列表",
+      "loading": "正在读取已保存的模型…",
+      "noModels": "暂无模型",
+      "addKeyHint": "添加 API Key 后拉取模型",
+      "configureProvider": "配置供应商",
+      "noMatches": "没有匹配的模型",
+      "loadingProviders": "加载供应商…",
+      "addProviderHint": "添加供应商以配置模型",
+      "activate": "激活 {{model}}",
+      "editModel": "编辑模型",
+      "editModelFor": "编辑 {{model}}",
+      "fetchFailed": "拉取模型失败（{{provider}}）：{{error}}",
+      "imageCapability": "图片",
+      "reasoningCapability": "思考"
     }
   },
   "titleBar": {
@@ -2359,7 +2394,18 @@
       "minutes": "分钟"
     },
     "receipt": {
-      "periods": ["每天", "工作日", "每周一", "每周二", "每周三", "每周四", "每周五", "每周六", "每周日", "每月第一天"],
+      "periods": [
+        "每天",
+        "工作日",
+        "每周一",
+        "每周二",
+        "每周三",
+        "每周四",
+        "每周五",
+        "每周六",
+        "每周日",
+        "每月第一天"
+      ],
       "schedule": "执行时间：{{schedule}}",
       "preview": "已创建预览，计划时间为{{schedule}}。预览不会自动执行。",
       "active": "已设置为{{schedule}}执行该任务。",
