@@ -1,4 +1,5 @@
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 import { Brain, Terminal, type LucideIcon } from "lucide-react";
 import type { ChatBlock, ProcessSection } from "./timelineTypes";
 import { MarkdownText } from "../MarkdownText";
@@ -8,9 +9,9 @@ import { useProcessDetail } from "./ProcessDisclosureContext";
 import { Button } from "../shadcn/button";
 import { reasoningPreview, useProcessViewMode } from "./processViewMode";
 
-function sectionTitle(section: ProcessSection): string {
-  if (section.kind === "reasoning") return "思考";
-  return `${section.blocks.length} 项操作`;
+function sectionTitle(section: ProcessSection, t: (key: string, options?: Record<string, unknown>) => string): string {
+  if (section.kind === "reasoning") return t("chatTimeline.thinking");
+  return t("chatTimeline.operationCount", { count: section.blocks.length });
 }
 
 function sectionIcon(section: ProcessSection): LucideIcon {
@@ -61,10 +62,11 @@ function ProcessCollapsibleRow({
   const mode = useProcessViewMode();
   const thought = section.kind === "reasoning" ? section.blocks[0] : undefined;
   const [open, toggle] = useProcessDetail(section.id, !!thought && processing && mode === "detailed");
+  const { t } = useTranslation();
   const preview = !open && mode !== "compact" && thought?.kind === "reasoning"
     ? reasoningPreview(thought.text, processing) : "";
   const canOpen = section.blocks.length > 0;
-  const title = sectionTitle(section);
+  const title = sectionTitle(section, t);
   const Icon = sectionIcon(section);
 
   return (

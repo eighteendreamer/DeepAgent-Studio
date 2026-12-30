@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronRight, FileCode, LoaderCircle } from "lucide-react";
 import type { TurnProgress } from "./processDisclosure";
 import { Button } from "../shadcn/button";
@@ -11,6 +12,7 @@ export function FileGenerationRow({ processing, progress }: {
   processing: boolean;
   progress?: TurnProgress;
 }) {
+  const { t } = useTranslation();
   const [open, setOpen] = useState(true);
   const scroller = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
@@ -26,20 +28,20 @@ export function FileGenerationRow({ processing, progress }: {
     <Button variant="ghost" onClick={() => setOpen(!open)} aria-expanded={open}
       className="h-auto w-full min-w-0 justify-start gap-2 px-3 py-2 text-[13px] font-normal">
       <FileCode size={13} aria-hidden="true" className="shrink-0" />
-      <span className="shrink-0">{editing ? "编辑文件" : "写入文件"}</span>
+      <span className="shrink-0">{editing ? t("chatTimeline.editFile") : t("chatTimeline.writeFile")}</span>
       {draft?.path && <HoverInfo content={draft.path}><code className="min-w-0 truncate text-xs text-text-secondary">{draft.path}</code></HoverInfo>}
-      <span className="ml-auto shrink-0 text-xs text-text-secondary">{retry ? "生成中断" : progress.complete ? "等待执行" : "生成中"}</span>
-      <span className="inline-flex shrink-0 text-xs tabular-nums" aria-label={`${progress.argumentChars ?? 0} 字符`}>
+      <span className="ml-auto shrink-0 text-xs text-text-secondary">{retry ? t("chatTimeline.generationInterrupted") : progress.complete ? t("chatTimeline.waitingToRun") : t("chatTimeline.generating")}</span>
+      <span className="inline-flex shrink-0 text-xs tabular-nums" aria-label={t("chatTimeline.characterCount", { count: progress.argumentChars ?? 0 })}>
         <span aria-hidden="true"><RollingNumber word={(progress.argumentChars ?? 0).toLocaleString()} fast /></span>
-        <span className="ml-1">字符</span>
+        <span className="ml-1">{t("chatTimeline.characters")}</span>
       </span>
       <LoaderCircle size={12} className="shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
       <ChevronRight size={12} className={`shrink-0 ${open ? "rotate-90" : ""}`} aria-hidden="true" />
     </Button>
     {retry && <div role="status" className="px-3 pb-2 text-xs text-text-secondary">
       {retry.retrying
-        ? `尚未写入，正在第 ${retry.attempt}/${retry.maxAttempts} 次重试 · ${retry.reason}`
-        : `尚未写入，请求失败（第 ${retry.attempt}/${retry.maxAttempts} 次） · ${retry.reason}`}
+        ? t("chatTimeline.writeRetrying", { attempt: retry.attempt, maxAttempts: retry.maxAttempts, reason: retry.reason })
+        : t("chatTimeline.writeFailed", { attempt: retry.attempt, maxAttempts: retry.maxAttempts, reason: retry.reason })}
     </div>}
     {open && <div className="border-t border-border-theme">
       <div ref={scroller} className="max-h-52 overflow-auto" data-file-draft-code

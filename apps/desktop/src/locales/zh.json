@@ -4001,6 +4001,35 @@
     "loadOlder": "加载更早的对话",
     "reloadRecent": "重新加载最近对话",
     "readFullHistory": "读取完整历史",
-    "codeChange": "代码变更"
+    "codeChange": "代码变更",
+    "editFile": "编辑文件",
+    "writeFile": "写入文件",
+    "generationInterrupted": "生成中断",
+    "waitingToRun": "等待执行",
+    "generating": "生成中",
+    "characterCount": "{{count}} 字符",
+    "characters": "字符",
+    "writeRetrying": "尚未写入，正在第 {{attempt}}/{{maxAttempts}} 次重试 · {{reason}}",
+    "writeFailed": "尚未写入，请求失败（第 {{attempt}}/{{maxAttempts}} 次） · {{reason}}",
+    "thinking": "思考",
+    "operationCount": "{{count}} 项操作",
+    "toolStatus": {
+      "running": "执行中",
+      "ok": "完成",
+      "error": "失败",
+      "blocked": "已阻止"
+    },
+    "requestParams": "请求参数",
+    "browserRequestParams": "浏览器请求参数",
+    "returnResult": "返回结果",
+    "browserReturnResult": "浏览器返回结果",
+    "directoryContents": "目录内容",
+    "emptyDirectory": "空目录",
+    "fileContents": "文件内容",
+    "copyFileContents": "复制文件内容",
+    "copyTerminalRecord": "复制终端记录",
+    "executeCommand": "执行命令",
+    "standardOutput": "标准输出",
+    "standardError": "标准错误"
   }
 }

@@ -4010,6 +4010,35 @@
     "loadOlder": "Load older conversations",
     "reloadRecent": "Reload recent conversations",
     "readFullHistory": "Read full history",
-    "codeChange": "Code change"
+    "codeChange": "Code change",
+    "editFile": "Edit file",
+    "writeFile": "Write file",
+    "generationInterrupted": "Generation interrupted",
+    "waitingToRun": "Waiting to run",
+    "generating": "Generating",
+    "characterCount": "{{count}} characters",
+    "characters": "characters",
+    "writeRetrying": "Not written yet. Retrying {{attempt}}/{{maxAttempts}} · {{reason}}",
+    "writeFailed": "Not written. Request failed (attempt {{attempt}}/{{maxAttempts}}) · {{reason}}",
+    "thinking": "Thinking",
+    "operationCount": "{{count}} operations",
+    "toolStatus": {
+      "running": "Running",
+      "ok": "Complete",
+      "error": "Failed",
+      "blocked": "Blocked"
+    },
+    "requestParams": "Request parameters",
+    "browserRequestParams": "Browser request parameters",
+    "returnResult": "Return result",
+    "browserReturnResult": "Browser return result",
+    "directoryContents": "Directory contents",
+    "emptyDirectory": "Empty directory",
+    "fileContents": "File contents",
+    "copyFileContents": "Copy file contents",
+    "copyTerminalRecord": "Copy terminal record",
+    "executeCommand": "Execute command",
+    "standardOutput": "Standard output",
+    "standardError": "Standard error"
   }
 }
