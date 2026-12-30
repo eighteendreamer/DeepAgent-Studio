@@ -1,5 +1,6 @@
 import type { ToolCall } from "../../types";
 import stripAnsi from "strip-ansi";
+import i18n from "../../i18n";
 
 // Historical PTY results contain terminal protocol, not ordinary text. New
 // shared-terminal results are projected server-side; this also covers replay.
@@ -63,11 +64,11 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
     : tool.toolKind === "command_execution" ? "tool"
     : tool.toolKind || "tool";
   const labels: Record<string, string> = {
-    skill: "使用技能", directory: "查看目录", read: "读取文件", change: "修改文件",
-    command: "运行命令", search: "搜索", git: "检查 Git", planning: "更新计划", agent: "委派任务",
+    skill: i18n.t("chatTimeline.toolLabels.skill"), directory: i18n.t("chatTimeline.toolLabels.directory"), read: i18n.t("chatTimeline.toolLabels.read"), change: i18n.t("chatTimeline.toolLabels.change"),
+    command: i18n.t("chatTimeline.toolLabels.command"), search: i18n.t("chatTimeline.toolLabels.search"), git: i18n.t("chatTimeline.toolLabels.git"), planning: i18n.t("chatTimeline.toolLabels.planning"), agent: i18n.t("chatTimeline.toolLabels.agent"),
   };
   const result: ToolPresentation = {
-    kind, label: name === "write_file" ? "写入文件" : labels[kind] || tool.name, target: compact(path), description: "",
+    kind, label: name === "write_file" ? i18n.t("chatTimeline.toolLabels.writeFile") : labels[kind] || tool.name, target: compact(path), description: "",
     raw: details ? rawText(tool.output ?? tool.detail ?? args) : "", changes: [],
     matches: details && Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
   };
@@ -78,14 +79,14 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
       if (string(runtime.name)) requested.push(string(runtime.name) + (string(runtime.version) ? "@" + string(runtime.version) : ""));
     }
     result.target = compact([...new Set(requested)].join(" · "));
-    result.description = "远程 SSH · " + ({ remote_require: "检查依赖", remote_install: "安装依赖", remote_probe: "探测环境" }[name]);
+    result.description = i18n.t("chatTimeline.remoteSsh") + " · " + ({ remote_require: i18n.t("chatTimeline.remoteActions.require"), remote_install: i18n.t("chatTimeline.remoteActions.install"), remote_probe: i18n.t("chatTimeline.remoteActions.probe") }[name]);
   } else if (name === "workspace_browser") {
     const browserLabels: Record<string, string> = {
-      navigate: "打开网页", snapshot: "读取网页", click: "点击网页", fill: "填写网页",
-      scroll: "滚动网页", screenshot: "截取网页",
-      webmcp_list_tools: "发现网站工具", webmcp_call_tool: "调用网站工具",
+      navigate: i18n.t("chatTimeline.browserActions.navigate"), snapshot: i18n.t("chatTimeline.browserActions.snapshot"), click: i18n.t("chatTimeline.browserActions.click"), fill: i18n.t("chatTimeline.browserActions.fill"),
+      scroll: i18n.t("chatTimeline.browserActions.scroll"), screenshot: i18n.t("chatTimeline.browserActions.screenshot"),
+      webmcp_list_tools: i18n.t("chatTimeline.browserActions.listTools"), webmcp_call_tool: i18n.t("chatTimeline.browserActions.callTool"),
     };
-    result.label = browserLabels[string(args.action)] ?? "操作浏览器";
+    result.label = browserLabels[string(args.action)] ?? i18n.t("chatTimeline.browserActions.browser");
     result.target = compact(string(args.url) || string(args.target) ||
       (string(args.action).startsWith("webmcp_") ? [string(data.origin), string(data.name)].filter(Boolean).join(" · ") : ""));
   } else if (kind === "skill") {
@@ -95,7 +96,7 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
     result.entries = data.entries.map(record).filter(entry => typeof entry.name === "string")
       .map(entry => ({ name: string(entry.name), directory: entry.dir === true }));
   } else if (kind === "read") {
-    if (data.unchanged_stub === true) result.description = "文件未变化，复用已读取的内容";
+    if (data.unchanged_stub === true) result.description = i18n.t("chatTimeline.readUnchanged");
     else if (!details) {
       const start = Math.max(1, number(data.offset) ?? number(args.offset) ?? 1);
       let count = number(data.returned_lines);
@@ -103,7 +104,7 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
       if (!count && data.offset != null && typeof data.content === "string" && data.content.length <= 4096) {
         count = data.content.split("\n").length;
       }
-      if (count && count > 0) result.description = `第 ${start}–${start + count - 1} 行${data.truncated ? " · 部分内容" : ""}`;
+      if (count && count > 0) result.description = i18n.t("chatTimeline.lineRange", { start, end: start + count - 1, partial: data.truncated ? i18n.t("chatTimeline.partialContent") : "" });
     } else if (typeof data.content === "string") {
       const startLine = Math.max(1, number(data.offset) ?? number(args.offset) ?? 1);
       const lines = data.content.split("\n");
@@ -112,7 +113,7 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
       const numbered = lines.every((line, i) => Number(/^\s*(\d+)\t/.exec(line)?.[1]) === startLine + i);
       result.read = { text: numbered ? lines.map(line => line.replace(/^\s*\d+\t/, "")).join("\n") : data.content,
         startLine, truncated: data.truncated === true };
-      result.description = `第 ${startLine}–${startLine + Math.max(0, lines.length - 1)} 行${data.truncated ? " · 部分内容" : ""}`;
+      result.description = i18n.t("chatTimeline.lineRange", { start: startLine, end: startLine + Math.max(0, lines.length - 1), partial: data.truncated ? i18n.t("chatTimeline.partialContent") : "" });
     }
   } else if (kind === "command") {
     result.target = compact(command);
@@ -123,18 +124,18 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
   } else if (details && kind === "change" && tool.status === "ok") {
     const preview = record(record(meta.client_metadata).file_change);
     if (preview.version === 1 && typeof preview.before === "string" && typeof preview.after === "string") {
-      result.changes = [{ before: preview.before, after: preview.after, startLine: number(preview.start_line), scope: "本次修改" }];
+      result.changes = [{ before: preview.before, after: preview.after, startLine: number(preview.start_line), scope: i18n.t("chatTimeline.changeScopes.current") }];
     } else if (preview.omitted === true) {
-      result.description = "修改已完成，变更过大，未保存代码预览";
+      result.description = i18n.t("chatTimeline.changeDescriptions.tooLarge");
     } else {
       const edits = name === "multi_edit" && Array.isArray(args.edits) ? args.edits.map(record) : [args];
       result.changes = edits.flatMap(edit => typeof edit.old === "string" && typeof edit.new === "string"
-        ? [{ before: edit.old, after: edit.new, scope: "替换片段" }] : []);
-      result.description = result.changes.length ? "历史记录 · 仅保留替换片段" : "修改已完成，此记录没有保存修改前内容";
+        ? [{ before: edit.old, after: edit.new, scope: i18n.t("chatTimeline.changeScopes.replacement") }] : []);
+      result.description = result.changes.length ? i18n.t("chatTimeline.changeDescriptions.history") : i18n.t("chatTimeline.changeDescriptions.noBefore");
     }
   }
   if (!result.target) result.target = compact(string(args.pattern) || string(args.query) || string(args.url));
-  if (result.matches.length) result.description = `${result.matches.length} 个匹配`;
+  if (result.matches.length) result.description = i18n.t("chatTimeline.matchCount", { count: result.matches.length });
   return result;
 }
 

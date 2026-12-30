@@ -4071,6 +4071,48 @@
     "viewSummary": "View summary",
     "memoriesIncluded": "{{count}} related memories included",
     "collapseEntries": "Collapse entries",
-    "whichEntries": "Which entries"
+    "whichEntries": "Which entries",
+    "toolLabels": {
+      "skill": "Use skill",
+      "directory": "View directory",
+      "read": "Read file",
+      "change": "Modify file",
+      "command": "Run command",
+      "search": "Search",
+      "git": "Check Git",
+      "planning": "Update plan",
+      "agent": "Delegate task",
+      "writeFile": "Write file"
+    },
+    "remoteSsh": "Remote SSH",
+    "remoteActions": {
+      "require": "Check dependencies",
+      "install": "Install dependencies",
+      "probe": "Probe environment"
+    },
+    "browserActions": {
+      "navigate": "Open webpage",
+      "snapshot": "Read webpage",
+      "click": "Click webpage",
+      "fill": "Fill webpage",
+      "scroll": "Scroll webpage",
+      "screenshot": "Capture webpage",
+      "listTools": "Discover website tools",
+      "callTool": "Call website tool",
+      "browser": "Operate browser"
+    },
+    "readUnchanged": "File unchanged, reusing previously read content",
+    "lineRange": "Lines {{start}}–{{end}}{{partial}}",
+    "partialContent": " · partial content",
+    "changeScopes": {
+      "current": "Current change",
+      "replacement": "Replacement"
+    },
+    "changeDescriptions": {
+      "tooLarge": "Change completed, too large to save a code preview",
+      "history": "History · replacement snippets only",
+      "noBefore": "Change completed, previous content was not saved"
+    },
+    "matchCount": "{{count}} matches"
   }
 }

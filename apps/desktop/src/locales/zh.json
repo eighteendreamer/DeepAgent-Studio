@@ -4071,6 +4071,48 @@
     "viewSummary": "查看摘要",
     "memoriesIncluded": "已带入 {{count}} 条相关记忆",
     "collapseEntries": "收起条目",
-    "whichEntries": "哪几条"
+    "whichEntries": "哪几条",
+    "toolLabels": {
+      "skill": "使用技能",
+      "directory": "查看目录",
+      "read": "读取文件",
+      "change": "修改文件",
+      "command": "运行命令",
+      "search": "搜索",
+      "git": "检查 Git",
+      "planning": "更新计划",
+      "agent": "委派任务",
+      "writeFile": "写入文件"
+    },
+    "remoteSsh": "远程 SSH",
+    "remoteActions": {
+      "require": "检查依赖",
+      "install": "安装依赖",
+      "probe": "探测环境"
+    },
+    "browserActions": {
+      "navigate": "打开网页",
+      "snapshot": "读取网页",
+      "click": "点击网页",
+      "fill": "填写网页",
+      "scroll": "滚动网页",
+      "screenshot": "截取网页",
+      "listTools": "发现网站工具",
+      "callTool": "调用网站工具",
+      "browser": "操作浏览器"
+    },
+    "readUnchanged": "文件未变化，复用已读取的内容",
+    "lineRange": "第 {{start}}–{{end}} 行{{partial}}",
+    "partialContent": " · 部分内容",
+    "changeScopes": {
+      "current": "本次修改",
+      "replacement": "替换片段"
+    },
+    "changeDescriptions": {
+      "tooLarge": "修改已完成，变更过大，未保存代码预览",
+      "history": "历史记录 · 仅保留替换片段",
+      "noBefore": "修改已完成，此记录没有保存修改前内容"
+    },
+    "matchCount": "{{count}} 个匹配"
   }
 }
