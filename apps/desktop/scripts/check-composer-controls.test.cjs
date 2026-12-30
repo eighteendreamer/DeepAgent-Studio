@@ -123,6 +123,7 @@ test("thinking suggestions emit canonical backend efforts while displaying off",
       selectedModel: "chosen",
       setSlashResults(value) { suggestions = value; },
       setSlashSelected() {},
+      t: require("./test-i18n.cjs").t,
     });
     const expected = ["off", "low", "medium", "high", "max"];
     assert.deepEqual(Array.from(suggestions, option => option.title), expected);

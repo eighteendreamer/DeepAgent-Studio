@@ -85,7 +85,7 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
           onClick={() => { setActive(null); onOpenChanges?.(); }}
           aria-label={gitError ? t("composer.activity.changeReadFailed") : allStatsUnknown
             ? t("composer.activity.changeAllUnknownAria", { count: changes.length })
-            : t("composer.activity.changeAria", { count: changes.length, additions, deletions, unknown: unknownStats > 0 ? t("composer.activity.partialUnknown") : "" })}>
+            : t("composer.activity.changeAria", { count: changes.length, additions, deletions, unknown: unknownStats > 0 ? ` · ${t("composer.activity.partialUnknown")}` : "" })}>
           {gitLoading ? <LoaderCircle size={13} className="animate-spin" /> : <GitCompareArrows size={13} className="hidden sm:block" />}
           <span className="whitespace-nowrap">{gitError ? t("composer.activity.changeReadFailedShort") : changes.length ? t("composer.activity.changeCount", { count: changes.length }) : t("composer.activity.changes")}</span>
           {!gitError && <>

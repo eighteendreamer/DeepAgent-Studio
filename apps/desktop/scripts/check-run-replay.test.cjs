@@ -25,7 +25,7 @@ function productionReplay() {
   ).outputText;
   const module = { exports: {} };
   const progressModule = {exports:{}};
-  new Function("module","exports",ts.transpileModule(fs.readFileSync(path.resolve(__dirname,"../src/components/chat-timeline/processDisclosure.ts"),"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(progressModule,progressModule.exports);
+  new Function("module","exports","require",ts.transpileModule(fs.readFileSync(path.resolve(__dirname,"../src/components/chat-timeline/processDisclosure.ts"),"utf8"),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText)(progressModule, progressModule.exports, name => name === "../../i18n" ? require("./test-i18n.cjs") : require(name));
   const orderedModule = { exports: {} };
   new Function("module", "exports", ts.transpileModule(fs.readFileSync(path.resolve(__dirname,
     "../src/components/chat-timeline/orderedToolParts.ts"), "utf8"), {

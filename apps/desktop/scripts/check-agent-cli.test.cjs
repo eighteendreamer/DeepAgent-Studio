@@ -116,6 +116,26 @@ test('the settings route is present only while the manager plugin is enabled', (
   }
 });
 
+test('built-in plugin settings use translated categories and third-party pages keep their titles', () => {
+  const React = require('react'), {renderToStaticMarkup} = require('react-dom/server');
+  const { SettingsSidebar } = loadTypeScript('../src/components/SettingsSidebar.tsx', {
+    '../hooks/usePluginContributions': {usePluginContributions: () => []},
+    'react-i18next': require('./test-i18n.cjs').testI18n('ka'),
+    './ui/SlidingPill': {useSlidingIndicator: () => ({}), SlidingPill: () => null},
+    './settings/settingsCategories': {preloadSettingsCategory: async () => {}},
+    './settings/SettingsSurface.css': {},
+    './settings/pluginSettingsPages': { pluginSettingsPages: () => [
+      { id: 'plugin:one', title: '电脑操控', category: 'computer' },
+      { id: 'plugin:two', title: '子代理', category: 'subagents' },
+      { id: 'plugin:three', title: 'Example Plugin', category: 'plugin-settings-schema' },
+    ] },
+  });
+  const html = renderToStaticMarkup(React.createElement(SettingsSidebar, {activeCategoryId: 'general', onBack(){}, onSelectCategory(){}}));
+  const tabs = require('../src/locales/ka.json').settings.tabs;
+  for (const label of [tabs.computer, tabs.subagents, 'Example Plugin']) assert.ok(html.includes(label));
+  assert.doesNotMatch(html, /电脑操控|子代理|settings\.tabs\./);
+});
+
 test('disabling the plugin also removes an already visited settings panel', () => {
   const React = require('react'), {renderToStaticMarkup} = require('react-dom/server');
   for (const enabled of [false, true]) {

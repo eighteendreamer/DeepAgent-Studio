@@ -23,6 +23,7 @@ function editor(overrides = {}) {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
   vm.runInNewContext(code, { module, exports: module.exports, require(name) {
+    if (name === "react-i18next") return require("./test-i18n.cjs");
     if (name === "react") return { useEffect() {}, useState(value) {
       const slot = cursor++;
       if (!(slot in state)) state[slot] = typeof value === "function" ? value() : value;
@@ -222,6 +223,7 @@ function settingsHost() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   vm.runInNewContext(code, { module, exports: module.exports, require(name) {
+    if (name === "react-i18next") return require("./test-i18n.cjs");
     if (name === "react") return hooks;
     if (name.endsWith("/message")) return { message: { error: text => notices.push(text) } };
     if (name.endsWith("/VirtualList")) return { VirtualList: props => ({ type: "list", props: { children: props.items.map(props.renderItem) } }) };
@@ -390,6 +392,7 @@ function providerEditor(overrides = {}) {
     FileReader: class { readAsDataURL() { this.result = "data:image/png;base64,iVBORw0KGgo="; this.onload(); } },
     Image: class { set src(_) { this.onload(); } },
     require(name) {
+      if (name === "react-i18next") return require("./test-i18n.cjs");
       if (name === "react") return { useState, useRef(value) { const i = cursor++; return slots[i] ??= { current: value }; } };
       if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
       if (name.endsWith("harnessModelsApi")) return { HARNESS_PROTOCOLS: ["responses", "messages", "chat_completions"], HARNESS_BALANCE_KINDS: ["none", "auto", "official"] };

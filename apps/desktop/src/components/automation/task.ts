@@ -16,7 +16,7 @@ export type Task = ScheduledTask & {
 export const projectLabel = (path?: string | null) => path?.split(/[\\/]/).filter(Boolean).pop() || path || "";
 export const effortLabel = (value?: string, translate?: (key: string) => string) => {
   const key = value || "default";
-  return translate ? translate(`automation.editor.effortValues.${key}`) : key;
+  return translate ? translate(`automationView.editor.effortValues.${key}`) : key;
 };
 
 export function fromSchedule(schedule: ScheduledTask, preview = false): Task {

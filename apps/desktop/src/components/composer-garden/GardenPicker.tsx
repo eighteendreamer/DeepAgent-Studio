@@ -9,16 +9,6 @@ import { Popover, PopoverContent, PopoverTrigger } from "../shadcn/popover";
 import { GardenCanvas } from "./GardenCanvas";
 import "./garden.css";
 
-const labels = {
-  meadow: ["风吹花甸", "Meadow"],
-  sakura: ["一枝春樱", "Cherry blossom"],
-  lotus: ["小荷听雨", "Lotus pond"],
-  wheat: ["向阳麦浪", "Golden wheat"],
-  maple: ["枫叶流丹", "Red maple"],
-  plum: ["雪里寻梅", "Winter plum"],
-  off: ["关闭", "Off"],
-};
-
 type PickerProps = {
   value: ComposerGardenId;
   dark: boolean;
@@ -28,10 +18,9 @@ type PickerProps = {
 export function GardenPicker({ value, dark, onChange }: PickerProps) {
   const [open, setOpen] = useState(false);
   const selected = useRef<HTMLButtonElement>(null);
-  const { i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
-  const title = zh ? "输入框花园" : "Composer garden";
-  const name = (id: ComposerGardenId) => labels[id][zh ? 0 : 1];
+  const { t } = useTranslation();
+  const title = t("composer.garden.title");
+  const name = (id: ComposerGardenId) => t(`composer.garden.${id}`);
   function choose(id: ComposerGardenId) {
     onChange(id);
     setOpen(false);
@@ -87,7 +76,7 @@ export function GardenPicker({ value, dark, onChange }: PickerProps) {
             onClick={() => choose("off")}
           >
             <CircleDashed size={16} className="text-text-secondary" aria-hidden />
-            {zh ? "关闭花园，仅显示用量环" : "Show usage ring only"}
+            {t("composer.garden.ringOnly")}
             {value === "off" && <Check size={16} className="ml-auto" aria-hidden />}
           </Button>
         </PopoverContent>

@@ -9,7 +9,7 @@ function load(file, requireFn = name => name.startsWith('.')
   ? load(path.join(path.dirname(file), name + '.ts')) : require(name), globals = {}) {
   const module = {exports:{}};
   const js = ts.transpileModule(fs.readFileSync(path.join(root,file),"utf8"), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  vm.runInNewContext(js,{module,exports:module.exports,require:requireFn,Date,document:{activeElement:{}},...globals});
+  vm.runInNewContext(js,{module,exports:module.exports,require: name => name === "../../i18n" || name === "react-i18next" ? require("./test-i18n.cjs") : requireFn(name),Date,document:{activeElement:{}},...globals});
   return module.exports;
 }
 test("process panels change layout immediately, unmount closed details, and preserve accessibility",()=>{

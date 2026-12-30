@@ -17,7 +17,7 @@ export function ProjectMapPlugin({
 export const projectMapPluginDefinition: PluginDefinition = {
   type: "project_map",
   titleKey: "project_map",
-  descKey: "projectMapDesc",
+  descKey: "project_mapDesc",
   fallbackTitle: "Project Map",
   fallbackDesc: "Inspect module relationships",
   getTabTitle: ({ t }) =>

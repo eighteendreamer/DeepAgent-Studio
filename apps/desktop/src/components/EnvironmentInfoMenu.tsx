@@ -154,7 +154,7 @@ function EnvironmentInfoMenuContent({
             className="mt-1.5 flex min-h-[30px] w-full items-center rounded-lg text-left text-[13px] text-text-secondary transition-colors hover:text-text-base"
           >
             <Link2 className="size-4 shrink-0 mr-3.5 text-text-secondary" aria-hidden="true" />
-            <span>{t("common.viewAll", { defaultValue: "查看全部" })}</span>
+            <span>{t("common.viewAll")}</span>
           </button>
         )}
       </div>

@@ -37,6 +37,7 @@ function renderActivityBar(props) {
   function load(relative) {
     if (cache.has(relative)) return cache.get(relative);
     const exports = compile(relative, { require: specifier => {
+      if (specifier === "react-i18next") return require("./test-i18n.cjs");
       if (!specifier.startsWith(".")) return require(specifier);
       // CSS imports are handled by Vite and do not affect server-rendered markup.
       if (specifier.endsWith(".css")) return {};

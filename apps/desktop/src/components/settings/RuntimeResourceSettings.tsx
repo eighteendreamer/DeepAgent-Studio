@@ -157,6 +157,8 @@ function mergeRuntimeSelections(items: RuntimeStatus[], current: Record<string, 
 
 export function RuntimeResourceSettings() {
   const { t } = useTranslation();
+  const resourceName = (runtime: RuntimeStatus) =>
+    t(`settings.resources.names.${runtime.id}`, { defaultValue: runtime.name });
   const groupLabel = (group: ResourceGroup) => t("settings.resources.groups." + group);
   const filterLabel = (filterKey: ResourceFilter) => t("settings.resources.filters." + filterKey);
   const [initial] = useState(peekRuntimeList);
@@ -234,7 +236,7 @@ export function RuntimeResourceSettings() {
       console.error("runtime_cancel failed:", error);
       if (activeDownloads.current.get(runtime.id) === transfer) {
         transfer.cancelRequested = false;
-        message.error(t("settings.resources.errors.cancel", { name: runtime.name }));
+        message.error(t("settings.resources.errors.cancel", { name: resourceName(runtime) }));
       }
     } finally {
       if (activeDownloads.current.get(runtime.id) === transfer) {
@@ -260,7 +262,7 @@ export function RuntimeResourceSettings() {
         setProgress((prev) => ({ ...prev, [runtime.id]: p }));
       });
       if (transfer.cancelRequested) {
-        message.info(t("settings.resources.status.downloadCancelled", { name: runtime.name }));
+        message.info(t("settings.resources.status.downloadCancelled", { name: resourceName(runtime) }));
         return;
       }
       transfer.started = true;
@@ -271,16 +273,16 @@ export function RuntimeResourceSettings() {
       setRuntimes((items) => items.map((item) => item.id === installed.id ? installed : item));
       setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
       const result = runtime.maintenance === "repair" ? t("settings.resources.status.repaired") : runtime.maintenance === "update" ? t("settings.resources.status.updated") : t("settings.resources.status.installed");
-      message.success(runtime.name + " " + result);
+      message.success(resourceName(runtime) + " " + result);
       refresh();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       if (reason === "download cancelled") {
-        message.info(t("settings.resources.status.downloadCancelled", { name: runtime.name }));
+        message.info(t("settings.resources.status.downloadCancelled", { name: resourceName(runtime) }));
       } else {
         console.error("runtime_install failed:", error);
         setFailedIds((ids) => new Set(ids).add(runtime.id));
-        message.error(t("settings.resources.errors.install", { name: runtime.name, reason }));
+        message.error(t("settings.resources.errors.install", { name: resourceName(runtime), reason }));
       }
     } finally {
       unlisten?.();
@@ -307,16 +309,16 @@ export function RuntimeResourceSettings() {
           install_path: null, install_source: systemAvailable(item) ? "system" : null,
           actual_size_bytes: undefined, maintenance: undefined, installed_version: undefined,
         } : item));
-        message.success(t("settings.resources.status.uninstalled", { name: runtime.name }));
+        message.success(t("settings.resources.status.uninstalled", { name: resourceName(runtime) }));
       } else {
-        message.info(t("settings.resources.status.nothingToUninstall", { name: runtime.name }));
+        message.info(t("settings.resources.status.nothingToUninstall", { name: resourceName(runtime) }));
       }
       setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
       setUninstallTarget(null);
       refresh();
     } catch (error) {
       console.error("runtime_uninstall failed:", error);
-      message.error(t("settings.resources.errors.uninstall", { name: runtime.name }));
+      message.error(t("settings.resources.errors.uninstall", { name: resourceName(runtime) }));
     } finally {
       setUninstalling(false);
     }
@@ -328,7 +330,7 @@ export function RuntimeResourceSettings() {
       await revealItemInDir(runtime.install_path);
     } catch (error) {
       console.error("reveal runtime failed:", error);
-      message.error(t("settings.resources.errors.reveal", { name: runtime.name }));
+      message.error(t("settings.resources.errors.reveal", { name: resourceName(runtime) }));
     }
   };
 
@@ -361,11 +363,11 @@ export function RuntimeResourceSettings() {
     try {
       await runtimeSetDefault(runtime.id);
       setSelectedIds(current => ({ ...current, [runtimeFamily(runtime)]: runtime.id }));
-      message.success(t("settings.resources.status.defaultSet", { name: runtime.name, version: runtime.version }));
+      message.success(t("settings.resources.status.defaultSet", { name: resourceName(runtime), version: runtime.version }));
       refresh();
     } catch (error) {
       console.error("runtime_set_default failed:", error);
-      message.error(t("settings.resources.errors.defaultSet", { name: runtime.name }));
+      message.error(t("settings.resources.errors.defaultSet", { name: resourceName(runtime) }));
     }
   };
 
@@ -399,7 +401,11 @@ export function RuntimeResourceSettings() {
     .reduce((bytes, runtime) => bytes + (runtime.actual_size_bytes ?? runtime.size_bytes ?? 0), 0);
   const needle = query.trim().toLowerCase();
   const visibleRuntimes = byFilter[filter].filter((family) =>
-    family.variants.some(runtime => [runtime.name, runtime.id, runtime.version, resourceVisual(runtime)[0]].some((value) => value.toLowerCase().includes(needle))),
+    family.variants.some(runtime => {
+      const [group] = resourceVisual(runtime);
+      return [resourceName(runtime), runtime.name, runtime.id, runtime.version, group, groupLabel(group)]
+        .some(value => value.toLowerCase().includes(needle));
+    }),
   );
 
   return (
@@ -500,7 +506,7 @@ export function RuntimeResourceSettings() {
                         </ItemMedia>
                         <ItemContent className="min-w-0 flex-1 basis-32 gap-0.5">
                           <ItemTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-medium text-text-base">
-                            <span className="min-w-0 break-words">{runtime.name}</span>
+                            <span className="min-w-0 break-words">{resourceName(runtime)}</span>
                             {family.system && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{t("settings.resources.status.systemAvailable")}</span>}
                             {family.system && !family.managed && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{t("settings.resources.status.systemInstalled")}</span>}
                             {family.managed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{needsMaintenance ? t("settings.resources.status.newVersion") : t("settings.resources.status.managedInstalled")}</span>}
@@ -542,14 +548,14 @@ export function RuntimeResourceSettings() {
                           {installing ? (
                             <div className="flex items-center gap-2">
                               <Progress className="h-1 w-[100px] bg-hover-bg [&>div]:bg-[var(--theme-accent)]"
-                                value={percent} aria-label={runtime.name} />
+                                value={percent} aria-label={resourceName(runtime)} />
                               <span className="text-[13px] tabular-nums text-text-secondary">
                                 {cancelling ? t("settings.resources.progress.cancelling") : committing ? t("settings.resources.progress.installing") : percent === null ? "…" : `${percent}%`}
                               </span>
                               <Tooltip>
                                 <TooltipTrigger render={
                                   <Button size="icon" variant="ghost" className="size-7 text-text-secondary"
-                                    aria-label={cancelling ? t("settings.resources.progress.cancelingAria", { name: runtime.name }) : committing ? t("settings.resources.progress.installingAria", { name: runtime.name }) : t("settings.resources.progress.cancelDownloadAria", { name: runtime.name, percent: percent === null ? "" : t("settings.resources.progress.downloaded", { percent }) })}
+                                    aria-label={cancelling ? t("settings.resources.progress.cancelingAria", { name: resourceName(runtime) }) : committing ? t("settings.resources.progress.installingAria", { name: resourceName(runtime) }) : t("settings.resources.progress.cancelDownloadAria", { name: resourceName(runtime), percent: percent === null ? "" : t("settings.resources.progress.downloaded", { percent }) })}
                                     disabled={cancelling || committing} onClick={() => cancelRuntime(runtime)} />
                                 }><X aria-hidden size={16}/></TooltipTrigger>
                                 <TooltipContent>{t("settings.resources.actions.cancelDownload")}</TooltipContent>
@@ -572,7 +578,7 @@ export function RuntimeResourceSettings() {
                               {(canUninstall || ["node", "python", "java"].includes(runtime.capability)) && (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button size="icon" variant="ghost" className="size-8 hover:bg-hover-bg" aria-label={t("settings.resources.actions.more", { name: runtime.name })}>
+                                    <Button size="icon" variant="ghost" className="size-8 hover:bg-hover-bg" aria-label={t("settings.resources.actions.more", { name: resourceName(runtime) })}>
                                       <Ellipsis aria-hidden="true" className="size-4" />
                                     </Button>
                                   </DropdownMenuTrigger>
@@ -608,7 +614,7 @@ export function RuntimeResourceSettings() {
 
       <Dialog open={uninstallTarget !== null} onOpenChange={(open) => { if (!open && !uninstalling) setUninstallTarget(null); }}>
         <DialogContent className="max-w-sm" aria-labelledby="resource-uninstall-title" aria-describedby="resource-uninstall-description" closeOnBackdrop={!uninstalling} closeOnEscape={!uninstalling}>
-          <DialogHeader><DialogTitle id="resource-uninstall-title">{t("settings.resources.dialog.uninstallTitle", { name: uninstallTarget?.name ?? "" })}</DialogTitle></DialogHeader>
+          <DialogHeader><DialogTitle id="resource-uninstall-title">{t("settings.resources.dialog.uninstallTitle", { name: uninstallTarget ? resourceName(uninstallTarget) : "" })}</DialogTitle></DialogHeader>
           <DialogDescription id="resource-uninstall-description" className="px-6">{t("settings.resources.dialog.uninstallDescription")}</DialogDescription>
           <DialogFooter>
             <Button autoFocus variant="outline" className={outlineButton} disabled={uninstalling} onClick={() => setUninstallTarget(null)}>{t("settings.resources.actions.cancel")}</Button>

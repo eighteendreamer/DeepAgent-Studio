@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import { motionTokens } from "../motion-tokens";
-import i18n from "../../../i18n";
+import { useTranslation } from "react-i18next";
 import styles from "./stepper.module.css";
 
 export type StepperOrientation = "horizontal" | "vertical";
@@ -107,9 +107,10 @@ function Marker({ number, kind, current, glyphDelay, ringDelay, reduced }: { num
   </span>;
 }
 
-const statusText: Record<StepperStatus, string> = { complete: i18n.t("arc.stepper.status.complete"), current: "", upcoming: i18n.t("arc.stepper.status.upcoming"), error: i18n.t("arc.stepper.status.error") };
-
-export function Stepper({ steps, current, orientation = "horizontal", onStepSelect, details = "all", compact = false, label = i18n.t("arc.stepper.label"), completeLabel = i18n.t("arc.stepper.complete"), className }: StepperProps) {
+export function Stepper({ steps, current, orientation = "horizontal", onStepSelect, details = "all", compact = false, label, completeLabel: customCompleteLabel, className }: StepperProps) {
+  const { t } = useTranslation();
+  const completeLabel = customCompleteLabel ?? t("arc.stepper.complete");
+  const statusText: Record<StepperStatus, string> = { complete: t("arc.stepper.status.complete"), current: "", upcoming: t("arc.stepper.status.upcoming"), error: t("arc.stepper.status.error") };
   const reduced = useReducedMotion() ?? false;
   const count = steps.length;
   const active = Math.min(Math.max(Math.round(current), 0), count);
@@ -142,7 +143,7 @@ export function Stepper({ steps, current, orientation = "horizontal", onStepSele
 
   const Root = interactive ? "nav" : "div";
   const classes = [styles.root, vertical ? styles.vertical : styles.horizontal, compact ? styles.compact : "", className].filter(Boolean).join(" ");
-  return <Root className={classes} aria-label={label} role={interactive ? undefined : "group"}>
+  return <Root className={classes} aria-label={label ?? t("arc.stepper.label")} role={interactive ? undefined : "group"}>
     <ol className={styles.list} style={vertical ? undefined : { gridTemplateColumns: count > 1 ? `repeat(${count - 1}, minmax(0, 1fr)) auto` : "auto" }} onKeyDown={interactive ? onKeyDown : undefined}>
       {steps.map((step, index) => {
         const isCurrent = index === active;
@@ -172,7 +173,7 @@ export function Stepper({ steps, current, orientation = "horizontal", onStepSele
       <SwapText text={now?.label ?? completeLabel} className={styles.captionLabel} reduced={reduced} />
       <SwapText text={now?.error ?? now?.description} className={now?.error ? styles.error : styles.description} reduced={reduced} />
     </span>}
-    <span className={styles.srOnly} aria-live="polite">{now ? i18n.t("arc.stepper.announcement", { current: active + 1, count, label: now.label }) : completeLabel}</span>
+    <span className={styles.srOnly} aria-live="polite">{now ? t("arc.stepper.announcement", { current: active + 1, count, label: now.label }) : completeLabel}</span>
   </Root>;
 }
 

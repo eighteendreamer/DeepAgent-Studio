@@ -8,6 +8,7 @@ import { Button } from "./shadcn/button";
 import type { ContextBlockKind, ContextUsageSnapshot } from "../types";
 import { formatTokens } from "./chat-timeline/format";
 import { HoverInfo, HoverInfoGroup } from "./ui/HoverInfo";
+import { useTranslation } from "react-i18next";
 
 interface Props {
   snapshot?: ContextUsageSnapshot | null;
@@ -33,19 +34,19 @@ function capacityTone(ratio: number): string {
   return "currentColor";
 }
 
-const CONTEXT_PARTS: Array<{ kind: ContextBlockKind | "other"; name: string; color: string }> = [
-  { kind: "tool_schemas", name: "工具定义", color: "bg-[#adadaf] dark:bg-[#bebec5]" },
-  { kind: "stable_prefix", name: "系统提示", color: "bg-[#808083] dark:bg-[#8b8b94]" },
-  { kind: "dynamic_runtime", name: "动态环境", color: "bg-[#48484b] dark:bg-[#66666f]" },
-  { kind: "recent_conversation", name: "最近对话", color: "bg-[#18181b] dark:bg-[#fafafa]" },
-  { kind: "tool_result_refs", name: "工具结果", color: "bg-[#646469] dark:bg-[#aaaab1]" },
-  { kind: "other", name: "其他上下文", color: "bg-[#ceced1] dark:bg-[#515156]" },
+const CONTEXT_PARTS: Array<{ kind: ContextBlockKind | "other"; labelKey: string; color: string }> = [
+  { kind: "tool_schemas", labelKey: "contextCapacity.parts.toolSchemas", color: "bg-[#adadaf] dark:bg-[#bebec5]" },
+  { kind: "stable_prefix", labelKey: "contextCapacity.parts.systemPrompt", color: "bg-[#808083] dark:bg-[#8b8b94]" },
+  { kind: "dynamic_runtime", labelKey: "contextCapacity.parts.dynamicRuntime", color: "bg-[#48484b] dark:bg-[#66666f]" },
+  { kind: "recent_conversation", labelKey: "contextCapacity.parts.recentConversation", color: "bg-[#18181b] dark:bg-[#fafafa]" },
+  { kind: "tool_result_refs", labelKey: "contextCapacity.parts.toolResults", color: "bg-[#646469] dark:bg-[#aaaab1]" },
+  { kind: "other", labelKey: "contextCapacity.parts.other", color: "bg-[#ceced1] dark:bg-[#515156]" },
 ];
 
 const PROJECTION_LABELS = {
-  local_estimate: "本地估算",
-  provider_calibrated: "按上次用量校准",
-  remote_input_count: "服务端预先计数",
+  local_estimate: "contextCapacity.projection.localEstimate",
+  provider_calibrated: "contextCapacity.projection.providerCalibrated",
+  remote_input_count: "contextCapacity.projection.remoteInputCount",
 } as const;
 
 /** Projected next request; legacy snapshots retain their original fallback. */
@@ -74,6 +75,7 @@ export function ContextCapacityIndicator({
   onPopoverOpenChange,
   onCompact,
 }: Props) {
+  const { t, i18n } = useTranslation();
   const [open, setOpen] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const ringRef = useRef<HTMLButtonElement>(null);
@@ -88,8 +90,8 @@ export function ContextCapacityIndicator({
   const isEmptySession = !snapshot && usedTokens === 0;
   const percent = !hasWindow ? null : ratio > 0 && ratio < 0.005 ? "<1%" : `${Math.round(ratio * 100)}%`;
   const usage = hasWindow
-    ? `${formatTokens(usedTokens)} / ${formatTokens(contextWindow)} tokens`
-    : `${formatTokens(usedTokens)} tokens`;
+    ? `${formatTokens(usedTokens)} / ${formatTokens(contextWindow)} ${t("contextCapacity.tokens")}`
+    : `${formatTokens(usedTokens)} ${t("contextCapacity.tokens")}`;
   const blocks = snapshot?.blocks ?? [];
   const contextParts = useMemo(() => {
     const totals = new Map(CONTEXT_PARTS.map((part) => [part.kind, 0]));
@@ -105,9 +107,10 @@ export function ContextCapacityIndicator({
     return CONTEXT_PARTS.flatMap(part => {
       const tokens = totals.get(part.kind) ?? 0;
       if (tokens <= 0) return [];
-      return [{ ...part, tokens, hint: `${part.name} · ${tokens.toLocaleString()} tokens` }];
+      const name = t(part.labelKey);
+      return [{ ...part, name, tokens, hint: `${name} · ${tokens.toLocaleString(i18n.language)} ${t("contextCapacity.tokens")}` }];
     });
-  }, [blocks, usedTokens]);
+  }, [blocks, t, i18n.language, usedTokens]);
   const cacheTotal = (snapshot?.cache_hit_tokens ?? 0) + (snapshot?.cache_miss_tokens ?? 0);
   const cacheRatio =
     snapshot?.cache_hit_ratio ?? (cacheTotal > 0 ? (snapshot?.cache_hit_tokens ?? 0) / cacheTotal : undefined);
@@ -134,12 +137,13 @@ export function ContextCapacityIndicator({
   const trigger = (
     <Button
       ref={ringRef}
+      data-context-trigger
       variant="ghost"
       size="icon"
       className="[--icon-feedback-size:100%] [--icon-feedback-radius:var(--ui-icon-radius)]
         [--ui-icon-hover:color-mix(in_srgb,var(--theme-fg)_5%,transparent)]
         hover:[--context-track:var(--theme-text-secondary)] focus-visible:[--context-track:var(--theme-text-secondary)]"
-      aria-label={`Context ${percent ?? usage}`}
+      aria-label={`${t("contextCapacity.context")} ${percent ?? usage}`}
     >
       <span className="block h-4 w-4 shrink-0" aria-hidden="true">
         <CircularProgressbar
@@ -172,7 +176,7 @@ export function ContextCapacityIndicator({
           <HoverCardContent liquidFrom={ringRef} side="top" align="center" sideOffset={6}
             style={{ boxShadow: "var(--studio-menu-shadow)" }} className="px-2.5 py-1.5 tabular-nums">
             <div className="flex items-center gap-2 text-xs leading-4">
-              <span className="font-medium">{isEmptySession ? "上下文" : "上次输入"}{percent && ` ${percent}`}</span>
+              <span className="font-medium">{isEmptySession ? t("contextCapacity.context") : t("contextCapacity.lastInput")}{percent && ` ${percent}`}</span>
               <span className="border-l border-border-theme pl-2 text-text-secondary">{usage}</span>
             </div>
           </HoverCardContent>
@@ -180,33 +184,33 @@ export function ContextCapacityIndicator({
       ) : (
         <Popover open={showPopover} onOpenChange={next => { if (!popoverSuppressed) setOpen(next); }}>
           <PopoverTrigger openOnHover delay={120} closeDelay={150} render={trigger} />
-          <PopoverContent ref={panelRef} liquidFrom={ringRef} side="top" align="center" sideOffset={6} aria-label="上下文用量"
+          <PopoverContent ref={panelRef} liquidFrom={ringRef} side="top" align="center" sideOffset={6} aria-label={t("contextCapacity.usage")}
             initialFocus={type => type === "keyboard" ? detailsButton.current : false}
             style={{ boxShadow: "var(--studio-menu-shadow)" }}
             className="max-h-[var(--available-height)] w-[248px] max-w-[calc(100vw-24px)] overflow-y-auto overscroll-contain px-[13px] py-[11px] tabular-nums"
           >
             <Collapsible data-context-panel open={expanded} onOpenChange={setExpanded} className="text-xs leading-4">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium">上下文</span>
+                <span className="text-sm font-medium">{t("contextCapacity.context")}</span>
                 <Button variant="secondary" className="h-6 rounded-full bg-ui-tint px-3 py-0 text-xs"
                   disabled={!onCompact || !usedTokens}
                   onClick={() => {
                     setOpen(false);
                     onCompact?.();
-                  }}>压缩</Button>
+                  }}>{t("contextCapacity.compact")}</Button>
               </div>
               <div className="mt-2 flex items-baseline gap-1.5" role="group"
-                aria-label={`上下文占用 ${percent ?? "窗口未知"}，下次预计输入 ${usage}`}>
+                aria-label={t("contextCapacity.occupancy", { percent: percent ?? t("contextCapacity.unknownWindow"), usage })}>
                 <span className="text-[27px] font-medium leading-8 tracking-tight">{formatTokens(usedTokens)}</span>
                 <span className="text-[13px] text-text-secondary">
                   {hasWindow && `/ ${formatTokens(contextWindow)}`}
-                  <span className={hasWindow ? "context-detail-value" : undefined} aria-hidden={hasWindow && !expanded}> tokens</span>
+                  <span className={hasWindow ? "context-detail-value" : undefined} aria-hidden={hasWindow && !expanded}> {t("contextCapacity.tokens")}</span>
                 </span>
               </div>
 
               {contextParts.length > 0 && (
                 <HoverInfoGroup passive side="top" anchor={panelRef}>
-                  <div role="group" aria-label="上下文组成（估算）">
+                  <div role="group" aria-label={t("contextCapacity.composition")}>
                     <div className="mt-2 flex h-8 gap-0.5">
                       {contextParts.map(part => (
                         <HoverInfo key={part.kind} content={part.hint}>
@@ -221,7 +225,7 @@ export function ContextCapacityIndicator({
                         <HoverInfo key={part.kind} content={part.hint}>
                           <li className="flex min-h-[25px] items-center gap-[3px] whitespace-nowrap rounded-full bg-ui-tint px-[5px] text-[11px] only:col-span-2 hover:bg-ui-tint-strong">
                             <span className={`size-[7px] shrink-0 rounded-[2px] ${part.color}`} aria-hidden="true" />
-                            <span className="shrink-0">{part.name}</span>
+                            <span className="min-w-0 truncate">{part.name}</span>
                             <span className="context-detail-value ml-auto font-medium text-text-secondary" aria-hidden={!expanded}>
                               {formatTokens(part.tokens)}
                             </span>
@@ -234,27 +238,27 @@ export function ContextCapacityIndicator({
               )}
 
               <div className="mt-3 flex items-center justify-between border-t border-border-theme pt-1.5 text-text-secondary">
-                <span>预计占用 <span className="ml-0.5 font-medium text-text-base">{percent ?? "窗口未知"}</span></span>
+                <span>{t("contextCapacity.estimated")} <span className="ml-0.5 font-medium text-text-base">{percent ?? t("contextCapacity.unknownWindow")}</span></span>
                 <CollapsibleTrigger render={
                   <Button ref={detailsButton} variant="ghost" size="sm" className="-mr-1 h-6 gap-1 px-1 py-0 text-xs text-text-secondary" />
                 }>
-                  {expanded ? "收起" : "明细"}
+                  {expanded ? t("contextCapacity.collapse") : t("contextCapacity.details")}
                   <ChevronDown size={13} className="ui-collapsible-chevron" aria-hidden />
                 </CollapsibleTrigger>
               </div>
               <CollapsibleContent keepMounted className="ui-collapsible-content">
                 <dl className="space-y-2 pb-1 pt-2 text-text-secondary [&>div]:flex [&>div]:justify-between [&_dd]:font-medium [&_dd]:text-text-base">
                   {snapshot.last_request_prompt_tokens != null && (
-                    <div><dt>上次实际输入</dt><dd>{formatTokens(snapshot.last_request_prompt_tokens)}</dd></div>
+                    <div><dt>{t("contextCapacity.lastActualInput")}</dt><dd>{formatTokens(snapshot.last_request_prompt_tokens)}</dd></div>
                   )}
                   {snapshot.compaction_threshold != null && (
-                    <div><dt>自动压缩阈值</dt><dd>{formatTokens(snapshot.compaction_threshold)}</dd></div>
+                    <div><dt>{t("contextCapacity.compactionThreshold")}</dt><dd>{formatTokens(snapshot.compaction_threshold)}</dd></div>
                   )}
                   {(cacheRatio != null || snapshot.last_request_prompt_tokens != null) && (
-                    <div><dt>上次缓存命中</dt><dd>{cacheRatio == null ? "未报告" : `${Math.round(cacheRatio * 100)}%`}</dd></div>
+                    <div><dt>{t("contextCapacity.lastCacheHit")}</dt><dd>{cacheRatio == null ? t("contextCapacity.notReported") : `${Math.round(cacheRatio * 100)}%`}</dd></div>
                   )}
                   {snapshot.projection_source && PROJECTION_LABELS[snapshot.projection_source] && (
-                    <div><dt>计量方式</dt><dd>{PROJECTION_LABELS[snapshot.projection_source]}</dd></div>
+                    <div><dt>{t("contextCapacity.measurement")}</dt><dd>{t(PROJECTION_LABELS[snapshot.projection_source])}</dd></div>
                   )}
                 </dl>
               </CollapsibleContent>

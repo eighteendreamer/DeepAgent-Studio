@@ -14,7 +14,6 @@ import "./settings/SettingsSurface.css";
 
 interface Category {
   id: string;
-  label: string;
   icon: LucideIcon;
 }
 
@@ -25,25 +24,25 @@ const PLUGIN_PAGE_ICONS: Record<string, LucideIcon> = {
 };
 
 const CATEGORIES: Category[] = [
-  { id: "usage", label: "使用统计", icon: ChartNoAxesColumn },
-  { id: "general", label: "常规", icon: SlidersHorizontal },
-  { id: "appearance", label: "外观", icon: Palette },
-  { id: "pet", label: "宠物", icon: PawPrint },
-  { id: "config", label: "配置", icon: FileCog },
-  { id: "models", label: "模型", icon: Cpu },
-  { id: "personalize", label: "个性化", icon: UserRound },
-  { id: "shortcuts", label: "键盘快捷键", icon: Keyboard },
-  { id: "resources", label: "按需下载资源", icon: CloudDownload },
-  { id: "system", label: "系统管理", icon: MonitorCog },
-  { id: "mcp", label: "MCP 服务器", icon: Blocks },
-  { id: "hooks", label: "钩子", icon: Webhook },
-  { id: "connections", label: "连接", icon: Cable },
-  { id: "git", label: "Git", icon: GitBranch },
-  { id: "env", label: "环境", icon: SquareTerminal },
-  { id: "browser", label: "浏览器", icon: Globe },
-  { id: "project_map_debug", label: "项目地图调试", icon: Map },
-  { id: "archive", label: "已归档对话", icon: Archive },
-  { id: "about", label: "关于", icon: Info },
+  { id: "usage", icon: ChartNoAxesColumn },
+  { id: "general", icon: SlidersHorizontal },
+  { id: "appearance", icon: Palette },
+  { id: "pet", icon: PawPrint },
+  { id: "config", icon: FileCog },
+  { id: "models", icon: Cpu },
+  { id: "personalize", icon: UserRound },
+  { id: "shortcuts", icon: Keyboard },
+  { id: "resources", icon: CloudDownload },
+  { id: "system", icon: MonitorCog },
+  { id: "mcp", icon: Blocks },
+  { id: "hooks", icon: Webhook },
+  { id: "connections", icon: Cable },
+  { id: "git", icon: GitBranch },
+  { id: "env", icon: SquareTerminal },
+  { id: "browser", icon: Globe },
+  { id: "project_map_debug", icon: Map },
+  { id: "archive", icon: Archive },
+  { id: "about", icon: Info },
 ];
 
 export const DEFAULT_SETTINGS_CATEGORY = CATEGORIES[0].id;
@@ -62,10 +61,11 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
   const cancelPreload = () => window.clearTimeout(hoverTimer.current);
   useEffect(() => () => window.clearTimeout(hoverTimer.current), []);
   const categories = [
-    ...CATEGORIES,
+    ...CATEGORIES.map(category => ({ ...category, label: t(`settings.tabs.${category.id}`) })),
     ...pluginPages.map(page => ({
       id: page.id,
-      label: page.title,
+      label: page.category === "computer" ? t("settings.tabs.computer")
+        : page.category === "subagents" ? t("settings.tabs.subagents") : page.title,
       icon: PLUGIN_PAGE_ICONS[page.icon] ?? Puzzle,
     })),
   ];
@@ -115,7 +115,7 @@ export function SettingsSidebar({ onBack, activeCategoryId, onSelectCategory }: 
                 className="relative z-[1]"
               >
                 <Icon aria-hidden />
-                <span>{t(`settings.tabs.${cat.id}`, { defaultValue: cat.label })}</span>
+                <span>{cat.label}</span>
               </button>
             );
           })}

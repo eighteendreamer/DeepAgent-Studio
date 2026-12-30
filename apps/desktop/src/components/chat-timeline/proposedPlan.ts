@@ -1,5 +1,3 @@
-import i18n from "../../i18n";
-
 const PLAN_OPEN = "<proposed_plan>";
 const PLAN_CLOSE = "</proposed_plan>";
 
@@ -31,7 +29,7 @@ export function summarizeProposedPlan(markdown: string): ProposedPlanSummary {
   const lines = markdown.replace(/\r\n?/g, "\n").split("\n");
   const nonEmpty = lines.map(line => line.trim()).filter(Boolean);
   const heading = nonEmpty.find(line => /^#{1,6}\s+/.test(line));
-  const title = stripMarkdown(heading?.replace(/^#{1,6}\s+/, "") || nonEmpty[0] || i18n.t("chatTimeline.plan.defaultTitle"));
+  const title = stripMarkdown(heading?.replace(/^#{1,6}\s+/, "") || nonEmpty[0] || "");
   const titleIndex = heading ? nonEmpty.indexOf(heading) : -1;
   const description = nonEmpty
     .slice(titleIndex >= 0 ? titleIndex + 1 : 1)

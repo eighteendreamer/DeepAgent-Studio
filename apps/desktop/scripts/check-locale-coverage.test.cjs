@@ -56,3 +56,28 @@ test("locale interpolation placeholders stay compatible with the base message", 
     }
   }
 });
+
+test("literal translation keys used by desktop sources resolve in the language packs", () => {
+  require("node:child_process").execFileSync(process.execPath, [
+    path.join(__dirname, "audit-i18n.cjs"), "--strict",
+  ], { encoding: "utf8" });
+});
+
+test("settings and conversation labels are localized beyond the base languages", () => {
+  const locales = loadLocales();
+  const keys = [
+    "settings.general.permissionRules.priority", "settings.general.execution.title",
+    "settings.general.outputStyle.title", "settings.usage.lastDays", "desktopPet.turnOn",
+    "settings.models.fetchModels", "settings.modelEditor.windowHint", "settings.resources.search",
+    "settings.resources.names.speech-sherpa-onnx", "settings.systemManagement.startOnLogin",
+    "settings.mcp.managedInPlugin", "advancedConfig.reviewHint", "settings.config.workspaceTools.enable",
+    "contextCapacity.usage", "chatTimeline.footer.copyAnswer", "createProject.placeholder",
+  ];
+  for (const language of ["ka", "ja", "zh-TW", "zh-HK"]) {
+    for (const key of keys) {
+      assert.ok(locales[language][key], `${language} missing ${key}`);
+      assert.notEqual(locales[language][key], locales.en[key], `${language} English fallback at ${key}`);
+      if (language === "ka") assert.match(locales[language][key], /\p{Script=Georgian}/u, key);
+    }
+  }
+});

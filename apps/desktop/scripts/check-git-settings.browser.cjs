@@ -17,6 +17,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     export async function gitPreferencesSave(value){localStorage.setItem('git-preferences',JSON.stringify(value));return value;}
     export async function gitLocalIdentity(){return {identity:{name:'Local User',email:'local@example.invalid'},global:{name:'Old User',email:'old@example.invalid'},target:'D:/fixture/gitconfig'};}
     export async function gitIdentitySync(expected,desired){window.fixtureCalls.push({action:'syncIdentity',expected,desired});}
+    export async function defaultProjectParent(){return 'D:/fixture/projects';}
+    export async function sshListConnections(){return [];}
     export async function pickProjectFolder(){return 'D:/fixture/projects';}
 
     export async function listProjects(){return [{path,name:'示例项目',pinned:false,session_count:0,updated_at:0}];}
@@ -67,7 +69,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
   try {
     await server.listen(); browser = await chromium.launch({ headless: true, ...(process.env.UI_AUDIT_BROWSER ? { executablePath: process.env.UI_AUDIT_BROWSER } : { channel: process.platform === 'win32' ? 'msedge' : undefined }) });
     const page = await browser.newPage({ viewport: { width: 1100, height: 1000 }, reducedMotion: 'reduce' }); page.setDefaultTimeout(15000);
-    const errors = []; page.on('pageerror', e => errors.push(e.message));
+    const errors = []; page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
     const goto = query => page.goto('http://127.0.0.1:16529/target/git-settings/index.html'+query);
     await goto('');
     await page.getByLabel('Git 用户名称',{exact:true}).fill('App Author');
@@ -89,7 +91,19 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.screenshot({path:path.join(out,'preferences.png')});
     await goto('?new-project=1');
     await page.getByLabel('项目名称',{exact:true}).fill('new project');
-    await page.getByRole('button',{name:'选择文件夹',exact:true}).click();
+    for (const language of require("./test-i18n.cjs").browserLanguages) {
+      await page.evaluate(async lng => {
+        const {default:i18n} = await import('/src/i18n.ts');
+        await i18n.changeLanguage(lng);
+      }, language);
+      const copy = require(`../src/locales/${language}.json`).createProject;
+      await page.getByRole('dialog',{name:copy.title,exact:true}).waitFor();
+      assert.equal(await page.getByLabel(copy.name,{exact:true}).inputValue(),'new project');
+      await page.getByRole('button',{name:copy.changeLocation,exact:true}).waitFor();
+    }
+    await page.getByRole('button',{name:'更改位置',exact:true}).click();
+    await page.getByRole('button',{name:'添加文件夹',exact:true}).waitFor();
+    await page.getByRole('button',{name:'移除文件夹',exact:true}).click();
     await page.getByRole('button',{name:'创建项目',exact:true}).click();
     await page.waitForFunction(()=>window.fixtureClosed);
     assert.deepEqual(await page.evaluate(()=>window.fixtureCalls),[{action:'createProject',parent:'D:/fixture/projects',name:'new project'}]);

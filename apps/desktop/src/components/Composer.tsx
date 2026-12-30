@@ -729,8 +729,8 @@ export function Composer({
           .map((model) => ({
             id: `slash-arg.model.${model.id}`,
             title: model.modelName,
-            description: model.id === selectedModel ? `当前模型 · ${model.providerLabel}` : `切换到 ${model.providerLabel} 的模型`,
-            category: "模型",
+            description: t(model.id === selectedModel ? "composer.commands.currentModel" : "composer.commands.switchModel", { provider: model.providerLabel }),
+            category: t("automationView.editor.model"),
             shortcut: null,
             insertText: `/model ${model.providerId}/${model.modelName} `,
           }));
@@ -741,11 +741,11 @@ export function Composer({
 
       if (commandName === "thinking" && (firstSpace >= 0 || exactArgCommand)) {
         const choices = [
-          { id: "off", title: "off", description: "关闭推理", category: "推理强度" },
-          { id: "low", title: "low", description: "低推理强度", category: "推理强度" },
-          { id: "medium", title: "medium", description: "中推理强度", category: "推理强度" },
-          { id: "high", title: "high", description: "高推理强度", category: "推理强度" },
-          { id: "max", title: "max", description: "最高推理强度", category: "推理强度" },
+          { id: "off", title: "off", description: t("composer.thinkingNone"), category: t("composer.selectThinking") },
+          { id: "low", title: "low", description: t("composer.thinkingLow"), category: t("composer.selectThinking") },
+          { id: "medium", title: "medium", description: t("composer.thinkingMedium"), category: t("composer.selectThinking") },
+          { id: "high", title: "high", description: t("composer.thinkingHigh"), category: t("composer.selectThinking") },
+          { id: "max", title: "max", description: t("composer.thinkingMax"), category: t("composer.selectThinking") },
         ]
           .filter(opt => activeModelOptions.find(model => model.id === selectedModel && model.hasApiKey !== false)?.thinkingLevels.includes(opt.id))
           .filter((opt) => opt.title.includes(argQuery) || opt.description.includes(argQuery))
@@ -793,7 +793,7 @@ export function Composer({
     );
     setSlashResults([...slash, ...skillChoices]);
     setSlashSelected(0);
-  }, [activeSlashToken, draftValue, activeModelOptions, selectedModel, selectedSkills, skills, slashCommands, toolsPage]);
+  }, [activeSlashToken, draftValue, activeModelOptions, selectedModel, selectedSkills, skills, slashCommands, t, toolsPage]);
 
   useEffect(() => {
     if (!activeAtToken || slashOpen) {
@@ -813,7 +813,7 @@ export function Composer({
       {
         id: "add-files",
         type: "add-files",
-        title: "文件和文件夹",
+        title: t("composer.commands.files"),
         description: "",
       },
       {
@@ -835,7 +835,7 @@ export function Composer({
       !(item.type === "plan-mode" && (mode === "goal" || goalModeActive)) &&
       (matches(item.title) || matches(item.description)));
     if (addItems.length > 0) {
-      sections.push({ key: "add", label: "添加", items: addItems });
+      sections.push({ key: "add", label: t("composer.commands.add"), items: addItems });
     }
 
     const selectedPluginIds = new Set(selectedMentions.flatMap((mention) => mention.kind === "plugin" ? [mention.id] : []));
@@ -878,7 +878,7 @@ export function Composer({
             entry,
           }));
         if (fileItems.length > 0) {
-          setAtSections([...sections, { key: "files", label: "文件和任务", items: fileItems }]);
+          setAtSections([...sections, { key: "files", label: t("composer.commands.filesAndTasks"), items: fileItems }]);
         }
       })
       .catch(() => {
@@ -982,7 +982,7 @@ export function Composer({
         navigateTools("mention");
         return;
       }
-      message.info("继续在 @ 后输入文件名或文件夹名即可搜索");
+      message.info(t("composer.commands.searchHint"));
       setAtSelected(0);
       requestAnimationFrame(() => textareaRef.current?.focus());
       return;
@@ -1119,7 +1119,7 @@ export function Composer({
         pendingFollowUp.current = null;
         onChange("");
       } catch (error) {
-        message.error(`提交跟进消息失败：${String(error)}`);
+        message.error(t("composer.commands.followUpFailed", { error: String(error) }));
         return;
       } finally { followUpLock.current = false; setSubmittingFollowUp(false); }
     } else {
@@ -1951,8 +1951,8 @@ export function Composer({
                 event.currentTarget.value = "";
                 if (images.length) void addFiles(images, "picker");
               }} />
-            <HoverInfo content={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : "添加图片"}>
-              <button type="button" aria-label="添加图片" className="ui-icon-button grid size-7 place-items-center text-text-secondary transition-colors duration-100 ease-out enabled:hover:text-text-base disabled:opacity-50"
+            <HoverInfo content={attachments.length >= MAX_COMPOSER_ATTACHMENTS ? attachmentLimitMessage : t("composer.commands.addImage")}>
+              <button type="button" aria-label={t("composer.commands.addImage")} className="ui-icon-button grid size-7 place-items-center text-text-secondary transition-colors duration-100 ease-out enabled:hover:text-text-base disabled:opacity-50"
                 disabled={attachments.length >= MAX_COMPOSER_ATTACHMENTS}
                 onClick={() => fileInputRef.current?.click()}>
                 <Plus {...composerActionIconProps} aria-hidden="true" />
@@ -1960,8 +1960,8 @@ export function Composer({
             </HoverInfo>
           </>}
           {queueEdit && <>
-            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />编辑第 {queueEdit.position} 条</span>
-            <HoverInfo content="取消编辑"><Button size="icon" variant="ghost" aria-label="取消编辑" disabled={queueEdit.pending} onClick={() => void queueEdit.onCancel()} className="size-6"><X className="size-3.5" /></Button></HoverInfo>
+            <span className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-xs text-text-base"><Pencil className="size-3.5" />{t("composer.commands.editAt", { position: queueEdit.position })}</span>
+            <HoverInfo content={t("composer.editCancel")}><Button size="icon" variant="ghost" aria-label={t("composer.editCancel")} disabled={queueEdit.pending} onClick={() => void queueEdit.onCancel()} className="size-6"><X className="size-3.5" /></Button></HoverInfo>
           </>}
           {fullControls && !queueEdit && <input
             ref={fileInputRef}
@@ -2148,7 +2148,7 @@ export function Composer({
               }) : chooseThinking}
             />
           </div>
-          <HoverInfo content={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? "排队发送" : "引导当前任务" : undefined}><button
+          <HoverInfo content={queueEdit ? t("composer.commands.sendAtPosition") : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? t("composer.commands.queue") : t("composer.commands.steer") : undefined}><button
             onClick={() => {
               if (showStop) {
                 onStop?.();
@@ -2157,7 +2157,7 @@ export function Composer({
               }
             }}
             disabled={appearancePreview || (queueEdit ? queueEdit.pending || !queueEdit.text.trim() : showStop ? !onStop || stopping : submittingFollowUp || (busy && (!onFollowUp || !composerPreferences.ready)) || !hasComposerContent || attachmentsBlocked)}
-            aria-label={queueEdit ? "发送并回到原位" : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
+            aria-label={queueEdit ? t("composer.commands.sendAtPosition") : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : t("composer.send")}
 
             className={cn(
               "composer-send-btn",

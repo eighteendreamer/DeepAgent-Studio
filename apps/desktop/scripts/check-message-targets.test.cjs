@@ -10,7 +10,7 @@ function load(file, requireFn = require) {
   const output = ts.transpileModule(fs.readFileSync(path.join(root, file), 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
-  vm.runInNewContext(output, { module, exports: module.exports, require: requireFn, URL,
+  vm.runInNewContext(output, { module, exports: module.exports, require: name => name === "../../i18n" || name === "react-i18next" ? require("./test-i18n.cjs") : requireFn(name), URL,
     fetch: async () => ({ blob: async () => ({ size: 20 }) }) });
   return module.exports;
 }

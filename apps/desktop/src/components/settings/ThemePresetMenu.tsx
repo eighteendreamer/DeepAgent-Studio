@@ -25,12 +25,12 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
   const presets = availablePresets.filter((p) => p.variants[variant]);
   const selected = presets.find((p) => p.id === selectedId);
   const displayName = isCustom
-    ? t("settings.appearance.customTheme", "自定义")
+    ? t("settings.appearance.customTheme")
     : selected?.name ?? selectedId;
 
   const sourceLabel = (preset: ThemePreset) => {
-    if (preset.source === "custom") return t("settings.appearance.sourceCustom", "自定义");
-    if (preset.source === "imported") return t("settings.appearance.sourceImported", "导入");
+    if (preset.source === "custom") return t("settings.appearance.sourceCustom");
+    if (preset.source === "imported") return t("settings.appearance.sourceImported");
     return null;
   };
 
@@ -61,19 +61,19 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
               </button>
               {preset.source !== "builtin" && (
                 <div className="flex shrink-0 items-center opacity-0 transition-opacity duration-100 ease-out group-hover:opacity-100 group-focus-within:opacity-100">
-                  <HoverInfo content={t("settings.appearance.rename", "重命名")}>
-                    <Button variant="ghost" size="icon" aria-label={t("settings.appearance.rename", "重命名")}
+                  <HoverInfo content={t("settings.appearance.rename")}>
+                    <Button variant="ghost" size="icon" aria-label={t("settings.appearance.rename")}
                       onClick={() => {
-                        const name = window.prompt(t("settings.appearance.renamePrompt", "新名称"), preset.name);
+                        const name = window.prompt(t("settings.appearance.renamePrompt"), preset.name);
                         if (name?.trim()) renameCustomPreset(preset.id, name.trim());
                       }}>
                       <Pencil size={16} strokeWidth={1.8} />
                     </Button>
                   </HoverInfo>
-                  <HoverInfo content={t("settings.appearance.delete", "删除")}>
-                    <Button variant="ghost" size="icon" className="hover:text-red-500" aria-label={t("settings.appearance.delete", "删除")}
+                  <HoverInfo content={t("settings.appearance.delete")}>
+                    <Button variant="ghost" size="icon" className="hover:text-red-500" aria-label={t("settings.appearance.delete")}
                       onClick={() => {
-                        if (window.confirm(t("settings.appearance.deleteConfirm", "删除该自定义方案？"))) {
+                        if (window.confirm(t("settings.appearance.deleteConfirm"))) {
                           deleteCustomPreset(preset.id);
                         }
                       }}>

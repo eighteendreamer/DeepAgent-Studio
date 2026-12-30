@@ -61,6 +61,29 @@ async function run() {
     const cdp=await page.context().newCDPSession(page);
     const rate=Number(process.argv.find(arg=>arg.startsWith('--rate='))?.split('=')[1] || 4);
     await cdp.send('Emulation.setCPUThrottlingRate',{rate});
+    if (process.argv.includes('--locales')) {
+      await page.goto('http://127.0.0.1:1437/target/settings-sidebar/index.html', {waitUntil:'networkidle', timeout:180000});
+      await page.locator('[data-toggle]').click();
+      for (const language of require('./test-i18n.cjs').browserLanguages) {
+        const labels = require(`../src/locales/${language}.json`).settings;
+        await page.evaluate(async lng => {
+          const { default: i18n } = await import('/src/i18n.ts');
+          await i18n.changeLanguage(lng);
+        }, language);
+        await page.locator('main').getByText(labels.usage.title, {exact:true}).waitFor();
+        for (const id of ['usage','models','resources','system','mcp']) {
+          assert.equal(await page.locator(`[data-cat="${id}"]`).innerText(), labels.tabs[id], language + ' ' + id);
+        }
+        await page.locator('[data-cat="general"]').click();
+        for (const group of ['permissionRules','execution','outputStyle']) {
+          await page.locator('main').getByText(labels.general[group].title, {exact:true}).first().waitFor();
+        }
+        await page.locator('[data-cat="usage"]').click();
+      }
+      assert.deepEqual(errors, []);
+      console.log('Translated navigation, usage and general settings passed for every language.');
+      return;
+    }
     const results=[];
     for(const mode of (process.argv.includes('--profile')?['light']:['light','dark'])) for(const wallpaper of (process.argv.includes('--profile')?['on']:['on','off'])) {
       await page.goto('http://127.0.0.1:1437/target/settings-sidebar/index.html?'+new URLSearchParams({mode,wallpaper}),{waitUntil:'networkidle',timeout:180000});

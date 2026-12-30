@@ -167,7 +167,7 @@ async function exerciseRun({ images = false, fresh = false, beforeAck = false, p
       return () => { handlers.delete(name); };
     } },
   });
-  const { advanceTurnActivity } = loadTypeScript("../src/components/chat-timeline/processDisclosure.ts");
+  const { advanceTurnActivity } = loadTypeScript("../src/components/chat-timeline/processDisclosure.ts", { "../../i18n": require("./test-i18n.cjs") });
   const previews = loadTypeScript("../src/components/conversationModePreview.ts");
   const context = {
     ...api, ...previews, advanceTurnActivity, console, parsePetCommand, recordAction() {},

@@ -212,7 +212,7 @@ export function FilePreviewPlugin({
         {initialContent !== undefined ? (
           <div className="flex min-w-0 items-center text-[13px] font-medium text-text-base">
             <FileText className="mr-2 size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t("composer.plan.preview", { defaultValue: "方案预览" })}</span>
+            <span className="truncate">{t("composer.plan.preview")}</span>
           </div>
         ) : (
           <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
@@ -275,7 +275,7 @@ export function FilePreviewPlugin({
 export const filePreviewPluginDefinition: PluginDefinition = {
   type: "file_preview",
   titleKey: "file_preview",
-  descKey: "filePreviewDesc",
+  descKey: "file_previewDesc",
   fallbackTitle: "File Preview",
   fallbackDesc: "Preview office documents",
   getTabTitle: ({ t }) =>

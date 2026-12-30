@@ -188,7 +188,7 @@ function parseOfficeContextMessage(content: string): OfficeContextView | null {
   if (!match) return null;
 
   const fields = parseOfficeFields(match[1].trim());
-  const type = fields.get("类型") || fields.get("文件类型") || "办公上下文";
+  const type = fields.get("类型") || fields.get("文件类型") || "";
   const title = fields.get("当前预览文件");
   const body = fields.get("内容") || fields.get("提取内容摘要");
   const meta = Array.from(fields.entries())
@@ -330,12 +330,12 @@ function normalizeAttachmentKind(
   return "file";
 }
 
-function attachmentLabel(item: ComposerAttachment): string {
-  if (item.status === "processing") return item.kind === "image" ? "识别中" : "处理中";
-  if (item.status === "error") return item.error ?? "处理失败";
-  if (item.kind === "image") return item.mime || "图片";
-  if (item.kind === "text") return "文本";
-  return item.mime || "文件";
+function attachmentLabel(item: ComposerAttachment, t: import("i18next").TFunction): string {
+  if (item.status === "processing") return item.kind === "image" ? t("composer.attachments.recognizing") : t("composer.attachments.processing");
+  if (item.status === "error") return item.error ?? t("composer.attachments.failed");
+  if (item.kind === "image") return item.mime || t("composer.attachments.image");
+  if (item.kind === "text") return t("composer.attachments.text");
+  return item.mime || t("composer.attachments.file");
 }
 
 function formatAttachmentSize(bytes: number): string {
@@ -351,6 +351,7 @@ function attachmentPath(item: ComposerAttachment): string | null {
 }
 
 function UserAttachmentCard({ item }: { item: ComposerAttachment }) {
+  const { t } = useTranslation();
   const [loadedSrc, setLoadedSrc] = useState<string | null>(() => item.dataUrl ?? null);
   const [imageFailed, setImageFailed] = useState(false);
   const path = attachmentPath(item);
@@ -417,7 +418,7 @@ function UserAttachmentCard({ item }: { item: ComposerAttachment }) {
       <div className="min-w-0 flex-1 text-left">
         <div className="truncate text-[12px] font-medium text-text-base">{item.name}</div>
         <div className="truncate text-[11px] text-text-secondary">
-          {attachmentLabel(item)}
+          {attachmentLabel(item, t)}
           {formatAttachmentSize(item.size) ? ` · ${formatAttachmentSize(item.size)}` : ""}
         </div>
       </div>
@@ -436,6 +437,23 @@ function UserAttachments({ attachments }: { attachments: ComposerAttachment[] })
   );
 }
 
+function useMentionLabels() {
+  const { t } = useTranslation();
+  const mentionLabel = (mention: ComposerMention) => {
+    if (mention.kind === "goal") return t("composer.commands.goal");
+    if (mention.kind === "plugin") return mention.name;
+    if (mention.kind === "plan_mode") return t("composer.plan.title");
+    return mention.relPath || mention.name;
+  };
+  const mentionTitle = (mention: ComposerMention) => {
+    if (mention.kind === "goal") return mention.text;
+    if (mention.kind === "plugin") return mention.id;
+    if (mention.kind === "plan_mode") return t("composer.commands.startPlan");
+    return mention.path;
+  };
+  return { mentionLabel, mentionTitle };
+}
+
 export function UserContextChips({
   skills,
   mentions,
@@ -443,19 +461,8 @@ export function UserContextChips({
   skills: ComposerSkillSelection[];
   mentions: ComposerMention[];
 }) {
+  const { mentionLabel, mentionTitle } = useMentionLabels();
   if (skills.length === 0 && mentions.length === 0) return null;
-  const mentionLabel = (mention: ComposerMention) => {
-    if (mention.kind === "goal") return "目标";
-    if (mention.kind === "plugin") return mention.name;
-    if (mention.kind === "plan_mode") return "计划模式";
-    return mention.relPath || mention.name;
-  };
-  const mentionTitle = (mention: ComposerMention) => {
-    if (mention.kind === "goal") return mention.text;
-    if (mention.kind === "plugin") return mention.id;
-    if (mention.kind === "plan_mode") return "开启计划模式";
-    return mention.path;
-  };
 
   return (
     <div className="mb-2 flex max-w-[80%] flex-wrap justify-end gap-1.5">
@@ -493,18 +500,7 @@ function UserInlineContent({
   skills: ComposerSkillSelection[];
   mentions: ComposerMention[];
 }) {
-  const mentionLabel = (mention: ComposerMention) => {
-    if (mention.kind === "goal") return "目标";
-    if (mention.kind === "plugin") return mention.name;
-    if (mention.kind === "plan_mode") return "计划模式";
-    return mention.relPath || mention.name;
-  };
-  const mentionTitle = (mention: ComposerMention) => {
-    if (mention.kind === "goal") return mention.text;
-    if (mention.kind === "plugin") return mention.id;
-    if (mention.kind === "plan_mode") return "开启计划模式";
-    return mention.path;
-  };
+  const { mentionLabel, mentionTitle } = useMentionLabels();
   const renderSkillChip = (skill: ComposerSkillSelection, key: string) => (
     <HoverInfo key={key} content={`${skill.name} (${skill.id})`}><span
       className="mx-0.5 inline-flex max-w-[220px] translate-y-[2px] items-center rounded-md border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[13px] font-medium leading-none text-primary"
@@ -658,13 +654,14 @@ export function UserTurn({
 }
 
 function OfficeContextBubble({ office }: { office: OfficeContextView }) {
+  const { t } = useTranslation();
   return (
     <div className="min-w-0">
       <div className="mb-2 rounded-xl bg-sidebar-bg/55 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed">
           <span className="inline-flex shrink-0 items-center rounded-md bg-primary/10 px-2 py-1 text-[13px] font-semibold text-primary">
             <FileText className="mr-1.5 inline-block size-3 shrink-0" />
-            {office.type}
+            {office.type || t("chatView.officeContext")}
           </span>
           {office.title && (
             <span className="font-medium text-text-base">
@@ -818,14 +815,14 @@ export function ChatView({
       const turn = await workspaceChangeUndo(sessionId, runId);
       saveUndoneTurn(sessionId, changesRevision, turn);
       void refreshGitChanges();
-      toast.success("已撤销文件修改");
+      toast.success(t("changes.reverted"));
     } catch (error) {
       toast.error(String(error));
     } finally {
       undoPending.current = false;
       setUndoingRunId(null);
     }
-  }, [sessionId, busy, changesRevision, refreshGitChanges]);
+  }, [sessionId, busy, changesRevision, refreshGitChanges, t]);
   const composerChanges = useMemo(() => activity.editedFiles.map(file => ({ path: file.path, additions: file.lines_added,
     deletions: file.lines_removed, statsAvailable: true })), [activity.editedFiles]);
   const previousGitActivity = useRef<{
@@ -986,7 +983,7 @@ export function ChatView({
         {
           id: PROJECT_MAP_TAB_ID,
           type: "project_map",
-          title: t("chatView.tools.project_map", { defaultValue: "项目地图" }),
+          title: t("chatView.tools.project_map"),
         },
       ];
     });
@@ -1034,7 +1031,7 @@ export function ChatView({
   const openMessageTarget = useCallback(async (value: string, fromHistory = false) => {
     const target = resolveMessageTarget(value, activeProjectPath);
     if (!target) {
-      toast.error("无法解析链接，请确认文件路径及当前项目目录");
+      toast.error(t("chatView.invalidFileLink"));
       return;
     }
     if (target.kind === "file" && envMode === "remote") {
@@ -1072,7 +1069,7 @@ export function ChatView({
     const id = `plan-preview:${sessionId ?? "new"}`;
     const tab = createPluginTab("file_preview", { activeProjectPath, envMode, selectedConnection, t }, {
       id,
-      title: t("composer.plan.preview", { defaultValue: "方案预览" }),
+      title: t("composer.plan.preview"),
       content: markdown,
     });
     setSidebarTabs(tabs => tabs.some(existing => existing.id === id)
@@ -1127,11 +1124,11 @@ export function ChatView({
     const id = "workspace-changes";
     const changeTarget = { runId: runId ?? "", request: Date.now() };
     setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs.map(tab => tab.id === id ? { ...tab, changeTarget } : tab) : [
-      ...tabs, { ...createPluginTab("changes", {}, { id, title: "变更" }), changeTarget },
+      ...tabs, { ...createPluginTab("changes", {}, { id, title: t("chatView.changes") }), changeTarget },
     ]);
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
-  }, []);
+  }, [t]);
   useAppKeyboardShortcuts({
     openReviewTab: envMode === "local" ? openChanges : undefined,
     renameChat: sessionId && !header ? handleRename : undefined,

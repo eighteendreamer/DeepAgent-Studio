@@ -249,7 +249,7 @@ export function AssistantMessageBubble({
             </div>
           </div>
           <div className="min-h-0 px-3.5 py-3">
-            <h3 className="truncate text-[15px] font-semibold leading-6 text-text-base">{summary.title}</h3>
+            <h3 className="truncate text-[15px] font-semibold leading-6 text-text-base">{summary.title || t("chatTimeline.plan.defaultTitle")}</h3>
             {summary.description && (
               <p className="mt-1.5 line-clamp-3 text-[13px] leading-5 text-text-secondary">{summary.description}</p>
             )}

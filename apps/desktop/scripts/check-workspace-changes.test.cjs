@@ -12,7 +12,7 @@ function load(relative, dependencies = {}) {
   const code = ts.transpileModule(source, { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX,
   } }).outputText;
-  vm.runInNewContext(code, { module, exports: module.exports, require: name => dependencies[name] ?? require(name) });
+  vm.runInNewContext(code, { module, exports: module.exports, require: name => name === "react-i18next" ? require("./test-i18n.cjs") : dependencies[name] ?? require(name) });
   return module.exports;
 }
 

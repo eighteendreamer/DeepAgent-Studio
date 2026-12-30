@@ -116,7 +116,7 @@ test("the boundary row says what compacted and shows what it became", () => {
   // supplied the summary, and the summary text itself.
   assert.match(MARKER_TSX, /STRATEGY_LABELS\[block\.strategy\]/, "strategy is never shown");
   assert.match(MARKER_TSX, /session_memory: /, "the session-note strategy has no label");
-  assert.match(MARKER_TSX, /查看摘要/, "the summary cannot be opened");
+  assert.match(MARKER_TSX, /chatTimeline\.viewSummary/, "the summary cannot be opened");
   assert.match(MARKER_TSX, /\{summary\}/, "the opened block shows nothing but a title");
 });
 

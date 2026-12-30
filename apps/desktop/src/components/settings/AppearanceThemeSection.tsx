@@ -154,7 +154,7 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
   const contrastLow = fgBgRatio < 4.5;
 
   const handleSavePreset = () => {
-    const name = window.prompt(t("settings.appearance.savePresetPrompt", "输入方案名称"));
+    const name = window.prompt(t("settings.appearance.savePresetPrompt"));
     if (name && name.trim()) {
       saveWorkingPalette(activeVariant, name.trim());
     }
@@ -165,25 +165,22 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
     try {
       await navigator.clipboard.writeText(share);
     } catch (error) {
-      window.prompt(t("settings.appearance.copyManual", "复制以下文本："), share);
+      window.prompt(t("settings.appearance.copyManual"), share);
       throw error;
     }
   });
 
   const handleImportTheme = () => {
-    const value = window.prompt(t("settings.appearance.importPrompt", "粘贴主题分享字符串"));
+    const value = window.prompt(t("settings.appearance.importPrompt"));
     if (!value) return;
     const result = importTheme(value);
     if (!result.ok) {
-      window.alert(t("settings.appearance.importFailed", "导入失败：") + (result.error ?? ""));
+      window.alert(t("settings.appearance.importFailed") + (result.error ?? ""));
       return;
     }
     if (result.variant && result.variant !== activeVariant) {
       window.alert(
-        t(
-          "settings.appearance.importVariantMismatch",
-          "该主题属于另一种明暗模式，已保存到自定义方案列表。",
-        ),
+        t("settings.appearance.importVariantMismatch"),
       );
     }
   };
@@ -259,7 +256,7 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
                       onClick={handleSavePreset}
                       className="preference-action"
                     >
-                      {t("settings.appearance.saveAsPreset", "保存为方案")}
+                      {t("settings.appearance.saveAsPreset")}
                     </button>
                   )}
                   <button
@@ -281,11 +278,7 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
               {contrastLow && (
                 <div className="px-4 py-2 border-b border-border-theme bg-yellow-50 text-yellow-800 text-[12px] flex items-center">
                   <TriangleAlert className="mr-2 inline-block size-4 shrink-0" />
-                  {t(
-                    "settings.appearance.lowContrastWarning",
-                    "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
-                    { ratio: fgBgRatio.toFixed(2) },
-                  )}
+                  {t("settings.appearance.lowContrastWarning", { ratio: fgBgRatio.toFixed(2) })}
                 </div>
               )}
 

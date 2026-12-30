@@ -409,7 +409,7 @@ async function main() {
     const button = name => page.getByRole("button", {name, exact:true});
     const menus = page.locator('[role="menu"][data-state="open"]');
     for (const [index, slot] of ["hover-card-content", "popover-content"].entries()) {
-      const ring = page.locator('button[aria-label^="Context "]').nth(index);
+      const ring = page.locator('button[data-context-trigger]').nth(index);
       await ring.hover();
       await expectLiquid(true);
       await settle();

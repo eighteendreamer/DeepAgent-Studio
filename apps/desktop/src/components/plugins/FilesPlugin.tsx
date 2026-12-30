@@ -260,7 +260,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
               ) : selectedPath && loadingDirs[selectedPath] ? (
                 <div role="status" className="flex items-center gap-2 text-[13px] text-text-secondary"><LoaderCircle size={15} className="animate-spin" />正在加载目录…</div>
               ) : selectedDirectoryEntries.length === 0 ? (
-                <p className="text-[13px] text-text-secondary">{t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}</p>
+                <p className="text-[13px] text-text-secondary">{t("plugins.files.emptyDirectory")}</p>
               ) : (
                 <div className="divide-y divide-border-theme border-y border-border-theme">
                   {selectedDirectoryEntries.map(entry => {
@@ -307,7 +307,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
             <div className="min-h-0 flex-1 overflow-auto pb-2">
               <TreeView {...treeProps} />
               {!treeLoading && treeProps.nodes.length === 0 && (
-                <p className="px-5 py-3 text-xs text-text-secondary">{filter.trim() ? "未找到匹配的文件" : t("plugins.files.emptyDirectory", { defaultValue: "这个目录是空的。" })}</p>
+                <p className="px-5 py-3 text-xs text-text-secondary">{filter.trim() ? t("plugins.files.noMatch") : t("plugins.files.emptyDirectory")}</p>
               )}
             </div>
           </aside>

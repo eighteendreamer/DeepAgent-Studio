@@ -202,15 +202,15 @@ test("context occupancy has one owner: the backend snapshot", () => {
 test("the block breakdown truncates nothing and names its own gap", () => {
   const indicator = read("components/ContextCapacityIndicator.tsx");
   assert.doesNotMatch(indicator, /\.slice\(0, 3\)/, "dropping rows made them disagree with the total");
-  assert.match(indicator, /其他上下文/, "context the named rows do not cover gets a row");
-  assert.match(indicator, /上下文组成（估算）/, "the rows are an estimate, and must say so");
+  assert.match(indicator, /contextCapacity\.parts\.other/, "context the named rows do not cover gets a row");
+  assert.match(indicator, /contextCapacity\.composition/, "the rows are an estimate, and must say so");
 });
 
 test("detailed context usage stays close to its toolbar trigger", () => {
   const indicator = read("components/ContextCapacityIndicator.tsx");
   assert.match(
     indicator,
-    /<PopoverContent\b[^>]*\bsideOffset=\{6\}[^>]*aria-label="上下文用量"/,
+    /<PopoverContent\b[^>]*\bsideOffset=\{6\}[^>]*aria-label=\{t\("contextCapacity\.usage"\)\}/,
     "a detailed snapshot must not add the whole composer height to its popover offset",
   );
 });
@@ -284,10 +284,10 @@ test("workflow persisted usage reaches the production mapper and rendered footer
     "../../clipboard": loadUsageComponent("clipboard.ts"),
     "../ui/CopyFeedback": loadUsageComponent("components/ui/CopyFeedback.tsx", {
       "./copyFeedback.css": {},
-      "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
+      "react-i18next": require("./test-i18n.cjs"),
     }),
     "../shadcn/dropdown-menu": {}, // No feedback menu on this synthetic turn.
-    "react-i18next": { useTranslation: () => ({ t: (key) => key }) },
+    "react-i18next": require("./test-i18n.cjs"),
     "../ui/HoverInfo": { HoverInfo: ({ children }) => children },
     "./EditedFilesList": { EditedFilesList: () => null },
     "./format": format,
@@ -331,6 +331,7 @@ function renderContextHint(props) {
   const { renderToStaticMarkup } = require("react-dom/server");
   const passthrough = ({ children }) => children;
   const { ContextCapacityIndicator } = loadUsageComponent("components/ContextCapacityIndicator.tsx", {
+    "react-i18next": require("./test-i18n.cjs"),
     "./shadcn/collapsible": { Collapsible: passthrough, CollapsibleTrigger: passthrough, CollapsibleContent: passthrough },
     "./ui/HoverInfo": { HoverInfo: passthrough, HoverInfoGroup: passthrough },
     "./shadcn/hover-card": { HoverCard: passthrough, HoverCardContent: passthrough, HoverCardTrigger: () => null },

@@ -80,7 +80,7 @@ function sourceLabel(server: McpServer, t: (key: string, options?: Record<string
 }
 
 export function MCPSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [view, setView] = useState<"list" | "add">("list");
   const [servers, setServers] = useState<McpServer[]>([]);
   const [draft, setDraft] = useState<McpServer>(emptyDraft());
@@ -562,7 +562,7 @@ export function MCPSettings() {
                       <div className="text-[13px] leading-[18px] text-text-secondary truncate mt-1">
                         {s.transport} · {s.transport === "stdio" ? s.command : s.url}
                         {s.source === "plugin" && s.declared_name && s.declared_name !== s.name && (
-                          <span className="ml-2">declared: {s.declared_name}</span>
+                          <span className="ml-2">{t("settings.mcp.declared", { name: s.declared_name })}</span>
                         )}
                         {canExpand && (
                           <button
@@ -577,7 +577,7 @@ export function MCPSettings() {
                         )}
                       </div>
                       {st?.lifecycle?.checked_at && <div className="mt-1 text-[11px] text-text-secondary">
-                        {t(st.lifecycle.stale ? "settings.mcp.previousCheck" : "settings.mcp.lastCheck", { time: new Date(st.lifecycle.checked_at).toLocaleString() })}
+                        {t(st.lifecycle.stale ? "settings.mcp.previousCheck" : "settings.mcp.lastCheck", { time: new Date(st.lifecycle.checked_at).toLocaleString(i18n.language) })}
                         {st.lifecycle.stale && st.lifecycle.last_status && <span className="ml-2">{t(`settings.mcp.previous.${st.lifecycle.last_status}`)}</span>}
                       </div>}
                       {st?.status === "failed" && st.error && (

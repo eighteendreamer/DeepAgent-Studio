@@ -113,7 +113,7 @@ export function PlanReviewActions({ markdown, onOpenUrl, onOpenPlanPreview, onAc
         </h3>
         {markdown && onOpenPlanPreview && (
           <Button type="button" size="icon" variant="ghost" className="ml-auto mr-1 size-6 text-text-secondary"
-            aria-label="在侧边面板中打开计划" onClick={() => onOpenPlanPreview(markdown)}><PanelRightOpen className="size-4" /></Button>
+            aria-label={t("chatTimeline.plan.openPreview")} onClick={() => onOpenPlanPreview(markdown)}><PanelRightOpen className="size-4" /></Button>
         )}
         <HoverInfo content={t("composer.plan.closeReview")}>
           <Button type="button" size="icon" variant="ghost" className="size-6 text-text-secondary"

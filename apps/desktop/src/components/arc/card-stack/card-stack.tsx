@@ -1,12 +1,12 @@
 // Adapted from https://uiarc.dev/r/card-stack.json (MIT). Uses existing Framer Motion runtime.
 "use client";
 
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import type { MotionValue } from "framer-motion";
 import { Check, RotateCcw, X } from "lucide-react";
-import i18n from "../../../i18n";
+import { useTranslation } from "react-i18next";
 import { motionTokens } from "../motion-tokens";
 import { modulo, SlideTrack, type LoopTransition } from "./slide-track";
 import styles from "./card-stack.module.css";
@@ -307,12 +307,14 @@ export function CardStack<T>({
   showStamps = true,
   showControls = true,
   renderControls,
-  labels = { left: "Pass", right: "Keep" },
+  labels: customLabels,
   outcomes,
-  label = "Cards",
+  label,
   renderEmpty,
   className,
 }: CardStackProps<T>) {
+  const { t } = useTranslation();
+  const labels = useMemo(() => customLabels ?? { left: t("arc.cardStack.pass"), right: t("arc.cardStack.keep") }, [customLabels, t]);
   const hydrated = useSyncExternalStore(noop, () => true, () => false);
   const reduced = !!useReducedMotion() && hydrated;
   const hintId = useId();
@@ -349,8 +351,8 @@ export function CardStack<T>({
   const seek = useCallback((target: number) => {
     const index = modulo(target, count);
     setPosition(target);
-    setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[index]), index: index + 1, count }));
-  }, [count, getLabel, items]);
+    setMessage(t("arc.cardStack.position", { label: getLabel(items[index]), index: index + 1, count }));
+  }, [count, getLabel, items, t]);
 
   const decide = useCallback((decision: CardDecision) => {
     if (!top || count === 0) return;
@@ -367,16 +369,16 @@ export function CardStack<T>({
     setReturning({});
     if (loop) {
       const nextIndex = modulo(position + 1, count);
-      setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[nextIndex]), index: nextIndex + 1, count }));
+      setMessage(t("arc.cardStack.position", { label: getLabel(items[nextIndex]), index: nextIndex + 1, count }));
     } else {
       const left = remaining - 1;
       const decisionLabel = outcomes?.[decision] ?? labels[decision];
       setMessage(left
-        ? i18n.t("arc.cardStack.decisionRemaining", { label: getLabel(top), decision: decisionLabel, remaining: left })
-        : i18n.t("arc.cardStack.decisionReviewed", { label: getLabel(top), decision: decisionLabel }));
+        ? t("arc.cardStack.decisionRemaining", { label: getLabel(top), decision: decisionLabel, remaining: left })
+        : t("arc.cardStack.decisionReviewed", { label: getLabel(top), decision: decisionLabel }));
     }
     onDecide?.(top, decision);
-  }, [activeIndex, count, getLabel, items, labels, lift, loop, onDecide, outcomes, position, remaining, seek, slotId, top, transition]);
+  }, [activeIndex, count, getLabel, items, labels, lift, loop, onDecide, outcomes, position, remaining, seek, slotId, t, top, transition]);
 
   const undo = useCallback(() => {
     if (count === 0) return;
@@ -393,7 +395,7 @@ export function CardStack<T>({
       if (last && last.id === targetId) setHistory(current => current.slice(0, -1));
       setFlying(current => current.filter(entry => entry.id !== targetId));
       setReturning({ [targetId]: { ...exit, delay: 0 } });
-      setMessage(i18n.t("arc.cardStack.position", { label: getLabel(item), index: targetIndex + 1, count }));
+      setMessage(t("arc.cardStack.position", { label: getLabel(item), index: targetIndex + 1, count }));
       if (last) onUndo?.(item, last.decision);
       return;
     }
@@ -405,9 +407,9 @@ export function CardStack<T>({
     setHistory(current => current.slice(0, -1));
     setFlying(current => current.filter(entry => entry.id !== last.id));
     setReturning(exit ? { [last.id]: { ...exit, delay: 0 } } : {});
-    setMessage(`${getLabel(item)} restored.`);
+    setMessage(t("arc.cardStack.restored", { label: getLabel(item) }));
     onUndo?.(item, last.decision);
-  }, [count, getLabel, history, items, loop, onUndo, position, seek, slotId, transition]);
+  }, [count, getLabel, history, items, loop, onUndo, position, seek, slotId, t, transition]);
 
   const goTo = useCallback((targetIndex: number) => {
     if (!loop || count < 2) return;
@@ -428,8 +430,8 @@ export function CardStack<T>({
     });
     setFlying(current => [...current, { id, item: items[activeIndex], itemIndex: activeIndex, decision }]);
     setReturning({});
-    setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[normalized]), index: normalized + 1, count }));
-  }, [activeIndex, count, getLabel, items, lift, loop, position, seek, slotId, transition]);
+    setMessage(t("arc.cardStack.position", { label: getLabel(items[normalized]), index: normalized + 1, count }));
+  }, [activeIndex, count, getLabel, items, lift, loop, position, seek, slotId, t, transition]);
 
   function reset() {
     if (!history.length || loop) return;
@@ -444,7 +446,7 @@ export function CardStack<T>({
     setHistory([]);
     setFlying([]);
     setReturning(back);
-    setMessage(i18n.t("arc.cardStack.reset"));
+    setMessage(t("arc.cardStack.reset"));
     onReset?.();
   }
 
@@ -539,7 +541,7 @@ export function CardStack<T>({
     onFocusCapture={event => setKeyboardFocus(event.target.matches(":focus-visible"))}
     onBlurCapture={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setKeyboardFocus(false); }}
   >
-    <div className={styles.stage} role="group" aria-roledescription="card stack" aria-label={label} aria-describedby={hintId} tabIndex={0} onKeyDown={key}>
+    <div className={styles.stage} role="group" aria-roledescription={t("arc.cardStack.role")} aria-label={label ?? t("arc.cardStack.cards")} aria-describedby={hintId} tabIndex={0} onKeyDown={key}>
       {transition && <SlideTrack items={items} getKey={getKey} getLabel={getLabel} renderCard={renderCard}
         transition={transition} position={position} reduced={reduced} onSeek={seek} onDrag={setDragging} />}
       {rendered.map((slot, idx) => {
@@ -554,7 +556,7 @@ export function CardStack<T>({
           fullBleed={fullBleed}
           showStamps={showStamps}
           zIndex={decision ? 20 + idx : VISIBLE - slot.depth}
-          label={`${getLabel(slot.item)}, ${slot.itemIndex + 1} of ${count}`}
+          label={t("arc.cardStack.position", { label: getLabel(slot.item), index: slot.itemIndex + 1, count })}
           labels={labels}
           lift={lift}
           reduced={reduced}
@@ -568,8 +570,8 @@ export function CardStack<T>({
       <AnimatePresence initial={false}>
         {empty && <motion.div key="empty" className={styles.empty} initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? reducedFade : { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>
           {renderEmpty ? <EmptySlot render={renderEmpty} onReset={reset} /> : <>
-            <p className={styles.emptyTitle}>{i18n.t("arc.cardStack.reviewed")}</p>
-            <button type="button" className={styles.control} onClick={reset}><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />{i18n.t("arc.cardStack.startOver")}</button>
+            <p className={styles.emptyTitle}>{t("arc.cardStack.reviewed")}</p>
+            <button type="button" className={styles.control} onClick={reset}><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />{t("arc.cardStack.startOver")}</button>
           </>}
         </motion.div>}
       </AnimatePresence>
@@ -583,13 +585,13 @@ export function CardStack<T>({
       canPrev: loop ? count > 1 : history.length > 0,
     }) : showControls ? <div className={styles.controls}>
       <Control onClick={() => decide("left")} disabled={!top}><X size={16} strokeWidth={1.75} aria-hidden="true" />{labels.left}</Control>
-      <Control onClick={undo} disabled={!history.length} tone="quiet"><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.controlLabel}>Undo</span></Control>
+      <Control onClick={undo} disabled={!history.length} tone="quiet"><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" /><span className={styles.controlLabel}>{t("chatTimeline.undo")}</span></Control>
       <Control onClick={() => decide("right")} disabled={!top} tone="primary"><Check size={16} strokeWidth={1.75} aria-hidden="true" />{labels.right}</Control>
     </div> : null}
     <p id={hintId} className={styles.srOnly}>
       {loop
-        ? i18n.t("arc.cardStack.loopHint")
-        : i18n.t("arc.cardStack.finiteHint", { left: labels.left.toLowerCase(), right: labels.right.toLowerCase() })}
+        ? t("arc.cardStack.loopHint")
+        : t("arc.cardStack.finiteHint", { left: labels.left, right: labels.right })}
     </p>
     <p className={styles.srOnly} role="status" aria-live={playing ? "off" : "polite"}>{message}</p>
   </div>;

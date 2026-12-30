@@ -211,7 +211,7 @@ async function checkChoiceHover(page, selected, other) {
     await page.keyboard.press('Tab');
     await permissionPanel.waitFor({state:'hidden', timeout:1500});
     assert.equal(await page.evaluate(() => window.check.preset), 'default');
-    assert.ok(await page.locator('[aria-label^="Context "]:focus').count(), 'Tab leaves focus on the next control');
+    assert.ok(await page.locator('[data-context-trigger]:focus').count(), 'Tab leaves focus on the next control');
     const permissionDialog = page.getByRole('alertdialog', {name: '开启完全访问权限？'});
     const confirmFull = permissionDialog.locator('[data-confirm-full-access]');
     const cancelFull = permissionDialog.getByRole('button', {name:'取消'});
@@ -267,7 +267,7 @@ async function checkChoiceHover(page, selected, other) {
       if (controls === 'full') {
         const toolbar = await button.evaluate(model => {
           const row = model.closest('.composer-toolbar');
-          return ['[data-composer-tools-trigger]', '[data-approval-trigger]', '[aria-label^="Context "]',
+          return ['[data-composer-tools-trigger]', '[data-approval-trigger]', '[data-context-trigger]',
             'button:has(> [data-model-label])', '.composer-send-btn'].map(selector => {
             const control = row.querySelector(selector);
             const {top, height} = control.getBoundingClientRect();

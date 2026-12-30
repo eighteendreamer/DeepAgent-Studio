@@ -34,8 +34,8 @@ test("computer authorization requests use a non-dismissible confirmation modal",
   assert.match(approval, /presentation === "modal"/);
   assert.match(approval, /closeOnBackdrop=\{false\}[\s\S]*?closeOnEscape=\{false\}/);
   assert.match(approval, /<DialogHeader className="flex-col items-stretch justify-start gap-2">/);
-  assert.match(approval, /授权范围：所有本地应用/);
-  assert.match(approval, /isComputerAuthorization \? "确认授权"/);
+  assert.match(approval, /t\("approvalDialog\.authorizationAllApps"\)/);
+  assert.match(approval, /isComputerAuthorization \? t\("approvalDialog\.confirmAuthorization"\)/);
 });
 
 async function mount({ refreshStatus } = {}) {

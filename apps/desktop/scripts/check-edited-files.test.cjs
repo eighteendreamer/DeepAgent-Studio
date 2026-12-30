@@ -12,6 +12,7 @@ function load(relative) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
   new Function('module', 'exports', 'require', code)(module, module.exports, name => {
+    if (name === "react-i18next") return require("./test-i18n.cjs");
     if (!name.startsWith('.')) return require(name);
     if (name.endsWith('.css')) return {};
     const base = path.join(path.dirname(relative), name);

@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const ts = require("typescript");
 
 const desktopRoot = path.resolve(__dirname, "..");
 const localeRoot = path.join(desktopRoot, "src", "locales");
@@ -80,6 +81,16 @@ console.table(report.map(item => ({
   placeholderMismatches: item.placeholderMismatches.length,
 })));
 
+// Separate English copies in the shipped bundles from strings embedded in UI code.
+// Identical names (Git, MCP, etc.) alone are not evidence of a missing translation.
+const otherLanguages = Object.keys(locales).filter(language => language !== "en" && !language.startsWith("zh"));
+const bilingual = [...baseKeys].filter(key => typeof en[key] === "string" && en[key] !== zh[key] &&
+  otherLanguages.every(language => locales[language][key] === en[key]));
+console.log(`English reused in every non-Chinese translation: ${bilingual.length}`);
+if (process.argv.includes("--all")) {
+  for (const key of bilingual) console.log(`  ${key}`);
+}
+
 const missing = report.filter(item => item.missing.length || item.placeholderMismatches.length);
 if (missing.length) {
   console.log("\nSchema or placeholder findings");
@@ -89,9 +100,45 @@ if (missing.length) {
   }
 }
 
+// A missing key can be absent from every language, so comparing bundles alone
+// cannot detect it. Inspect literal branches only, leaving dynamic ids alone.
+function missingReferences() {
+  const findings = new Map();
+  for (const file of walk(path.join(desktopRoot, "src"))) {
+    const source = fs.readFileSync(file, "utf8");
+    if (!source.includes("t(")) continue;
+    const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
+    function check(argument) {
+      if (ts.isConditionalExpression(argument)) {
+        check(argument.whenTrue);
+        check(argument.whenFalse);
+      } else if (ts.isStringLiteralLike(argument)) {
+        const key = argument.text;
+        if (baseKeys.has(key) || baseKeys.has(key + "_other")) return;
+        const line = ast.getLineAndCharacterOfPosition(argument.getStart(ast)).line + 1;
+        findings.set(key, `${path.relative(desktopRoot, file)}:${line}`);
+      }
+    }
+    function visit(node) {
+      if (ts.isCallExpression(node) && node.arguments.length &&
+          (ts.isIdentifier(node.expression) && node.expression.text === "t" ||
+           ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t")) {
+        check(node.arguments[0]);
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(ast);
+  }
+  return findings;
+}
+
+const references = missingReferences();
+console.log(`Missing literal translation keys: ${references.size}`);
+for (const [key, location] of references) console.log(`${location} ${key}`);
+
 const hardcoded = hardcodedUiLines();
 console.log(`\nHardcoded Chinese UI candidates: ${hardcoded.length}`);
-for (const item of hardcoded.slice(0, 80)) console.log(`${item.file}:${item.line} ${item.text}`);
-if (hardcoded.length > 80) console.log(`... ${hardcoded.length - 80} more. Use this report to migrate by page.`);
+for (const item of process.argv.includes("--all") ? hardcoded : hardcoded.slice(0, 80)) console.log(`${item.file}:${item.line} ${item.text}`);
+if (hardcoded.length > 80 && !process.argv.includes("--all")) console.log(`... ${hardcoded.length - 80} more. Run with --all to see all locations.`);
 
-if (process.argv.includes("--strict") && missing.length) process.exitCode = 1;
+if (process.argv.includes("--strict") && (missing.length || references.size)) process.exitCode = 1;

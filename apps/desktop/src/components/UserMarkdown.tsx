@@ -32,20 +32,6 @@ const UserMarkdown = memo(function UserMarkdown({text, inline = false, onOpenUrl
 export const USER_SKILL_MARKER = "\uE000";
 export const USER_MENTION_MARKER = "\uE001";
 
-function mentionLabel(mention: ComposerMention): string {
-  if (mention.kind === "goal") return "目标";
-  if (mention.kind === "plugin") return mention.name;
-  if (mention.kind === "plan_mode") return "计划模式";
-  return mention.relPath || mention.name;
-}
-
-function mentionTitle(mention: ComposerMention): string | undefined {
-  if (mention.kind === "goal") return mention.text;
-  if (mention.kind === "plugin") return mention.id;
-  if (mention.kind === "plan_mode") return "开启计划模式";
-  return mention.path;
-}
-
 function renderSkillChip(skill: ComposerSkillSelection, key: string) {
   return (
     <HoverInfo key={key} content={`${skill.name} (${skill.id})`}><span
@@ -61,12 +47,12 @@ function renderSkillChip(skill: ComposerSkillSelection, key: string) {
 function renderMentionChip(mention: ComposerMention, key: string) {
   if (mention.kind === "goal" || mention.kind === "plan_mode") return null;
   return (
-    <HoverInfo key={key} content={mentionTitle(mention)}><span
+    <HoverInfo key={key} content={mention.kind === "plugin" ? mention.id : mention.path}><span
       className="mx-0.5 inline-flex max-w-[260px] translate-y-[2px] items-center rounded-md border border-gray-300 bg-gray-50 px-1.5 py-0.5 text-[13px] font-medium leading-none text-text-base"
 
     >
       <MentionIcon kind={mention.kind} className="mr-1 size-3 shrink-0 text-text-secondary" />
-      <span className="truncate">{mentionLabel(mention)}</span>
+      <span className="truncate">{mention.kind === "plugin" ? mention.name : mention.relPath || mention.name}</span>
     </span></HoverInfo>
   );
 }

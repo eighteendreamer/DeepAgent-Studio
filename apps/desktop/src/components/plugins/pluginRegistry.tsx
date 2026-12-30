@@ -73,7 +73,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "mobile_preview",
-    titleKey: "mobile_preview", descKey: "mobilePreviewDesc",
+    titleKey: "mobile_preview", descKey: "mobile_previewDesc",
     fallbackTitle: "移动端预览", fallbackDesc: "预览移动端应用",
     getTabTitle: ({ t }) => t?.("chatView.tools.mobile_preview", { defaultValue: "移动端预览" }) || "移动端预览",
     render: ({ activeProjectPath }) => renderLazyPlugin(<MobilePreviewPlugin projectPath={activeProjectPath} />),
@@ -143,7 +143,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
     type: "project_map",
     titleKey: "project_map",
-    descKey: "projectMapDesc",
+    descKey: "project_mapDesc",
     fallbackTitle: "Project Map",
     fallbackDesc: "Inspect module relationships",
     getTabTitle: ({ t }) => t?.("chatView.tools.project_map", { defaultValue: "Project Map" }) || "Project Map",
@@ -161,8 +161,8 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   },
   {
     type: "file_preview",
-    titleKey: "filePreview",
-    descKey: "filePreviewDesc",
+    titleKey: "file_preview",
+    descKey: "file_previewDesc",
     fallbackTitle: "File Preview",
     fallbackDesc: "Preview office and project files",
     getTabTitle: ({ t }) => t?.("chatView.tools.file_preview", { defaultValue: "File Preview" }) || "File Preview",

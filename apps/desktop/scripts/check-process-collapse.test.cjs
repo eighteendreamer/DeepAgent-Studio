@@ -14,7 +14,7 @@ function load(relative, importer = name => name.startsWith('.')
   const source = ts.transpileModule(fs.readFileSync(filename, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
-  vm.runInNewContext(source, { module, exports: module.exports, require: importer });
+  vm.runInNewContext(source, { module, exports: module.exports, require: name => name === "../../i18n" || name === "react-i18next" ? require("./test-i18n.cjs") : importer(name) });
   return module.exports;
 }
 
@@ -34,6 +34,7 @@ test("tool request and result cards keep a compact scrollable height", () => {
 // parents. Leaf components stand in for syntax highlighting, not for layout.
 function drawTurn(turn, processing = true, expanded = true, options = {}) {
   const dependencies = {
+    "react-i18next": require("./test-i18n.cjs"),
     react: { memo: fn => fn, useMemo: fn => fn() },
     "../../pet/PetPreviewCard": { readPetPreview: () => undefined },
     "./deriveTurnSections": load(timeline + "deriveTurnSections.ts"),

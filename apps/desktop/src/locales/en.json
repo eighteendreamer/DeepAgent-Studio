@@ -771,7 +771,16 @@
     "waiting": "Awaiting approval",
     "success": "Task completed",
     "error": "Task failed",
-    "download": "Download"
+    "download": "Download",
+    "names": {
+      "blue-maid": "Blue-haired maid",
+      "gpt": "GPT Dragon Girl",
+      "claude": "Claude",
+      "gemini": "Gemini",
+      "glm": "GLM",
+      "kimi": "Kimi",
+      "grok": "Grok"
+    }
   },
   "settings": {
     "usage": {
@@ -1211,7 +1220,8 @@
       "toolsFound": "{{count}} tool(s)",
       "userConfig": "User configuration",
       "pluginSource": "Plugin: {{plugin}}",
-      "managedInPlugin": "Managed in Plugins"
+      "managedInPlugin": "Managed in Plugins",
+      "declared": "Declared name: {{name}}"
     },
     "personalize": {
       "title": "Personalization",
@@ -1483,7 +1493,21 @@
       "separateThemeModes": "Configure light and dark modes separately",
       "italic": "Italic",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "Spell Check"
+      "spellCheck": "Spell Check",
+      "savePresetPrompt": "Enter a preset name",
+      "copyManual": "Copy the following text:",
+      "importPrompt": "Paste the shared theme string",
+      "importFailed": "Import failed: ",
+      "importVariantMismatch": "This theme uses a different light or dark mode. It was saved to your custom presets.",
+      "saveAsPreset": "Save as preset",
+      "lowContrastWarning": "Low text contrast ({{ratio}}:1) may affect readability. Use at least 4.5:1.",
+      "customTheme": "Custom",
+      "sourceCustom": "Custom",
+      "sourceImported": "Imported",
+      "rename": "Rename",
+      "renamePrompt": "New name",
+      "delete": "Delete",
+      "deleteConfirm": "Delete this custom preset?"
     },
     "config": {
       "title": "Config",
@@ -2430,7 +2454,76 @@
         "nothingToUninstall": "No installed copy of {{name}} can be uninstalled",
         "migrated": "Resources migrated to the current resource directory",
         "defaultSet": "{{name}} {{version}} set as the default version"
+      },
+      "names": {
+        "speech-sherpa-onnx": "Sherpa-ONNX local speech engine",
+        "speech-sensevoice-small": "SenseVoiceSmall multilingual model",
+        "speech-vad-silero": "Silero VAD voice activity detection",
+        "speech-speaker-cam": "CAM++ speaker embedding model",
+        "speech-speaker-segmentation": "Pyannote speaker segmentation model"
       }
+    },
+    "modelEditor": {
+      "off": "Off",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "max": "Maximum",
+      "inherit": "Detect capabilities automatically",
+      "disabled": "No reasoning controls",
+      "custom": "Custom levels",
+      "auto": "Detect protocol automatically",
+      "effortOnly": "Effort only",
+      "enabled": "Enable reasoning with effort",
+      "adaptive": "Adaptive reasoning with effort",
+      "budget": "Reasoning token budget",
+      "invalid": "Enter a model name and positive integer limits.",
+      "invalidEfforts": "Configure at least one reasoning level. Each needs an API value. Leave Off blank to omit the parameter.",
+      "invalidDefault": "The default must be an enabled reasoning level.",
+      "name": "Display name",
+      "protocol": "Protocol",
+      "inheritProvider": "Inherit from provider",
+      "match": "Capability catalog",
+      "search": "Search model catalog",
+      "autoMatch": "Match automatically",
+      "autoModel": "Match by model ID and vendor",
+      "context": "Context window",
+      "output": "Output limit",
+      "fullContext": "Use full context",
+      "windowHint": "Current window: {{current}}. Enable to use the full model window of {{full}}.",
+      "fullWindow": "Use full context window",
+      "thinking": "Reasoning effort",
+      "format": "Parameter format",
+      "extract": "Extract reasoning from <thinking> tags in the response",
+      "extractHint": "Only for Chat Completions models that return <thinking>…</thinking> tags",
+      "levels": "Level / API value",
+      "apiValue": "API value for {{level}}",
+      "omit": "Omit parameter",
+      "defaultLevel": "Default level",
+      "modelDefault": "Model default",
+      "cancel": "Cancel",
+      "saving": "Saving",
+      "save": "Save",
+      "detect": "Auto-detect",
+      "none": "Do not query",
+      "official": "Official API",
+      "imageSize": "Choose a PNG, JPEG, WebP or GIF up to 1 MB.",
+      "imageRead": "Cannot read the image.",
+      "imageDecode": "Cannot decode this image. Choose another one.",
+      "logo": "Provider icon",
+      "uploadLogo": "Upload provider icon",
+      "upload": "Upload",
+      "logoFile": "Icon image file",
+      "provider": "Provider name",
+      "example": "For example, DeepSeek",
+      "url": "API URL",
+      "balance": "Balance lookup",
+      "keepKey": "Saved. Leave blank to keep it.",
+      "inputKey": "Enter API key",
+      "hideKey": "Hide API key",
+      "showKey": "Show API key",
+      "website": "Website",
+      "enableProvider": "Enable this provider"
     }
   },
   "titleBar": {
@@ -2490,7 +2583,8 @@
       "previewImage": "Preview image",
       "previewNamedImage": "Preview image: {{name}}",
       "closePreview": "Close image preview",
-      "statusLabel": "{{name}}: {{status}}"
+      "statusLabel": "{{name}}: {{status}}",
+      "image": "Image"
     },
     "placeholder": "Ask anything...",
     "selectModel": "Select Model",
@@ -2545,7 +2639,8 @@
       "title": "Plan mode",
       "description": "Plan the task before making changes",
       "placeholder": "Describe what you want to plan…",
-      "exitHint": "Plan mode · Click to exit"
+      "exitHint": "Plan mode · Click to exit",
+      "preview": "Plan preview"
     },
     "goal": {
       "sent": "Set as goal",
@@ -2618,6 +2713,33 @@
       "changes": "Changes",
       "allUnknown": "Line counts unavailable",
       "partialUnknown": "Partially unavailable"
+    },
+    "commands": {
+      "goal": "Goal",
+      "startPlan": "Enable plan mode",
+      "files": "Files and folders",
+      "add": "Add",
+      "filesAndTasks": "Files and tasks",
+      "searchHint": "Type a file or folder name after @ to search.",
+      "followUpFailed": "Could not send follow-up: {{error}}",
+      "addImage": "Add image",
+      "editAt": "Editing message {{position}}",
+      "sendAtPosition": "Send and return to original position",
+      "queue": "Queue message",
+      "steer": "Guide current task",
+      "currentModel": "Current model · {{provider}}",
+      "switchModel": "Switch to a model from {{provider}}"
+    },
+    "garden": {
+      "title": "Composer garden",
+      "meadow": "Meadow",
+      "sakura": "Cherry blossom",
+      "lotus": "Lotus pond",
+      "wheat": "Golden wheat",
+      "maple": "Red maple",
+      "plum": "Winter plum",
+      "off": "Off",
+      "ringOnly": "Show usage ring only"
     }
   },
   "balanceChip": {
@@ -2980,7 +3102,13 @@
       "file_preview": "File Preview",
       "file_previewDesc": "Preview office documents",
       "canvas": "Studio Canvas",
-      "canvasDesc": "Open extensible workspace"
+      "canvasDesc": "Open extensible workspace",
+      "mobile_preview": "Mobile preview",
+      "mobile_previewDesc": "Preview the mobile app",
+      "utilities": "Utilities",
+      "utilitiesDesc": "Open utility tools",
+      "changes": "Changes",
+      "changesDesc": "View file differences"
     },
     "chat": "Chat",
     "pinChat": "Pin Chat",
@@ -3044,7 +3172,9 @@
       "restore": "Restore bottom terminal",
       "maximize": "Maximize bottom terminal",
       "collapse": "Collapse bottom terminal"
-    }
+    },
+    "officeContext": "Office context",
+    "invalidFileLink": "Could not resolve the link. Check the file path and current project folder."
   },
   "git": {
     "title": "Git",
@@ -3573,7 +3703,9 @@
       "value": "Value",
       "format": "Format",
       "filterPlaceholder": "Filter files...",
-      "noProject": "Select a project to view files"
+      "noProject": "Select a project to view files",
+      "emptyDirectory": "This directory is empty.",
+      "noMatch": "No matching files"
     },
     "terminal": {
       "copyright": "Copyright (C) Microsoft Corporation. All rights reserved.",
@@ -3977,7 +4109,12 @@
       "loopHint": "Drag the top card, or use the left and right arrow keys to switch cards.",
       "finiteHint": "Drag the top card, or use the left and right arrow keys to {{left}} or {{right}} it. Backspace undoes the last decision.",
       "decisionRemaining": "{{label}} {{decision}}. {{remaining}} left.",
-      "decisionReviewed": "{{label}} {{decision}}. All cards reviewed."
+      "decisionReviewed": "{{label}} {{decision}}. All cards reviewed.",
+      "pass": "Pass",
+      "keep": "Keep",
+      "restored": "Restored {{label}}.",
+      "role": "Card stack",
+      "cards": "Cards"
     },
     "stepper": {
       "status": {
@@ -4034,7 +4171,11 @@
     "openFile": "Open file",
     "copyPath": "Copy path",
     "collapseDiff": "Collapse diff",
-    "expandDiff": "Expand diff"
+    "expandDiff": "Expand diff",
+    "diffTruncated": "This diff is too long to display in full.",
+    "viewChanges": "View changes",
+    "collapse": "Collapse",
+    "reverted": "File changes undone"
   },
   "chatTimeline": {
     "editedFiles": "{{count}} edited files",
@@ -4203,5 +4344,66 @@
     "openWith": "Open with",
     "addAutomation": "Add automation…",
     "archive": "Archive"
+  },
+  "contextCapacity": {
+    "tokens": "tokens",
+    "context": "Context",
+    "lastInput": "Last input",
+    "usage": "Context usage",
+    "compact": "Compact",
+    "unknownWindow": "Unknown window",
+    "occupancy": "Context usage {{percent}}, next input estimate {{usage}}",
+    "composition": "Context composition (estimated)",
+    "estimated": "Estimated usage",
+    "collapse": "Collapse",
+    "details": "Details",
+    "lastActualInput": "Last actual input",
+    "compactionThreshold": "Automatic compaction threshold",
+    "lastCacheHit": "Last cache hit",
+    "notReported": "Not reported",
+    "measurement": "Measurement",
+    "parts": {
+      "toolSchemas": "Tool definitions",
+      "systemPrompt": "System prompt",
+      "dynamicRuntime": "Dynamic environment",
+      "recentConversation": "Recent conversation",
+      "toolResults": "Tool results",
+      "other": "Other context"
+    },
+    "projection": {
+      "localEstimate": "Local estimate",
+      "providerCalibrated": "Calibrated from last usage",
+      "remoteInputCount": "Pre-counted by service"
+    }
+  },
+  "common": {
+    "viewAll": "View all"
+  },
+  "createProject": {
+    "title": "Create project",
+    "close": "Close",
+    "name": "Project name",
+    "placeholder": "Enter a project name",
+    "source": "Source folder",
+    "location": "Workspace location",
+    "local": "This computer",
+    "localSource": "Folder source: This computer",
+    "localHint": "Create a workspace on this computer",
+    "remote": "Remote devices",
+    "loading": "Loading SSH connections…",
+    "connected": "Connected",
+    "failed": "Could not load SSH connections",
+    "empty": "No remote hosts connected",
+    "addRemote": "Add remote host",
+    "selected": "Selected folder: {{path}}",
+    "remove": "Remove folder",
+    "picking": "Selecting…",
+    "addFolder": "Add folder",
+    "changeLocation": "Change location",
+    "cancel": "Cancel",
+    "working": "Working…",
+    "confirm": "Confirm",
+    "readFailure": "Could not read the default project location: {{error}}",
+    "pickFailure": "Could not select a folder: {{error}}"
   }
 }

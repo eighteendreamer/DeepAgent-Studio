@@ -10,7 +10,7 @@ import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { downloadPetCharacter, getPet, getPetPreferences, isPetAwake, listenPet, nativePet, petAsset, preparePetAssets, resetPet, updatePet,
   type PetSnapshot, type Preferences } from "../../pet/api";
 import "./SettingsSurface.css";
-import { PetPreview } from "../../pet/PetPreview";
+import { PetPreview, petDisplayName } from "../../pet/PetPreview";
 import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
 
 export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
@@ -177,6 +177,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
         </div>
         <div className="pet-gallery grid gap-3">
           {snapshot.catalog.characters.map(character => {
+            const name = petDisplayName(character, t);
             const selected = character.id === pet.id;
             const installed = !missingPacks.has(character.id);
             const pending = download?.id === character.id;
@@ -184,7 +185,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
               ? t("desktopPet.actionCount", { count: Object.keys(character.actions).length })
               : t("desktopPet.download");
             return <div key={character.id} data-pet-card={character.id} className="min-w-0">
-              <Button variant="outline" aria-label={character.name} aria-pressed={selected}
+              <Button variant="outline" aria-label={name} aria-pressed={selected}
                 aria-busy={pending} disabled={pending}
                 onClick={() => void select(character.id, installed)}
                 className={cn("group relative h-auto min-h-0 w-full overflow-hidden rounded-2xl bg-hover-bg p-0 shadow-none hover:bg-ui-tint",
@@ -198,7 +199,7 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
                 </span>}
               </Button>
               <div className="mt-1.5 flex min-h-6 min-w-0 items-center justify-between gap-2 px-1">
-                <span className="min-w-0 truncate text-sm font-medium">{character.name}</span>
+                <span className="min-w-0 truncate text-sm font-medium">{name}</span>
                 <span className={cn("shrink-0 text-xs font-normal text-text-secondary", !installed && "pet-download")}>
                   {!installed && !pending && <Download aria-hidden size={12} />}{actionLabel}
                 </span>

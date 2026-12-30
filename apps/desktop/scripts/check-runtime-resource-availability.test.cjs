@@ -23,7 +23,7 @@ test("a supported resource with a pinned hash can still download", () => {
 });
 
 test("an unsupported platform remains unavailable", () => {
-  assert.equal(unavailableReason({ installed: false, available_for_platform: false, checksum_pinned: false }), "当前系统不可用");
+  assert.equal(unavailableReason({ installed: false, available_for_platform: false, checksum_pinned: false }), "unavailable");
 });
 
 test("an already installed resource stays available", () => {

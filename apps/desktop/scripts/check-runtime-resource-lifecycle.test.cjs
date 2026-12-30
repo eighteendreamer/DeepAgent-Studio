@@ -20,7 +20,7 @@ function resource(id = "java") {
 
 // Render the real component and drive its production callbacks with controlled IPC.
 // No runtime files are installed or removed by these tests.
-async function mount(overrides = {}) {
+async function mount(overrides = {}, language = "zh") {
   const cells = [], effects = [], notices = [], listeners = [];
   let cursor = 0, first = true, tree;
   let resources = [resource(), resource("node")];
@@ -59,7 +59,7 @@ async function mount(overrides = {}) {
   const native = loaded.require.bind(loaded);
   loaded.require = id => {
     if (id === "react") return { useState, useRef: value => useState(() => ({ current: value }))[0], useEffect: effect => { if (first) effects.push(effect); }, useMemo: factory => factory() };
-    if (id === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
+    if (id === "react-i18next") return require("./test-i18n.cjs").testI18n(language);
     if (id === "../../api") return api;
     if (id === "../message") return { message: Object.fromEntries(["success", "error", "info"].map(kind => [kind, value => notices.push({ kind, value })])) };
     if (id.startsWith("../shadcn/")) return new Proxy({}, { get: (_, key) => String(key) });
@@ -100,6 +100,14 @@ async function mount(overrides = {}) {
     async refresh() { button("刷新").onClick(); await settle(); render(); },
   };
 }
+
+test("speech catalog labels follow the UI language and preserve other products", async () => {
+  const speech = { ...resource(), id: "speech-sherpa-onnx", capability: "speech-engine", name: "Sherpa-ONNX 本地语音引擎" };
+  const ui = await mount({ runtimeSnapshot: async () => [speech, resource()] }, "ka");
+  assert.ok(ui.text().includes(require("../src/locales/ka.json").settings.resources.names[speech.id]));
+  assert.ok(ui.text().includes("Eclipse Temurin JDK"));
+  assert.ok(!ui.text().includes(speech.name));
+});
 
 test("filters count each family once, but disk usage includes every managed version", async () => {
   const managed = { ...resource(), installed: true, managed_installed: true, install_source: "active" };

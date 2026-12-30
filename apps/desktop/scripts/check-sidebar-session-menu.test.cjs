@@ -86,6 +86,7 @@ test("Open With renders each application's bundled icon and only checks the conf
   const rows = [];
   const passthrough = ({ children }) => children;
   const { ChatSessionMenu } = loadTypeScript("../src/components/ChatSessionMenu.tsx", {
+    "react-i18next": require("./test-i18n.cjs"),
     "./openTargets": catalog,
     "./ui/PinThumbtackIcon": loadTypeScript("../src/components/ui/PinThumbtackIcon.tsx", {
       "../shadcn/utils": loadTypeScript("../src/components/shadcn/utils.ts"),

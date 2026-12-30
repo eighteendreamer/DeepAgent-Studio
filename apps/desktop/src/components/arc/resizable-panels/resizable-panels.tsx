@@ -7,7 +7,7 @@ import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef,
 import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactElement, ReactNode } from "react";
 import { animate, motion, motionValue, useReducedMotion, useTransform } from "framer-motion";
 import type { AnimationPlaybackControls, MotionValue, ValueAnimationTransition } from "framer-motion";
-import i18n from "../../../i18n";
+import { useTranslation } from "react-i18next";
 import { motionTokens } from "../motion-tokens";
 import styles from "./resizable-panels.module.css";
 import { Button } from "../../shadcn/button";
@@ -92,6 +92,7 @@ export function ResizablePanel({ children }: ResizablePanelProps) {
 }
 
 export function ResizablePanels({ label, children, onLayoutChange, className, overlay, overlayBelow, initialPaneWidth, initialPaneIndex = 0, direction = "horizontal" }: ResizablePanelsProps) {
+  const { t } = useTranslation();
   const vertical = direction === "vertical";
   function axisPosition(event: { clientX: number; clientY: number }) { return vertical ? event.clientY : event.clientX; }
   const configs = Children.toArray(children).filter((child): child is ReactElement<ResizablePanelProps> => isValidElement(child)).map(child => child.props);
@@ -429,7 +430,7 @@ export function ResizablePanels({ label, children, onLayoutChange, className, ov
       <Pane config={config} size={sizes[index]!} fade={fades[index]!} collapsed={collapsed[index]!} free={free[index]!} overlay={overlayIndex === index}
         vertical={vertical} blocked={overlayOpen && overlayIndex !== index} anchor={index === 0 && count > 1 ? "end" : "start"} minTotal={minTotal} gaps={count - 1} paneRef={node => { panelRefs.current[index] = node; }} />
     </Fragment>)}
-    {overlayOpen && <Button variant="ghost" className={styles.backdrop} aria-label={i18n.t("arc.resizable.collapse", { label: configs[overlayIndex]!.label })} tabIndex={-1}
+    {overlayOpen && <Button variant="ghost" className={styles.backdrop} aria-label={t("arc.resizable.collapse", { label: configs[overlayIndex]!.label })} tabIndex={-1}
       onClick={() => collapse(overlayIndex === 0 ? 0 : overlayIndex - 1, overlayIndex === 0 ? "before" : "after")} />}
   </div>;
 }
@@ -454,10 +455,11 @@ type HandleProps = {
 
 /** A one pixel divider with a wider grab area, hidden while a neighbouring pane is collapsed. */
 function Handle({ before, after, share, available, limits, mode, active, onPointerDown, onPointerMove, onPointerUp, onPointerCancel, onKeyDown, onDoubleClick, direction }: HandleProps) {
+  const { t } = useTranslation();
   const now = Math.round(share);
   const min = limits && available ? Math.round(limits.lo / available * 100) : 0;
   const max = limits && available ? Math.round(limits.hi / available * 100) : 100;
-  return <div role="separator" tabIndex={0} aria-orientation={direction === "vertical" ? "horizontal" : "vertical"} aria-controls={`${before.id} ${after.id}`} aria-label={i18n.t("arc.resizable.resize", { before: before.label, after: after.label, dimension: i18n.t(direction === "vertical" ? "arc.resizable.height" : "arc.resizable.width") })} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
+  return <div role="separator" tabIndex={0} aria-orientation={direction === "vertical" ? "horizontal" : "vertical"} aria-controls={`${before.id} ${after.id}`} aria-label={t("arc.resizable.resize", { before: before.label, after: after.label, dimension: t(direction === "vertical" ? "arc.resizable.height" : "arc.resizable.width") })} aria-valuenow={now} aria-valuemin={Math.min(min, now)} aria-valuemax={Math.max(max, now)}
     aria-valuetext={`${now}%`} className={styles.handle} data-slot="resizable-handle" data-collapsed={mode === "open" ? undefined : mode} data-active={active || undefined}
     onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerCancel} onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
     <span className={styles.grip} aria-hidden="true" />

@@ -27,14 +27,14 @@ export function FileChangeBlock({ change, path }: { change: FileChange; path: st
   return <CodeBlock size="sm">
     <CodeBlockHeader>
       <FileCode size={13} className="shrink-0 text-text-secondary" />
-      <HoverInfo content={path}><CodeBlockTitle>{path.split(/[\\/]/).pop() || t("changes.codeChange")}</CodeBlockTitle></HoverInfo>
+      <HoverInfo content={path}><CodeBlockTitle>{path.split(/[\\/]/).pop() || t("chatTimeline.codeChange")}</CodeBlockTitle></HoverInfo>
       {diff && <span className="flex shrink-0 gap-2 font-mono text-[11px] tabular-nums">
         <span className="text-emerald-700 dark:text-emerald-400">+{diff.added}</span>
         <span className="text-red-600 dark:text-red-400">−{diff.removed}</span>
       </span>}
       <CodeBlockActions><CodeBlockCopyButton value={change.after} aria-label={t("chatTimeline.copyChangedCode")} /></CodeBlockActions>
     </CodeBlockHeader>
-    {diff ? <CodeBlockContent aria-label={t("changes.codeChange")}>
+    {diff ? <CodeBlockContent aria-label={t("chatTimeline.codeChange")}>
       {diff.lines.map((item, index) => <CodeBlockLine key={index}
         variant={item.kind === "context" ? "default" : item.kind}
         gutter={<span aria-hidden="true" className="mr-3 inline-flex shrink-0 select-none gap-2 text-right tabular-nums text-text-secondary">

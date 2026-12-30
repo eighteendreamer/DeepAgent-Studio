@@ -8,7 +8,7 @@ const filename = path.resolve(__dirname, "../src/components/chat-timeline/toolPr
 const moduleUnderTest = { exports: {} };
 vm.runInNewContext(ts.transpileModule(fs.readFileSync(filename, "utf8"), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText, { module: moduleUnderTest, exports: moduleUnderTest.exports, require });
+}).outputText, { module: moduleUnderTest, exports: moduleUnderTest.exports, require: name => name === "../../i18n" ? require("./test-i18n.cjs") : require(name) });
 const { presentTool } = moduleUnderTest.exports;
 const tool = (fields) => ({ call_id: "one", name: "skill", args: "{}", status: "ok", ...fields });
 
@@ -130,7 +130,7 @@ function timelineFixture(tools) {
     "./processViewMode": { useProcessViewMode: () => "standard" },
     "@tauri-apps/api/core": { convertFileSrc: value => `asset:${value}` },
     "react-i18next": { useTranslation: () => ({ t: (key, options) =>
-      key.endsWith(".viewedImages") ? `Viewed ${options.count} image` : "Capture screenshot",
+      key.endsWith(".viewedImages") ? `Viewed ${options.count} image` : key.endsWith(".captureScreenshot") ? "Capture screenshot" : require("./test-i18n.cjs").t(key, options),
     }) },
     "../ImagePreviewTrigger": { ImagePreviewTrigger: "image-preview" },
     "lucide-react": new Proxy({}, { get: (_, key) => `icon-${key}` }),

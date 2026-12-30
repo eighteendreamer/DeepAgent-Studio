@@ -76,7 +76,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       ['恢复空闲',()=>harness.work={activeRuns:0,pendingApprovals:0,runningActions:0}],
     ].map(([label,action])=><Button key={label} variant="outline" onClick={()=>{action();setN(n+1)}}>{label}</Button>)}</div>}
     createRoot(document.getElementById('root')).render(pet?<PetWindow/>:<div className="flex items-start gap-4 p-6 text-text-base">
-      <div className="w-[700px] shrink-0"><PetSettings onCreatePet={()=>{harness.created++}}/></div>
+      <div className="settings-section shrink-0" style={{width:700}}><PetSettings onCreatePet={()=>{harness.created++}}/></div>
       <div><Controls/><iframe title="桌宠预览" id="pet-frame" src="./index.html?pet" style={{width:878,height:550,border:'1px solid #ddd'}}/></div>
     </div>);
   `);
@@ -119,13 +119,20 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const preview = page.locator('[data-pet-preview]');
     const presented = id => page.waitForFunction(id=>document.querySelector('[data-pet-preview]')?.dataset.presentedPet===id,id);
     await presented('blue-maid');
+    for (const language of require("./test-i18n.cjs").browserLanguages) {
+      const messages = require(`../src/locales/${language}.json`).desktopPet;
+      await page.evaluate(async lng => (await import('/src/i18n.ts')).default.changeLanguage(lng).then(() => null), language);
+      await page.getByRole('heading', {name:messages.collection, exact:true}).waitFor();
+      await preview.getByText(messages.names['blue-maid'], {exact:true}).waitFor();
+      await page.getByRole('button', {name:messages.customize, exact:true}).waitFor();
+    }
     await page.getByRole('button',{name:'自定义',exact:true}).click();
     const customize = page.locator('[data-slot="popover-content"]:visible');
     await customize.waitFor();
     assert.equal(await customize.evaluate(node => node.offsetWidth), 316);
     assert.deepEqual(await customize.getByRole('switch').evaluateAll(list => list.map(node =>
       [node.offsetWidth, node.offsetHeight, node.firstElementChild.offsetWidth, node.firstElementChild.offsetHeight])),
-      [[40, 20, 22, 16], [40, 20, 22, 16], [40, 20, 22, 16]]);
+      [[40, 20, 22, 20], [40, 20, 22, 20], [40, 20, 22, 20]]);
     const size = customize.getByRole('textbox');
     const apply = customize.getByRole('button', {name:'应用', exact:true});
     await size.fill('100');

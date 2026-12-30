@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useLayoutEffect, useRef } from "react";
 import type { PointerEvent, ReactNode } from "react";
 import { animate, useMotionValue, useMotionValueEvent } from "framer-motion";
@@ -27,6 +28,7 @@ export const modulo = (value: number, count: number) => ((value % count) + count
 
 export function SlideTrack<T>({ items, getKey, getLabel, renderCard, transition, position,
   reduced, onSeek, onDrag }: SlideTrackProps<T>) {
+  const { t } = useTranslation();
   const track = useRef<HTMLDivElement>(null);
   const progress = useMotionValue(position);
   const drag = useRef<{ id: number; x: number; y: number; start: number; time: number } | null>(null);
@@ -126,7 +128,7 @@ export function SlideTrack<T>({ items, getKey, getLabel, renderCard, transition,
         const active = i === modulo(position, count);
         return <div key={getKey(item)} className={styles.slide} data-top={active ? "" : undefined}
           inert={!active || undefined} aria-hidden={!active || undefined} role="group"
-          aria-label={`${getLabel(item)}, ${i + 1} of ${count}`}>
+          aria-label={t("arc.cardStack.position", { label: getLabel(item), index: i + 1, count })}>
           {renderCard(item)}
         </div>;
       })}

@@ -771,7 +771,16 @@
     "waiting": "等待确认",
     "success": "任务已完成",
     "error": "任务失败",
-    "download": "下载"
+    "download": "下载",
+    "names": {
+      "blue-maid": "蓝毛小女仆",
+      "gpt": "GPT 龙娘",
+      "claude": "Claude 娘",
+      "gemini": "Gemini 娘",
+      "glm": "GLM 娘",
+      "kimi": "Kimi 娘",
+      "grok": "Grok 娘"
+    }
   },
   "settings": {
     "usage": {
@@ -1211,7 +1220,8 @@
       "toolsFound": "{{count}} 个工具",
       "userConfig": "用户配置",
       "pluginSource": "插件：{{plugin}}",
-      "managedInPlugin": "在插件页管理"
+      "managedInPlugin": "在插件页管理",
+      "declared": "声明名称：{{name}}"
     },
     "personalize": {
       "title": "个性化",
@@ -1483,7 +1493,21 @@
       "separateThemeModes": "分别设置浅色和深色模式",
       "italic": "斜体",
       "streamerMode": "Streamer Mode",
-      "spellCheck": "拼写检查"
+      "spellCheck": "拼写检查",
+      "savePresetPrompt": "输入方案名称",
+      "copyManual": "复制以下文本：",
+      "importPrompt": "粘贴主题分享字符串",
+      "importFailed": "导入失败：",
+      "importVariantMismatch": "该主题属于另一种明暗模式，已保存到自定义方案列表。",
+      "saveAsPreset": "保存为方案",
+      "lowContrastWarning": "前景与背景对比度过低（{{ratio}}:1，建议至少 4.5:1），可能导致文字不可读。",
+      "customTheme": "自定义",
+      "sourceCustom": "自定义",
+      "sourceImported": "导入",
+      "rename": "重命名",
+      "renamePrompt": "新名称",
+      "delete": "删除",
+      "deleteConfirm": "删除该自定义方案？"
     },
     "config": {
       "title": "配置",
@@ -2430,7 +2454,76 @@
         "nothingToUninstall": "{{name}} 没有可卸载的安装",
         "migrated": "资源已迁移到当前资源目录",
         "defaultSet": "{{name}} {{version}} 已设为默认版本"
+      },
+      "names": {
+        "speech-sherpa-onnx": "Sherpa-ONNX 本地语音引擎",
+        "speech-sensevoice-small": "SenseVoiceSmall 多语言模型",
+        "speech-vad-silero": "Silero VAD 语音活动检测",
+        "speech-speaker-cam": "CAM++ 说话人特征模型",
+        "speech-speaker-segmentation": "Pyannote 说话人分段模型"
       }
+    },
+    "modelEditor": {
+      "off": "关闭",
+      "low": "低",
+      "medium": "中",
+      "high": "高",
+      "max": "最高",
+      "inherit": "自动匹配能力",
+      "disabled": "无思考控件",
+      "custom": "自定义档位",
+      "auto": "自动匹配协议",
+      "effortOnly": "仅强度参数",
+      "enabled": "启用思考与强度参数",
+      "adaptive": "自适应思考与强度参数",
+      "budget": "思考 Token 预算",
+      "invalid": "填写模型名称与有效的正整数容量",
+      "invalidEfforts": "至少配置一个思考档位，API 参数值不能为空；关闭档位留空表示省略参数",
+      "invalidDefault": "默认档位必须是已启用的思考档位",
+      "name": "显示名称",
+      "protocol": "协议",
+      "inheritProvider": "继承供应商",
+      "match": "能力目录匹配",
+      "search": "搜索模型目录",
+      "autoMatch": "自动匹配",
+      "autoModel": "自动匹配模型 ID 与厂商",
+      "context": "上下文窗口",
+      "output": "输出上限",
+      "fullContext": "使用完整上下文",
+      "windowHint": "当前有效窗口 {{current}}。启用后使用模型窗口 {{full}}。",
+      "fullWindow": "使用完整上下文窗口",
+      "thinking": "思考强度",
+      "format": "参数格式",
+      "extract": "从正文中的 <thinking> 标签提取思考内容",
+      "extractHint": "仅适用于 Chat Completions 返回 <thinking>…</thinking> 标签的模型",
+      "levels": "档位 / API 参数值",
+      "apiValue": "{{level}} API 参数值",
+      "omit": "省略参数",
+      "defaultLevel": "默认档位",
+      "modelDefault": "模型默认",
+      "cancel": "取消",
+      "saving": "保存中",
+      "save": "保存",
+      "detect": "自动探测",
+      "none": "不查询",
+      "official": "官方接口",
+      "imageSize": "请选择 1 MB 以内的 PNG、JPEG、WebP 或 GIF 图片",
+      "imageRead": "无法读取图片",
+      "imageDecode": "图片无法解码，请重新选择",
+      "logo": "供应商图标",
+      "uploadLogo": "上传供应商图标",
+      "upload": "上传",
+      "logoFile": "图标图片文件",
+      "provider": "供应商名称",
+      "example": "例如 DeepSeek",
+      "url": "API 地址",
+      "balance": "余额查询",
+      "keepKey": "已保存，留空保持不变",
+      "inputKey": "输入 API Key",
+      "hideKey": "隐藏 API Key",
+      "showKey": "显示 API Key",
+      "website": "官网",
+      "enableProvider": "启用此供应商"
     }
   },
   "titleBar": {
@@ -2490,7 +2583,8 @@
       "previewImage": "预览图片",
       "previewNamedImage": "预览图片：{{name}}",
       "closePreview": "关闭图片预览",
-      "statusLabel": "{{name}}：{{status}}"
+      "statusLabel": "{{name}}：{{status}}",
+      "image": "图片"
     },
     "placeholder": "尽管问...",
     "selectModel": "选择模型",
@@ -2545,7 +2639,8 @@
       "title": "计划模式",
       "description": "先制定计划，暂不修改文件",
       "placeholder": "描述你想规划的任务…",
-      "exitHint": "计划模式 · 点击退出"
+      "exitHint": "计划模式 · 点击退出",
+      "preview": "方案预览"
     },
     "goal": {
       "sent": "设为目标",
@@ -2618,6 +2713,33 @@
       "changes": "变更",
       "allUnknown": "未统计行数",
       "partialUnknown": "部分未统计"
+    },
+    "commands": {
+      "goal": "目标",
+      "startPlan": "开启计划模式",
+      "files": "文件和文件夹",
+      "add": "添加",
+      "filesAndTasks": "文件和任务",
+      "searchHint": "继续在 @ 后输入文件名或文件夹名即可搜索",
+      "followUpFailed": "提交跟进消息失败：{{error}}",
+      "addImage": "添加图片",
+      "editAt": "编辑第 {{position}} 条",
+      "sendAtPosition": "发送并回到原位",
+      "queue": "排队发送",
+      "steer": "引导当前任务",
+      "currentModel": "当前模型 · {{provider}}",
+      "switchModel": "切换到 {{provider}} 的模型"
+    },
+    "garden": {
+      "title": "输入框花园",
+      "meadow": "风吹花甸",
+      "sakura": "一枝春樱",
+      "lotus": "小荷听雨",
+      "wheat": "向阳麦浪",
+      "maple": "枫叶流丹",
+      "plum": "雪里寻梅",
+      "off": "关闭",
+      "ringOnly": "关闭花园，仅显示用量环"
     }
   },
   "balanceChip": {
@@ -2980,7 +3102,13 @@
       "file_preview": "文件预览",
       "file_previewDesc": "预览办公文件",
       "canvas": "工作画布",
-      "canvasDesc": "打开可扩展工作区"
+      "canvasDesc": "打开可扩展工作区",
+      "mobile_preview": "移动端预览",
+      "mobile_previewDesc": "预览移动端应用",
+      "utilities": "小工具",
+      "utilitiesDesc": "实用工具工作区",
+      "changes": "变更",
+      "changesDesc": "查看文件差异"
     },
     "chat": "对话",
     "pinChat": "置顶对话",
@@ -3044,7 +3172,9 @@
       "restore": "还原底部终端",
       "maximize": "最大化底部终端",
       "collapse": "收起底部终端"
-    }
+    },
+    "officeContext": "办公上下文",
+    "invalidFileLink": "无法解析链接，请确认文件路径及当前项目目录"
   },
   "git": {
     "title": "Git",
@@ -3573,7 +3703,9 @@
       "value": "值",
       "format": "格式",
       "filterPlaceholder": "筛选文件...",
-      "noProject": "选择项目后可查看文件"
+      "noProject": "选择项目后可查看文件",
+      "emptyDirectory": "这个目录是空的。",
+      "noMatch": "未找到匹配的文件"
     },
     "terminal": {
       "copyright": "版权所有 (C) Microsoft Corporation。保留所有权利。",
@@ -3977,7 +4109,12 @@
       "loopHint": "拖动顶层卡片，或使用左右方向键切换展示卡片。",
       "finiteHint": "拖动顶层卡片，或使用左右方向键将其{{left}}或{{right}}。按 Backspace 撤销上次决定。",
       "decisionRemaining": "{{label}} {{decision}}。剩余 {{remaining}} 张。",
-      "decisionReviewed": "{{label}} {{decision}}。全部卡片已处理。"
+      "decisionReviewed": "{{label}} {{decision}}。全部卡片已处理。",
+      "pass": "跳过",
+      "keep": "保留",
+      "restored": "已恢复 {{label}}。",
+      "role": "卡片堆",
+      "cards": "卡片"
     },
     "stepper": {
       "status": {
@@ -4034,7 +4171,11 @@
     "openFile": "打开文件",
     "copyPath": "复制路径",
     "collapseDiff": "折叠差异",
-    "expandDiff": "展开差异"
+    "expandDiff": "展开差异",
+    "diffTruncated": "差异过长，仅显示部分内容",
+    "viewChanges": "查看更改",
+    "collapse": "收起",
+    "reverted": "已撤销文件修改"
   },
   "chatTimeline": {
     "editedFiles": "已编辑 {{count}} 个文件",
@@ -4203,5 +4344,66 @@
     "openWith": "打开方式",
     "addAutomation": "添加自动化…",
     "archive": "归档"
+  },
+  "contextCapacity": {
+    "tokens": "tokens",
+    "context": "上下文",
+    "lastInput": "上次输入",
+    "usage": "上下文用量",
+    "compact": "压缩",
+    "unknownWindow": "窗口未知",
+    "occupancy": "上下文占用 {{percent}}，下次预计输入 {{usage}}",
+    "composition": "上下文组成（估算）",
+    "estimated": "预计占用",
+    "collapse": "收起",
+    "details": "明细",
+    "lastActualInput": "上次实际输入",
+    "compactionThreshold": "自动压缩阈值",
+    "lastCacheHit": "上次缓存命中",
+    "notReported": "未报告",
+    "measurement": "计量方式",
+    "parts": {
+      "toolSchemas": "工具定义",
+      "systemPrompt": "系统提示",
+      "dynamicRuntime": "动态环境",
+      "recentConversation": "最近对话",
+      "toolResults": "工具结果",
+      "other": "其他上下文"
+    },
+    "projection": {
+      "localEstimate": "本地估算",
+      "providerCalibrated": "按上次用量校准",
+      "remoteInputCount": "服务端预先计数"
+    }
+  },
+  "common": {
+    "viewAll": "查看全部"
+  },
+  "createProject": {
+    "title": "创建项目",
+    "close": "关闭",
+    "name": "项目名称",
+    "placeholder": "输入项目名称",
+    "source": "源文件夹",
+    "location": "工作区位置",
+    "local": "此电脑",
+    "localSource": "文件夹来源：此电脑",
+    "localHint": "在此电脑上创建工作区",
+    "remote": "远程设备",
+    "loading": "正在加载 SSH 连接…",
+    "connected": "已连接",
+    "failed": "读取 SSH 连接失败",
+    "empty": "未连接任何远程主机",
+    "addRemote": "添加远程主机",
+    "selected": "已选择文件夹：{{path}}",
+    "remove": "移除文件夹",
+    "picking": "选择中…",
+    "addFolder": "添加文件夹",
+    "changeLocation": "更改位置",
+    "cancel": "取消",
+    "working": "处理中…",
+    "confirm": "确认",
+    "readFailure": "读取默认项目位置失败：{{error}}",
+    "pickFailure": "选择文件夹失败：{{error}}"
   }
 }
