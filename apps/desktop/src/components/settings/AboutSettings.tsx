@@ -68,6 +68,13 @@ const OPEN_SOURCE_GROUPS = [
       ["ai-pet-7in1", "Houraiji9/ai-pet-7in1", "https://github.com/Houraiji9/ai-pet-7in1"],
     ],
   },
+  {
+    title: "代码图谱与可视化",
+    items: [
+      ["CodeGraph", "colbymchenry/codegraph", "https://github.com/colbymchenry/codegraph"],
+      ["Gource", "acaudwell/gource", "https://github.com/acaudwell/gource"],
+    ],
+  },
 ] as const;
 
 const SOCIAL = [
