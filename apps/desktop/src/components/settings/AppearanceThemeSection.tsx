@@ -122,8 +122,7 @@ function AppearanceRow({ title, children }: {
 }
 
 export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryProps, "contextUsage">) {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
+  const { t } = useTranslation();
   const processMode = useProcessViewMode();
   const { config, activeIsDark, updateThemeDetails } = useTheme();
   const {
@@ -218,8 +217,8 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
             <div className="theme-preview" style={{ color: activeDetails.fg, backgroundColor: activeDetails.bg }}>
               <div className="theme-preview-sidebar" aria-hidden>
                 <strong><img src="/logo.png" className="size-[18px]" alt="" />DeepAgent</strong>
-                <span className="bg-hover-bg"><MessageSquare size={14} />{zh ? "添加主题切换" : "Add theme switch"}</span>
-                <span className="text-text-secondary">{zh ? "检查构建结果" : "Check build"}</span>
+                <span className="bg-hover-bg"><MessageSquare size={14} />{t("settings.appearance.previewAddTheme")}</span>
+                <span className="text-text-secondary">{t("settings.appearance.previewCheckBuild")}</span>
               </div>
               {previewPage === 0 ? (
                 <GardenPreview contextUsage={contextUsage} />
@@ -233,12 +232,12 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
               )}
             </div>
             <div className="mt-2 flex h-8 items-center justify-between">
-              <Button variant="ghost" size="icon" aria-label="上一张主题预览"
+              <Button variant="ghost" size="icon" aria-label={t("settings.appearance.previousPreview")}
                 onClick={() => setPreviewPage(previous => 1 - previous)}><ChevronLeft size={16} /></Button>
               <div className="flex gap-1.5">
                 {[0, 1].map(index => <span key={index} className={`size-1.5 rounded-full ${previewPage === index ? "bg-[var(--theme-accent)]" : "bg-text-secondary opacity-30"}`} />)}
               </div>
-              <Button variant="ghost" size="icon" aria-label="下一张主题预览"
+              <Button variant="ghost" size="icon" aria-label={t("settings.appearance.nextPreview")}
                 onClick={() => setPreviewPage(previous => 1 - previous)}><ChevronRight size={16} /></Button>
             </div>
           </div>
@@ -297,7 +296,7 @@ export function AppearanceThemeSection({ contextUsage }: Pick<SettingsCategoryPr
       </div>
 
       {/* 其他 UI 选项 */}
-      <h2 className="preference-heading mb-3">字体与显示</h2>
+      <h2 className="preference-heading mb-3">{t("settings.appearance.fontAndDisplay")}</h2>
       <div data-appearance-part data-appearance-card className="preference-card">
         <div className="flex items-center justify-between gap-3 py-3.5">
           <div className="text-sm font-medium text-text-base">{t("settings.appearance.uiFont")}</div>

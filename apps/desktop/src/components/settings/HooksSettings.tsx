@@ -162,7 +162,7 @@ function primaryCommand(actions: HookAction[]): string {
   if (firstUrl) return firstUrl;
   const firstPrompt = actions.find((action) => action.prompt?.trim())?.prompt?.trim();
   if (firstPrompt) return firstPrompt;
-  return actions.length > 0 ? `${actions[0]?.type ?? "command"} action` : "无 action";
+  return actions.length > 0 ? `${actions[0]?.type ?? "command"} action` : "no action";
 }
 
 function findFirstCommandHook(items: HookListItem[]): TestHookTarget | null {
@@ -186,18 +186,22 @@ function compactText(value: string, max = 180): string {
   return singleLine.length > max ? `${singleLine.slice(0, max - 1)}...` : singleLine;
 }
 
-function testResultText(result: TestHookCommandResult): string {
+function testResultText(result: TestHookCommandResult, t: (key: string, options?: Record<string, unknown>) => string): string {
   const detail = compactText(result.stderr || result.stdout || result.outcome);
-  return `测试：${result.outcome} · exit ${result.exit_code} · ${result.duration_ms}ms${
+  return `${t("settings.hooks.testResult", {
+    outcome: result.outcome,
+    exitCode: result.exit_code,
+    duration: result.duration_ms,
+  })}${
     detail ? ` · ${detail}` : ""
   }`;
 }
 
-function sourceLabel(source?: string): string {
-  if (source === "user") return "用户";
-  if (source === "project") return "项目";
-  if (source === "plugin") return "插件";
-  if (source === "builtin") return "内置";
+function sourceLabel(source: string | undefined, t: (key: string) => string): string {
+  if (source === "user") return t("settings.hooks.sources.user");
+  if (source === "project") return t("settings.hooks.sources.project");
+  if (source === "plugin") return t("settings.hooks.sources.plugin");
+  if (source === "builtin") return t("settings.hooks.sources.builtin");
   return source ?? "";
 }
 
@@ -223,12 +227,14 @@ function effectiveToListItem(group: EffectiveHookGroup): HookListItem {
 function HookList({
   items,
   onDelete,
+  t,
 }: {
   items: (HookListItem & { groupIndex?: number })[];
   onDelete?: (item: HookListItem & { groupIndex?: number }) => void;
+  t: (key: string, options?: Record<string, unknown>) => string;
 }) {
   if (items.length === 0) {
-    return <div className="py-2 text-[12px] text-text-secondary">暂无保存的钩子</div>;
+    return <div className="py-2 text-[12px] text-text-secondary">{t("settings.hooks.empty")}</div>;
   }
 
   return (
@@ -262,20 +268,20 @@ function HookList({
                     ? "border-violet-200 bg-violet-50 text-violet-700"
                     : "border-border-theme text-text-secondary"
               }`}>
-                {sourceLabel(item.source)}
+                {sourceLabel(item.source, t)}
               </span>
             )}
             <span className="shrink-0 text-[10px] text-text-secondary">
-              {item.actions.length} 个动作
+              {t("settings.hooks.actionCount", { count: item.actions.length })}
             </span>
             {onDelete && item.source === "user" && (
-              <HoverInfo content="删除这条钩子"><button
+              <HoverInfo content={t("settings.hooks.delete")}><button
                 type="button"
                 onClick={() => onDelete(item)}
                 className="rounded-md border border-border-theme px-2 py-0.5 text-[10px] text-text-secondary transition-colors hover:border-red-400 hover:text-red-500"
 
               >
-                删除
+                {t("settings.hooks.delete")}
               </button></HoverInfo>
             )}
           </div>
@@ -398,7 +404,7 @@ export function HooksSettings() {
   const testFirst = async () => {
     if (!testTarget) {
       setTestStatus("error");
-      setTestError("没有可测试的 command hook");
+      setTestError(t("settings.hooks.noCommandHook"));
       setTestResult(null);
       return;
     }
@@ -446,13 +452,13 @@ export function HooksSettings() {
             {t("settings.hooks.editorTitle")}
           </div>
           <div className="flex items-center gap-2">
-            <HoverInfo content={testTarget ? primaryCommand([testTarget.action]) : "没有可测试的 command hook"}><button
+            <HoverInfo content={testTarget ? primaryCommand([testTarget.action]) : t("settings.hooks.noCommandHook")}><button
               onClick={testFirst}
               disabled={!valid || !testTarget || testStatus === "running"}
               className="preference-action disabled:opacity-40"
 
             >
-              {testStatus === "running" ? "测试中..." : "测试第一条"}
+              {testStatus === "running" ? t("settings.hooks.testing") : t("settings.hooks.testFirst")}
             </button></HoverInfo>
             <button
               onClick={format}
@@ -460,7 +466,7 @@ export function HooksSettings() {
             >
               {t("settings.hooks.format")}
             </button>
-            <HoverInfo content={hasInput ? undefined : "输入框仅用于新增：粘贴一段 hooks JSON 后保存，会追加到下方已保存列表"}><button
+            <HoverInfo content={hasInput ? undefined : t("settings.hooks.addOnlyHint")}><button
               onClick={save}
               disabled={!valid || !loaded || !hasInput}
               className="ui-button-sm bg-primary px-3 h-8 text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-40"
@@ -521,7 +527,7 @@ export function HooksSettings() {
         </div>
 
         {(testResult || testError) && (
-          <HoverInfo content={testError || (testResult ? testResultText(testResult) : undefined)}><div
+          <HoverInfo content={testError || (testResult ? testResultText(testResult, t) : undefined)}><div
             className={`mt-2 truncate text-[12px] ${
               testStatus === "error"
                 ? "text-red-500"
@@ -531,21 +537,21 @@ export function HooksSettings() {
             }`}
 
           >
-            {testError || (testResult ? testResultText(testResult) : "")}
+            {testError || (testResult ? testResultText(testResult, t) : "")}
           </div></HoverInfo>
         )}
       </div>
 
       <div className="mt-5 max-w-[1000px]">
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="preference-heading">已配置钩子</h2>
+          <h2 className="preference-heading">{t("settings.hooks.configured")}</h2>
           <div className="flex items-center gap-2 text-[11px] text-text-secondary">
             {(["user", "project", "plugin", "builtin"] as const).map((source) => sourceCounts[source] ? (
-              <span key={source}>{sourceLabel(source)} {sourceCounts[source]}</span>
+              <span key={source}>{sourceLabel(source, t)} {sourceCounts[source]}</span>
             ) : null)}
           </div>
         </div>
-        <HookList items={displayedItems} onDelete={deleteHook} />
+        <HookList items={displayedItems} onDelete={deleteHook} t={t} />
         {effectiveErrors.length > 0 && (
           <div className="mt-2 space-y-1 text-[12px] text-red-500">
             {effectiveErrors.map((error, index) => (

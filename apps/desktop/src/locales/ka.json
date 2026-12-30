@@ -280,7 +280,16 @@
       "archiveTitle": "Archive chats",
       "removeDescription": "After removing “{{section}}”, its chats return to the original project or recent chats.",
       "archiveDescription": "Archive {{count}} chats in “{{section}}”?"
-    }
+    },
+    "addWorkspaceTool": "Add workspace tool",
+    "timeAgo": {
+      "minutes": "{{count}} min ago",
+      "hours": "{{count}} hr ago",
+      "days": "{{count}} days ago",
+      "weeks": "{{count}} weeks ago",
+      "months": "{{count}} months ago"
+    },
+    "unread": "Unread"
   },
   "settings": {
     "general": {
@@ -495,7 +504,22 @@
       "saved": "შენახულია",
       "invalidJson": "არასწორი JSON",
       "format": "ფორმატი",
-      "actionsRegistered": "{{count}}გამოცხადებული hook ქმედება(ები)."
+      "actionsRegistered": "{{count}}გამოცხადებული hook ქმედება(ები).",
+      "testResult": "Test: {{outcome}} · exit {{exitCode}} · {{duration}}ms",
+      "sources": {
+        "user": "User",
+        "project": "Project",
+        "plugin": "Plugin",
+        "builtin": "Built-in"
+      },
+      "empty": "No saved hooks",
+      "actionCount": "{{count}} actions",
+      "delete": "Delete hook",
+      "noCommandHook": "No command hook to test",
+      "testing": "Testing…",
+      "testFirst": "Test first hook",
+      "addOnlyHint": "This editor only adds hooks. Paste hooks JSON and save to append it to the saved list below.",
+      "configured": "Configured hooks"
     },
     "mcp": {
       "back": "უკან",
@@ -749,7 +773,8 @@
       "openCanvasDesc": "Open Studio Canvas in a new window",
       "toolUnavailable": "Enable {{tool}} in Plugins first",
       "alternative": "or",
-      "openCanvas": "Open Studio Canvas"
+      "openCanvas": "Open Studio Canvas",
+      "saveFailed": "Failed to save shortcut: {{error}}"
     },
     "worktrees": {
       "title": "სამუშაო ხეები",
@@ -850,7 +875,12 @@
       "rename": "სახელის შეცვლა",
       "renamePrompt": "ახალი სახელი",
       "delete": "წაშლა",
-      "deleteConfirm": "წაიშალოს ეს ნაკრები?"
+      "deleteConfirm": "წაიშალოს ეს ნაკრები?",
+      "previewAddTheme": "Add theme switch",
+      "previewCheckBuild": "Check build",
+      "previousPreview": "Previous theme preview",
+      "nextPreview": "Next theme preview",
+      "fontAndDisplay": "Fonts and display"
     },
     "config": {
       "title": "კონფიგურაცია",
@@ -1517,7 +1547,8 @@
       "archiveDeleted": "Removed from archive",
       "archiveCleared": "Archived conversations cleared",
       "loadFailed": "Failed to load archived conversations",
-      "actionFailed": "Action failed"
+      "actionFailed": "Action failed",
+      "delete": "Delete archive"
     },
     "computer": {
       "title": "კომპიუტერული კონტროლი",
@@ -1751,7 +1782,24 @@
         "x": "profile",
         "account": "WeChat",
         "follow": "Follow on WeChat"
-      }
+      },
+      "acknowledgements": {
+        "title": "Open-source acknowledgements",
+        "description": "Thanks to these open-source projects for informing the design, implementation, and validation of DeepAgent Studio. This list will continue to grow.",
+        "count": "{{count}} projects",
+        "origin": "Project origin · Claude Code source",
+        "openOrigin": "Open the Claude Code upstream project",
+        "viewOrigin": "View upstream project",
+        "openRepository": "Open the {{name}} repository",
+        "note": "Project names, trademarks, and licenses belong to their respective owners. See each repository for license details.",
+        "groups": {
+          "coreArchitecture": "Core architecture references",
+          "interfaceInteraction": "Interface and interaction references",
+          "codeGraphVisualization": "Code graphs and visualization",
+          "thirdPartyDependencies": "Third-party dependencies and SDKs"
+        }
+      },
+      "lsfDesignDaily": "LSF Design Daily"
     },
     "models": {
       "title": "მოდელები",
@@ -2753,7 +2801,16 @@
     "incomplete": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
     "retry": "ხელახლა ცდა",
     "incomplete_one": "Conversation results are incomplete: {{count}} history is temporarily unavailable. Please try again later.",
-    "incomplete_other": "Conversation results are incomplete: {{count}} histories are temporarily unavailable. Please try again later."
+    "incomplete_other": "Conversation results are incomplete: {{count}} histories are temporarily unavailable. Please try again later.",
+    "validationComplete": "Validation complete",
+    "validationIncomplete": "Validation incomplete",
+    "validationFailed": "Validation failed",
+    "selectHint": "Select",
+    "validateVisibleHint": "Validate visible results",
+    "openCloseHint": "Open or close search",
+    "validating": "Validating…",
+    "validateHistory": "Validate history",
+    "validatingHistory": "Validating history files…"
   },
   "skillsView": {
     "origin": {
@@ -2830,7 +2887,9 @@
       "lines": "სტრიქონები {{lines}}",
       "project": "პროექტის ფაილები",
       "filterHint": "ჩატვირთული ფაილებისა და საქაღალდეების გაფილტვრა",
-      "filter": "ფაილების გაფილტვრა"
+      "filter": "ფაილების გაფილტვრა",
+      "projectFiles": "Project files",
+      "tree": "Project file tree"
     },
     "terminal": {
       "copyright": "საავტორო უფლება (C) Microsoft Corporation. ყველა უფლება დაცულია.",
@@ -3193,6 +3252,39 @@
       "upload": "Attachment upload failed. Retry.",
       "busy": "Too many requests. Retry later.",
       "conflict": "Conflicting submission. Check the previous request."
+    },
+    "labels": {
+      "succeeded": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled",
+      "interrupted": "Interrupted",
+      "unknown": "Unknown",
+      "user": "User",
+      "assistant": "Assistant",
+      "reasoning": "Reasoning",
+      "text": "Text",
+      "error": "Failed",
+      "ok": "Success",
+      "running": "Running",
+      "toolStarted": "Tool started",
+      "toolCompleted": "Tool completed",
+      "toolBlocked": "Tool blocked",
+      "selectSkill": "Select skill",
+      "toolFailed": "Tool failed",
+      "notFound": "Target not found",
+      "permissionDenied": "Permission denied",
+      "authentication": "Authentication failed",
+      "beforeHeaders": "Waiting for response headers",
+      "beforeOutput": "Waiting for output",
+      "streaming": "Receiving",
+      "terminal": "Response ended",
+      "approvalRequired": "Waiting for approval",
+      "unclassified": "Unclassified reason",
+      "runtimeLogs": "Runtime logs",
+      "runEvents": "Run events",
+      "conversation": "Conversation messages",
+      "wireRequest": "Request structure",
+      "exchangeItems": "Request or response items"
     }
   },
   "advancedConfig": {
@@ -3298,7 +3390,8 @@
     "exited": "Terminal exited",
     "error": "Terminal operation failed",
     "retry": "Open again",
-    "historyGap": "Output history was truncated; display state was reset"
+    "historyGap": "Output history was truncated; display state was reset",
+    "remoteUnavailable": "The remote terminal is unavailable, locked, or transferring a file."
   },
   "remote": {
     "files": {
@@ -3564,7 +3657,9 @@
     "deleteFailed": "Delete failed",
     "tabRename": "სახელის შეცვლა",
     "tabClose": "დახურვა",
-    "tabNewTerminal": "New Terminal"
+    "tabNewTerminal": "New Terminal",
+    "connectionNotFound": "The selected SSH connection was not found. Check the connection list.",
+    "connectionReadFailed": "Failed to read SSH connections: {{error}}"
   },
   "contextMenu": {
     "copy": "კოპირება",
@@ -3678,7 +3773,9 @@
       "changes": "ცვლილებები",
       "branches": "Branches",
       "push": "ატვირთვა",
-      "log": "History"
+      "log": "History",
+      "delivery": "Delivery",
+      "connection": "Connection"
     },
     "changesTitle": "Git Changes",
     "filesCount": "{{count}} files",
@@ -3940,7 +4037,11 @@
     },
     "createAndCheckoutBranch": "Create and checkout new branch...",
     "openGit": "Open Git",
-    "openGitUnavailable": "Git panel is unavailable in the current view."
+    "openGitUnavailable": "Git panel is unavailable in the current view.",
+    "confirmOperation": "Confirm Git operation",
+    "resizeSidebar": "Resize sidebar",
+    "settings": {},
+    "workbench": "Git workbench"
   },
   "skillsmp": {
     "title": "SkillsMP Marketplace",
@@ -4232,7 +4333,9 @@
       "controls": "Control bytes removed",
       "dangerous": "Potentially dangerous command",
       "large": "Large input"
-    }
+    },
+    "aiExecuting": "AI is executing in this terminal",
+    "takeover": "Take over terminal"
   },
   "subagent": {
     "title": "Subagent",
@@ -4552,7 +4655,21 @@
     "underConstruction": "მუშავდება",
     "close": "Close",
     "cancel": "Cancel",
-    "save": "Save"
+    "save": "Save",
+    "browse": "Browse",
+    "confirm": "Confirm",
+    "refresh": "Refresh",
+    "continue": "Continue",
+    "saveFailed": "Save failed",
+    "saving": "Saving…",
+    "status": "Status",
+    "rebuild": "Rebuild",
+    "showParentDirectory": "Show parent directory",
+    "scrollTabsLeft": "Scroll tabs left",
+    "scrollTabsRight": "Scroll tabs right",
+    "closeNotification": "Close notification",
+    "copyCode": "Copy code",
+    "attachment": "Attachment"
   },
   "createProject": {
     "title": "პროექტის შექმნა",
@@ -4642,7 +4759,10 @@
       "complex": "რთული",
       "moderate": "საშუალო",
       "simple": "მარტივი"
-    }
+    },
+    "debugTitle": "Project map debug",
+    "debugDescription": "View the current project map status, path, and debug statistics.",
+    "copyDebugInfo": "Copy debug info"
   },
   "mobileDebug": {
     "console": "კონსოლი",
@@ -4718,7 +4838,9 @@
     "imagePreview": "სურათის გადახედვა",
     "json": "JSON-ის გადახედვა",
     "total": "სრული ხანგრძლივობა",
-    "debug": "გამართვა"
+    "debug": "გამართვა",
+    "initializationFailed": "Failed to initialize the mobile debug window.",
+    "openFailed": "Failed to open the mobile debug window."
   },
   "skydive": {
     "unsupported": "This desktop runtime does not support screen capture",
@@ -4749,5 +4871,352 @@
     "openRightSidebar": "Open right sidebar",
     "closeBottomPanel": "Close bottom terminal",
     "openBottomPanel": "Open bottom terminal"
+  },
+  "followUp": {
+    "loadFailed": "Failed to load queued messages",
+    "retryLoad": "Retry loading",
+    "label": "Queued messages",
+    "pending": "Queued",
+    "paused": "Paused",
+    "resumeQueue": "Resume queue",
+    "pauseQueue": "Pause queue",
+    "collapse": "Collapse queued messages",
+    "expand": "Expand queued messages",
+    "checkAndRetry": "Check the session and retry",
+    "pendingConfirmation": "Pending confirmation",
+    "incomplete": "Incomplete",
+    "running": "Running",
+    "preparing": "Preparing",
+    "edit": "Edit this message",
+    "guide": "Guide now",
+    "retry": "Retry this message",
+    "remove": "Remove this message",
+    "retryTitle": "Retry this message?",
+    "retryDescription": "The previous task may have performed some operations. Check the session and files first.",
+    "confirmRetry": "Confirm retry"
+  },
+  "project": {
+    "editTitle": "Edit project",
+    "name": "Project name",
+    "sourceFolder": "Source folder",
+    "moveSessionsHint": "Sessions in this project will move to the new folder after saving."
+  },
+  "gitIntegration": {
+    "actionCompleted": "Action completed",
+    "adoptWorkspaceTitle": "Adopt legacy workspace",
+    "archive": "Archive",
+    "ariaLabel": "Git merge and recovery",
+    "cancelValidation": "Cancel validation",
+    "candidateNotVerified": "The current candidate has not passed combined validation",
+    "checksPassed": "{{count}} checks passed",
+    "cleanup": "Cleanup",
+    "cleanupDescription": "Only clean candidate directories that were not modified by this task. Source results are retained.",
+    "cleanupDirectory": "Clean directory",
+    "cleanupSourceDescription": "Only clean files that can be restored from the result reference. Independent staging, new edits, or running directories are retained.",
+    "cleanupSourceTitle": "Clean source workspace",
+    "cleanupTitle": "Clean temporary merge directory",
+    "collapse": "Collapse",
+    "collect": "Collect reference",
+    "collectDescription": "Only remove this temporary reference. The revision remains in the current branch.",
+    "collectTitle": "Collect merged result reference",
+    "confirmMerge": "Confirm merge candidate",
+    "deliveryStage": "Restore delivery stage",
+    "diffTruncated": "Diff preview was truncated. Check the full content in the candidate directory.",
+    "empty": "No merge tasks",
+    "enqueue": "Add to merge queue",
+    "generateCandidate": "Generate candidate",
+    "historyLimit": "Showing the first 100 workspaces",
+    "integrated": "Integrated into current branch",
+    "interruptedUpdates": "Interrupted file updates",
+    "merged": "Merged",
+    "migrate": "Migrate",
+    "noDiff": "No file differences",
+    "notVerified": "Validation has not run",
+    "recoveryAndCleanup": "Recovery and cleanup",
+    "regenerate": "Regenerate",
+    "remove": "Remove",
+    "removeQueueDescription": "Keep the source worktree and result references.",
+    "removeQueueTitle": "Remove from merge queue",
+    "restore": "Restore",
+    "restoreMerge": "Restore merge",
+    "restoreStage": "Restore stage",
+    "restoreStageDescription": "Verify the executor has exited, then restore the state while retaining the candidate, source result, and current edits.",
+    "restoreStageTitle": "Restore delivery stage",
+    "restoreUpdatesDescription": "Only verify the complete before and after update state. Mixed state or new edits are retained for manual review.",
+    "restoreUpdatesTitle": "Verify and restore file updates",
+    "restoreWorkspaceTitle": "Restore interrupted workspace",
+    "resultCount": "{{count}} results",
+    "resultRetained": "Result retained",
+    "resultUnavailable": "Result unavailable. Check the task status.",
+    "results": "Task results",
+    "revalidate": "Revalidate",
+    "review": "Review",
+    "reviewCandidate": "Review merge candidate",
+    "reviewDescription": "Confirming updates the current working branch. This is a manual review and does not mean compilation or tests have run.",
+    "revisionHint": "Verify revision {{revision}} and keep existing files and staged changes.",
+    "stageHistory": "Stage history",
+    "target": "Target: ",
+    "targetBranch": "Target branch: ",
+    "validateCandidate": "Validate candidate",
+    "validationFailed": "Combined validation failed",
+    "validationNotActive": "Validation is preparing or has ended. Refresh and retry.",
+    "validationPassed": "Combined validation passed",
+    "verificationRunning": "Combined validation running",
+    "viewResult": "View result",
+    "workspaceLimit": "Showing the first 100 workspaces",
+    "states": {
+      "queued": {
+        "en": "Queued",
+        "zh": "待处理"
+      },
+      "preparing": {
+        "en": "Preparing",
+        "zh": "准备待完成"
+      },
+      "prepared": {
+        "en": "Ready for review",
+        "zh": "待审阅"
+      },
+      "validating": {
+        "en": "Validating",
+        "zh": "验证待完成"
+      },
+      "validation_failed": {
+        "en": "Validation failed",
+        "zh": "验证未通过"
+      },
+      "validated": {
+        "en": "Combined checks passed",
+        "zh": "组合检查通过"
+      },
+      "validation_failed_stage": {
+        "en": "Combined checks failed",
+        "zh": "组合检查未通过"
+      },
+      "blocked": {
+        "en": "Needs attention",
+        "zh": "需处理"
+      },
+      "stale": {
+        "en": "Needs regeneration",
+        "zh": "需重新生成"
+      },
+      "merging": {
+        "en": "Merge interrupted",
+        "zh": "合并中断"
+      },
+      "merged": {
+        "en": "Merged",
+        "zh": "已合并"
+      },
+      "abandoned": {
+        "en": "Removed",
+        "zh": "已移出"
+      },
+      "interrupted": {
+        "en": "Interrupted stage restored",
+        "zh": "已恢复中断阶段"
+      },
+      "cleanup_running": {
+        "en": "Cleanup started",
+        "zh": "开始清理"
+      },
+      "cleanup_done": {
+        "en": "Candidate cleaned",
+        "zh": "候选已清理"
+      },
+      "cleanup_retained": {
+        "en": "Retained for review",
+        "zh": "保留待检查"
+      },
+      "archived": {
+        "en": "Archived",
+        "zh": "已归档"
+      },
+      "recovered_merged": {
+        "en": "Merge restored",
+        "zh": "合入已恢复"
+      },
+      "recovered_stale": {
+        "en": "Merge incomplete",
+        "zh": "合入未完成"
+      }
+    },
+    "verificationStates": {
+      "running": {
+        "en": "Combined validation running",
+        "zh": "组合检查中"
+      },
+      "passed": {
+        "en": "Combined validation passed",
+        "zh": "组合检查通过"
+      },
+      "failed": {
+        "en": "Combined validation failed",
+        "zh": "组合检查未通过"
+      },
+      "cancelled": {
+        "en": "Combined validation cancelled",
+        "zh": "组合检查已取消"
+      },
+      "stale": {
+        "en": "Validation stale",
+        "zh": "验证已失效"
+      },
+      "interrupted": {
+        "en": "Validation interrupted",
+        "zh": "验证已中断"
+      }
+    }
+  },
+  "markdown": {
+    "rendering": "Rendering…",
+    "tableCopied": "Table copied",
+    "tableSourceUnavailable": "Table content unavailable",
+    "copyTableMarkdown": "Copy table Markdown",
+    "copyTable": "Copy table",
+    "expandTable": "Expand table",
+    "tablePreview": "Table preview",
+    "closeTablePreview": "Close table preview",
+    "mermaidDiagram": "Mermaid diagram",
+    "mermaidError": "Mermaid diagram failed to render",
+    "mermaidLoading": "Loading Mermaid diagram…",
+    "chartLoading": "Loading chart…"
+  },
+  "githubStar": {
+    "updated": "GitHub stars updated",
+    "readFailed": "Failed to read GitHub stars",
+    "openRepository": "Open repository",
+    "openFailed": "Failed to open repository",
+    "refreshStars": "Refresh stars",
+    "refreshStarsWithCount": "Refresh stars (current {count})",
+    "requestCancelled": "The GitHub star request was cancelled.",
+    "invalidStars": "GitHub returned an invalid star count."
+  },
+  "gitConnection": {
+    "loading": "Loading Git connection settings…",
+    "title": "Git connection",
+    "userName": "User name",
+    "email": "Email",
+    "identitySaved": "Git identity saved",
+    "saveIdentity": "Save Git identity",
+    "fetch": "Fetch",
+    "push": "Push",
+    "configured": "Configured",
+    "notConfigured": "Not configured",
+    "configure": "Configure",
+    "authMethod": "Authentication method",
+    "httpsAuth": "HTTPS authentication",
+    "sshKey": "SSH key",
+    "sshAgent": "SSH agent",
+    "authUser": "Authentication user",
+    "privateKeyPath": "Private key path",
+    "privateKeyAbsolutePath": "Private key absolute path",
+    "tokenOrPassword": "Token or password",
+    "privateKeyPassphrase": "Private key passphrase",
+    "keepExistingCredential": "Keep existing credential",
+    "privateKeyPassphraseOptional": "Optional",
+    "hostFingerprint": "Host fingerprint",
+    "fingerprintPlaceholder": "Paste host fingerprint",
+    "inspectHost": "Inspect host",
+    "credentialSaved": "Credential saved",
+    "saveCredential": "Save credential",
+    "credentialRemoved": "Credential removed",
+    "removeCredential": "Remove credential",
+    "confirmFingerprint": "Confirm fingerprint",
+    "verifyFingerprint": "Verify fingerprint"
+  },
+  "gitIdentity": {
+    "defaultIdentity": "Default identity",
+    "commitIdentity": "Commit identity",
+    "namePlaceholder": "Enter Git user name",
+    "readLocal": "Read local config",
+    "syncLocal": "Sync local config",
+    "syncTitle": "Sync Git identity",
+    "notSet": "Not set",
+    "synced": "Synced",
+    "confirmSync": "Confirm sync"
+  },
+  "gitSettings": {
+    "saved": "Git settings saved",
+    "commitAndPush": "Commit and push",
+    "branchPrefix": "Branch prefix",
+    "confirmPush": "Confirm push",
+    "stageAll": "Stage all changes",
+    "commitInstructions": "Commit instructions",
+    "commitInstructionsPlaceholder": "Enter commit instructions",
+    "save": "Save settings"
+  },
+  "remoteChat": {
+    "openTerminalFirst": "Open a terminal first",
+    "stopped": "Remote task stopped",
+    "runFailed": "Remote task failed",
+    "timeout": "Remote task timed out",
+    "viewAttachment": "View attachment",
+    "noResponse": "No response yet",
+    "title": "Remote chat",
+    "collapse": "Collapse chat",
+    "history": "Chat history",
+    "empty": "No remote messages yet",
+    "placeholder": "Enter a message…",
+    "waiting": "Waiting for remote response…"
+  },
+  "remoteView": {
+    "workbench": "Workbench",
+    "workspace": "Workspace",
+    "collapseChat": "Collapse chat",
+    "expandChat": "Expand chat",
+    "toggleChat": "Toggle chat",
+    "chat": "Chat"
+  },
+  "renameSession": {
+    "title": "Rename session",
+    "name": "Name",
+    "placeholder": "Enter session name"
+  },
+  "siteCard": {
+    "invalidJson": "Failed to parse site details: invalid JSON",
+    "websiteLink": "Website link"
+  },
+  "filePreview": {
+    "preview": "Preview",
+    "source": "Source",
+    "readingHtml": "Reading HTML…",
+    "viewerLoadFailed": "Failed to load the file preview component. Please ensure @file-viewer/react is installed.",
+    "loadingViewer": "Loading preview component…"
+  },
+  "usage": {
+    "input": "Input total",
+    "output": "Output total",
+    "cacheHit": "Cache hit",
+    "cost": "Total cost",
+    "unpriced": "Unpriced",
+    "balance": "Balance"
+  },
+  "colorPicker": {
+    "foreground": "foreground",
+    "background": "background",
+    "done": "Done",
+    "saturationBrightness": "Saturation and brightness",
+    "hue": "Hue",
+    "opacity": "Opacity",
+    "colorFormat": "Color format",
+    "pickFromScreen": "Pick a color from the screen",
+    "invalidColor": "Enter a valid Hex, RGB, HSL, or OKLCH color",
+    "contrastAgainst": "Contrast against {{target}}",
+    "lowContrast": ", too low for body text."
+  },
+  "shortcutRecorder": {
+    "includeMacModifier": "Include ⌘, ⌃, or ⌥",
+    "includeModifier": "Include Ctrl or Alt",
+    "reservedFor": "Reserved for",
+    "alreadyUsedBy": "Already used by",
+    "recordingHint": "Esc to cancel · Backspace to clear",
+    "recording": "Recording",
+    "pressKeys": "Press keys",
+    "reset": "Reset to {{shortcut}}",
+    "clear": "Clear shortcut",
+    "useAnyway": "Use anyway",
+    "keepPrevious": "Kept the previous shortcut"
   }
 }

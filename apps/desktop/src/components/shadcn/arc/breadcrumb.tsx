@@ -11,6 +11,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "../dropdown-menu";
 import { HoverInfo } from "../../ui/HoverInfo";
+import { useTranslation } from "react-i18next";
 import { motionTokens } from "./motion-tokens";
 import styles from "./breadcrumb.module.css";
 
@@ -30,6 +31,7 @@ export interface BreadcrumbProps {
 
 /** New crumbs slide into place; the current file stays visible on deep paths. */
 export function Breadcrumb({ items, currentId, ariaLabel = "Breadcrumb", maxItems = 4 }: BreadcrumbProps) {
+  const { t } = useTranslation();
   const reduced = useReducedMotion() ?? false;
   const still = { duration: 0 };
   const path = items.map(item => item.id ?? item.label).join("/");
@@ -53,7 +55,7 @@ export function Breadcrumb({ items, currentId, ariaLabel = "Breadcrumb", maxItem
             {index > 0 && <ChevronRight size={14} aria-hidden="true" />}
             {!item ? <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="显示上级目录">
+                <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("common.showParentDirectory")}>
                   <Ellipsis size={15} />
                 </Button>
               </DropdownMenuTrigger>

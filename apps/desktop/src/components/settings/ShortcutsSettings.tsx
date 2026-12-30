@@ -47,7 +47,7 @@ export function ShortcutsSettings() {
                       ? [{ shortcut, label: other.name }] : []))}
                   onValueChange={value => {
                     try { saveKeyboardBinding(item.id, index, value, platform); }
-                    catch (error) { message.error("保存快捷键失败：" + String(error)); }
+                    catch (error) { message.error(t("settings.shortcuts.saveFailed", { error: String(error) })); }
                   }} />
               </div>)}
             </div>

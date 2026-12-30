@@ -1,17 +1,19 @@
 import { memo } from "react";
+import { useTranslation } from "react-i18next";
 
 interface SiteCardProps {
   content: string;
 }
 
 export const SiteCardBlock = memo(function SiteCardBlock({ content }: SiteCardProps) {
+  const { t } = useTranslation();
   let data: any;
   try {
     data = JSON.parse(content.trim());
   } catch (e) {
     return (
       <div className="my-2 rounded border border-red-500/50 bg-red-500/10 p-2 text-sm text-red-500">
-        网站详情解析失败：无效的 JSON 格式
+        {t("siteCard.invalidJson")}
       </div>
     );
   }
@@ -50,7 +52,7 @@ export const SiteCardBlock = memo(function SiteCardBlock({ content }: SiteCardPr
             </div>
           )}
           <span className="text-[14px] font-medium text-gray-800 dark:text-gray-200">
-            {data.siteName || "网站链接"}
+            {data.siteName || t("siteCard.websiteLink")}
           </span>
         </div>
         <div className="cursor-pointer text-gray-400 hover:text-gray-600 dark:hover:text-gray-300">

@@ -292,6 +292,7 @@ export const PreviewBody = memo(function PreviewBody(props: PreviewBodyProps) {
 });
 
 function HtmlBlobPreview({ fileBlob, fileName, htmlControlsTarget }: PreviewBodyProps) {
+  const { t } = useTranslation();
   const [document, setDocument] = useState<{ blob: Blob; text?: string; error?: string }>();
   useEffect(() => {
     let disposed = false;
@@ -302,7 +303,7 @@ function HtmlBlobPreview({ fileBlob, fileName, htmlControlsTarget }: PreviewBody
     });
     return () => { disposed = true; };
   }, [fileBlob]);
-  if (document?.blob !== fileBlob) return <div role="status" className="p-4 text-sm text-text-secondary">正在读取 HTML…</div>;
+  if (document?.blob !== fileBlob) return <div role="status" className="p-4 text-sm text-text-secondary">{t("filePreview.readingHtml")}</div>;
   if (document.error) return <div role="alert" className="p-4 text-sm text-red-600">{document.error}</div>;
   return <HtmlFilePreview key={fileName} html={document.text ?? ""} fileName={fileName} controlsTarget={htmlControlsTarget} />;
 }
@@ -314,6 +315,7 @@ const FileViewerBody = memo(function FileViewerBody({
   fileBlob: Blob;
   fileName: string;
 }) {
+  const { t } = useTranslation();
   const [FileViewer, setFileViewer] = useState<any>(null);
   const [viewerError, setViewerError] = useState<string | null>(null);
 
@@ -327,7 +329,7 @@ const FileViewerBody = memo(function FileViewerBody({
       })
       .catch((err) => {
         console.error("Failed to load @file-viewer/react:", err);
-        setViewerError("文件预览组件加载失败，请确保已安装 @file-viewer/react");
+        setViewerError(t("filePreview.viewerLoadFailed"));
       });
   }, []);
 
@@ -343,7 +345,7 @@ const FileViewerBody = memo(function FileViewerBody({
     return (
       <div className="flex items-center justify-center h-full">
         <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin motion-reduce:animate-none text-text-secondary" />
-        <span className="text-[13px] text-text-secondary">加载预览组件...</span>
+        <span className="text-[13px] text-text-secondary">{t("filePreview.loadingViewer")}</span>
       </div>
     );
   }

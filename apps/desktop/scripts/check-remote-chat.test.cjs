@@ -23,6 +23,24 @@ async function mount({ startError, prepareError } = {}) {
   const native = loaded.require.bind(loaded);
   loaded.require = id => {
     if (id === 'react') return { useState, useRef: initial => useState(() => ({ current: initial }))[0], useEffect: fn => { if (first) effects.push(fn); } };
+    if (id === 'react-i18next') return {
+      useTranslation: () => ({
+        t: key => ({
+          'remoteChat.title': '远程 AI 助手',
+          'remoteChat.collapse': '收起远程助手',
+          'remoteChat.history': '远程对话记录',
+          'remoteChat.empty': '暂无远程对话',
+          'remoteChat.placeholder': '向远程 AI 助手提问…',
+          'remoteChat.waiting': '等待远程响应…',
+          'remoteChat.openTerminalFirst': '请先打开远程终端',
+          'remoteChat.stopped': '远程任务已停止',
+          'remoteChat.runFailed': '远程任务失败',
+          'remoteChat.timeout': '远程任务超时',
+          'remoteChat.viewAttachment': '请查看附件',
+          'remoteChat.noResponse': '远程助手没有返回内容',
+        }[key] ?? key),
+      }),
+    };
     if (id === '../../api') return {
       startChatV2: async (...args) => { calls.push(args); if (startError) throw startError; return { run_id: args[1].runId, session_id: 'remote-session' }; },
       sshPtyWrite: async () => { throw new Error('rendering tool events must never execute shell commands'); },

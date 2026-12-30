@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { Button } from "../shadcn/button";
 import { SyntaxHighlightedCode } from "../SyntaxHighlightedCode";
 
@@ -11,9 +12,10 @@ export function HtmlFilePreview({ html, fileName, controlsTarget }: {
   html: string; fileName: string; controlsTarget?: HTMLElement | null;
 }) {
   const [source, setSource] = useState(false);
+  const { t } = useTranslation();
   const controls = <div className="flex shrink-0 gap-1" data-html-preview-controls>
-    <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>预览</Button>
-    <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>源码</Button>
+    <Button variant="ghost" size="sm" aria-pressed={!source} onClick={() => setSource(false)}>{t("filePreview.preview")}</Button>
+    <Button variant="ghost" size="sm" aria-pressed={source} onClick={() => setSource(true)}>{t("filePreview.source")}</Button>
   </div>;
   return <div className="flex h-full min-h-0 flex-col" data-html-preview>
     {controlsTarget ? createPortal(controls, controlsTarget) :

@@ -110,7 +110,7 @@ export function SidebarPluginHeader({
 
             {!!availablePlugins?.length && (
               <DropdownMenuContent align="end" side="bottom" avoidCollisions collisionPadding={8}
-                aria-label="添加工作区工具" className="w-[252px] rounded-2xl p-1.5"
+                aria-label={t("sidebar.addWorkspaceTool", { defaultValue: "Add workspace tool" })} className="w-[252px] rounded-2xl p-1.5"
                 style={{ maxHeight: "min(420px, var(--radix-dropdown-menu-content-available-height, calc(100dvh - 16px)))", overflowY: "auto", overscrollBehavior: "contain" }}>
                 {availablePlugins.map((plugin) => {
                   const Icon = toolIconComponent(plugin.type, "launcher");

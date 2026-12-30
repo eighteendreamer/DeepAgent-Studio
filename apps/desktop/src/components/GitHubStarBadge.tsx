@@ -6,6 +6,7 @@ import { message } from "./message";
 import { HoverInfo } from "./ui/HoverInfo";
 import { Button } from "./shadcn/button";
 import { openExternalUrl } from "../api";
+import { useTranslation } from "react-i18next";
 
 const REPOSITORY = "eighteendreamer/DeepAgent-Studio";
 const STAR_ENDPOINTS = [
@@ -20,7 +21,7 @@ async function requestStars(signal: AbortSignal): Promise<number> {
   let lastError: unknown = null;
 
   for (const endpoint of STAR_ENDPOINTS) {
-    if (signal.aborted) throw new Error("GitHub Star 请求已取消");
+    if (signal.aborted) throw new Error("GitHub Star request cancelled");
     const attempt = new AbortController();
     const abort = () => attempt.abort();
     signal.addEventListener("abort", abort, { once: true });
@@ -38,7 +39,7 @@ async function requestStars(signal: AbortSignal): Promise<number> {
       const payload = (await response.json()) as RepositoryResponse;
       const stars = payload.stargazers_count;
       if (typeof stars !== "number" || !Number.isSafeInteger(stars) || stars < 0) {
-        throw new Error("GitHub 返回了无效的 star 数");
+        throw new Error("GitHub returned an invalid star count");
       }
       return stars;
     } catch (error) {
@@ -50,7 +51,7 @@ async function requestStars(signal: AbortSignal): Promise<number> {
     }
   }
 
-  throw lastError instanceof Error ? lastError : new Error("无法读取 GitHub star 数");
+  throw lastError instanceof Error ? lastError : new Error("Unable to read GitHub star count");
 }
 
 function formatStars(stars: number) {
@@ -58,6 +59,7 @@ function formatStars(stars: number) {
 }
 
 export function GitHubStarBadge() {
+  const { t } = useTranslation();
   const [stars, setStars] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
@@ -72,11 +74,11 @@ export function GitHubStarBadge() {
       const nextStars = await requestStars(controller.signal);
       if (controller.signal.aborted) return;
       setStars(nextStars);
-      if (showNotice) message.success(`GitHub Star 已更新：${nextStars.toLocaleString("zh-CN")}`);
+      if (showNotice) message.success(t("githubStar.updated", { count: nextStars.toLocaleString() }));
     } catch (error) {
       if (controller.signal.aborted) return;
       setStars(null);
-      if (showNotice) message.error(`读取 GitHub Star 失败：${String(error)}`);
+      if (showNotice) message.error(t("githubStar.readFailed", { error: String(error) }));
     } finally {
       if (!controller.signal.aborted) setRefreshing(false);
     }
@@ -91,21 +93,21 @@ export function GitHubStarBadge() {
 
   return (
     <div className="flex items-center gap-1">
-      <HoverInfo content="GitHub，打开代码仓库" side="bottom">
+      <HoverInfo content={t("githubStar.openRepository")} side="bottom">
         <Button type="button" variant="ghost" size="icon"
           className="app-titlebar-github"
-          aria-label="打开 GitHub 代码仓库"
-          onClick={() => void openExternalUrl(`https://github.com/${REPOSITORY}`).catch(error => message.error(`打开 GitHub 仓库失败：${String(error)}`))}>
+          aria-label={t("githubStar.openRepository")}
+          onClick={() => void openExternalUrl(`https://github.com/${REPOSITORY}`).catch(error => message.error(t("githubStar.openFailed", { error: String(error) })))}>
           <GitHubMark />
         </Button>
       </HoverInfo>
-      <HoverInfo content="Star 数量，点击刷新" side="bottom">
+      <HoverInfo content={t("githubStar.refreshStars")} side="bottom">
         <Button
           type="button"
           variant="ghost"
           size="icon"
           className="app-titlebar-github app-titlebar-stars gap-1 text-[13px]"
-          aria-label={`GitHub Star ${stars.toLocaleString("zh-CN")}，点击刷新`}
+          aria-label={t("githubStar.refreshStarsWithCount", { count: stars.toLocaleString() })}
           disabled={refreshing}
           onClick={() => void refresh(true)}
         >

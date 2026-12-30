@@ -448,7 +448,7 @@ export function GitChangesPanel({ projectPath, changes, loading = false, onRefre
           </div>
         </div>
 
-        <HoverInfo content="拖动调整宽度"><div
+        <HoverInfo content={t("git.resizeSidebar")}><div
           className="group relative hidden min-h-0 cursor-col-resize items-center justify-center lg:flex"
           onMouseDown={startSidebarResize}
           role="separator"

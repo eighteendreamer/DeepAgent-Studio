@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue, useReducedMotion, type AnimationPlaybackControls, type HTMLMotionProps, type MotionProps, type PanInfo, type TargetAndTransition, type Transition, type Variants } from "framer-motion";
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { motionTokens } from "../../arc/motion-tokens";
 import styles from "./toast.module.css";
 export interface ToastProps { title: string; description?: string; open?: boolean; onOpenChange?: (open: boolean) => void; duration?: number; }
@@ -57,6 +58,7 @@ function HeightFrame({ reduce, morphKey, children }: { reduce: boolean | null; m
 }
 
 export default function Toast({ title, description, open = true, onOpenChange, duration = 4500 }: ToastProps) {
+  const { t } = useTranslation();
   const reduce = useReducedMotion();
   // Toasts that mount after hydration rise in from their edge; server-rendered ones start settled.
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
@@ -145,7 +147,7 @@ export default function Toast({ title, description, open = true, onOpenChange, d
         <button
           className={styles.close}
           type="button"
-          aria-label="关闭提示"
+          aria-label={t("common.closeNotification")}
           onClick={() => dismiss(0)}
         >
           <X width={16} height={16} aria-hidden="true" />

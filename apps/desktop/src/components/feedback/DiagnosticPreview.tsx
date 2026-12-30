@@ -13,17 +13,25 @@ type Turn = {
 };
 
 export const DiagnosticPreview = memo(function DiagnosticPreview({report}: {report: string}) {
-  const { t, i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
-  const labels: Record<string, string> = zh ? {
-    succeeded:"已完成",failed:"失败",cancelled:"已取消",interrupted:"已中断",unknown:"未确认",
-    user:"用户",assistant:"助手",reasoning:"推理",text:"文本",error:"失败",ok:"成功",running:"执行中",
-    tool_started:"开始调用",tool_completed:"调用结束",tool_blocked:"调用被拦截",select_skill:"选择技能",
-    tool_failed:"工具执行失败",not_found:"未找到目标",permission_denied:"权限不足",
-    authentication:"认证失败",before_headers:"等待响应头",before_output:"等待输出",streaming:"接收中",
-    http:"HTTP",terminal:"响应已结束",approval_required:"等待审批",unclassified:"原因未分类",
-    runtime_logs:"运行日志",run_events:"运行事件",conversation:"会话消息",wire_request:"实际请求结构",exchange_items:"请求或响应项",
-  } : {};
+  const { t } = useTranslation();
+  const labels: Record<string, string> = {
+    succeeded:t("feedback.labels.succeeded"), failed:t("feedback.labels.failed"),
+    cancelled:t("feedback.labels.cancelled"), interrupted:t("feedback.labels.interrupted"),
+    unknown:t("feedback.labels.unknown"), user:t("feedback.labels.user"),
+    assistant:t("feedback.labels.assistant"), reasoning:t("feedback.labels.reasoning"),
+    text:t("feedback.labels.text"), error:t("feedback.labels.error"), ok:t("feedback.labels.ok"),
+    running:t("feedback.labels.running"), tool_started:t("feedback.labels.toolStarted"),
+    tool_completed:t("feedback.labels.toolCompleted"), tool_blocked:t("feedback.labels.toolBlocked"),
+    select_skill:t("feedback.labels.selectSkill"), tool_failed:t("feedback.labels.toolFailed"),
+    not_found:t("feedback.labels.notFound"), permission_denied:t("feedback.labels.permissionDenied"),
+    authentication:t("feedback.labels.authentication"), before_headers:t("feedback.labels.beforeHeaders"),
+    before_output:t("feedback.labels.beforeOutput"), streaming:t("feedback.labels.streaming"),
+    http:"HTTP", terminal:t("feedback.labels.terminal"),
+    approval_required:t("feedback.labels.approvalRequired"), unclassified:t("feedback.labels.unclassified"),
+    runtime_logs:t("feedback.labels.runtimeLogs"), run_events:t("feedback.labels.runEvents"),
+    conversation:t("feedback.labels.conversation"), wire_request:t("feedback.labels.wireRequest"),
+    exchange_items:t("feedback.labels.exchangeItems"),
+  };
   const label = (key: string) => labels[key] ?? key;
   const data = useMemo(() => JSON.parse(report) as {schema_version: number; turns: Turn[]}, [report]);
   return (

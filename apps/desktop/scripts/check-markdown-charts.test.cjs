@@ -38,8 +38,12 @@ function mermaidFixture(renderDiagram) {
       }
     },
   };
-  const { MermaidBlock } = load('MermaidBlock.tsx', id => id === 'react' ? hooks : {
-    default: { initialize: config => configs.push(config), render: renderDiagram },
+  const { MermaidBlock } = load('MermaidBlock.tsx', id => {
+    if (id === 'react') return hooks;
+    if (id === 'react-i18next') return { useTranslation: () => ({ t: key => key }) };
+    return {
+      default: { initialize: config => configs.push(config), render: renderDiagram },
+    };
   }, {
     setTimeout(fn) { const key = Symbol(); timers.set(key, fn); return key; },
     clearTimeout(key) { timers.delete(key); },

@@ -13,7 +13,7 @@ const TABLE_TAGS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD"
 export function tableClipboardContent(table: HTMLTableElement, markdown: string): { html: string; text: string } {
   const doc = table.ownerDocument;
   const view = doc.defaultView;
-  if (!view) throw new Error("表格尚未就绪");
+  if (!view) throw new Error("The table is not ready yet.");
   // Office and other rich-text editors may not understand CSS Color 4 emitted
   // by modern WebViews. Resolve those colors to portable sRGB values once.
   const colorCache = new Map<string, string>();

@@ -7,6 +7,7 @@ import { projectRemoteTranscript } from "./remoteTranscript";
 import type { ComposerAttachment, MessagePart, RunAttachment } from "../../types";
 import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { cancelRun, startChatV2 } from "../../api";
 import type { RemoteTerminalBinding, RuntimeEvent } from "../../api";
 import type { TerminalViewHandle } from "../terminal/terminalViewTypes";
@@ -28,6 +29,7 @@ interface ChatMessage {
 const RUN_TIMEOUT_MS = 120_000;
 
 export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: RemoteChatPanelProps) {
+  const { t } = useTranslation();
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [sending, setSending] = useState(false);
@@ -85,9 +87,9 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
     let remoteTerminal: RemoteTerminalBinding | undefined;
 
     try {
-      if (!boundTerminal) throw new Error("请先打开并选择一个远程终端");
+      if (!boundTerminal) throw new Error(t("remoteChat.openTerminalFirst"));
       remoteTerminal = await boundTerminal.prepareForAi();
-      if (abortRef.current) throw new Error("运行已停止");
+      if (abortRef.current) throw new Error(t("remoteChat.stopped"));
       const mod = await import("@tauri-apps/api/event");
       unlistenEvent = await mod.listen<unknown>("chat://event", (e) => {
         const raw = e.payload;
@@ -103,20 +105,20 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
         if (p && p.run_id === runId) {
           if (p.session_id) sessionIdRef.current = p.session_id;
           if (p.status === "failed") {
-            failureRef.current = p.error || "远程 AI 运行失败";
+            failureRef.current = p.error || t("remoteChat.runFailed");
           }
-          if (p.status === "cancelled") failureRef.current = "运行已停止";
+          if (p.status === "cancelled") failureRef.current = t("remoteChat.stopped");
           abortRef.current = true;
         }
       });
 
       timeoutId = setTimeout(() => {
-        failureRef.current = "远程 AI 运行超时，已请求停止";
+        failureRef.current = t("remoteChat.timeout");
         void cancelRun(runId).catch(error => console.error("remote timeout cancellation failed:", error));
         abortRef.current = true;
       }, RUN_TIMEOUT_MS);
 
-      const ack = await startChatV2(text || "请查看附图。", {
+      const ack = await startChatV2(text || t("remoteChat.viewAttachment"), {
         sessionId: sessionIdRef.current,
         envMode: "remote",
         connectionId,
@@ -142,7 +144,7 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
         role: "assistant",
         parts: [...partsRef.current, ...(failureRef.current
           ? [{ kind: "text" as const, text: failureRef.current, tone: "error" as const }]
-          : partsRef.current.length ? [] : [{ kind: "text" as const, text: "（AI 未返回内容）" }])],
+          : partsRef.current.length ? [] : [{ kind: "text" as const, text: t("remoteChat.noResponse") }])],
       };
       setMessages((prev) => [...prev, finalMsg]);
     } catch (err) {
@@ -173,25 +175,25 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
       if (typeof sessionId === "string" && sessionId) sessionIdRef.current = sessionId;
     } else if (event.type === "run_completed" || event.type === "run_failed") {
       if (event.type === "run_failed" && !failureRef.current) {
-        failureRef.current = String(event.reason ?? "远程 AI 运行失败");
+        failureRef.current = String(event.reason ?? t("remoteChat.runFailed"));
       }
       abortRef.current = true;
     }
   };
 
   return (
-    <section aria-label="远程 AI 助手" className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base text-text-base">
+    <section aria-label={t("remoteChat.title")} className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base text-text-base">
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between px-3 py-3">
         <div className="flex items-center gap-2">
           <img src="/logo.png" alt="logo" className="h-5 w-5" />
-          <span className="text-[14px] font-semibold">远程 AI 助手</span>
+          <span className="text-[14px] font-semibold">{t("remoteChat.title")}</span>
         </div>
         <Button
           variant="ghost"
           size="icon"
           onClick={onClose}
-          aria-label="收起 AI 对话"
+          aria-label={t("remoteChat.collapse")}
           className="size-8 rounded-xl"
         >
           <X className="h-4 w-4" />
@@ -199,11 +201,11 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
       </div>
 
       {/* Messages */}
-      <div role="log" aria-label="远程对话记录" aria-live="off" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
+      <div role="log" aria-label={t("remoteChat.history")} aria-live="off" className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 space-y-5">
         {messages.length === 0 && !sending && (
           <div className="flex h-full flex-col items-center justify-center gap-2 text-center">
             <img src="/logo.png" alt="" className="size-8" />
-            <p className="text-sm font-medium">有什么可以帮你？</p>
+            <p className="text-sm font-medium">{t("remoteChat.empty")}</p>
           </div>
         )}
         {messages.map((msg, i) => (
@@ -216,13 +218,14 @@ export function RemoteChatPanel({ connectionId, connected, terminal, onClose }: 
       <div className="shrink-0 p-2">
         <Composer value={input} onChange={setInput} onSubmit={attachments => void handleSend(attachments)} controls="remote"
           busy={sending || !connected} onStop={sending ? () => void stop() : undefined} stopping={stopping}
-          placeholder="描述你想做什么…" textareaMaxHeight={180} />
+          placeholder={t("remoteChat.placeholder")} textareaMaxHeight={180} />
       </div>
     </section>
   );
 }
 
 function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: boolean }) {
+  const { t } = useTranslation();
   return (
     <div className={`flex ${msg.role === "user" ? "justify-end" : "justify-start"}`}>
       <div
@@ -241,7 +244,7 @@ function MessageBubble({ msg, pending = false }: { msg: ChatMessage; pending?: b
           : msg.parts?.map((part, index) => part.kind === "text"
             ? <MarkdownText key={index} text={part.text} streaming={pending} tone={part.tone} className="min-w-0 break-words !text-[13px] [&_pre]:max-w-full" />
             : part.kind === "tool" ? <ProcessToolRow key={part.tool.call_id} tool={part.tool} /> : null)}
-        {pending && !msg.parts?.length && <p role="status" className="text-text-secondary">等待模型响应…</p>}
+        {pending && !msg.parts?.length && <p role="status" className="text-text-secondary">{t("remoteChat.waiting")}</p>}
       </div>
     </div>
   );

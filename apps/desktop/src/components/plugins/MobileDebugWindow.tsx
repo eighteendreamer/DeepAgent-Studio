@@ -70,13 +70,13 @@ export function MobileDebugWindow() {
       if (disposed) return stopProject();
       unlisten = () => { stopSnapshot(); stopProject(); };
       await emit("mobile-debug:ready");
-    }).catch(error => console.error("移动端调试窗口初始化失败", error));
+    }).catch(error => console.error(t("mobileDebug.initializationFailed"), error));
 
     return () => {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [t]);
 
   return (
     <main className={`${tokens.tokens} flex h-full min-h-0 flex-col overflow-hidden bg-bg-base text-text-base`}>

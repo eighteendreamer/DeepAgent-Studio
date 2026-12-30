@@ -242,8 +242,7 @@ export function ShortcutRecorder({
   platform: platformProp, placeholder = "Record shortcut", description, disabled = false, id, className,
 }: ShortcutRecorderProps) {
   const reduced = useReducedFlag();
-  const { i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
+  const { t } = useTranslation();
   const platform = usePlatform(platformProp);
   const uid = useId();
   const buttonId = id ?? `${uid}-button`;
@@ -316,7 +315,7 @@ export function ShortcutRecorder({
     const { mods, key } = splitShortcut(shortcut);
     const strong = mods.has("mod") || mods.has("ctrl") || mods.has("alt") || mods.has("meta");
     if (requireModifier && !strong && !/^f\d+$/.test(key)) {
-      const hint = zh ? (platform === "mac" ? "请包含 ⌘、⌃ 或 ⌥" : "请包含 Ctrl 或 Alt") : (platform === "mac" ? "Include ⌘, ⌃, or ⌥" : "Include Ctrl or Alt");
+      const hint = t(platform === "mac" ? "shortcutRecorder.includeMacModifier" : "shortcutRecorder.includeModifier");
       setNudge(hint); setAnnouncement(hint); setLive(liveMods(event));
       return;
     }
@@ -337,9 +336,9 @@ export function ShortcutRecorder({
   const canReset = !recording && (pending !== null || (current ?? null) !== (restoreTo ?? null));
   const canClear = !recording && !!current && !pending;
   const message = pending
-    ? { tone: "warning" as const, body: <>{pending.reserved ? (zh ? "系统保留：" : "Reserved for") : (zh ? "已用于：" : "Already used by")} <strong className={styles.strong}>{pending.conflict.label}</strong></> }
+    ? { tone: "warning" as const, body: <>{pending.reserved ? t("shortcutRecorder.reservedFor") : t("shortcutRecorder.alreadyUsedBy")} <strong className={styles.strong}>{pending.conflict.label}</strong></> }
     : nudge ? { tone: "hint" as const, body: <>{nudge}</> }
-    : recording ? { tone: "hint" as const, body: <>{zh ? "Esc 取消 · Backspace 清除" : "Esc to cancel, Backspace to clear"}</> }
+    : recording ? { tone: "hint" as const, body: <>{t("shortcutRecorder.recordingHint")}</> }
     : description ? { tone: "hint" as const, body: <>{description}</> } : null;
 
   useEffect(() => {
@@ -355,24 +354,24 @@ export function ShortcutRecorder({
         aria-pressed={recording}
         onClick={event => { if (recording) { if (event.detail !== 0) { stop(); setAnnouncement("Recording canceled"); } return; } start(); }}
         onKeyDown={onKeyDown} onKeyUp={onKeyUp} onBlur={() => { if (recording) { stop(); setNudge(null); } }}>
-        <span className={styles.srOnly}>{recording ? "Recording" : shown ? spoken(shown) : placeholder}</span>
+        <span className={styles.srOnly}>{recording ? t("shortcutRecorder.recording") : shown ? spoken(shown) : placeholder}</span>
         <span className={styles.row} aria-hidden="true">
           {recording && <span className={styles.dot} data-reduced={reduced || undefined} />}
           {tokens.map(token => <ShortcutKbd key={token.id} pressed={recording || (settled > 0 && !pending)} data-tone={pending ? "warning" : undefined}>
             {token.label}
           </ShortcutKbd>)}
           {tokens.length === 0 && <span className={styles.placeholder} data-recording={recording || undefined}>
-            {recording ? (zh ? "请按快捷键" : "Press keys") : placeholder}
+            {recording ? t("shortcutRecorder.pressKeys") : placeholder}
           </span>}
         </span>
       </button>
 
       <span className={styles.actions}>
-        {canReset && <button key="reset" type="button" className={styles.action} disabled={disabled} aria-label={zh ? "恢复默认快捷键" : `Reset to ${restoreTo ? formatShortcut(restoreTo, platform).spoken : "none"}`}
+        {canReset && <button key="reset" type="button" className={styles.action} disabled={disabled} aria-label={t("shortcutRecorder.reset", { shortcut: restoreTo ? formatShortcut(restoreTo, platform).spoken : "none" })}
           onClick={() => { const conflict = restoreTo ? conflictFor(restoreTo) : null; if (conflict) setPending(conflict); else commit(restoreTo ?? null); buttonRef.current?.focus(); }}>
           <RotateCcw size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>}
-        {canClear && <button key="clear" type="button" className={styles.action} aria-label={zh ? "清除快捷键" : "Clear shortcut"} disabled={disabled} onClick={() => { commit(null); buttonRef.current?.focus(); }}>
+        {canClear && <button key="clear" type="button" className={styles.action} aria-label={t("shortcutRecorder.clear")} disabled={disabled} onClick={() => { commit(null); buttonRef.current?.focus(); }}>
           <X size={14} strokeWidth={1.8} aria-hidden="true" />
         </button>}
       </span>
@@ -381,8 +380,8 @@ export function ShortcutRecorder({
     {message && <div id={messageId} className={styles.message} data-tone={message.tone}>
       <span className={styles.messageText}>{message.body}</span>
       {pending && <span className={styles.messageActions}>
-        <button type="button" className={styles.link} onClick={() => { const taken = pending; commit(taken.shortcut, taken.reserved ? undefined : taken.conflict); buttonRef.current?.focus(); }}>{zh ? "仍然使用" : "Use anyway"}</button>
-        <button type="button" className={styles.link} data-quiet="" onClick={() => { setPending(null); setAnnouncement("Kept the previous shortcut"); buttonRef.current?.focus(); }}>{zh ? "取消" : "Cancel"}</button>
+        <button type="button" className={styles.link} onClick={() => { const taken = pending; commit(taken.shortcut, taken.reserved ? undefined : taken.conflict); buttonRef.current?.focus(); }}>{t("shortcutRecorder.useAnyway")}</button>
+        <button type="button" className={styles.link} data-quiet="" onClick={() => { setPending(null); setAnnouncement(t("shortcutRecorder.keepPrevious")); buttonRef.current?.focus(); }}>{t("common.cancel")}</button>
       </span>}
     </div>}
     <span className={styles.srOnly} role="status" aria-live="polite">{announcement}</span>

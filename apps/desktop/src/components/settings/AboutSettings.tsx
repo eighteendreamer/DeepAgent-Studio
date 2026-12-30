@@ -34,7 +34,7 @@ const STACK = [
 
 const OPEN_SOURCE_GROUPS = [
   {
-    title: "核心架构参考",
+    title: "coreArchitecture",
     items: [
       ["CC Switch", "farion1231/cc-switch", "https://github.com/farion1231/cc-switch"],
       ["Kun", "KunAgent/Kun", "https://github.com/KunAgent/Kun"],
@@ -53,7 +53,7 @@ const OPEN_SOURCE_GROUPS = [
     ],
   },
   {
-    title: "界面与交互参考",
+    title: "interfaceInteraction",
     items: [
       ["Warp", "warpdotdev/warp", "https://github.com/warpdotdev/warp"],
       ["file-viewer", "flyfish-dev/file-viewer", "https://github.com/flyfish-dev/file-viewer"],
@@ -64,14 +64,14 @@ const OPEN_SOURCE_GROUPS = [
     ],
   },
   {
-    title: "代码图谱与可视化",
+    title: "codeGraphVisualization",
     items: [
       ["CodeGraph", "colbymchenry/codegraph", "https://github.com/colbymchenry/codegraph"],
       ["Gource", "acaudwell/gource", "https://github.com/acaudwell/gource"],
     ],
   },
   {
-    title: "第三方依赖与 SDK",
+    title: "thirdPartyDependencies",
     items: [
       ["async-openai", "64bit/async-openai", "https://github.com/64bit/async-openai"],
       ["anthropic-sdk-rs", "Haleclipse/anthropic-sdk-rs", "https://github.com/Haleclipse/anthropic-sdk-rs"],
@@ -283,8 +283,8 @@ function DeveloperCard({ developer }: { developer: Developer }) {
         {account ? (
           <>
             <DialogTitle><Mark name="wechat" size={20} />{t("settings.about.social.follow")}</DialogTitle>
-            <img width={172} height={172} src="/about/lsf-account.jpg" alt="LSF 设计日常" />
-            <p>LSF 设计日常</p>
+            <img width={172} height={172} src="/about/lsf-account.jpg" alt={t("settings.about.lsfDesignDaily")} />
+            <p>{t("settings.about.lsfDesignDaily")}</p>
           </>
         ) : (
           <>
@@ -308,33 +308,34 @@ function DeveloperCard({ developer }: { developer: Developer }) {
 }
 
 function OpenSourceAcknowledgements() {
+  const { t } = useTranslation();
   return (
     <section className="about-acknowledgements" aria-labelledby="about-acknowledgements-title">
       <div className="about-acknowledgements-heading">
         <div>
-          <h2 id="about-acknowledgements-title" className="preference-heading">开源致谢</h2>
-          <p>感谢这些开源项目为 DeepAgent Studio 的设计、实现与验证提供参考，列表会持续补充。</p>
+          <h2 id="about-acknowledgements-title" className="preference-heading">{t("settings.about.acknowledgements.title")}</h2>
+          <p>{t("settings.about.acknowledgements.description")}</p>
         </div>
-        <span className="about-acknowledgements-count">{OPEN_SOURCE_GROUPS.reduce((count, group) => count + group.items.length, 0)} 个项目</span>
+        <span className="about-acknowledgements-count">{t("settings.about.acknowledgements.count", { count: OPEN_SOURCE_GROUPS.reduce((total, group) => total + group.items.length, 0) })}</span>
       </div>
       <div className="about-origin">
         <div className="about-origin-copy">
           <span className="about-origin-icon"><Mark name="github" size={17} /></span>
           <div>
-            <strong>项目起源 · Claude Code 源码</strong>
+            <strong>{t("settings.about.acknowledgements.origin")}</strong>
           </div>
         </div>
-        <ExternalLink href={CLAUDE_CODE_ORIGIN.href} label="打开 Claude Code 上游项目" className="about-origin-link">
-          查看上游项目
+        <ExternalLink href={CLAUDE_CODE_ORIGIN.href} label={t("settings.about.acknowledgements.openOrigin")} className="about-origin-link">
+          {t("settings.about.acknowledgements.viewOrigin")}
         </ExternalLink>
       </div>
       <div className="about-acknowledgements-groups">
         {OPEN_SOURCE_GROUPS.map(group => (
           <section key={group.title} className="about-acknowledgements-group" aria-labelledby={`about-ack-${group.title}`}>
-            <h3 id={`about-ack-${group.title}`}>{group.title}</h3>
+            <h3 id={`about-ack-${group.title}`}>{t(`settings.about.acknowledgements.groups.${group.title}`)}</h3>
             <div className="about-acknowledgements-grid">
               {group.items.map(([name, repository, href]) => (
-                <ExternalLink key={href} href={href} label={`打开 ${name} 项目仓库`} className="about-acknowledgement">
+                <ExternalLink key={href} href={href} label={t("settings.about.acknowledgements.openRepository", { name })} className="about-acknowledgement">
                   <span className="about-acknowledgement-icon"><Mark name="github" size={16} /></span>
                   <span className="about-acknowledgement-copy">
                     <strong>{name}</strong>
@@ -346,7 +347,7 @@ function OpenSourceAcknowledgements() {
           </section>
         ))}
       </div>
-      <p className="about-acknowledgements-note">项目名称、商标与许可证归其各自所有者所有，具体许可证请以对应项目仓库为准。</p>
+      <p className="about-acknowledgements-note">{t("settings.about.acknowledgements.note")}</p>
     </section>
   );
 }

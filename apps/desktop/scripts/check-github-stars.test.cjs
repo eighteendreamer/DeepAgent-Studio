@@ -32,6 +32,14 @@ function host(fetcher, opener = async () => {}) {
         success: text => notices.push(['success', text]), error: text => notices.push(['error', text]),
       } };
       if (name === '../api') return { openExternalUrl: async url => { opened.push(url); await opener(url); } };
+      if (name === 'react-i18next') return { useTranslation: () => ({ t: (key, values = {}) => ({
+        'githubStar.updated': `GitHub Star updated: ${values.count ?? ''}`,
+        'githubStar.readFailed': `Unable to read GitHub Star: ${values.error ?? ''}`,
+        'githubStar.openRepository': '打开 GitHub 代码仓库',
+        'githubStar.openFailed': `Failed to open GitHub repository: ${values.error ?? ''}`,
+        'githubStar.refreshStars': 'Refresh star count',
+        'githubStar.refreshStarsWithCount': `GitHub Star ${values.count ?? ''}, refresh`,
+      }[key] ?? key) }) };
       return new Proxy({}, { get: (_, name) => String(name) });
     },
   }, { filename });

@@ -24,7 +24,8 @@ interface Props {
 type Tab = "changes" | "branches" | "push" | "log" | "delivery" | "connection";
 
 export function FloatingGitWorkbench(props: Props) {
-  return <Panel menu={false} role="region" aria-label="Git 工作区" className="absolute inset-0 z-[60] overflow-hidden bg-bg-base motion-safe:animate-[view-frame-in_150ms_ease-out]">
+  const { t } = useTranslation();
+  return <Panel menu={false} role="region" aria-label={t("git.workbench")} className="absolute inset-0 z-[60] overflow-hidden bg-bg-base motion-safe:animate-[view-frame-in_150ms_ease-out]">
     <GitWorkbench {...props} />
   </Panel>;
 }
@@ -66,8 +67,8 @@ export function GitWorkbench({ projectPath, status, changes, loading = false, on
           <TabButton active={tab === "branches"} onClick={() => selectTab("branches")} icon={GitBranch} label={t("git.tabs.branches")} />
           <TabButton active={tab === "push"} onClick={() => selectTab("push")} icon={Upload} label={t("git.tabs.push")} />
           <TabButton active={tab === "log"} onClick={() => selectTab("log")} icon={GitCommitHorizontal} label={t("git.tabs.log")} />
-          <TabButton active={tab === "delivery"} onClick={() => selectTab("delivery")} icon={GitMerge} label="任务成果" />
-          <TabButton active={tab === "connection"} onClick={() => selectTab("connection")} icon={Link} label="仓库配置" />
+          <TabButton active={tab === "delivery"} onClick={() => selectTab("delivery")} icon={GitMerge} label={t("git.tabs.delivery")} />
+          <TabButton active={tab === "connection"} onClick={() => selectTab("connection")} icon={Link} label={t("git.tabs.connection")} />
           </div>
           {onClose && (
             <Button variant="ghost" size="icon" className="rounded-[10px]"

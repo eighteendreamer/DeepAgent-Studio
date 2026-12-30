@@ -224,7 +224,7 @@ export function TerminalPlugin({ mode = "local", connectionId = null, active = t
       const controls: TerminalViewHandle = {
         prepareForAi: async () => {
           await controller.flushInputs();
-          if (!isRemote || !acceptsInput || status.locked || binary.busy) throw new Error("当前远程终端不可用、已锁定或正在传输文件");
+          if (!isRemote || !acceptsInput || status.locked || binary.busy) throw new Error(texts.current("terminalSession.remoteUnavailable"));
           const buffer = term.buffer.active, lines: string[] = [];
           for (let row = Math.max(0, buffer.length - 200); row < buffer.length; row++) lines.push(buffer.getLine(row)?.translateToString(true) ?? "");
           const context = lines.join("\n").slice(-6000);

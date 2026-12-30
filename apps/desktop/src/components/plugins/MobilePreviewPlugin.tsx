@@ -29,7 +29,7 @@ export function MobilePreviewPlugin({ projectPath }: { projectPath?: string | nu
   return (
     <div data-app-surface="mobile-preview" className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-base">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border-theme px-2">
-        <button type="button" onClick={() => { void openMobileDebugWindow({ ...INITIAL_SNAPSHOT, projectPath }).catch(error => console.error("打开移动端调试窗口失败", error)); }} className="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-ui-tint"><Bug className="mr-1 inline size-3.5" />{t("mobileDebug.debug")}</button>
+        <button type="button" onClick={() => { void openMobileDebugWindow({ ...INITIAL_SNAPSHOT, projectPath }).catch(error => console.error(t("mobileDebug.openFailed"), error)); }} className="rounded-md px-3 py-1.5 text-sm text-text-secondary hover:bg-ui-tint"><Bug className="mr-1 inline size-3.5" />{t("mobileDebug.debug")}</button>
         <button type="button" onClick={() => setView("preview")} className={`rounded-md px-3 py-1.5 text-sm ${view === "preview" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}>{t("mobileDebug.preview")}</button>
         <button type="button" onClick={() => setView("files")} className={`rounded-md px-3 py-1.5 text-sm ${view === "files" ? "bg-primary/20 text-primary" : "text-text-secondary hover:bg-ui-tint"}`}><FolderOpen className="mr-1 inline size-3.5" />{t("mobileDebug.tree")}</button>
       </div>

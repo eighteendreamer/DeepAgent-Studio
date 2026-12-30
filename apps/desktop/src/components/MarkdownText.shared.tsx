@@ -1,4 +1,5 @@
 import { lazy, Suspense, useMemo } from "react";
+import { useTranslation } from "react-i18next";
 import type { ComponentProps } from "react";
 import type { ExtraProps } from "react-markdown";
 
@@ -70,7 +71,7 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
       }
       if (!isInlineCode && language === "mermaid") {
         return (
-          <Suspense fallback={<div role="status" className="my-3 text-text-secondary">正在加载图表…</div>}>
+          <Suspense fallback={<MarkdownChartLoading />}>
             <MermaidBlock content={content} />
           </Suspense>
         );
@@ -84,7 +85,7 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
 
       if (isInlineCode && onOpenUrl && isFileReference(content)) {
         return <Button variant="ghost" onClick={() => onOpenUrl(content)}
-          title={`打开 ${content}`} className="h-auto max-w-full rounded-md border border-border-theme px-1.5 py-0 text-left align-baseline font-mono text-[0.92em] text-blue-600 hover:underline">
+          title={content} className="h-auto max-w-full rounded-md border border-border-theme px-1.5 py-0 text-left align-baseline font-mono text-[0.92em] text-blue-600 hover:underline">
           <span className="min-w-0">{children}</span>
         </Button>;
       }
@@ -171,4 +172,9 @@ function createMarkdownComponents(onOpenUrl?: (url: string) => void) {
       return renderMarkdownLink(href, children, onOpenUrl);
     },
   };
+}
+
+function MarkdownChartLoading() {
+  const { t } = useTranslation();
+  return <div role="status" className="my-3 text-text-secondary">{t("markdown.chartLoading")}</div>;
 }

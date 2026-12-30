@@ -74,6 +74,39 @@
       "upload": "附件上传失败，请重试。",
       "busy": "提交过于频繁，请稍后重试。",
       "conflict": "编号与此前的提交冲突，请先确认提交状态。"
+    },
+    "labels": {
+      "succeeded": "已完成",
+      "failed": "失败",
+      "cancelled": "已取消",
+      "interrupted": "已中断",
+      "unknown": "未确认",
+      "user": "用户",
+      "assistant": "助手",
+      "reasoning": "推理",
+      "text": "文本",
+      "error": "失败",
+      "ok": "成功",
+      "running": "执行中",
+      "toolStarted": "开始调用",
+      "toolCompleted": "调用结束",
+      "toolBlocked": "调用被拦截",
+      "selectSkill": "选择技能",
+      "toolFailed": "工具执行失败",
+      "notFound": "未找到目标",
+      "permissionDenied": "权限不足",
+      "authentication": "认证失败",
+      "beforeHeaders": "等待响应头",
+      "beforeOutput": "等待输出",
+      "streaming": "接收中",
+      "terminal": "响应已结束",
+      "approvalRequired": "等待审批",
+      "unclassified": "原因未分类",
+      "runtimeLogs": "运行日志",
+      "runEvents": "运行事件",
+      "conversation": "会话消息",
+      "wireRequest": "实际请求结构",
+      "exchangeItems": "请求或响应项"
     }
   },
   "onboarding": {
@@ -350,7 +383,8 @@
     "exited": "终端已退出",
     "error": "终端操作失败",
     "retry": "重新打开",
-    "historyGap": "输出历史已截断，显示状态已重置"
+    "historyGap": "输出历史已截断，显示状态已重置",
+    "remoteUnavailable": "当前远程终端不可用、已锁定或正在传输文件"
   },
   "sidebar": {
     "home": "首页",
@@ -453,7 +487,16 @@
       "archiveTitle": "归档聊天",
       "removeDescription": "移除“{{section}}”后，其中的会话会回到原项目或最近对话。",
       "archiveDescription": "归档“{{section}}”中的 {{count}} 个会话？"
-    }
+    },
+    "addWorkspaceTool": "添加工作区工具",
+    "timeAgo": {
+      "minutes": "{{count}} 分钟前",
+      "hours": "{{count}} 小时前",
+      "days": "{{count}} 天前",
+      "weeks": "{{count}} 周前",
+      "months": "{{count}} 个月前"
+    },
+    "unread": "未读"
   },
   "remote": {
     "files": {
@@ -719,7 +762,9 @@
     "deleteFailed": "删除失败",
     "tabRename": "重命名",
     "tabClose": "关闭",
-    "tabNewTerminal": "新建终端"
+    "tabNewTerminal": "新建终端",
+    "connectionNotFound": "找不到所选 SSH 连接，请检查连接列表。",
+    "connectionReadFailed": "读取 SSH 连接失败：{{error}}"
   },
   "copyFeedback": {
     "pending": "复制中",
@@ -1160,7 +1205,24 @@
         "wechat": "微信支付",
         "alipay": "支付宝",
         "notAvailable": "该开发者的付款码待配置"
-      }
+      },
+      "acknowledgements": {
+        "title": "开源致谢",
+        "description": "感谢这些开源项目为 DeepAgent Studio 的设计、实现与验证提供参考，列表会持续补充。",
+        "count": "{{count}} 个项目",
+        "origin": "项目起源 · Claude Code 源码",
+        "openOrigin": "打开 Claude Code 上游项目",
+        "viewOrigin": "查看上游项目",
+        "openRepository": "打开 {{name}} 项目仓库",
+        "note": "项目名称、商标与许可证归其各自所有者所有，具体许可证请以对应项目仓库为准。",
+        "groups": {
+          "coreArchitecture": "核心架构参考",
+          "interfaceInteraction": "界面与交互参考",
+          "codeGraphVisualization": "代码图谱与可视化",
+          "thirdPartyDependencies": "第三方依赖与 SDK"
+        }
+      },
+      "lsfDesignDaily": "LSF 设计日常"
     },
     "hooks": {
       "title": "钩子",
@@ -1173,7 +1235,22 @@
       "saved": "已保存",
       "invalidJson": "JSON 无效",
       "format": "格式化",
-      "actionsRegistered": "已声明 {{count}} 个钩子动作"
+      "actionsRegistered": "已声明 {{count}} 个钩子动作",
+      "testResult": "测试：{{outcome}} · exit {{exitCode}} · {{duration}}ms",
+      "sources": {
+        "user": "用户",
+        "project": "项目",
+        "plugin": "插件",
+        "builtin": "内置"
+      },
+      "empty": "暂无保存的钩子",
+      "actionCount": "{{count}} 个动作",
+      "delete": "删除这条钩子",
+      "noCommandHook": "没有可测试的 command hook",
+      "testing": "测试中…",
+      "testFirst": "测试第一条",
+      "addOnlyHint": "输入框仅用于新增：粘贴一段 hooks JSON 后保存，会追加到下方已保存列表",
+      "configured": "已配置钩子"
     },
     "mcp": {
       "back": "返回",
@@ -1427,7 +1504,8 @@
       "toggleFileTree": "切换文件树",
       "toggleFileTreeDesc": "切换文件树",
       "startTraceRecording": "开始录制跟踪",
-      "startTraceRecordingDesc": "开始录制跟踪"
+      "startTraceRecordingDesc": "开始录制跟踪",
+      "saveFailed": "保存快捷键失败：{{error}}"
     },
     "worktrees": {
       "title": "工作树",
@@ -1528,7 +1606,12 @@
       "rename": "重命名",
       "renamePrompt": "新名称",
       "delete": "删除",
-      "deleteConfirm": "删除该自定义方案？"
+      "deleteConfirm": "删除该自定义方案？",
+      "previewAddTheme": "添加主题切换",
+      "previewCheckBuild": "检查构建结果",
+      "previousPreview": "上一张主题预览",
+      "nextPreview": "下一张主题预览",
+      "fontAndDisplay": "字体与显示"
     },
     "config": {
       "title": "配置",
@@ -2195,7 +2278,8 @@
       "archiveDeleted": "已从归档中删除",
       "archiveCleared": "已清空归档对话",
       "loadFailed": "加载归档对话失败",
-      "actionFailed": "操作失败"
+      "actionFailed": "操作失败",
+      "delete": "删除归档"
     },
     "computer": {
       "title": "电脑控制",
@@ -3303,7 +3387,9 @@
       "changes": "变更",
       "branches": "分支",
       "push": "上传",
-      "log": "修改记录"
+      "log": "修改记录",
+      "delivery": "交付",
+      "connection": "连接"
     },
     "changesTitle": "Git 变更",
     "filesCount": "{{count}} 个文件",
@@ -3565,7 +3651,11 @@
     },
     "createAndCheckoutBranch": "创建并检出新分支...",
     "openGit": "打开 Git",
-    "openGitUnavailable": "当前视图未挂载 Git 面板。"
+    "openGitUnavailable": "当前视图未挂载 Git 面板。",
+    "confirmOperation": "确认 Git 操作",
+    "resizeSidebar": "拖动调整宽度",
+    "settings": {},
+    "workbench": "Git 工作区"
   },
   "searchModal": {
     "noMatchingTurn": "已加载的对话中没有匹配内容",
@@ -3576,7 +3666,16 @@
     "incomplete": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
     "incomplete_one": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
     "incomplete_other": "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
-    "retry": "重试"
+    "retry": "重试",
+    "validationComplete": "验证完成",
+    "validationIncomplete": "验证未完成",
+    "validationFailed": "验证失败",
+    "selectHint": "选择",
+    "validateVisibleHint": "验证可见结果",
+    "openCloseHint": "打开或关闭搜索",
+    "validating": "正在校验…",
+    "validateHistory": "校验历史",
+    "validatingHistory": "正在校验历史文件…"
   },
   "skillsView": {
     "uploadZip": "上传技能压缩包",
@@ -3845,7 +3944,9 @@
       "lines": "{{lines}} 行",
       "project": "项目文件",
       "filterHint": "筛选已加载的文件和目录",
-      "filter": "筛选文件"
+      "filter": "筛选文件",
+      "projectFiles": "项目文件",
+      "tree": "项目文件树"
     },
     "terminal": {
       "copyright": "版权所有 (C) Microsoft Corporation。保留所有权利。",
@@ -4225,7 +4326,9 @@
       "controls": "已移除控制字节",
       "dangerous": "可能包含危险命令",
       "large": "输入内容较大"
-    }
+    },
+    "aiExecuting": "AI 正在此终端执行",
+    "takeover": "接管终端"
   },
   "subagent": {
     "title": "子代理",
@@ -4543,7 +4646,21 @@
     "underConstruction": "功能建设中",
     "close": "关闭",
     "cancel": "取消",
-    "save": "保存"
+    "save": "保存",
+    "browse": "浏览…",
+    "confirm": "确认",
+    "refresh": "刷新",
+    "continue": "继续",
+    "saveFailed": "保存失败",
+    "saving": "保存中…",
+    "status": "状态",
+    "rebuild": "重建",
+    "showParentDirectory": "显示上级目录",
+    "scrollTabsLeft": "向左滚动标签页",
+    "scrollTabsRight": "向右滚动标签页",
+    "closeNotification": "关闭提示",
+    "copyCode": "复制代码",
+    "attachment": "附件"
   },
   "createProject": {
     "title": "创建项目",
@@ -4633,7 +4750,10 @@
       "complex": "复杂",
       "moderate": "中等",
       "simple": "简单"
-    }
+    },
+    "debugTitle": "项目地图调试",
+    "debugDescription": "查看当前项目地图状态、路径和调试统计。",
+    "copyDebugInfo": "复制调试信息"
   },
   "mobileDebug": {
     "console": "控制台",
@@ -4709,7 +4829,9 @@
     "imagePreview": "图片资源预览",
     "json": "JSON 预览",
     "total": "总耗时",
-    "debug": "调试"
+    "debug": "调试",
+    "initializationFailed": "移动端调试窗口初始化失败",
+    "openFailed": "打开移动端调试窗口失败"
   },
   "skydive": {
     "unsupported": "当前桌面运行环境不支持屏幕媒体采集",
@@ -4740,5 +4862,352 @@
     "openRightSidebar": "打开右侧栏",
     "closeBottomPanel": "收起底部终端",
     "openBottomPanel": "打开底部终端"
+  },
+  "followUp": {
+    "loadFailed": "待发送消息加载失败",
+    "retryLoad": "重试加载",
+    "label": "待发送消息",
+    "pending": "待发送",
+    "paused": "已暂停",
+    "resumeQueue": "继续队列",
+    "pauseQueue": "暂停队列",
+    "collapse": "收起待发送消息",
+    "expand": "展开待发送消息",
+    "checkAndRetry": "请检查会话后重试",
+    "pendingConfirmation": "待确认",
+    "incomplete": "未完成",
+    "running": "执行中",
+    "preparing": "准备中",
+    "edit": "编辑这条消息",
+    "guide": "立即引导",
+    "retry": "重试这条消息",
+    "remove": "移除这条消息",
+    "retryTitle": "重新提交这条消息？",
+    "retryDescription": "上次任务可能执行过部分操作，请先检查会话和文件。",
+    "confirmRetry": "确认重试"
+  },
+  "project": {
+    "editTitle": "编辑项目",
+    "name": "项目名称",
+    "sourceFolder": "源文件夹",
+    "moveSessionsHint": "保存后该项目下的会话会一并归到新文件夹。"
+  },
+  "gitIntegration": {
+    "actionCompleted": "操作已完成",
+    "adoptWorkspaceTitle": "迁移旧工作区",
+    "archive": "归档",
+    "ariaLabel": "Git 合并与恢复",
+    "cancelValidation": "取消验证",
+    "candidateNotVerified": "当前候选尚未通过组合验证",
+    "checksPassed": "已通过 {{count}} 项组合检查",
+    "cleanup": "清理",
+    "cleanupDescription": "只清理此任务未修改的候选目录，源成果会保留。",
+    "cleanupDirectory": "清理目录",
+    "cleanupSourceDescription": "仅清理可由成果引用还原的文件。独立暂存、新增编辑或运行中的目录会保留。",
+    "cleanupSourceTitle": "清理源工作区",
+    "cleanupTitle": "清理临时合并目录",
+    "collapse": "收起",
+    "collect": "回收引用",
+    "collectDescription": "仅删除此条临时引用，版本仍由当前工作分支保留。",
+    "collectTitle": "回收已合并成果引用",
+    "confirmMerge": "确认合并候选",
+    "deliveryStage": "恢复交付阶段",
+    "diffTruncated": "差异预览已截断，请在候选目录中检查完整内容。",
+    "empty": "暂无合并任务",
+    "enqueue": "加入合并队列",
+    "generateCandidate": "生成候选",
+    "historyLimit": "仅显示前 100 个工作区",
+    "integrated": "已纳入当前分支",
+    "interruptedUpdates": "有中断的文件更新",
+    "merged": "已合并",
+    "migrate": "迁移",
+    "noDiff": "无文件差异",
+    "notVerified": "尚未运行组合验证",
+    "recoveryAndCleanup": "恢复与清理",
+    "regenerate": "重新生成",
+    "remove": "移出",
+    "removeQueueDescription": "保留源 worktree 和成果引用。",
+    "removeQueueTitle": "移出合并队列",
+    "restore": "恢复",
+    "restoreMerge": "恢复合并",
+    "restoreStage": "恢复阶段",
+    "restoreStageDescription": "核对执行器已退出后恢复状态，保留候选、源成果及现有编辑。",
+    "restoreStageTitle": "恢复交付阶段",
+    "restoreUpdatesDescription": "仅核对完整的更新前后状态。混合状态或新增编辑会保留，需手动检查。",
+    "restoreUpdatesTitle": "核对并恢复文件更新",
+    "restoreWorkspaceTitle": "恢复中断的工作区",
+    "resultCount": "{{count}} 项成果",
+    "resultRetained": "成果已保留",
+    "resultUnavailable": "成果尚不可交付，请查看任务状态",
+    "results": "任务成果",
+    "revalidate": "重新验证",
+    "review": "审阅",
+    "reviewCandidate": "审阅合并候选",
+    "reviewDescription": "确认后更新当前工作分支。此处为人工审阅，不代表已运行编译或测试。",
+    "revisionHint": "核对版本 {{revision}}，保留现有文件与暂存区。",
+    "stageHistory": "阶段记录",
+    "target": "目标：",
+    "targetBranch": "目标分支：",
+    "validateCandidate": "验证候选",
+    "validationFailed": "组合检查未通过",
+    "validationNotActive": "验证尚在准备或已结束，请刷新后重试",
+    "validationPassed": "组合检查通过",
+    "verificationRunning": "组合检查中",
+    "viewResult": "查看成果",
+    "workspaceLimit": "仅显示前 100 个工作区",
+    "states": {
+      "queued": {
+        "en": "Queued",
+        "zh": "待处理"
+      },
+      "preparing": {
+        "en": "Preparing",
+        "zh": "准备待完成"
+      },
+      "prepared": {
+        "en": "Ready for review",
+        "zh": "待审阅"
+      },
+      "validating": {
+        "en": "Validating",
+        "zh": "验证待完成"
+      },
+      "validation_failed": {
+        "en": "Validation failed",
+        "zh": "验证未通过"
+      },
+      "validated": {
+        "en": "Combined checks passed",
+        "zh": "组合检查通过"
+      },
+      "validation_failed_stage": {
+        "en": "Combined checks failed",
+        "zh": "组合检查未通过"
+      },
+      "blocked": {
+        "en": "Needs attention",
+        "zh": "需处理"
+      },
+      "stale": {
+        "en": "Needs regeneration",
+        "zh": "需重新生成"
+      },
+      "merging": {
+        "en": "Merge interrupted",
+        "zh": "合并中断"
+      },
+      "merged": {
+        "en": "Merged",
+        "zh": "已合并"
+      },
+      "abandoned": {
+        "en": "Removed",
+        "zh": "已移出"
+      },
+      "interrupted": {
+        "en": "Interrupted stage restored",
+        "zh": "已恢复中断阶段"
+      },
+      "cleanup_running": {
+        "en": "Cleanup started",
+        "zh": "开始清理"
+      },
+      "cleanup_done": {
+        "en": "Candidate cleaned",
+        "zh": "候选已清理"
+      },
+      "cleanup_retained": {
+        "en": "Retained for review",
+        "zh": "保留待检查"
+      },
+      "archived": {
+        "en": "Archived",
+        "zh": "已归档"
+      },
+      "recovered_merged": {
+        "en": "Merge restored",
+        "zh": "合入已恢复"
+      },
+      "recovered_stale": {
+        "en": "Merge incomplete",
+        "zh": "合入未完成"
+      }
+    },
+    "verificationStates": {
+      "running": {
+        "en": "Combined validation running",
+        "zh": "组合检查中"
+      },
+      "passed": {
+        "en": "Combined validation passed",
+        "zh": "组合检查通过"
+      },
+      "failed": {
+        "en": "Combined validation failed",
+        "zh": "组合检查未通过"
+      },
+      "cancelled": {
+        "en": "Combined validation cancelled",
+        "zh": "组合检查已取消"
+      },
+      "stale": {
+        "en": "Validation stale",
+        "zh": "验证已失效"
+      },
+      "interrupted": {
+        "en": "Validation interrupted",
+        "zh": "验证已中断"
+      }
+    }
+  },
+  "markdown": {
+    "rendering": "正在渲染…",
+    "tableCopied": "表格已复制",
+    "tableSourceUnavailable": "无法获取表格内容",
+    "copyTableMarkdown": "复制表格 Markdown",
+    "copyTable": "复制表格",
+    "expandTable": "展开表格",
+    "tablePreview": "表格预览",
+    "closeTablePreview": "关闭表格预览",
+    "mermaidDiagram": "Mermaid 图表",
+    "mermaidError": "Mermaid 图表渲染失败",
+    "mermaidLoading": "正在加载 Mermaid 图表…",
+    "chartLoading": "正在加载图表…"
+  },
+  "githubStar": {
+    "updated": "GitHub Star 数已更新",
+    "readFailed": "读取 GitHub Star 数失败",
+    "openRepository": "打开仓库",
+    "openFailed": "打开仓库失败",
+    "refreshStars": "刷新 Star 数",
+    "refreshStarsWithCount": "刷新 Star 数（当前 {count}）",
+    "requestCancelled": "GitHub Star 请求已取消",
+    "invalidStars": "GitHub 返回了无效的 star 数"
+  },
+  "gitConnection": {
+    "loading": "正在加载 Git 连接设置…",
+    "title": "Git 连接",
+    "userName": "用户名",
+    "email": "邮箱",
+    "identitySaved": "Git 身份已保存",
+    "saveIdentity": "保存 Git 身份",
+    "fetch": "拉取",
+    "push": "推送",
+    "configured": "已配置",
+    "notConfigured": "未配置",
+    "configure": "配置",
+    "authMethod": "认证方式",
+    "httpsAuth": "HTTPS 认证",
+    "sshKey": "SSH 密钥",
+    "sshAgent": "SSH Agent",
+    "authUser": "认证用户名",
+    "privateKeyPath": "私钥路径",
+    "privateKeyAbsolutePath": "私钥绝对路径",
+    "tokenOrPassword": "Token 或密码",
+    "privateKeyPassphrase": "私钥口令",
+    "keepExistingCredential": "保留现有凭据",
+    "privateKeyPassphraseOptional": "可选",
+    "hostFingerprint": "主机指纹",
+    "fingerprintPlaceholder": "粘贴主机指纹",
+    "inspectHost": "检查主机",
+    "credentialSaved": "凭据已保存",
+    "saveCredential": "保存凭据",
+    "credentialRemoved": "凭据已移除",
+    "removeCredential": "移除凭据",
+    "confirmFingerprint": "确认指纹",
+    "verifyFingerprint": "验证指纹"
+  },
+  "gitIdentity": {
+    "defaultIdentity": "默认身份",
+    "commitIdentity": "提交身份",
+    "namePlaceholder": "输入 Git 用户名",
+    "readLocal": "读取本地配置",
+    "syncLocal": "同步本地配置",
+    "syncTitle": "同步 Git 身份",
+    "notSet": "未设置",
+    "synced": "已同步",
+    "confirmSync": "确认同步"
+  },
+  "gitSettings": {
+    "saved": "Git 设置已保存",
+    "commitAndPush": "提交并推送",
+    "branchPrefix": "分支前缀",
+    "confirmPush": "确认推送",
+    "stageAll": "暂存全部改动",
+    "commitInstructions": "提交说明",
+    "commitInstructionsPlaceholder": "输入提交说明",
+    "save": "保存设置"
+  },
+  "remoteChat": {
+    "openTerminalFirst": "请先打开终端",
+    "stopped": "远程任务已停止",
+    "runFailed": "远程任务执行失败",
+    "timeout": "远程任务超时",
+    "viewAttachment": "查看附件",
+    "noResponse": "暂无响应",
+    "title": "远程聊天",
+    "collapse": "收起聊天",
+    "history": "聊天历史",
+    "empty": "暂无远程消息",
+    "placeholder": "输入消息…",
+    "waiting": "等待远程响应…"
+  },
+  "remoteView": {
+    "workbench": "工作台",
+    "workspace": "工作区",
+    "collapseChat": "收起聊天",
+    "expandChat": "展开聊天",
+    "toggleChat": "切换聊天",
+    "chat": "聊天"
+  },
+  "renameSession": {
+    "title": "重命名会话",
+    "name": "名称",
+    "placeholder": "输入会话名称"
+  },
+  "siteCard": {
+    "invalidJson": "网站详情解析失败：无效的 JSON 格式",
+    "websiteLink": "网站链接"
+  },
+  "filePreview": {
+    "preview": "预览",
+    "source": "源码",
+    "readingHtml": "正在读取 HTML…",
+    "viewerLoadFailed": "文件预览组件加载失败，请确保已安装 @file-viewer/react",
+    "loadingViewer": "加载预览组件…"
+  },
+  "usage": {
+    "input": "累计输入",
+    "output": "累计输出",
+    "cacheHit": "缓存命中",
+    "cost": "累计消耗",
+    "unpriced": "未定价",
+    "balance": "余额"
+  },
+  "colorPicker": {
+    "foreground": "前景",
+    "background": "背景",
+    "done": "完成",
+    "saturationBrightness": "饱和度与亮度",
+    "hue": "色相",
+    "opacity": "透明度",
+    "colorFormat": "颜色格式",
+    "pickFromScreen": "屏幕取色",
+    "invalidColor": "请输入有效的 Hex、RGB、HSL 或 OKLCH 颜色",
+    "contrastAgainst": "与{{target}}的对比度为",
+    "lowContrast": "，不适合正文。"
+  },
+  "shortcutRecorder": {
+    "includeMacModifier": "请包含 ⌘、⌃ 或 ⌥",
+    "includeModifier": "请包含 Ctrl 或 Alt",
+    "reservedFor": "系统保留：",
+    "alreadyUsedBy": "已用于：",
+    "recordingHint": "Esc 取消 · Backspace 清除",
+    "recording": "录制中",
+    "pressKeys": "请按快捷键",
+    "reset": "恢复默认快捷键 {{shortcut}}",
+    "clear": "清除快捷键",
+    "useAnyway": "仍然使用",
+    "keepPrevious": "保留之前的快捷键"
   }
 }

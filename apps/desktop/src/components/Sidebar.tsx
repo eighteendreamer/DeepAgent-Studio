@@ -67,18 +67,18 @@ interface Props {
   runningSessionIds?: Set<string>;
 }
 
-function formatTimeAgo(timestamp: number) {
+function formatTimeAgo(timestamp: number, t: (key: string, options?: Record<string, unknown>) => string) {
   const diff = Date.now() - timestamp;
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 60) return `${minutes || 1} 分钟`;
+  if (minutes < 60) return t("sidebar.timeAgo.minutes", { count: minutes || 1 });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时`;
+  if (hours < 24) return t("sidebar.timeAgo.hours", { count: hours });
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${days} 天`;
+  if (days < 7) return t("sidebar.timeAgo.days", { count: days });
   const weeks = Math.floor(days / 7);
-  if (weeks < 4) return `${weeks} 周`;
+  if (weeks < 4) return t("sidebar.timeAgo.weeks", { count: weeks });
   const months = Math.floor(days / 30);
-  return `${months} 个月`;
+  return t("sidebar.timeAgo.months", { count: months });
 }
 
 type SidebarOrganizeMode = "project" | "recent" | "time" | "down";
@@ -424,7 +424,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             : "text-text-base hover:bg-sidebar-highlight",
         )}
       >
-        <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at)}`} side="right">
+        <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at, t)}`} side="right">
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
           onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
           className={cn("sidebar-session-trigger min-w-0 w-full justify-start py-1.5 text-sm font-normal text-text-base hover:!bg-transparent",
@@ -433,7 +433,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
           {isRunning && (
             <LoaderCircle aria-hidden="true" className="size-3 shrink-0 animate-spin text-blue-500" />
           )}
-          {preferences.unread[s.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" aria-label="未读"/>}
+          {preferences.unread[s.id] && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-blue-500" aria-label={t("sidebar.unread")}/>}
           <span className={cn("truncate", preferences.unread[s.id] && "font-medium text-text-base")}>{s.title?.trim() || t("sidebar.newChat")}</span>
         </span>
         </Button>

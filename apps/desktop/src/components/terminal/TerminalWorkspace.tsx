@@ -186,7 +186,7 @@ function TerminalWorkspaceSession({ mode = "local", connectionId = null, connect
     else downloadArtifact(`${name}.cast`, data, "application/x-asciicast");
   }
   return <div data-app-surface="workspace" className="flex h-full min-h-0 flex-col bg-bg-base">
-    {status?.control === "runtime" && <div className="flex items-center justify-between gap-2 border-b border-border-theme px-3 py-1 text-xs text-text-base"><span>AI 正在此终端执行</span><Button size="sm" variant="outline" onClick={() => void handle?.takeover().catch(showError)}>接管终端</Button></div>}
+    {status?.control === "runtime" && <div className="flex items-center justify-between gap-2 border-b border-border-theme px-3 py-1 text-xs text-text-base"><span>{t("terminalWorkbench.aiExecuting")}</span><Button size="sm" variant="outline" onClick={() => void handle?.takeover().catch(showError)}>{t("terminalWorkbench.takeover")}</Button></div>}
     {status?.zmodem && <div className="flex flex-wrap items-center gap-2 border-b border-border-theme px-3 py-1 text-xs"><strong>ZMODEM</strong><span>{status.zmodem.name ?? status.zmodem.role} {status.zmodem.bytes ?? 0} / {status.zmodem.size ?? "?"}</span>
       {status.zmodem.phase === "detected" && <Button size="sm" onClick={() => handle?.confirmTransfer()}>{t("terminalWorkbench.confirmTransfer")}</Button>}
       {status.zmodem.phase === "offer" && <><Button size="sm" onClick={() => void handle?.acceptTransfer().catch(showError)}>{t("terminalWorkbench.receive")}</Button><Button size="sm" variant="ghost" onClick={() => handle?.skipTransfer()}>{t("terminalWorkbench.skip")}</Button></>}

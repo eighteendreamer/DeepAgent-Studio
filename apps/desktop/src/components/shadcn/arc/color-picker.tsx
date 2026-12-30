@@ -243,8 +243,7 @@ export function ColorPicker({
   value, defaultValue = "#2F6BFF", onValueChange, background = "#FFFFFF", against = "background", label = "Color", swatches: swatchesProp, defaultSwatches, onSwatchesChange,
   maxSwatches = 7, defaultFormat = "hex", className,
 }: ColorPickerProps) {
-  const { i18n } = useTranslation();
-  const zh = i18n.language.startsWith("zh");
+  const { t } = useTranslation();
   const uid = useId().replace(/[^a-zA-Z0-9-]/g, "");
   const hydrated = useHydrated();
   const reduced = !!useReducedMotion() && hydrated;
@@ -358,7 +357,7 @@ export function ColorPicker({
   }
 
   const grade = level(ratio);
-  const targetLabel = against === "foreground" ? (zh ? "前景" : "foreground") : (zh ? "背景" : "background");
+  const targetLabel = against === "foreground" ? t("colorPicker.foreground") : t("colorPicker.background");
   const swatchTab = swatches.some(entry => entry.id === focusSwatch) ? focusSwatch : swatches[0]?.id;
   const style = { "--picker-color": css, "--picker-opaque": opaque, "--picker-hue": pure, "--picker-bg": background } as CSSProperties;
 
@@ -380,12 +379,12 @@ export function ColorPicker({
       }}>
         <div className={styles.head}>
           <h2>{label}</h2>
-          <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={zh ? "完成" : "Done"} onClick={hide}><Check size={16} strokeWidth={1.8} aria-hidden /></button>
+          <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={t("colorPicker.done")} onClick={hide}><Check size={16} strokeWidth={1.8} aria-hidden /></button>
         </div>
         <div className={styles.body}>
           <div className={styles.area} data-active={active === "area" || undefined} {...areaPad}>
             <motion.div ref={areaThumb} className={styles.areaThumb} role="slider" tabIndex={0} aria-roledescription="2D slider"
-              aria-label={zh ? "饱和度与亮度" : "Saturation and brightness"} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hsva.s * 100)}
+          aria-label={t("colorPicker.saturationBrightness")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(hsva.s * 100)}
               aria-valuetext={`Saturation ${Math.round(hsva.s * 100)}%, brightness ${Math.round(hsva.v * 100)}%`}
               style={{ left: areaLeft, top: areaTop }}
               onKeyDown={event => {
@@ -396,9 +395,9 @@ export function ColorPicker({
               }} />
           </div>
 
-          <Slider label={zh ? "色相" : "Hue"} value={hsva.h} valueText={`${Math.round(hsva.h)} degrees`} max={360} unit={1} className={styles.hue} reduced={reduced} fill={pure}
+          <Slider label={t("colorPicker.hue")} value={hsva.h} valueText={`${Math.round(hsva.h)} degrees`} max={360} unit={1} className={styles.hue} reduced={reduced} fill={pure}
             onChange={h => commit({ ...hsva, h: clamp(h, 0, 359.9) })} active={active === "hue"} onActive={on => setActive(on ? "hue" : null)} />
-          <Slider label={zh ? "透明度" : "Opacity"} value={hsva.a * 100} valueText={`${Math.round(hsva.a * 100)}%`} max={100} unit={1} className={styles.alpha} reduced={reduced} fill={css}
+          <Slider label={t("colorPicker.opacity")} value={hsva.a * 100} valueText={`${Math.round(hsva.a * 100)}%`} max={100} unit={1} className={styles.alpha} reduced={reduced} fill={css}
             onChange={a => commit({ ...hsva, a: clamp(a / 100) })} active={active === "alpha"} onActive={on => setActive(on ? "alpha" : null)} />
 
           <div className={styles.field}>
@@ -412,19 +411,19 @@ export function ColorPicker({
                 }}
                 onBlur={() => { if (!submitDraft()) { setDraft(null); setInvalid(false); } }} />
             <Select value={kind} onValueChange={value => setKind(value as ColorFormat)}>
-              <SelectTrigger aria-label={zh ? "颜色格式" : "Color format"} className={styles.format}>{formatNames[kind]}</SelectTrigger>
+          <SelectTrigger aria-label={t("colorPicker.colorFormat")} className={styles.format}>{formatNames[kind]}</SelectTrigger>
               <SelectContent align="end">
                 {formats.map(id => <SelectItem key={id} value={id}>{formatNames[id]}</SelectItem>)}
               </SelectContent>
             </Select>
-            {canPick && <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={zh ? "屏幕取色" : "Pick a color from the screen"} onClick={pickFromScreen}><Pipette size={16} strokeWidth={1.8} aria-hidden /></button>}
+          {canPick && <button type="button" className={`ui-icon-button ${styles.iconButton}`} aria-label={t("colorPicker.pickFromScreen")} onClick={pickFromScreen}><Pipette size={16} strokeWidth={1.8} aria-hidden /></button>}
           </div>
-          {invalid && <p id={`${uid}-error`} className={styles.error} role="alert">{zh ? "请输入有效的 Hex、RGB、HSL 或 OKLCH 颜色" : "Enter a hex, RGB, HSL, or OKLCH color"}</p>}
+          {invalid && <p id={`${uid}-error`} className={styles.error} role="alert">{t("colorPicker.invalidColor")}</p>}
 
           <div className={styles.contrast} data-low={ratio < 4.5 || undefined}>
             {ratio < 4.5 ? <TriangleAlert size={16} strokeWidth={1.8} aria-hidden /> : <Info size={16} strokeWidth={1.8} aria-hidden />}
-            <span>{zh ? "与" + targetLabel + "的对比度为 " : "Contrast against " + targetLabel + " "}{ratio.toFixed(2)} : 1
-              {ratio < 4.5 ? (zh ? "，不适合正文。" : ", too low for body text.") : " · " + grade}</span>
+          <span>{t("colorPicker.contrastAgainst", { target: targetLabel })} {ratio.toFixed(2)} : 1
+            {ratio < 4.5 ? t("colorPicker.lowContrast") : " · " + grade}</span>
           </div>
 
           <div className={styles.swatches}>

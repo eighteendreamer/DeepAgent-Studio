@@ -204,8 +204,8 @@ export function RemoteView({ connection }: RemoteViewProps) {
     }`;
 
   return (
-    <ResizablePanels label="远程工作台与 AI 对话" className="remote-workbench-split" overlayBelow={760}>
-      <ResizablePanel id="remote-workspace" label="远程工作台" defaultSize={68.5} minSize={360}>
+    <ResizablePanels label={t("remoteView.workbench")} className="remote-workbench-split" overlayBelow={760}>
+      <ResizablePanel id="remote-workspace" label={t("remoteView.workspace")} defaultSize={68.5} minSize={360}>
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
           <div
             className="flex h-[55px] shrink-0 items-center gap-2.5 overflow-x-auto border-b border-border-theme px-3 [&_svg]:size-4 [&_svg]:stroke-[1.8]"
@@ -247,8 +247,8 @@ export function RemoteView({ connection }: RemoteViewProps) {
                 </ContextMenuContent>
               </ContextMenu>
             ))}
-            <HoverInfo content={chatOpen ? "收起 AI 对话" : "展开 AI 对话"}>
-              <Button variant="ghost" size="icon" className="ml-auto size-8 shrink-0 rounded-xl" aria-label="切换 AI 对话" aria-expanded={chatOpen}
+            <HoverInfo content={chatOpen ? t("remoteView.collapseChat") : t("remoteView.expandChat")}>
+              <Button variant="ghost" size="icon" className="ml-auto size-8 shrink-0 rounded-xl" aria-label={t("remoteView.toggleChat")} aria-expanded={chatOpen}
                 aria-controls="remote-assistant" onClick={() => setChatOpen((open) => !open)}>
                 <PanelRightOpen className="size-4" />
               </Button>
@@ -315,7 +315,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
           {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
         </div>
       </ResizablePanel>
-      <ResizablePanel id="remote-assistant" label="AI 对话" defaultSize={31.5} minSize={320} overlaySize={420}
+      <ResizablePanel id="remote-assistant" label={t("remoteView.chat")} defaultSize={31.5} minSize={320} overlaySize={420}
         collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
         <RemoteChatPanel key={connection.id} connectionId={connection.id} connected terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>

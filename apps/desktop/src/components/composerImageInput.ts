@@ -2,9 +2,9 @@
 export function validateComposerImage(file: Pick<File, "type" | "size">): void {
   const mime = file.type.toLowerCase();
   if (!["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mime)) {
-    throw new Error("图片仅支持 JPEG、PNG、GIF 和 WebP，请选择受支持的图片。");
+    throw new Error("Only JPEG, PNG, GIF, and WebP images are supported.");
   }
   if (file.size <= 0 || file.size > 32 * 1024 * 1024) {
-    throw new Error("图片不能为空，且不能超过 32 MiB。");
+    throw new Error("The image cannot be empty or larger than 32 MiB.");
   }
 }

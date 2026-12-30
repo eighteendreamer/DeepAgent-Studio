@@ -69,8 +69,8 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
             setReport(result);
             setReportQuery(normalizedQuery.toLowerCase());
             if (validateAll) {
-              if (result.complete) message.success("当前范围历史校验完成");
-              else message.warning(`历史校验尚未全部通过：${result.unavailable.length} 个会话暂不可用或待校验`);
+              if (result.complete) message.success(t("searchModal.validationComplete"));
+              else message.warning(t("searchModal.validationIncomplete", { count: result.unavailable.length }));
             }
           }
         })
@@ -79,7 +79,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
           // Do not dump them into the browser console or user-facing status.
           if (!cancelled) {
             setSearchError(true);
-            if (validateAll) message.error("历史校验失败，请重试");
+            if (validateAll) message.error(t("searchModal.validationFailed"));
           }
         })
         .finally(() => {
@@ -159,27 +159,26 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
       }}
       placeholder={t("searchModal.searchChats")} footer={
         <div className="flex items-center gap-5 text-[13px] leading-[18px] text-text-secondary">
-          <span>↑↓ 选择</span>
-          {query.trim() && <HoverInfo content="主动检查当前可见范围的历史文件；日常搜索只校验命中记录。">
+          <span>{t("searchModal.selectHint")}</span>
+          {query.trim() && <HoverInfo content={t("searchModal.validateVisibleHint")}>
             <Button variant="ghost" size="sm" className="h-6 px-1.5" disabled={loading}
               onClick={() => {
                 reportCache.current.clear();
                 setAuditQuery(query.trim()); setRetry(value => value + 1);
               }}>
-              {auditQuery === query.trim() && loading ? "正在校验…" : "校验历史"}
+              {auditQuery === query.trim() && loading ? t("searchModal.validating") : t("searchModal.validateHistory")}
             </Button>
           </HoverInfo>}
-          <span>Enter 打开 · Esc 关闭</span>
+          <span>{t("searchModal.openCloseHint")}</span>
         </div>
       }>
         <div>
           {(loading || searchError || report?.complete === false) && (
             <div role="status" aria-live="polite" className="px-2 py-1.5 text-[12px] text-text-secondary">
-              {loading ? auditQuery === query.trim() ? "正在校验历史文件…" : t("searchModal.searching", "正在搜索正文…")
-                : searchError ? t("searchModal.failed", "正文搜索失败；标题结果仍可用，请重试。")
+              {loading ? auditQuery === query.trim() ? t("searchModal.validatingHistory") : t("searchModal.searching")
+                : searchError ? t("searchModal.failed")
                 : t("searchModal.incomplete", {
                     count: report?.unavailable.length ?? 0,
-                    defaultValue: "正文结果不完整：有 {{count}} 个会话暂不可搜索，请稍后重试。",
                   })}
               {!loading && (
                 <Button variant="ghost" size="sm" className="ml-1 h-6 px-1.5"
@@ -187,7 +186,7 @@ export function SearchModal({ isOpen, onClose, sessions, projects, onSelectSessi
                     reportCache.current.delete(query.trim());
                     setRetry((value) => value + 1);
                   }}>
-                  {t("searchModal.retry", "重试")}
+                  {t("searchModal.retry")}
                 </Button>
               )}
             </div>

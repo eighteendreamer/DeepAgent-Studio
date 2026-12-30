@@ -4,6 +4,7 @@ import { CopyIndicator, useCopyFeedback } from "../ui/CopyFeedback";
 import { Button } from "./button";
 import { cn } from "./utils";
 import { HoverInfo } from "../ui/HoverInfo";
+import { useTranslation } from "react-i18next";
 
 // Adapted from shadcn Base Code Block's public slots and line variants:
 // https://ui.shadcn.com/docs/components/base/code-block
@@ -27,7 +28,8 @@ export function CodeBlockActions({ className, ...props }: React.ComponentProps<"
 }
 export function CodeBlockCopyButton({ value, className, ...props }: Omit<React.ComponentProps<typeof Button>, "onClick"> & { value: string }) {
   const copy = useCopyFeedback();
-  const label = props["aria-label"] || "复制代码";
+  const { t } = useTranslation();
+  const label = props["aria-label"] || t("common.copyCode");
   return <HoverInfo content={copy.status || label}>
     <Button variant="ghost" size="icon" {...props} data-slot="code-block-copy-button"
       aria-label={label}

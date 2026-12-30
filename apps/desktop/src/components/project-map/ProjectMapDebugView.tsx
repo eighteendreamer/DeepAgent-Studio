@@ -1,5 +1,6 @@
 import { RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { projectMapOverview, projectMapRefreshDeep } from "../../api";
 import type { ProjectMapOverview } from "../../types";
 import { writeClipboardText } from "../../clipboard";
@@ -59,6 +60,7 @@ export function ProjectMapDebugView({
   projectPath?: string | null;
   compact?: boolean;
 }) {
+  const { t } = useTranslation();
   const [overview, setOverview] = useState<ProjectMapOverview | null>(null);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -120,17 +122,17 @@ export function ProjectMapDebugView({
     <div className={compact ? "space-y-3" : "pb-20"}>
       {!compact && (
         <div className="mb-8">
-          <h1 className="text-2xl font-semibold text-text-base mb-1">项目地图调试</h1>
-          <p className="text-[13px] text-text-secondary">查看当前项目地图状态、路径和调试统计。</p>
+          <h1 className="text-2xl font-semibold text-text-base mb-1">{t("projectMap.debugTitle")}</h1>
+          <p className="text-[13px] text-text-secondary">{t("projectMap.debugDescription")}</p>
         </div>
       )}
 
       <div className="rounded-xl border border-border-theme bg-white p-4 shadow-[0_1px_2px_rgb(0,0,0,0.02)]">
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[13px] font-medium text-text-base">状态</div>
+            <div className="text-[13px] font-medium text-text-base">{t("common.status")}</div>
             <div className="mt-1 text-[12px] text-text-secondary truncate">
-              {status?.graph_path ?? "未找到项目地图"}
+              {status?.graph_path ?? t("projectMap.notFound")}
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -148,7 +150,7 @@ export function ProjectMapDebugView({
               disabled={loading}
               onClick={deepRebuild}
             >
-              重建
+              {t("common.rebuild")}
             </button>
           </div>
         </div>
@@ -176,9 +178,9 @@ export function ProjectMapDebugView({
             type="button"
             className="ui-button-sm h-8 px-3 text-[12px] text-text-secondary hover:bg-black/5 hover:text-text-base"
             onClick={copyDebugInfo}
-            aria-label="复制调试信息"
+            aria-label={t("projectMap.copyDebugInfo")}
           >
-            <CopyIndicator feedback={copy} label="复制调试信息" />
+            <CopyIndicator feedback={copy} label={t("projectMap.copyDebugInfo")} />
           </button>
           {message && <span className="text-[11px] text-text-secondary">{message}</span>}
         </div>

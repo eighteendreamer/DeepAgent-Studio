@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import type { TreeNode } from "../shadcn/arc/tree-view";
 import {
   listProjectFiles,
@@ -111,6 +112,7 @@ function pickInitialFile(entries: ProjectFileEntry[]): ProjectFileEntry | null {
 }
 
 export function useProjectFiles(projectPath: string | null, { selectDirectories = true } = {}) {
+  const { t } = useTranslation();
   // An omitted path makes the desktop command fall back to Studio's working directory.
   const hasProject = !!projectPath?.trim();
   const [filter, setFilter] = useState("");
@@ -326,7 +328,7 @@ export function useProjectFiles(projectPath: string | null, { selectDirectories 
         }
         setSelectedPath(node.id);
       },
-      "aria-label": "项目文件树",
+      "aria-label": t("plugins.files.tree"),
     },
   };
 }

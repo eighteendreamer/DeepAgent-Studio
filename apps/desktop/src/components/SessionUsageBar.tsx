@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, Zap, Coins, Wallet } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import { getSessionUsageTotals, getBalance, unwrapRuntimeEvent, SETTINGS_CHANGED_EVENT } from "../api";
 import { formatBalanceAmount, formatUsd, formatTokens } from "./chat-timeline/format";
 import type { Balance } from "../types";
@@ -10,6 +11,7 @@ interface Props {
 }
 
 export function SessionUsageBar({ sessionId }: Props) {
+  const { t } = useTranslation();
   const [summary, setSummary] = useState<UsageCounts | null>(null);
   const [balance, setBalance] = useState<Balance | null>(null);
   const [loading, setLoading] = useState(false);
@@ -120,28 +122,28 @@ export function SessionUsageBar({ sessionId }: Props) {
           <>
             <span className="whitespace-nowrap text-text-tertiary">
               <ArrowUp size={11} className="mr-0.5 inline" />
-              累计输入 {formatTokens(input)}
+              {t("usage.input")} {formatTokens(input)}
             </span>
             <span className="whitespace-nowrap text-text-tertiary">
               <ArrowDown size={11} className="mr-0.5 inline" />
-              累计输出 {formatTokens(output)}
+              {t("usage.output")} {formatTokens(output)}
             </span>
             {cacheRate !== null && (
               <span className="whitespace-nowrap font-medium text-green-600">
                 <Zap size={11} className="mr-0.5 inline" />
-                缓存命中 {cacheRate}%
+                {t("usage.cacheHit")} {cacheRate}%
               </span>
             )}
             <span className="whitespace-nowrap">
               <Coins size={11} className="mr-0.5 inline" />
-              累计消耗 {cost == null ? "未定价" : `${summary?.unpricedRequests ? "≥" : "≈"}${formatUsd(cost)}`}
+              {t("usage.cost")} {cost == null ? t("usage.unpriced") : `${summary?.unpricedRequests ? "≥" : "≈"}${formatUsd(cost)}`}
             </span>
           </>
         )}
         {balance && balance.infos.length > 0 && (
           <span className="whitespace-nowrap text-text-tertiary">
             <Wallet size={11} className="mr-0.5 inline" />
-            余额 {formatBalanceAmount(balance.infos[0].currency, balance.infos[0].total_balance, balance.infos[0].unlimited)}
+            {t("usage.balance")} {formatBalanceAmount(balance.infos[0].currency, balance.infos[0].total_balance, balance.infos[0].unlimited)}
           </span>
         )}
       </div>

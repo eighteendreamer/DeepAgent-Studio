@@ -40,18 +40,39 @@ function walk(directory) {
 
 function hardcodedUiLines() {
   const results = [];
+  let excluded = 0;
+  const nonUiFiles = [
+    /composerActivityMock\.ts$/,
+    /conversationModePreview\.ts$/,
+    /mobileDebugTypes\.ts$/,
+    /recordingFailure\.ts$/,
+    /remote[\\/]sshError\.ts$/,
+    /settings[\\/]appearancePreferences\.ts$/,
+  ];
+  const isNonUiCandidate = (file, text) => nonUiFiles.some(pattern => pattern.test(file)) ||
+    /AskUserQuestionCard\.tsx$/.test(file) && /RECOMMENDED_MARKER|includes\("多选"\)/.test(text) ||
+    /ChatView\.tsx$/.test(file) && /OFFICE_FIELD_LABELS|fields\.get|filter\(\(\[label\]\)/.test(text) ||
+    /ModelFamilyIcon\.tsx$/.test(file) ||
+    /OnboardingWizard\.tsx$/.test(file) ||
+    /RecordingPlugin\.tsx$/.test(file) && /<office-context>|类型: 录音转写|内容:/.test(text);
   for (const file of walk(sourceRoot)) {
     const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
     lines.forEach((line, index) => {
-      const withoutComments = line.replace(/\/\/.*$/, "");
+      const withoutComments = line
+        .replace(/\{\/\*.*?\*\/\}/g, "")
+        .replace(/\/\/.*$/, "");
       const trimmed = withoutComments.trim();
       if (!/[\u3400-\u9fff]/.test(withoutComments)) return;
       if (/^(?:\/\*|\*|\*\/)/.test(trimmed)) return;
       if (/locales[\\/]/.test(file) || /(?:\.test\.|__tests__)/.test(file)) return;
+      if (isNonUiCandidate(file, trimmed)) {
+        excluded++;
+        return;
+      }
       results.push({ file: path.relative(desktopRoot, file), line: index + 1, text: trimmed });
     });
   }
-  return results;
+  return { results, excluded };
 }
 
 const locales = readLocales();
@@ -136,8 +157,10 @@ const references = missingReferences();
 console.log(`Missing literal translation keys: ${references.size}`);
 for (const [key, location] of references) console.log(`${location} ${key}`);
 
-const hardcoded = hardcodedUiLines();
+const hardcodedReport = hardcodedUiLines();
+const hardcoded = hardcodedReport.results;
 console.log(`\nHardcoded Chinese UI candidates: ${hardcoded.length}`);
+console.log(`Non-UI Chinese strings excluded: ${hardcodedReport.excluded}`);
 for (const item of process.argv.includes("--all") ? hardcoded : hardcoded.slice(0, 80)) console.log(`${item.file}:${item.line} ${item.text}`);
 if (hardcoded.length > 80 && !process.argv.includes("--all")) console.log(`... ${hardcoded.length - 80} more. Run with --all to see all locations.`);
 

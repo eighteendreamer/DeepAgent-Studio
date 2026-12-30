@@ -125,7 +125,7 @@ export function ArchiveSettings() {
                   </div>
                   <div className="flex shrink-0 items-center space-x-4">
                     {chat.deleted_at === null && (
-                      <Button variant="ghost" size="icon" aria-label="删除归档"
+                      <Button variant="ghost" size="icon" aria-label={t("settings.archive.delete")}
                         className="text-gray-400 hover:text-red-500 transition-colors"
                         onClick={() => handleDelete(chat.session_id)}
                       >

@@ -21,7 +21,7 @@ export function MobileProjectFiles({ projectPath = null }: { projectPath?: strin
   return (
     <div className="flex h-full min-h-0 min-w-0 bg-bg-base text-[11px]" data-mobile-project-files>
       <div className="w-44 shrink-0 overflow-auto border-r border-border-theme bg-sidebar-bg py-2">
-        <div className="mb-1 px-4 text-text-secondary">项目文件</div>
+        <div className="mb-1 px-4 text-text-secondary">{t("plugins.files.projectFiles")}</div>
         <TreeView {...treeProps} />
         {treeProps.expandedIds.map(id => directoryErrors[id] && (
           <div role="alert" key={id} className="break-all px-4 text-text-secondary">{directoryErrors[id]}</div>

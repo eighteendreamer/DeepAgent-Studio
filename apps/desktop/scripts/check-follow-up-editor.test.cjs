@@ -12,6 +12,7 @@ test('queue editor retains failed edits, serializes delivery and binds writes to
   };
   const { useFollowUpEditor } = loadTypeScript('../src/components/useFollowUpEditor.ts', {
     react,
+    'react-i18next': { useTranslation: () => ({ t: (_key, options) => options?.defaultValue ?? 'Attachment' }) },
     '../followUpApi': {
       useFollowUps: selector => selector({ queues }),
       controlFollowUps: (session, action) => { calls.push({ session, action }); return new Promise((resolve, reject) => { pending = resolve; rejectWrite = reject; }); },

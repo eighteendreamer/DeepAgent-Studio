@@ -145,11 +145,11 @@ export function RemoteConnectionManager({
       const requested = rows.find(connection => connection.id === connectRequestId);
       onConnectRequestHandled();
       if (requested) void handleSelect(requested);
-      else message.error("找不到所选 SSH 连接，请检查连接列表。");
+      else message.error(t("remote.connectionNotFound"));
     }).catch(error => {
       if (cancelled) return;
       onConnectRequestHandled();
-      message.error(`读取 SSH 连接失败：${String(error)}`);
+      message.error(t("remote.connectionReadFailed", { error: String(error) }));
     });
     return () => { cancelled = true; };
   }, [connectRequestId]);

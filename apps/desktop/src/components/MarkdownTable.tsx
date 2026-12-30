@@ -7,6 +7,7 @@ import { Button } from "./shadcn/button";
 import { Dialog, DialogCloseIcon, DialogContent } from "./shadcn/dialog";
 import { HoverInfo } from "./ui/HoverInfo";
 import { cn } from "./shadcn/utils";
+import { useTranslation } from "react-i18next";
 
 // Keep renderer callbacks stable while streamed source and table ranges update.
 export const MarkdownTableSource = createContext("");
@@ -20,7 +21,8 @@ export function MarkdownTable({ children, className, sourceStart, sourceEnd, ...
   const expandButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const [expanded, setExpanded] = useState(false);
-  const feedback = useCopyFeedback("Markdown 表格已复制");
+  const { t } = useTranslation();
+  const feedback = useCopyFeedback(t("markdown.tableCopied"));
   useEffect(() => {
     if (!expanded) return;
     closeButton.current?.focus();
@@ -29,14 +31,14 @@ export function MarkdownTable({ children, className, sourceStart, sourceEnd, ...
   const copy = (source: HTMLTableElement | null) => {
     if (!source) return;
     void feedback.run(async () => {
-      if (sourceStart == null || sourceEnd == null) throw new Error("表格源码尚未就绪");
+      if (sourceStart == null || sourceEnd == null) throw new Error(t("markdown.tableSourceUnavailable"));
       const { html, text } = tableClipboardContent(source, markdown.slice(sourceStart, sourceEnd));
       // Markdown is the primary copy format; rich HTML remains an enhancement.
       await writeClipboardHtml(html, text).catch(() => writeClipboardText(text));
     });
   };
-  const copyButton = (source: typeof table) => <HoverInfo suspended={feedback.state !== "idle"} content="复制 Markdown 表格">
-    <Button variant="ghost" size="icon" aria-label="复制表格" className="size-7 rounded-md" onClick={() => void copy(source.current)}>
+  const copyButton = (source: typeof table) => <HoverInfo suspended={feedback.state !== "idle"} content={t("markdown.copyTableMarkdown")}>
+    <Button variant="ghost" size="icon" aria-label={t("markdown.copyTable")} className="size-7 rounded-md" onClick={() => void copy(source.current)}>
       <CopyIndicator feedback={feedback} />
     </Button>
   </HoverInfo>;
@@ -52,16 +54,16 @@ export function MarkdownTable({ children, className, sourceStart, sourceEnd, ...
   return <div className="my-5 w-full max-w-full min-w-0" data-markdown-table>
     <div className="not-prose mb-1 flex h-7 items-center justify-end gap-1">
       {copyButton(table)}
-      <HoverInfo content="放大表格"><Button ref={expandButton} variant="ghost" size="icon" aria-label="放大表格"
+    <HoverInfo content={t("markdown.expandTable")}><Button ref={expandButton} variant="ghost" size="icon" aria-label={t("markdown.expandTable")}
         className="size-7 rounded-md" onClick={() => setExpanded(true)}><Maximize2 size={14} /></Button></HoverInfo>
     </div>
     <div className="w-full max-w-full overflow-x-auto"><table ref={table} className={tableClass} {...props}>{children}</table></div>
     <Dialog open={expanded} onOpenChange={setExpanded}>
-      <DialogContent aria-label="表格预览" backdropClassName="!bg-black/80" onKeyDown={trapFocus}
+    <DialogContent aria-label={t("markdown.tablePreview")} backdropClassName="!bg-black/80" onKeyDown={trapFocus}
         className="markdown-body prose dark:prose-invert !w-[min(1200px,92vw)] !max-w-none !max-h-[86dvh] text-text-base">
         <div className="not-prose flex shrink-0 items-center justify-end gap-1 border-b border-border-theme px-3 py-2">
           {copyButton(expandedTable)}
-          <DialogCloseIcon ref={closeButton} aria-label="关闭表格预览"><X size={18} /></DialogCloseIcon>
+    <DialogCloseIcon ref={closeButton} aria-label={t("markdown.closeTablePreview")}><X size={18} /></DialogCloseIcon>
         </div>
         <div className="min-h-0 overflow-auto p-6"><table ref={expandedTable} className={tableClass} {...props}>{children}</table></div>
       </DialogContent>
