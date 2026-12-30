@@ -3953,6 +3953,32 @@
       "height": "Panel height {{percent}}%",
       "collapse": "Collapse panel",
       "expand": "Expand panel"
+    },
+    "cardStack": {
+      "position": "{{label}}, card {{index}} of {{count}}",
+      "reset": "All cards are back in the stack.",
+      "reviewed": "All cards reviewed",
+      "startOver": "Start over",
+      "loopHint": "Drag the top card, or use the left and right arrow keys to switch cards.",
+      "finiteHint": "Drag the top card, or use the left and right arrow keys to {{left}} or {{right}} it. Backspace undoes the last decision.",
+      "decisionRemaining": "{{label}} {{decision}}. {{remaining}} left.",
+      "decisionReviewed": "{{label}} {{decision}}. All cards reviewed."
+    },
+    "stepper": {
+      "status": {
+        "complete": "Complete",
+        "upcoming": "Upcoming",
+        "error": "Failed"
+      },
+      "label": "Progress",
+      "complete": "All complete",
+      "announcement": "Step {{current}} of {{count}}: {{label}}"
+    },
+    "resizable": {
+      "collapse": "Collapse {{label}}",
+      "resize": "Resize {{before}} and {{after}} {{dimension}}",
+      "height": "height",
+      "width": "width"
     }
   },
   "changes": {

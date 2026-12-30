@@ -3953,6 +3953,32 @@
       "height": "Panel height {{percent}}%",
       "collapse": "Collapse panel",
       "expand": "Expand panel"
+    },
+    "cardStack": {
+      "position": "{{label}}，第 {{index}} / {{count}} 张",
+      "reset": "所有卡片已放回卡堆。",
+      "reviewed": "全部卡片已处理",
+      "startOver": "重新开始",
+      "loopHint": "拖动顶层卡片，或使用左右方向键切换展示卡片。",
+      "finiteHint": "拖动顶层卡片，或使用左右方向键将其{{left}}或{{right}}。按 Backspace 撤销上次决定。",
+      "decisionRemaining": "{{label}} {{decision}}。剩余 {{remaining}} 张。",
+      "decisionReviewed": "{{label}} {{decision}}。全部卡片已处理。"
+    },
+    "stepper": {
+      "status": {
+        "complete": "已完成",
+        "upcoming": "待进行",
+        "error": "失败"
+      },
+      "label": "进度",
+      "complete": "全部完成",
+      "announcement": "第 {{current}} / {{count}} 步：{{label}}"
+    },
+    "resizable": {
+      "collapse": "收起{{label}}",
+      "resize": "调整{{before}}与{{after}}的{{dimension}}",
+      "height": "高度",
+      "width": "宽度"
     }
   },
   "changes": {

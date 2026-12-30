@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion } from "framer-motion";
 import { motionTokens } from "../motion-tokens";
+import i18n from "../../../i18n";
 import styles from "./stepper.module.css";
 
 export type StepperOrientation = "horizontal" | "vertical";
@@ -106,9 +107,9 @@ function Marker({ number, kind, current, glyphDelay, ringDelay, reduced }: { num
   </span>;
 }
 
-const statusText: Record<StepperStatus, string> = { complete: "已完成", current: "", upcoming: "待进行", error: "失败" };
+const statusText: Record<StepperStatus, string> = { complete: i18n.t("arc.stepper.status.complete"), current: "", upcoming: i18n.t("arc.stepper.status.upcoming"), error: i18n.t("arc.stepper.status.error") };
 
-export function Stepper({ steps, current, orientation = "horizontal", onStepSelect, details = "all", compact = false, label = "进度", completeLabel = "全部完成", className }: StepperProps) {
+export function Stepper({ steps, current, orientation = "horizontal", onStepSelect, details = "all", compact = false, label = i18n.t("arc.stepper.label"), completeLabel = i18n.t("arc.stepper.complete"), className }: StepperProps) {
   const reduced = useReducedMotion() ?? false;
   const count = steps.length;
   const active = Math.min(Math.max(Math.round(current), 0), count);
@@ -171,7 +172,7 @@ export function Stepper({ steps, current, orientation = "horizontal", onStepSele
       <SwapText text={now?.label ?? completeLabel} className={styles.captionLabel} reduced={reduced} />
       <SwapText text={now?.error ?? now?.description} className={now?.error ? styles.error : styles.description} reduced={reduced} />
     </span>}
-    <span className={styles.srOnly} aria-live="polite">{now ? `第 ${active + 1} / ${count} 步：${now.label}` : completeLabel}</span>
+    <span className={styles.srOnly} aria-live="polite">{now ? i18n.t("arc.stepper.announcement", { current: active + 1, count, label: now.label }) : completeLabel}</span>
   </Root>;
 }
 

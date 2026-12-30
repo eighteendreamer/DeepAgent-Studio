@@ -6,6 +6,7 @@ import type { KeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from
 import { AnimatePresence, animate, motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion";
 import type { MotionValue } from "framer-motion";
 import { Check, RotateCcw, X } from "lucide-react";
+import i18n from "../../../i18n";
 import { motionTokens } from "../motion-tokens";
 import { modulo, SlideTrack, type LoopTransition } from "./slide-track";
 import styles from "./card-stack.module.css";
@@ -348,7 +349,7 @@ export function CardStack<T>({
   const seek = useCallback((target: number) => {
     const index = modulo(target, count);
     setPosition(target);
-    setMessage(`${getLabel(items[index])}，第 ${index + 1} / ${count} 张`);
+    setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[index]), index: index + 1, count }));
   }, [count, getLabel, items]);
 
   const decide = useCallback((decision: CardDecision) => {
@@ -366,10 +367,13 @@ export function CardStack<T>({
     setReturning({});
     if (loop) {
       const nextIndex = modulo(position + 1, count);
-      setMessage(`${getLabel(items[nextIndex])}，第 ${nextIndex + 1} / ${count} 张`);
+      setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[nextIndex]), index: nextIndex + 1, count }));
     } else {
       const left = remaining - 1;
-      setMessage(`${getLabel(top)}${outcomes ? ` ${outcomes[decision]}` : `: ${labels[decision]}`}. ${left ? `${left} left.` : "All cards reviewed."}`);
+      const decisionLabel = outcomes?.[decision] ?? labels[decision];
+      setMessage(left
+        ? i18n.t("arc.cardStack.decisionRemaining", { label: getLabel(top), decision: decisionLabel, remaining: left })
+        : i18n.t("arc.cardStack.decisionReviewed", { label: getLabel(top), decision: decisionLabel }));
     }
     onDecide?.(top, decision);
   }, [activeIndex, count, getLabel, items, labels, lift, loop, onDecide, outcomes, position, remaining, seek, slotId, top, transition]);
@@ -389,7 +393,7 @@ export function CardStack<T>({
       if (last && last.id === targetId) setHistory(current => current.slice(0, -1));
       setFlying(current => current.filter(entry => entry.id !== targetId));
       setReturning({ [targetId]: { ...exit, delay: 0 } });
-      setMessage(`${getLabel(item)}，第 ${targetIndex + 1} / ${count} 张`);
+      setMessage(i18n.t("arc.cardStack.position", { label: getLabel(item), index: targetIndex + 1, count }));
       if (last) onUndo?.(item, last.decision);
       return;
     }
@@ -424,7 +428,7 @@ export function CardStack<T>({
     });
     setFlying(current => [...current, { id, item: items[activeIndex], itemIndex: activeIndex, decision }]);
     setReturning({});
-    setMessage(`${getLabel(items[normalized])}，第 ${normalized + 1} / ${count} 张`);
+    setMessage(i18n.t("arc.cardStack.position", { label: getLabel(items[normalized]), index: normalized + 1, count }));
   }, [activeIndex, count, getLabel, items, lift, loop, position, seek, slotId, transition]);
 
   function reset() {
@@ -440,7 +444,7 @@ export function CardStack<T>({
     setHistory([]);
     setFlying([]);
     setReturning(back);
-    setMessage("All cards are back in the stack.");
+    setMessage(i18n.t("arc.cardStack.reset"));
     onReset?.();
   }
 
@@ -564,8 +568,8 @@ export function CardStack<T>({
       <AnimatePresence initial={false}>
         {empty && <motion.div key="empty" className={styles.empty} initial={reduced ? { opacity: 0 } : { opacity: 0, y: 8, filter: `blur(${motionTokens.blur.soft}px)` }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, transition: { duration: motionTokens.duration.instant } }} transition={reduced ? reducedFade : { duration: motionTokens.duration.standard, ease: [...motionTokens.ease.enter] }}>
           {renderEmpty ? <EmptySlot render={renderEmpty} onReset={reset} /> : <>
-            <p className={styles.emptyTitle}>All cards reviewed</p>
-            <button type="button" className={styles.control} onClick={reset}><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />Start over</button>
+            <p className={styles.emptyTitle}>{i18n.t("arc.cardStack.reviewed")}</p>
+            <button type="button" className={styles.control} onClick={reset}><RotateCcw size={16} strokeWidth={1.75} aria-hidden="true" />{i18n.t("arc.cardStack.startOver")}</button>
           </>}
         </motion.div>}
       </AnimatePresence>
@@ -584,8 +588,8 @@ export function CardStack<T>({
     </div> : null}
     <p id={hintId} className={styles.srOnly}>
       {loop
-        ? "拖动顶层卡片，或使用左右方向键切换展示卡片。"
-        : `Drag the top card, or use the left and right arrow keys to ${labels.left.toLowerCase()} or ${labels.right.toLowerCase()} it. Backspace undoes the last decision.`}
+        ? i18n.t("arc.cardStack.loopHint")
+        : i18n.t("arc.cardStack.finiteHint", { left: labels.left.toLowerCase(), right: labels.right.toLowerCase() })}
     </p>
     <p className={styles.srOnly} role="status" aria-live={playing ? "off" : "polite"}>{message}</p>
   </div>;
