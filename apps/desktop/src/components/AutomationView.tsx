@@ -359,10 +359,10 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     return [
       {label:t("automationView.actions.rename"),icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
       ...managementItems(task),
-      {label:t("automationView.actions.copy"),icon:<Copy/>,children:sessionCopyItems(copyActions ?? {
+      {label:t("automationView.actions.copy"),icon:<Copy/>,children:sessionCopyItems({ ...(copyActions ?? {
         onCopyDeepLink: task.preview ? undefined : () => copy(automationLink(task.id)),
         onCopy: () => copy(`# ${task.title}\n\n${task.prompt}\n\n${t("automationView.runtime.scheduleLabel")}${describe(task).schedule}`),
-      })},
+      }), t })},
       {label:t("automationView.actions.editSchedule"),icon:<Clock/>,onSelect:()=>edit(task)},
       itemMenu(task)[4],
       {label:t("automationView.actions.moveProject"),icon:<FolderInput/>,children:[{label:t("automationView.thread.followSystem"),onSelect:()=>move(null)},

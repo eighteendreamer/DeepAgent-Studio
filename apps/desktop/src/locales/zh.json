@@ -4122,5 +4122,25 @@
       "noBefore": "修改已完成，此记录没有保存修改前内容"
     },
     "matchCount": "{{count}} 个匹配"
+  },
+  "chatSession": {
+    "copyDeepLink": "复制深度链接",
+    "copyMarkdown": "复制为 Markdown",
+    "copyDirectory": "复制工作目录",
+    "chat": "对话",
+    "rename": "重命名",
+    "unpin": "取消置顶",
+    "pin": "置顶",
+    "markRead": "标记为已读",
+    "markUnread": "标记为未读",
+    "project": "项目",
+    "noProjects": "暂无项目",
+    "branch": "分支",
+    "share": "分享",
+    "copy": "复制",
+    "openNewWindow": "在新窗口中打开",
+    "openWith": "打开方式",
+    "addAutomation": "添加自动化…",
+    "archive": "归档"
   }
 }

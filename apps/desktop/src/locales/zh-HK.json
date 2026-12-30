@@ -4122,5 +4122,25 @@
       "noBefore": "Change completed, previous content was not saved"
     },
     "matchCount": "{{count}} matches"
+  },
+  "chatSession": {
+    "copyDeepLink": "Copy deep link",
+    "copyMarkdown": "Copy as Markdown",
+    "copyDirectory": "Copy working directory",
+    "chat": "Chat",
+    "rename": "Rename",
+    "unpin": "Unpin",
+    "pin": "Pin",
+    "markRead": "Mark as read",
+    "markUnread": "Mark as unread",
+    "project": "Project",
+    "noProjects": "No projects",
+    "branch": "Branch",
+    "share": "Share",
+    "copy": "Copy",
+    "openNewWindow": "Open in new window",
+    "openWith": "Open with",
+    "addAutomation": "Add automation…",
+    "archive": "Archive"
   }
 }
