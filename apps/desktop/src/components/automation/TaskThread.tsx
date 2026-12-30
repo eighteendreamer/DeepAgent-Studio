@@ -22,6 +22,7 @@ type RunProps = {
 };
 
 function RunHistory({task,runId,onRun}: RunProps) {
+  const { t } = useTranslation();
   const [files,setFiles] = useState<string[] | null>([]);
   useEffect(()=>{
     let stale=false;
@@ -54,27 +55,32 @@ function RunHistory({task,runId,onRun}: RunProps) {
     return ()=>{ request.current++; };
   },[task.id,task.lastRun?.runId,task.lastRun?.finished]);
   return <>
-    <Button variant="ghost" className="w-full justify-start" onClick={()=>onRun(null)}>任务对话</Button>
-    {files===null ? <small>无法查询输出文件</small> : files.map(path=>
-      <HoverInfo key={path} content={"复制路径 · "+path}>
-        <Button variant="ghost" className="w-full justify-start" aria-label={"复制路径 · "+path}
-          onClick={()=>void writeClipboardText(path).then(()=>message.success("已复制路径")).catch(()=>message.error("复制失败"))}>
-          <FileText/><span className="truncate">{outputLabels[path.split(".").pop() ?? ""] ?? "输出文件"}</span>
+    <Button variant="ghost" className="w-full justify-start" onClick={()=>onRun(null)}>{t("automationView.thread.taskChat")}</Button>
+    {files===null ? <small>{t("automationView.thread.outputFilesUnavailable")}</small> : files.map(path=>
+      <HoverInfo key={path} content={t("automationView.thread.copyPath", {path})}>
+        <Button variant="ghost" className="w-full justify-start" aria-label={t("automationView.thread.copyPath", {path})}
+          onClick={()=>void writeClipboardText(path).then(()=>message.success(t("automationView.thread.copiedPath"))).catch(()=>message.error(t("automationView.thread.copyFailed")))}>
+          <FileText/><span className="truncate">{t(outputLabels[path.split(".").pop() ?? ""] ?? "automationView.thread.outputFile")}</span>
         </Button>
       </HoverInfo>)}
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
       aria-current={runId===run.runId} onClick={()=>onRun(run)}>
-      <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?"手动运行":"定时运行"}</small></span>
+      <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?t("automationView.thread.manualRun"):t("automationView.thread.scheduledRun")}</small></span>
       <small>{runLabel({lastRun:run})}</small>
     </button>)}
-    {status==="loading" && <small role="status">正在加载…</small>}
-    {status==="ready" && !runs.length && <small>暂无执行记录</small>}
-    {status==="error" ? <Button variant="ghost" onClick={()=>void load()}>加载失败，点击重试</Button> :
-      more && <Button variant="ghost" disabled={status==="loading"} onClick={()=>void load(runs[runs.length-1]?.runId)}>加载更早记录</Button>}
+    {status==="loading" && <small role="status">{t("automationView.thread.loading")}</small>}
+    {status==="ready" && !runs.length && <small>{t("automationView.thread.noRuns")}</small>}
+    {status==="error" ? <Button variant="ghost" onClick={()=>void load()}>{t("automationView.thread.loadFailed")}</Button> :
+      more && <Button variant="ghost" disabled={status==="loading"} onClick={()=>void load(runs[runs.length-1]?.runId)}>{t("automationView.thread.loadEarlier")}</Button>}
   </>;
 }
 
-const outputLabels: Record<string,string> = {docx:"文档 · DOCX",pptx:"演示文稿 · PPTX",xlsx:"电子表格 · XLSX",html:"站点 · HTML"};
+const outputLabels: Record<string,string> = {
+  docx: "automationView.thread.document",
+  pptx: "automationView.thread.presentation",
+  xlsx: "automationView.thread.spreadsheet",
+  html: "automationView.thread.site",
+};
 
 export function TaskThread({task, messages, patch, titleItems, edit, renderChat, runId, onRun, configure, saving}: RunProps & Pick<AutomationProps,"messages" | "renderChat"> & {
   configure: (changes:AutomationExecution)=>void; saving:boolean;
@@ -96,7 +102,7 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
     ? t("automationView.receipt.periods." + periods.findIndex(([name]) => name === frequency)) + " " + time
     : task.cron + (task.recurring ? "" : " · " + t("automationView.once"));
   const {model, project, readOnly, reuseSession} = task.execution ?? {};
-  const historyLabel = task.preview ? "会话记录" : "执行记录";
+  const historyLabel = task.preview ? t("automationView.thread.sessionHistory") : t("automationView.thread.runHistory");
   useEffect(() => {
     if (panel !== "info") return;
     let stale = false;
@@ -114,7 +120,7 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   }
   async function pick(directory:boolean) {
     if (!getInvoke()) return (directory ? folder : file).current?.click();
-    if (!task.preview && !project) return message.error("请先在高级设置中选择固定项目");
+    if (!task.preview && !project) return message.error(t("automationView.thread.selectProjectFirst"));
     try {
       const dialog=await import("@tauri-apps/plugin-dialog");
       const paths=await dialog.open({directory,multiple:true,defaultPath:project ?? undefined});
@@ -122,30 +128,30 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
     } catch(e) { message.error(String(e)); }
   }
   const local = [
-    { label: "添加文件", icon: <Paperclip/>, onSelect: () => void pick(false) },
-    { label: "添加文件夹", icon: <Folder/>, onSelect: () => void pick(true) },
+    { label: t("automationView.thread.addFile"), icon: <Paperclip/>, onSelect: () => void pick(false) },
+    { label: t("automationView.thread.addFolder"), icon: <Folder/>, onSelect: () => void pick(true) },
   ];
   const sources = [
-    {label: "使用插件", icon: <Puzzle/>, children: plugins?.length ?
+    {label: t("automationView.thread.usePlugin"), icon: <Puzzle/>, children: plugins?.length ?
       plugins.map(p => ({label:p.display_name || p.name, onSelect: () => add({kind:"plugin",id:p.id})})) :
-      [{label: plugins ? "暂无可用插件" : "加载中…", disabled:true}]},
-    {label: "添加文件或文件夹", icon: <Paperclip/>, children: local},
+      [{label: plugins ? t("automationView.thread.noPlugins") : t("automationView.thread.loading"), disabled:true}]},
+    {label: t("automationView.thread.addFileOrFolder"), icon: <Paperclip/>, children: local},
   ];
-  const names={document:"文档",slides:"演示文稿",spreadsheet:"电子表格",site:"站点"};
+  const names={document:t("automationView.thread.document"),slides:t("automationView.thread.presentation"),spreadsheet:t("automationView.thread.spreadsheet"),site:t("automationView.thread.site")};
   const outputs = (Object.keys(names) as AutomationOutput[]).map((kind,i) => ({
-    label:"创建" + names[kind], icon:[<FileText/>,<Presentation/>,<Table2/>,<LayoutDashboard/>][i],
+    label:t("automationView.thread.createOutputType", {name:names[kind]}), icon:[<FileText/>,<Presentation/>,<Table2/>,<LayoutDashboard/>][i],
     disabled:requested.includes(kind),
     onSelect: () => configure({outputs:[...requested,kind]}),
   }));
   function section(field: "outputs" | "sources", title: string, empty: string, items: DropdownItem[]) {
     const rows = field==="outputs" ? requested.map(kind=>names[kind]) : bound.map(s=>s.kind==="plugin" ?
-      "插件 · "+(plugins?.find(p=>p.id===s.id)?.display_name || s.id) : s.path);
+      t("automationView.thread.pluginSource", {name: plugins?.find(p=>p.id===s.id)?.display_name || s.id}) : s.path);
     return <section>
-      <div className="au-row">{title}<Menu disabled={saving} label="" ariaLabel={"添加" + title} icon={<Plus/>} items={items}/></div>
+      <div className="au-row">{title}<Menu disabled={saving} label="" ariaLabel={t("automationView.thread.addItem", {title})} icon={<Plus/>} items={items}/></div>
       {!rows.length && <Menu disabled={saving} label={empty} align="start" className="au-hint" items={items}/>}
       {rows.map((name,index) => <div className="au-row" key={index}><HoverInfo content={name}><span className="truncate">{name.split(/[\\/]/).pop() || name}</span></HoverInfo>
-        <HoverInfo content={"移除" + name}>
-          <Button disabled={saving} variant="ghost" className="ui-icon-button" aria-label={"移除" + name} onClick={() => configure(field==="outputs" ?
+        <HoverInfo content={t("automationView.thread.removeItem", {name})}>
+          <Button disabled={saving} variant="ghost" className="ui-icon-button" aria-label={t("automationView.thread.removeItem", {name})} onClick={() => configure(field==="outputs" ?
             {outputs:requested.filter((_,i)=>i!==index)} : {sources:bound.filter((_,i)=>i!==index)})}><X/></Button>
         </HoverInfo>
       </div>)}
@@ -177,8 +183,8 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
           <SpringSurface reveal="liquid" anchor={trigger}
             onMotionExit={() => setPresentPanel(current => current === id ? null : current)}>
             <div className="au-row au-panel-heading">{label}
-              <HoverInfo content="关闭菜单">
-                <Popover.Close asChild><Button variant="ghost" className="ui-icon-button" aria-label="关闭菜单"><X/></Button></Popover.Close>
+              <HoverInfo content={t("automationView.thread.closeMenu")}>
+                <Popover.Close asChild><Button variant="ghost" className="ui-icon-button" aria-label={t("automationView.thread.closeMenu")}><X/></Button></Popover.Close>
               </HoverInfo>
             </div>
             {content}
@@ -189,19 +195,19 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   }
   const header = (
     <div className="au-bar">
-      <Menu liquid label={task.title} ariaLabel="任务菜单" align="start" items={titleItems}/>
-      <HoverInfo content={project}><small className="truncate">{task.preview ? "预览" : "实际调度"}{project && " · " + projectLabel(project)}</small></HoverInfo>
+      <Menu liquid label={task.title} ariaLabel={t("automationView.thread.taskMenu")} align="start" items={titleItems}/>
+      <HoverInfo content={project}><small className="truncate">{task.preview ? t("automationView.thread.preview") : t("automationView.thread.scheduled")}{project && " · " + projectLabel(project)}</small></HoverInfo>
       <div className="flex-1"/>
-      {popup("info", "任务信息", <List/>, <>
+      {popup("info", t("automationView.thread.taskInfo"), <List/>, <>
         <button type="button" className="au-row au-edit" onClick={()=>{setPanel(null); edit();}}>
           <Clock3/><span className="truncate">{task.title}</span><small>{schedule}</small>
         </button>
-        <div className="au-row">模型<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : "跟随系统"}</span></div>
-        <div className="au-row">项目<HoverInfo content={project}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
-        <div className="au-row">权限<span>{readOnly ? "只读" : "跟随系统"}</span></div>
-        <div className="au-row">聊天<span>{reuseSession ? "复用上次聊天" : "每次新建"}</span></div>
-        {section("outputs","输出内容","创建输出内容",outputs)}
-        {section("sources","来源","附加文件或连接应用",sources)}
+        <div className="au-row">{t("automationView.thread.model")}<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : t("automationView.thread.followSystem")}</span></div>
+        <div className="au-row">{t("automationView.thread.project")}<HoverInfo content={project}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
+        <div className="au-row">{t("automationView.thread.permission")}<span>{readOnly ? t("automationView.thread.readOnly") : t("automationView.thread.followSystem")}</span></div>
+        <div className="au-row">{t("automationView.thread.chat")}<span>{reuseSession ? t("automationView.thread.reuseChat") : t("automationView.thread.newChat")}</span></div>
+        {section("outputs",t("automationView.thread.outputs"),t("automationView.thread.createOutput"),outputs)}
+        {section("sources",t("automationView.thread.sources"),t("automationView.thread.attachSource"),sources)}
       </>)}
       {popup("history", historyLabel, <History/>, task.preview ? questions.map((turn,i)=>
         <button key={turn.id ?? i} type="button" className="au-run" onClick={() => {
