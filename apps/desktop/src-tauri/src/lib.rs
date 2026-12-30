@@ -9138,7 +9138,17 @@ pub fn run() {
             // Workspace services provide the launch context, but no project is
             // implicitly opened. A project becomes active only after the user
             // explicitly adds or selects it from the sidebar.
-            let workspace_root = std::env::current_dir().unwrap_or_else(|_| std::env::temp_dir());
+            // The process cwd points at the per-user installation directory
+            // for current-user Windows installs. Use the shared user data
+            // root instead, so the implicit workspace is stable and remains
+            // independent of where the desktop executable was launched from.
+            let workspace_root = paths.root.join("workspace");
+            std::fs::create_dir_all(&workspace_root).map_err(|error| {
+                format!(
+                    "create default workspace '{}': {error}",
+                    workspace_root.display()
+                )
+            })?;
             let workspace = Arc::new(WorkspaceService::new(workspace_root.clone()));
             let projects = Arc::new(ProjectService::new(service.shared_database()));
             let project_map = Arc::new(ProjectMapService::new());

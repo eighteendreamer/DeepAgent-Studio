@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use serde::Deserialize;
 use std::fs;
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize)]
 struct RunRequest {
@@ -245,8 +245,7 @@ fn probe_windows() -> Result<()> {
         anyhow::bail!("MXC ProcessContainer is unavailable: {:?}", probe.error);
     }
 
-    let root =
-        tempfile::tempdir_in(std::env::current_dir()?).context("create MXC probe directory")?;
+    let root = mxc_probe_tempdir().context("create MXC probe directory")?;
     let workspace = root.path().join("workspace");
     fs::create_dir_all(&workspace).context("create MXC probe workspace")?;
     let denied = root.path().join("denied");
@@ -319,6 +318,74 @@ fn probe_windows() -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn mxc_probe_tempdir() -> Result<tempfile::TempDir> {
+    // The installed desktop app commonly starts with its current directory
+    // under %LOCALAPPDATA%\Programs. That directory is deliberately rejected
+    // by strict_filesystem_policy because inherited AppData grants can weaken
+    // containment. Keep the self-test independent from the process cwd.
+    let parent = std::env::var_os("DEEPAGENT_MXC_PROBE_ROOT")
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE")
+                .map(|home| PathBuf::from(home).join(".deepagent").join("mxc-probe"))
+        })
+        .context("missing USERPROFILE for MXC probe directory")?;
+    fs::create_dir_all(&parent)
+        .with_context(|| format!("create MXC probe parent directory {}", parent.display()))?;
+    let parent = parent
+        .canonicalize()
+        .with_context(|| format!("resolve MXC probe parent directory {}", parent.display()))?;
+    let parent_string = parent.to_string_lossy();
+    let parent = PathBuf::from(
+        parent_string
+            .strip_prefix(r"\\?\")
+            .unwrap_or(parent_string.as_ref()),
+    );
+    for app_data in std::iter::once(
+        PathBuf::from(std::env::var_os("USERPROFILE").context("missing USERPROFILE")?)
+            .join("AppData"),
+    )
+    .chain(
+        ["LOCALAPPDATA", "APPDATA"]
+            .into_iter()
+            .filter_map(std::env::var_os)
+            .map(PathBuf::from),
+    ) {
+        if !app_data.is_dir() {
+            continue;
+        }
+        let app_data = app_data.canonicalize().with_context(|| {
+            format!(
+                "resolve Windows application data directory {}",
+                app_data.display()
+            )
+        })?;
+        anyhow::ensure!(
+            !windows_path_is_inside(&app_data, &parent),
+            "MXC probe directory cannot be inside Windows AppData: {}",
+            parent.display()
+        );
+    }
+    tempfile::Builder::new()
+        .prefix("deepagent-mxc-probe-")
+        .tempdir_in(parent)
+        .context("create MXC probe temporary directory")
+}
+
+#[cfg(windows)]
+fn windows_path_is_inside(root: &Path, child: &Path) -> bool {
+    fn normalized(path: &Path) -> String {
+        let value = path.to_string_lossy();
+        value
+            .strip_prefix(r"\\?\")
+            .unwrap_or(&value)
+            .to_ascii_lowercase()
+    }
+
+    Path::new(&normalized(child)).starts_with(Path::new(&normalized(root)))
 }
 
 #[cfg(windows)]
