@@ -2616,6 +2616,16 @@
         "always": "每次运行后",
         "failures": "仅失败",
         "never": "不通知"
+      },
+      "effortValues": {
+        "default": "默认",
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "很高",
+        "max": "最高",
+        "minimal": "最低",
+        "off": "关闭"
       }
     },
     "thread": {
@@ -2734,7 +2744,28 @@
       "failed": "执行失败",
       "forkSuffix": "分叉",
       "scheduleLabel": "执行时间：",
-      "taskActions": "{{title}} 的操作"
+      "taskActions": "{{title}} 的操作",
+      "running": "执行中",
+      "cancelled": "已取消",
+      "unknown": "未知状态",
+      "exhausted": "计划已结束",
+      "pausedWithFrequency": "已暂停 · {{frequency}}",
+      "today": "今天",
+      "tomorrow": "明天"
+    },
+    "frequency": {
+      "once": "仅一次",
+      "custom": "自定义",
+      "daily": "每天",
+      "weekdays": "工作日",
+      "monday": "每周一",
+      "tuesday": "每周二",
+      "wednesday": "每周三",
+      "thursday": "每周四",
+      "friday": "每周五",
+      "saturday": "每周六",
+      "sunday": "每周日",
+      "monthly": "每月 1 日"
     }
   },
   "chatView": {

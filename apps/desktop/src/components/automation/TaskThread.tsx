@@ -66,7 +66,7 @@ function RunHistory({task,runId,onRun}: RunProps) {
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
       aria-current={runId===run.runId} onClick={()=>onRun(run)}>
       <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?t("automationView.thread.manualRun"):t("automationView.thread.scheduledRun")}</small></span>
-      <small>{runLabel({lastRun:run})}</small>
+      <small>{runLabel({lastRun:run}, t)}</small>
     </button>)}
     {status==="loading" && <small role="status">{t("automationView.thread.loading")}</small>}
     {status==="ready" && !runs.length && <small>{t("automationView.thread.noRuns")}</small>}
@@ -96,11 +96,11 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
   const folder = useRef<HTMLInputElement>(null);
   const chat = useRef<HTMLDivElement>(null);
   const { t, i18n } = useTranslation();
-  const { schedule, frequency, time } = describe(task);
+  const { frequency, time } = describe(task);
   const preset = time && task.recurring;
-  const displaySchedule = i18n.language !== "en" ? schedule : preset
-    ? t("automationView.receipt.periods." + periods.findIndex(([name]) => name === frequency)) + " " + time
-    : task.cron + (task.recurring ? "" : " · " + t("automationView.once"));
+  const frequencyLabel = frequency === "once" ? t("automationView.once") : frequency === "custom"
+    ? t("automationView.custom") : t("automationView.receipt.periods." + periods.findIndex(([name]) => name === frequency));
+  const displaySchedule = preset ? frequencyLabel + " " + time : task.cron + (task.recurring ? "" : " · " + t("automationView.once"));
   const {model, project, readOnly, reuseSession} = task.execution ?? {};
   const historyLabel = task.preview ? t("automationView.thread.sessionHistory") : t("automationView.thread.runHistory");
   useEffect(() => {
@@ -200,10 +200,10 @@ export function TaskThread({task, messages, patch, titleItems, edit, renderChat,
       <div className="flex-1"/>
       {popup("info", t("automationView.thread.taskInfo"), <List/>, <>
         <button type="button" className="au-row au-edit" onClick={()=>{setPanel(null); edit();}}>
-          <Clock3/><span className="truncate">{task.title}</span><small>{schedule}</small>
+          <Clock3/><span className="truncate">{task.title}</span><small>{displaySchedule}</small>
         </button>
-        <div className="au-row">{t("automationView.thread.model")}<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined) : t("automationView.thread.followSystem")}</span></div>
-        <div className="au-row">{t("automationView.thread.project")}<HoverInfo content={project}><span className="truncate">{projectLabel(project)}</span></HoverInfo></div>
+        <div className="au-row">{t("automationView.thread.model")}<span className="truncate">{model ? model.modelName + " · " + effortLabel(model.reasoningEffort ?? undefined, t) : t("automationView.thread.followSystem")}</span></div>
+        <div className="au-row">{t("automationView.thread.project")}<HoverInfo content={project}><span className="truncate">{projectLabel(project) || t("automationView.thread.followSystem")}</span></HoverInfo></div>
         <div className="au-row">{t("automationView.thread.permission")}<span>{readOnly ? t("automationView.thread.readOnly") : t("automationView.thread.followSystem")}</span></div>
         <div className="au-row">{t("automationView.thread.chat")}<span>{reuseSession ? t("automationView.thread.reuseChat") : t("automationView.thread.newChat")}</span></div>
         {section("outputs",t("automationView.thread.outputs"),t("automationView.thread.createOutput"),outputs)}

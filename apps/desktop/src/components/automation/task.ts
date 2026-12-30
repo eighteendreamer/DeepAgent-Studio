@@ -1,9 +1,9 @@
 import type { ScheduledTask } from "../../api";
 
 export const periods = [
-  ["每天", "* * *"], ["工作日", "* * 1-5"],
-  ...Array.from("一二三四五六日", (day, i) => ["每周" + day, "* * " + (i + 1) % 7]),
-  ["每月 1 日", "1 * *"],
+  ["daily", "* * *"], ["weekdays", "* * 1-5"],
+  ...["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"].map((day, i) => [day, "* * " + (i + 1) % 7]),
+  ["monthly", "1 * *"],
 ];
 export type Task = ScheduledTask & {
   summary?: boolean;
@@ -13,10 +13,11 @@ export type Task = ScheduledTask & {
   draft: string;
 };
 
-export const projectLabel = (path?: string | null) => path?.split(/[\\/]/).filter(Boolean).pop() || path || "跟随当前项目";
-export const effortLabel = (value?: string) => ({
-  low: "低", medium: "中", high: "高", xhigh: "很高", max: "最高", minimal: "最低", off: "关闭",
-} as Record<string,string>)[value || ""] || value || "默认";
+export const projectLabel = (path?: string | null) => path?.split(/[\\/]/).filter(Boolean).pop() || path || "";
+export const effortLabel = (value?: string, translate?: (key: string) => string) => {
+  const key = value || "default";
+  return translate ? translate(`automation.editor.effortValues.${key}`) : key;
+};
 
 export function fromSchedule(schedule: ScheduledTask, preview = false): Task {
   return { ...schedule, preview, title: schedule.title || schedule.prompt.trim().split("\n")[0].slice(0, 48),
@@ -28,8 +29,8 @@ export function describe(task: Pick<Task, "cron" | "recurring">) {
   const period = periods.find(([, rule]) => rule === rest.join(" "))?.[0];
   const simple = period && /^\d+$/.test(hour) && /^\d+$/.test(minute) && +hour < 24 && +minute < 60;
   const time = simple ? hour.padStart(2,"0") + ":" + minute.padStart(2,"0") : "";
-  const frequency = !task.recurring ? "仅一次" : simple ? period : "自定义";
-  return { time, frequency, schedule: simple && task.recurring ? frequency + " " + time : task.cron + (task.recurring ? "" : " · 仅一次") };
+  const frequency = !task.recurring ? "once" : simple ? period : "custom";
+  return { time, frequency, schedule: simple && task.recurring ? frequency + " " + time : task.cron + (task.recurring ? "" : " · once") };
 }
 
 export function receiptState(task: Task) {
@@ -53,29 +54,34 @@ export function previewDeadline(cron: string, now = new Date()) {
   for (let i = 0; i <= 31; i++, candidate.setDate(candidate.getDate() + 1)) {
     if (candidate <= now) continue;
     const day = candidate.getDay();
-    if (frequency === "每天" || (frequency === "工作日" && day > 0 && day < 6)
-      || (frequency === "每月 1 日" && candidate.getDate() === 1) || weekday === String(day)) return +candidate;
+    if (frequency === "daily" || (frequency === "weekdays" && day > 0 && day < 6)
+      || (frequency === "monthly" && candidate.getDate() === 1) || weekday === String(day)) return +candidate;
   }
   return null;
 }
 
-export function runLabel(task: Pick<Task,"lastRun">) {
+export function runLabel(task: Pick<Task,"lastRun">, translate?: (key: string) => string) {
   const run = task.lastRun;
   if (!run) return "";
-  if (!run.finished) return "执行中";
-  return ({succeeded:"已完成",completed:"已完成",cancelled:"已取消",canceled:"已取消",failed:"执行失败",interrupted:"已中断"} as Record<string,string>)[run.state.toLowerCase()] || run.state;
+  if (!run.finished) return translate ? translate("automationView.runtime.running") : "running";
+  const key = ({succeeded:"completed",completed:"completed",cancelled:"cancelled",canceled:"cancelled",failed:"failed",interrupted:"interrupted"} as Record<string,string>)[run.state.toLowerCase()] || "unknown";
+  return translate ? translate(`automationView.runtime.${key}`) : key;
 }
 
-export function subtitle(task: Task) {
-  if (task.archived) return "已归档";
-  if (task.exhausted) return "计划已结束";
+export function subtitle(task: Task, translate?: (key: string) => string) {
+  const text = (key: string) => translate ? translate(key) : key;
+  if (task.archived) return text("automationView.runtime.archived");
+  if (task.exhausted) return text("automationView.runtime.exhausted");
   const { frequency } = describe(task);
-  if (task.paused) return "已暂停 · " + frequency;
-  if (!task.nextRunAt) return describe(task).schedule;
+  const frequencyLabel = text(`automationView.frequency.${frequency}`);
+  if (task.paused) return text("automationView.runtime.pausedWithFrequency").replace("{{frequency}}", frequencyLabel);
+  if (!task.nextRunAt) return task.recurring && frequency !== "custom" && describe(task).time
+    ? `${frequencyLabel} ${describe(task).time}`
+    : `${task.cron}${task.recurring ? "" : " · " + text("automationView.once")}`;
   const date = new Date(task.nextRunAt);
   const today = new Date(), tomorrow = new Date();
   tomorrow.setDate(today.getDate() + 1);
-  const prefix = date.toDateString() === today.toDateString() ? "今天" :
-    date.toDateString() === tomorrow.toDateString() ? "明天" : (date.getMonth()+1) + "月" + date.getDate() + "日";
-  return prefix + " " + date.toTimeString().slice(0,5) + " · " + frequency;
+  const prefix = date.toDateString() === today.toDateString() ? text("automationView.runtime.today") :
+    date.toDateString() === tomorrow.toDateString() ? text("automationView.runtime.tomorrow") : date.toLocaleDateString(undefined, { month: "numeric", day: "numeric" });
+  return `${prefix} ${date.toTimeString().slice(0,5)} · ${frequencyLabel}`;
 }

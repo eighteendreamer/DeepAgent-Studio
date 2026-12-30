@@ -2075,6 +2075,16 @@
         "always": "After every run",
         "failures": "Failures only",
         "never": "Never"
+      },
+      "effortValues": {
+        "default": "Default",
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Very high",
+        "max": "Maximum",
+        "minimal": "Minimal",
+        "off": "Off"
       }
     },
     "thread": {
@@ -2193,7 +2203,28 @@
       "failed": "Failed",
       "forkSuffix": "fork",
       "scheduleLabel": "Schedule: ",
-      "taskActions": "{{title}} actions"
+      "taskActions": "{{title}} actions",
+      "running": "Running",
+      "cancelled": "Cancelled",
+      "unknown": "Unknown",
+      "exhausted": "Schedule ended",
+      "pausedWithFrequency": "Paused · {{frequency}}",
+      "today": "Today",
+      "tomorrow": "Tomorrow"
+    },
+    "frequency": {
+      "once": "Once",
+      "custom": "Custom",
+      "daily": "Daily",
+      "weekdays": "Weekdays",
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday",
+      "sunday": "Sunday",
+      "monthly": "Monthly"
     }
   },
   "chatView": {

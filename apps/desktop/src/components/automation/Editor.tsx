@@ -35,9 +35,9 @@ function ModelFields({ models, model, patch }: {
     })) };
   })]} />;
   const levels = selected?.thinkingDistinct?.length ? selected.thinkingDistinct : selected?.thinkingLevels || [];
-  const effort = <Menu liquid side="top" label={model ? effortLabel(model.reasoningEffort ?? undefined) : t("automation.editor.followSystem")} ariaLabel={t("automation.editor.reasoningEffort")}
+  const effort = <Menu liquid side="top" label={model ? effortLabel(model.reasoningEffort ?? undefined, t) : t("automation.editor.followSystem")} ariaLabel={t("automation.editor.reasoningEffort")}
     disabled={!model || !levels.length} items={model ? [null,...levels].map(value => ({
-      label: effortLabel(value ?? undefined), onSelect: () => patch({model:{...model,reasoningEffort:value}}),
+      label: effortLabel(value ?? undefined, t), onSelect: () => patch({model:{...model,reasoningEffort:value}}),
     })) : []} />;
   return <><div className="au-field">{t("automation.editor.model")}{picker}</div><div className="au-field">{t("automation.editor.effort")}{effort}</div></>;
 }
@@ -50,13 +50,13 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
   const [task, setTask] = useState(initial);
   const { t } = useTranslation();
   const initialSchedule = describe(initial);
-  const [period, setPeriod] = useState(initialSchedule.time && initial.recurring ? initialSchedule.frequency : "自定义");
+  const [period, setPeriod] = useState(initialSchedule.time && initial.recurring ? initialSchedule.frequency : "custom");
   const [time, setTime] = useState(initialSchedule.time || "09:00");
   const patch = (changes: Partial<Task>) => setTask(old => ({...old, ...changes}));
   const execution = task.execution ?? {};
   const configure = (changes: AutomationExecution) => setTask(old => ({...old,execution:{...old.execution,...changes}}));
   const [h,m] = time.split(":");
-  const custom = period === "自定义";
+  const custom = period === "custom";
   const cron = custom ? task.cron.trim() : time && [+m, +h, periods.find(([name]) => name === period)?.[1]].join(" ");
   const ready = !!task.prompt.trim() && !!cron && !saving;
   return <Dialog open onOpenChange={open => { if (!open && !saving) close(); }}>
@@ -72,8 +72,8 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
           <textarea autoFocus aria-label={t("automation.editor.taskDescription")} maxLength={4000} placeholder={t("automation.editor.descriptionPlaceholder")} value={task.prompt}
             onChange={e => patch({prompt: e.target.value})} />
           <div className="au-fields">
-            <div className="au-field">{t("automation.editor.repeat")}<Menu label={period === "自定义" ? t("automation.editor.custom") : period} ariaLabel={t("automation.editor.repeatCycle")} side="top"
-              items={[...periods.map(([name], index) => ({ value: name, label: t(`automation.editor.periods.${index}`) })), { value: "自定义", label: t("automation.editor.custom") }].map(option => ({
+            <div className="au-field">{t("automation.editor.repeat")}<Menu label={period === "custom" ? t("automation.editor.custom") : t(`automation.editor.periods.${periods.findIndex(([name]) => name === period)}`)} ariaLabel={t("automation.editor.repeatCycle")} side="top"
+              items={[...periods.map(([name], index) => ({ value: name, label: t(`automation.editor.periods.${index}`) })), { value: "custom", label: t("automation.editor.custom") }].map(option => ({
                 label: option.label, trailing: option.value === period ? <Check className="ml-auto" aria-hidden="true" /> : undefined, onSelect: () => setPeriod(option.value),
               }))} /></div>
             {custom ? <>
@@ -88,7 +88,7 @@ export function Editor({initial, editing, models, projects, desktop, saving, clo
             <div className="au-field">{t("automation.editor.notifications")}<Menu side="top" label={t(`automation.editor.notification.${execution.notification ?? "important"}`)} ariaLabel={t("automation.editor.notifications")}
               items={notificationKeys.map(notification => ({label:t(`automation.editor.notification.${notification}`), onSelect:()=>configure({notification})}))}/></div>
             <ModelFields models={models} model={execution.model} patch={configure}/>
-            <div className="au-field">{t("automation.editor.project")}<Menu side="top" ariaLabel={t("automation.editor.executionProject")} label={projectLabel(execution.project)}
+            <div className="au-field">{t("automation.editor.project")}<Menu side="top" ariaLabel={t("automation.editor.executionProject")} label={projectLabel(execution.project) || t("automation.editor.followCurrentProject")}
               items={[{label:t("automation.editor.followCurrentProject"),onSelect:()=>configure({project:null})},
                 ...projects.map(p=>({label:p.name,icon:p.path===execution.project ? <Check/> : null,onSelect:()=>configure({project:p.path})}))]}/></div>
             <div className="au-field">{t("automation.editor.permission")}<Menu side="top" ariaLabel={t("automation.editor.executionPermission")} label={execution.readOnly ? t("automation.editor.readOnly") : t("automation.editor.followSystem")}
