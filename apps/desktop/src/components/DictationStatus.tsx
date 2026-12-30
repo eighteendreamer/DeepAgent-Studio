@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { loadDictation, type DictationStatus as Status } from "../desktopSettingsApi";
 import { message } from "./message";
 
 /** Shared status only; no transcript is broadcast between application windows. */
 export function DictationStatus() {
+  const { t } = useTranslation();
   const [status, setStatus] = useState<Status | null>(null);
   useEffect(() => {
     let live = true;
@@ -17,5 +19,5 @@ export function DictationStatus() {
     return () => { live = false; unlisten?.(); };
   }, []);
   if (!status || !["recording", "transcribing"].includes(status.phase)) return null;
-  return <div role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-[9999] -translate-x-1/2 rounded-lg border border-border-theme bg-white px-4 py-2 text-[13px] text-text-base shadow-sm">{status.phase === "recording" ? "正在听写… 松开快捷键或再次按下切换键结束" : "正在识别语音…"}</div>;
+  return <div role="status" className="pointer-events-none fixed bottom-6 left-1/2 z-[9999] -translate-x-1/2 rounded-lg border border-border-theme bg-white px-4 py-2 text-[13px] text-text-base shadow-sm">{status.phase === "recording" ? t("dictation.recording") : t("dictation.transcribing")}</div>;
 }

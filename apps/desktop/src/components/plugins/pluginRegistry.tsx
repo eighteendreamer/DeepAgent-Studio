@@ -64,7 +64,7 @@ export type {
 export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
     type: "changes", titleKey: "changes", descKey: "changesDesc",
-    fallbackTitle: "变更", fallbackDesc: "查看文件差异",
+    fallbackTitle: "Changes", fallbackDesc: "View file differences",
     render: ({ tab, sessionId, changesProjectPath, changesRevision, runActive, envMode, active, onOpenWorkspaceFile }) => renderLazyPlugin(
       <WorkspaceChangesPanel key={`${sessionId}:${changesProjectPath}:${envMode}`} sessionId={sessionId}
         projectPath={changesProjectPath} revision={changesRevision} runActive={runActive} active={active} remote={envMode === "remote"}
@@ -74,16 +74,14 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
   {
     type: "mobile_preview",
     titleKey: "mobile_preview", descKey: "mobile_previewDesc",
-    fallbackTitle: "移动端预览", fallbackDesc: "预览移动端应用",
-    getTabTitle: ({ t }) => t?.("chatView.tools.mobile_preview", { defaultValue: "移动端预览" }) || "移动端预览",
+    fallbackTitle: "Mobile preview", fallbackDesc: "Preview the mobile app",
     render: ({ activeProjectPath }) => renderLazyPlugin(<MobilePreviewPlugin projectPath={activeProjectPath} />),
   },
   {
     type: "utilities",
     titleKey: "utilities", descKey: "utilitiesDesc",
-    fallbackTitle: "小工具", fallbackDesc: "实用工具工作区",
-    getTabTitle: ({ t }) => t?.("chatView.tools.utilities", { defaultValue: "小工具" }) || "小工具",
-    render: () => <WorkspacePlaceholder title="小工具" showTitle={false} variant="utilities" />,
+    fallbackTitle: "Utilities", fallbackDesc: "Open utility tools",
+    render: () => <WorkspacePlaceholder showTitle={false} variant="utilities" />,
   },
   {
     type: "files",
@@ -91,8 +89,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     descKey: "filesDesc",
     fallbackTitle: "Files",
     fallbackDesc: "Browse project files",
-    getTabTitle: ({ activeProjectPath, t }) =>
-      pathLabel(activeProjectPath) || t?.("chatView.tools.files", { defaultValue: "Files" }) || "Files",
+    getTabTitle: ({ activeProjectPath }) => pathLabel(activeProjectPath) || "Files",
     render: ({ activeProjectPath, toolRequest }) => renderLazyPlugin(<FilesPlugin projectPath={activeProjectPath} request={toolRequest} />),
   },
   {
@@ -101,7 +98,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     descKey: "chatDesc",
     fallbackTitle: "Side Chat",
     fallbackDesc: "Start a side chat",
-    getTabTitle: ({ t }) => t?.("chatView.tools.chat", { defaultValue: "Side Chat" }) || "Side Chat",
     render: ({ tab, sessionId, subagent, subagentVisible }) => renderLazyPlugin(
       tab.subagent && sessionId && subagent ? <SubagentConversationPanel
         sessionId={sessionId} agent={tab.subagent.agent} agents={subagent.agents}
@@ -115,8 +111,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     descKey: "browserDesc",
     fallbackTitle: "Browser",
     fallbackDesc: "Open website",
-    getTabTitle: ({ t }, options) =>
-      browserTitle(options?.url) || t?.("chatView.tools.browser", { defaultValue: "Browser" }) || "Browser",
+    getTabTitle: (_, options) => browserTitle(options?.url) || "Browser",
     render: ({ tab, sessionId, envMode, active, toolRequest }) => renderLazyPlugin(
       <BrowserPlugin initialUrl={tab.url} active={active} focusRequest={toolRequest?.action === "address" ? toolRequest.id : undefined} sessionId={envMode === "remote" ? null : sessionId} />,
     ),
@@ -146,7 +141,6 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     descKey: "project_mapDesc",
     fallbackTitle: "Project Map",
     fallbackDesc: "Inspect module relationships",
-    getTabTitle: ({ t }) => t?.("chatView.tools.project_map", { defaultValue: "Project Map" }) || "Project Map",
     render: ({ activeProjectPath, onProjectMapStatusChange }) =>
       renderLazyPlugin(<ProjectMapPlugin projectPath={activeProjectPath} onStatusChange={onProjectMapStatusChange} />),
   },
@@ -155,8 +149,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     titleKey: "recording",
     descKey: "recordingDesc",
     fallbackTitle: "Recording",
-    fallbackDesc: "Meeting recording and transcription",
-    getTabTitle: ({ t }) => t?.("chatView.tools.recording", { defaultValue: "Recording" }) || "Recording",
+    fallbackDesc: "Meeting recording & transcription",
     render: () => renderLazyPlugin(<RecordingPlugin />),
   },
   {
@@ -164,8 +157,7 @@ export const PLUGIN_DEFINITIONS: PluginDefinition[] = [
     titleKey: "file_preview",
     descKey: "file_previewDesc",
     fallbackTitle: "File Preview",
-    fallbackDesc: "Preview office and project files",
-    getTabTitle: ({ t }) => t?.("chatView.tools.file_preview", { defaultValue: "File Preview" }) || "File Preview",
+    fallbackDesc: "Preview office documents",
     render: ({ tab }) => renderLazyPlugin(
       <FilePreviewPlugin initialPath={tab.filePath} initialLine={tab.fileLine} initialContent={tab.content} />,
     ),
@@ -208,14 +200,17 @@ export function pluginAppToToolCard(app: PluginApp): PluginToolCard | null {
 
   const type = pluginAppType(app.component);
   if (!type) return null;
+  // Built-in manifests may have a fixed display language. Keep a stable label
+  // until the launcher or tab renders, preserving third-party contributions.
+  const builtin = app.plugin_id?.endsWith("@builtin") ? getPluginDefinition(type) : null;
   return {
     id: `plugin-app:${app.plugin_id}:${app.id}`,
     pluginId: app.plugin_id,
     pluginAppId: app.id,
     component: app.component,
     type,
-    title: app.title,
-    desc: app.description || `${app.plugin_name} plugin app`,
+    title: builtin?.fallbackTitle ?? app.title,
+    desc: builtin?.fallbackDesc ?? (app.description || `${app.plugin_name} plugin app`),
   };
 }
 

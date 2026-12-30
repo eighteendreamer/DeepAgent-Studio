@@ -1,5 +1,8 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {loadTypeScript}=require('./audit-workflow-contract.cjs');
+const toolLabels = loadTypeScript('../src/components/plugins/toolLabels.ts', {
+  '../../locales/en.json': { default: require('../src/locales/en.json') },
+});
 function fixture(plugins){
  const changes=[],selected=[],jsx=(type,props)=>({type,props});
  const {SidebarPluginHeader}=loadTypeScript('../src/components/SidebarPluginHeader.tsx',{
@@ -7,6 +10,7 @@ function fixture(plugins){
   'react/jsx-runtime':{jsx,jsxs:jsx},
   'react-i18next':{useTranslation:()=>({t:(_,o)=>o.defaultValue})},
   'lucide-react':{Bot:'bot',Plus:'plus',X:'x'},
+  './plugins/toolLabels': toolLabels,
   './plugins/toolIconComponents':{toolIconComponent:()=> 'icon'},
   '../keyboardShortcuts':{useKeyboardBindings:()=>({toolLabel:()=>''})},
   './ui/HoverInfo':{HoverInfo:'hint'},'./shadcn/button':{Button:'button'},
@@ -83,6 +87,7 @@ test("launcher rows preserve full localized names, plugin titles and the configu
     "../keyboardShortcuts": { useKeyboardBindings: () => ({
       toolLabel: type => type === "file_preview" ? "Ctrl+Alt+O" : "",
     }) },
+    "./plugins/toolLabels": toolLabels,
     "./plugins/toolIconComponents": loadTypeScript("../src/components/plugins/toolIconComponents.ts"),
   });
   const cards = [

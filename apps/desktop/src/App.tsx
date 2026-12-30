@@ -3456,7 +3456,7 @@ export function App() {
             onSelect={navigateFromRail} onPrepare={preloadSurface}
             onCollapse={() => directoryControl.current.dismiss()} />}
           {view === "database" && <WorkspaceSidebar
-            title="数据库管理"
+            title={t("sidebar.database")}
             onCollapse={() => directoryControl.current.dismiss()} />}
           {view === "automation" && <div className="h-full w-full min-w-0" ref={setAutomationSlot} />}
           {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && !customizeView && (
@@ -3596,7 +3596,7 @@ export function App() {
                   : <RemoteEmptyState connection={remoteConnection} />}
               </div>
             )}
-            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title="数据库管理" showTitle={false} /></div>}
+            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title={t("sidebar.database")} showTitle={false} /></div>}
             {isPluginMenuView && (
               <div key={viewFrameKey} data-surface={view} className="view-frame">
                 {activePluginPage ? (

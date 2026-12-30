@@ -18,6 +18,7 @@ async function main() {
     import { ThemeProvider, useThemeContext } from '/src/theme/ThemeProvider';
     import { FilesPlugin } from '/src/components/plugins/FilesPlugin';
     i18n.changeLanguage('zh');
+    window.setLanguage = language => i18n.changeLanguage(language).then(() => {});
     function Fixture() {
       const [project, setProject] = useState(null);
       const theme = useThemeContext();
@@ -171,6 +172,22 @@ async function main() {
     assert.equal(await row('README.md').getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => window.__filesFixture.lists.length), 1, 'initially loads only the root');
     results.push('initial file and rendered Markdown');
+
+    await page.getByRole('searchbox').fill('no-such-file');
+    for (const lang of require('./test-i18n.cjs').browserLanguages) {
+      await page.evaluate(lang => window.setLanguage(lang), lang);
+      const labels = require(`../src/locales/${lang}.json`).plugins.files;
+      const input = page.getByRole('searchbox', { name: labels.filter });
+      assert.equal(await input.inputValue(), 'no-such-file');
+      await page.getByText(labels.noMatch).waitFor();
+    }
+    await page.getByRole('searchbox').fill('');
+    await row('Cargo.toml').waitFor();
+    if (process.argv.includes('--locales')) {
+      assert.deepEqual(errors, []);
+      console.log('File filtering passed in all shipped languages');
+      return;
+    }
 
     await row('Cargo.toml').click();
     await page.locator('[data-file-code] .token[style*="color"]').first().waitFor();

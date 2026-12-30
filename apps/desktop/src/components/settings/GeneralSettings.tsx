@@ -281,7 +281,7 @@ export function GeneralSettings() {
 
   const editorTarget = useSidebarPreferences((state) => state.preferences.default_open_target);
   useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(String(error))); }, []);
-  const [agentEnv, setAgentEnv] = useState("Windows 原生");
+  const [agentEnv, setAgentEnv] = useState<"windows" | "wsl">("windows");
   const [hostPlatform, setHostPlatform] = useState(detectHostPlatform);
   const [terminalShell, setTerminalShell] = useState(() => isWindowsPlatform(detectHostPlatform()) ? "PowerShell" : "Bash");
   useEffect(() => {
@@ -376,10 +376,11 @@ export function GeneralSettings() {
     localStorage.setItem("appLanguageMode", "manual");
   };
 
-  const agentEnvOptions = [
-    { title: t("settings.general.agentEnvironments.windows"), description: t("settings.general.agentEnvironments.windowsDesc") },
-    { title: t("settings.general.agentEnvironments.wsl"), description: t("settings.general.agentEnvironments.wslDesc") },
-  ];
+  const agentEnvOptions = (["windows", "wsl"] as const).map(id => ({
+    id,
+    title: t(`settings.general.agentEnvironments.${id}`),
+    description: t(`settings.general.agentEnvironments.${id}Desc`),
+  }));
 
   return (
     <>
@@ -637,8 +638,11 @@ export function GeneralSettings() {
               </div>
               <PreferenceDropdown
                 options={agentEnvOptions}
-                selectedTitle={agentEnv}
-                onChange={setAgentEnv}
+                selectedTitle={t(`settings.general.agentEnvironments.${agentEnv}`)}
+                onChange={title => {
+                  const option = agentEnvOptions.find(item => item.title === title);
+                  if (option) setAgentEnv(option.id);
+                }}
               />
             </div>
           )}

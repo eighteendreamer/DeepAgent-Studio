@@ -29,6 +29,8 @@ async function main() {
           import React from ${JSON.stringify(react)};
           import ReactDOM from ${JSON.stringify(dom)};
           import '/src/styles.css';
+          import i18n from '/src/i18n';
+          window.setLanguage = language => i18n.changeLanguage(language).then(() => {});
           import '/src/theme/themeBackground.css';
           import { bootstrapTheme } from '/src/theme/themeBootstrap.ts';
           import { ProjectMapPanel } from '/src/components/project-map/ProjectMapPanel.tsx';
@@ -98,6 +100,19 @@ async function main() {
     assert.notDeepEqual(await pixel(), light, "canvas must repaint on theme change");
     await canvas.click();
     await page.getByText("当前节点信息").waitFor();
+    await page.evaluate(() => {
+      const context = document.querySelector("canvas").getContext("2d");
+      const draw = context.fillText.bind(context);
+      window.drawn = [];
+      context.fillText = (text, ...args) => { window.drawn.push(text); draw(text, ...args); };
+    });
+    for (const language of require("./test-i18n.cjs").browserLanguages) {
+      const labels = require(`../src/locales/${language}.json`).projectMap;
+      await page.evaluate(lang => { window.drawn.length = 0; return window.setLanguage(lang); }, language);
+      await page.getByText(labels.nodeInfo, { exact: true }).waitFor();
+      await page.waitForFunction(text => window.drawn.includes(text), labels.type.file);
+      await page.getByRole("button", { name: labels.resetZoom }).waitFor();
+    }
     await page.evaluate(() => {
       const root = document.documentElement;
       root.classList.add("theme-custom-background");

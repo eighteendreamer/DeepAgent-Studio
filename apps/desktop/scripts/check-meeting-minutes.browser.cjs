@@ -16,7 +16,8 @@ async function main() {
     import React from "react";
     import { createRoot } from "react-dom/client";
     import "/src/styles.css";
-    import "/src/i18n";
+    import i18n from "/src/i18n";
+    window.setLanguage = language => i18n.changeLanguage(language).then(() => {});
     import { bootstrapTheme } from "/src/theme/themeBootstrap";
     import { RecordingPlugin } from "/src/components/plugins/RecordingPlugin";
     window.applyTheme = bootstrapTheme;
@@ -77,6 +78,12 @@ async function main() {
     const nav = page.getByRole("navigation", { name: "会议记录页面" });
     const current = nav.locator("[aria-current=page]");
     await button("开始录音").click();
+    for (const lang of require("./test-i18n.cjs").browserLanguages) {
+      await page.evaluate(lang => window.setLanguage(lang), lang);
+      const labels = require(`../src/locales/${lang}.json`).plugins.recording;
+      await button(labels.end).waitFor();
+      await page.getByText(labels.live, { exact: true }).waitFor();
+    }
     await button("停止录音").click();
     await button("生成会议纪要").click();
     await page.locator("[data-streaming-markdown] h2").waitFor();

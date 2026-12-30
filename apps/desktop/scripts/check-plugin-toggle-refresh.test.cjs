@@ -104,22 +104,29 @@ test("built-in sidebar tab titles use the active locale without replacing custom
   const header = readFileSync(join(__dirname, "..", "src", "components", "SidebarPluginHeader.tsx"), "utf8");
   assert.match(header, /explicitLabel\(tab\.title, tab\.type\)/);
   assert.match(header, /t\(`chatView\.tools\.\$\{tab\.type\}`/);
-  assert.match(header, /normalized === "meeting_recorder"/);
+  const { explicitLabel } = require("./audit-workflow-contract.cjs").loadTypeScript("../src/components/plugins/toolLabels.ts", {
+    "../../locales/en.json": { default: require("../src/locales/en.json") },
+  });
+  assert.equal(explicitLabel("Meeting Recorder", "recording"), "");
+  assert.equal(explicitLabel("Team meeting", "recording"), "Team meeting");
 });
 
 test("project map supports zooming and panning in a narrow sidebar", () => {
   const panel = readFileSync(join(__dirname, "..", "src", "components", "project-map", "ProjectMapPanel.tsx"), "utf8");
   assert.match(panel, /projectMapGraph\(0, projectPath\)/);
   assert.doesNotMatch(panel, /nodes\.slice\(0, 90\)|edges\.slice\(0, 220\)/);
-  assert.match(panel, /图中 \{graph\.nodes\.length\}/);
+  assert.ok(panel.includes('t("projectMap.inGraph", { nodes: graph.nodes.length })'));
   assert.match(panel, /ref=\{viewportRef\} className="absolute inset-0 overflow-hidden"/);
   assert.match(panel, /canvas\.addEventListener\("wheel", handleWheel, \{ passive: false \}\)/);
   assert.match(panel, /window\.requestAnimationFrame\(\(\) => \{/);
   assert.match(panel, /ctx\.clearRect\(0, 0, width, height\)/);
   assert.match(panel, /position\.x < left \|\| position\.x > right/);
   assert.match(panel, /onPointerMove=\{handlePointerMove\}/);
-  assert.match(panel, /aria-label="缩小项目地图"/);
-  assert.match(panel, /aria-label="放大项目地图"/);
-  assert.match(panel, /aria-label="适应项目地图画布"/);
-  assert.match(panel, /statusLabel\(status\)/);
+  assert.ok(panel.includes('aria-label={t("projectMap.zoomOut")}'));
+  assert.equal(require("../src/locales/zh.json").projectMap.zoomOut, "缩小项目地图");
+  assert.ok(panel.includes('aria-label={t("projectMap.zoomIn")}'));
+  assert.equal(require("../src/locales/zh.json").projectMap.zoomIn, "放大项目地图");
+  assert.ok(panel.includes('aria-label={t("projectMap.fitMap")}'));
+  assert.equal(require("../src/locales/zh.json").projectMap.fitMap, "适应项目地图画布");
+  assert.match(panel, /statusLabel\(status, t\)/);
 });

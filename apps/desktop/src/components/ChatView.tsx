@@ -980,14 +980,10 @@ export function ChatView({
       if (existingTab) return tabs;
       return [
         ...tabs,
-        {
-          id: PROJECT_MAP_TAB_ID,
-          type: "project_map",
-          title: t("chatView.tools.project_map"),
-        },
+        createPluginTab("project_map", {}, { id: PROJECT_MAP_TAB_ID }),
       ];
     });
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     if (projectMapOpenSignal > 0) openProjectMapSidebar();
@@ -1124,11 +1120,11 @@ export function ChatView({
     const id = "workspace-changes";
     const changeTarget = { runId: runId ?? "", request: Date.now() };
     setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs.map(tab => tab.id === id ? { ...tab, changeTarget } : tab) : [
-      ...tabs, { ...createPluginTab("changes", {}, { id, title: t("chatView.changes") }), changeTarget },
+      ...tabs, { ...createPluginTab("changes", {}, { id }), changeTarget },
     ]);
     setActiveSidebarTabId(id);
     setIsRightSidebarOpen(true);
-  }, [t]);
+  }, []);
   useAppKeyboardShortcuts({
     openReviewTab: envMode === "local" ? openChanges : undefined,
     renameChat: sessionId && !header ? handleRename : undefined,

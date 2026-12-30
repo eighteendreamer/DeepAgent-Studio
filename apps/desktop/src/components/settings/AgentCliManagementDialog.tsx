@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, ChevronDown, ChevronUp, Loader2, Terminal, TriangleAlert } from "lucide-react";
 import type { AgentCliEntry, AgentCliManagementLog, AgentCliManagementOutcome, AgentCliManagementPreview, AgentCliManagementRequest } from "../../agentCliTypes";
 import { agentCliManagement } from "../../agentCliManagement";
@@ -12,21 +13,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Tabs, TabsList, TabsTrigger } from "../shadcn/arc/tabs";
 import { message } from "../message";
 
-const names = { install: "安装", update: "更新", uninstall: "卸载" };
-const phases: Record<string, string> = {
-  waiting_for_tasks: "等待任务退出", downloading: "下载依赖", verifying_version: "校验版本",
-  verifying_protocol: "协议握手", verifying_command: "检查命令", publishing: "保存安装记录", removing: "卸载中",
-};
 
-function InstallLog({ logs }: { logs: AgentCliManagementLog[] }) {
+
+function InstallLog({ logs, label }: { logs: AgentCliManagementLog[]; label: string }) {
   const viewport = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
     if (follow.current && viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
   }, [logs]);
   return <div className="overflow-hidden rounded-xl border border-border-theme bg-sidebar-bg">
-    <div className="flex items-center gap-2 border-b border-border-theme px-3 py-2 text-xs font-medium"><Terminal className="size-3.5" />安装日志</div>
-    <div ref={viewport} role="log" aria-label="安装日志" aria-live="polite" aria-relevant="additions" tabIndex={0}
+    <div className="flex items-center gap-2 border-b border-border-theme px-3 py-2 text-xs font-medium"><Terminal className="size-3.5" />{label}</div>
+    <div ref={viewport} role="log" aria-label={label} aria-live="polite" aria-relevant="additions" tabIndex={0}
       onScroll={event => { const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 32; }}
       className="h-52 select-text overflow-y-auto px-3 py-2 font-mono text-xs leading-6 text-text-base">
       {logs.map(line => <div key={line.sequence} className="flex items-start gap-3"><span className="shrink-0 text-text-secondary">{new Date(line.timestamp_ms).toLocaleTimeString([], { hour12: false })}</span><span className="min-w-0 whitespace-pre-wrap break-all">{line.message}</span></div>)}
@@ -38,6 +35,9 @@ export function AgentCliManagementDialog({ entry, operation, onClose }: {
   entry: AgentCliEntry; operation: AgentCliManagementRequest["operation"]; onClose: () => void;
 }) {
   const { status } = useAgentCliCatalog();
+  const { t } = useTranslation();
+  const names = { install: t("settings.agentCli.install"), update: t("settings.agentCli.update"), uninstall: t("settings.agentCli.uninstall") };
+  const phases: Record<string, string> = Object.fromEntries(["waiting_for_tasks", "downloading", "verifying_version", "verifying_protocol", "verifying_command", "publishing", "removing"].map(key => [key, t(`settings.agentCli.${key}`)]));
   const progress = status?.operations?.find(op => op.cli_id === entry.id);
   const [scope, setScope] = useState<"keep_data" | "full">("keep_data");
   const [shared, setShared] = useState(false);
@@ -68,12 +68,12 @@ export function AgentCliManagementDialog({ entry, operation, onClose }: {
   const apply = async () => {
     if (!preview || busy) return;
     setApplying(true); setError(null); setDetails(false);
-    setLogs([{ sequence: 0, timestamp_ms: Date.now(), message: `开始${names[operation]} ${entry.name}` }]);
+    setLogs([{ sequence: 0, timestamp_ms: Date.now(), message: `${t("settings.agentCli.startOperation", { operation: names[operation], name: entry.name })}` }]);
     try {
       const result = await agentCliManagement.apply(preview.id);
       setOutcome(result);
       if (result.logs?.length) setLogs(result.logs.slice(-128));
-      if (result.failed.length) message.error("操作未完全完成，请查看详情");
+      if (result.failed.length) message.error(t("settings.agentCli.operationIncomplete"));
     } catch (failure) {
       const reason = String(failure);
       setError(reason); setPreview(null);
@@ -89,46 +89,46 @@ export function AgentCliManagementDialog({ entry, operation, onClose }: {
   const percent = progress?.total ? Math.min(100, progress.downloaded / progress.total * 100) : undefined;
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <DialogContent className="max-w-xl" closeOnBackdrop={!busy} closeOnEscape={!busy}>
-      <DialogHeader className="pb-4"><DialogTitle>{outcome ? `${entry.name} ${partial ? "部分完成" : `${names[operation]}完成`}` : `${names[operation]} ${entry.name}`}</DialogTitle></DialogHeader>
+      <DialogHeader className="pb-4"><DialogTitle>{outcome ? `${entry.name} ${partial ? t("settings.agentCli.partial") : `${names[operation]} ${t("settings.agentCli.complete")}`}` : `${names[operation]} ${entry.name}`}</DialogTitle></DialogHeader>
       <div className="max-h-[65vh] space-y-4 overflow-y-auto px-6 pb-2 text-sm text-text-base">
         {outcome ? <div data-cli-management-result className="flex items-center gap-3 rounded-xl bg-hover-bg p-4">
           {partial ? <TriangleAlert className="size-6 shrink-0 text-amber-600" /> : <CheckCircle2 className="size-6 shrink-0 text-emerald-600" />}
-          <div><p className="font-medium">{partial ? "部分内容未完成" : `${names[operation]}成功`}</p>{version && <p className="mt-1 text-xs text-text-secondary">v{version}</p>}</div>
+          <div><p className="font-medium">{partial ? t("settings.agentCli.partialContent") : t("settings.agentCli.success", { operation: names[operation] })}</p>{version && <p className="mt-1 text-xs text-text-secondary">v{version}</p>}</div>
         </div> : <>
-          {loading && <div role="status" className="flex items-center gap-2 py-2"><Loader2 className="size-4 animate-spin" />正在获取版本…</div>}
-          {version && <div className="flex items-center justify-between gap-3"><span className="font-medium">版本：{version}</span>{busy && <span role="status" className="flex items-center gap-2 text-xs"><Loader2 className="size-3.5 animate-spin" />{phases[progress?.phase ?? ""] ?? "准备中"}</span>}</div>}
+          {loading && <div role="status" className="flex items-center gap-2 py-2"><Loader2 className="size-4 animate-spin" />{t("settings.agentCli.loadingVersion")}</div>}
+          {version && <div className="flex items-center justify-between gap-3"><span className="font-medium">{t("settings.agentCli.version", { version })}</span>{busy && <span role="status" className="flex items-center gap-2 text-xs"><Loader2 className="size-3.5 animate-spin" />{phases[progress?.phase ?? ""] ?? t("settings.agentCli.preparing")}</span>}</div>}
           {operation === "uninstall" && !busy && <>
-            {entry.installations.length > 1 && <Select value={instance} onValueChange={setInstance}><SelectTrigger aria-label="选择卸载实例"><SelectValue placeholder={instance} /></SelectTrigger><SelectContent>{entry.installations.map(row => <SelectItem key={row.path} value={row.path}>{row.source === "managed" ? "受管" : "外部"} · {row.path}</SelectItem>)}</SelectContent></Select>}
-            <Tabs value={scope} onValueChange={value => setScope(value as typeof scope)}><TabsList><TabsTrigger value="keep_data">仅卸载 CLI，保留数据</TabsTrigger>{entry.protocol !== "command" && <TabsTrigger value="full">完全卸载</TabsTrigger>}</TabsList></Tabs>
-            {scope === "full" && <label className="flex items-center gap-2"><Checkbox checked={shared} onCheckedChange={value => setShared(value === true)} />同时删除已识别的共享配置、登录和历史</label>}
+            {entry.installations.length > 1 && <Select value={instance} onValueChange={setInstance}><SelectTrigger aria-label={t("settings.agentCli.chooseInstance")}><SelectValue placeholder={instance} /></SelectTrigger><SelectContent>{entry.installations.map(row => <SelectItem key={row.path} value={row.path}>{row.source === "managed" ? t("settings.agentCli.managed") : t("settings.agentCli.external")} · {row.path}</SelectItem>)}</SelectContent></Select>}
+            <Tabs value={scope} onValueChange={value => setScope(value as typeof scope)}><TabsList><TabsTrigger value="keep_data">{t("settings.agentCli.keepData")}</TabsTrigger>{entry.protocol !== "command" && <TabsTrigger value="full">{t("settings.agentCli.full")}</TabsTrigger>}</TabsList></Tabs>
+            {scope === "full" && <label className="flex items-center gap-2"><Checkbox checked={shared} onCheckedChange={value => setShared(value === true)} />{t("settings.agentCli.removeShared")}</label>}
           </>}
           {preview?.blockers.map(blocker => <p key={blocker} role="alert" className="rounded-lg bg-hover-bg p-3">{blocker}</p>)}
         </>}
         {busy && <>
-          {percent !== undefined && <div className="space-y-2"><Progress value={percent} aria-label="下载进度" className="h-1.5 [&>div]:transition-none" /><div className="flex justify-between text-xs text-text-secondary"><span>{((progress?.downloaded ?? 0) / 1048576).toFixed(1)} / {((progress?.total ?? 0) / 1048576).toFixed(1)} MB</span><span>{Math.floor(percent)}%</span></div></div>}
-          <InstallLog logs={logs.length ? logs : [{ sequence: 0, timestamp_ms: Date.now(), message: phases[progress?.phase ?? ""] ?? "准备中" }]} />
+          {percent !== undefined && <div className="space-y-2"><Progress value={percent} aria-label={t("settings.agentCli.downloadProgress")} className="h-1.5 [&>div]:transition-none" /><div className="flex justify-between text-xs text-text-secondary"><span>{((progress?.downloaded ?? 0) / 1048576).toFixed(1)} / {((progress?.total ?? 0) / 1048576).toFixed(1)} MB</span><span>{Math.floor(percent)}%</span></div></div>}
+          <InstallLog label={t("settings.agentCli.installLog")} logs={logs.length ? logs : [{ sequence: 0, timestamp_ms: Date.now(), message: phases[progress?.phase ?? ""] ?? t("settings.agentCli.preparing") }]} />
         </>}
         {error && <div role="alert" className="select-text break-all rounded-lg bg-hover-bg p-3">{error}</div>}
         {!busy && (preview || outcome || logs.length > 0) && <Collapsible open={details} onOpenChange={setDetails}>
           <CollapsibleTrigger render={<Button variant="ghost" size="sm" className="-ml-3 gap-1.5" />}>
-            {details ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}{details ? "收起详情" : "查看详情"}
+            {details ? <ChevronUp className="size-3.5" /> : <ChevronDown className="size-3.5" />}{details ? t("settings.agentCli.collapseDetails") : t("settings.agentCli.viewDetails")}
           </CollapsibleTrigger>
           <CollapsibleContent className="space-y-3 pt-2">
-            {logs.length > 0 && <InstallLog logs={logs} />}
-            {preview?.source && <div className="break-all text-xs">来源：{preview.source}</div>}
-            {!outcome && preview?.items.map(item => <div key={item.path} className="space-y-1 rounded-lg border border-border-theme p-3 text-xs"><div>{item.selected ? operation === "uninstall" ? "将删除" : "安装位置" : "保留"}{item.shared ? " · 共享数据" : ""}</div><div className="select-text break-all font-mono">{item.path}</div></div>)}
+            {logs.length > 0 && <InstallLog label={t("settings.agentCli.installLog")} logs={logs} />}
+            {preview?.source && <div className="break-all text-xs">{t("settings.agentCli.source")}: {preview.source}</div>}
+            {!outcome && preview?.items.map(item => <div key={item.path} className="space-y-1 rounded-lg border border-border-theme p-3 text-xs"><div>{item.selected ? operation === "uninstall" ? t("settings.agentCli.willDelete") : t("settings.agentCli.installLocation") : t("settings.agentCli.keep")}{item.shared ? ` · ${t("settings.agentCli.sharedData")}` : ""}</div><div className="select-text break-all font-mono">{item.path}</div></div>)}
             {outcome?.installed.map(row => <p key={row.path} className="select-text break-all font-mono text-xs">{row.path}</p>)}
-            {outcome?.removed.map(path => <p key={path} className="select-text break-all text-xs">已删除：{path}</p>)}
-            {outcome?.preserved.map(path => <p key={path} className="select-text break-all text-xs">已保留：{path}</p>)}
-            {outcome?.failed.map(path => <p key={path} role="alert" className="select-text break-all text-xs">未完成：{path}</p>)}
+            {outcome?.removed.map(path => <p key={path} className="select-text break-all text-xs">{t("settings.agentCli.deleted", { path })}</p>)}
+            {outcome?.preserved.map(path => <p key={path} className="select-text break-all text-xs">{t("settings.agentCli.preserved", { path })}</p>)}
+            {outcome?.failed.map(path => <p key={path} role="alert" className="select-text break-all text-xs">{t("settings.agentCli.notCompleted", { path })}</p>)}
             {notes.map(note => <p key={note} className="text-xs leading-5">{note}</p>)}
           </CollapsibleContent>
         </Collapsible>}
       </div>
       <DialogFooter>
-        {busy ? <Button variant="outline" onClick={() => void agentCliManagement.cancel(entry.id).then(() => message.success("正在取消，等待清理完成")).catch(error => message.error(String(error)))}>取消操作</Button> : <Button variant={outcome ? "default" : "outline"} onClick={onClose}>{outcome ? "完成" : "关闭"}</Button>}
-        {!outcome && !busy && <Button disabled={loading || !preview || !!preview.blockers.length} onClick={() => void apply()}>确认{names[operation]}</Button>}
-        {!outcome && error && !preview && !loading && !busy && <Button variant="outline" onClick={() => setRevision(value => value + 1)}>重新预览</Button>}
+        {busy ? <Button variant="outline" onClick={() => void agentCliManagement.cancel(entry.id).then(() => message.success(t("settings.agentCli.cancelOperation"))).catch(error => message.error(String(error)))}>{t("settings.agentCli.cancelOperation")}</Button> : <Button variant={outcome ? "default" : "outline"} onClick={onClose}>{outcome ? t("settings.agentCli.complete") : t("settings.agentCli.close")}</Button>}
+        {!outcome && !busy && <Button disabled={loading || !preview || !!preview.blockers.length} onClick={() => void apply()}>{t("settings.agentCli.confirmOperation", { operation: names[operation] })}</Button>}
+        {!outcome && error && !preview && !loading && !busy && <Button variant="outline" onClick={() => setRevision(value => value + 1)}>{t("settings.agentCli.retryPreview")}</Button>}
       </DialogFooter>
     </DialogContent>
   </Dialog>;

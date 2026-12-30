@@ -1,3 +1,5 @@
+import type { TFunction } from "i18next";
+import { useTranslation } from "react-i18next";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Box, ChevronRight, Code2, FileText, Maximize, Network, RotateCw, Search, ZoomIn, ZoomOut } from "lucide-react";
@@ -31,15 +33,16 @@ interface Props {
   onStatusChange?: (status: ProjectMapStatus) => void;
 }
 
-function formatTime(ms: number | null): string {
-  if (!ms) return "未更新";
+function formatTime(ms: number | null, t: TFunction, language: string): string {
+  if (!ms) return t("projectMap.never");
   const diff = Date.now() - ms;
   const minutes = Math.floor(diff / 60000);
-  if (minutes < 1) return "刚刚";
-  if (minutes < 60) return `${minutes} 分钟前`;
+  if (minutes < 1) return t("projectMap.justNow");
+  const relative = new Intl.RelativeTimeFormat(language);
+  if (minutes < 60) return relative.format(-minutes, "minute");
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} 小时前`;
-  return new Date(ms).toLocaleString();
+  if (hours < 24) return relative.format(-hours, "hour");
+  return new Date(ms).toLocaleString(language);
 }
 
 function statusClass(status: string): string {
@@ -50,13 +53,13 @@ function statusClass(status: string): string {
   return "bg-gray-400";
 }
 
-function statusLabel(status: string): string {
+function statusLabel(status: string, t: TFunction): string {
   switch (status) {
-    case "missing": return "未生成";
-    case "ready": return "已就绪";
-    case "stale": return "待更新";
-    case "updating": return "更新中";
-    case "failed": return "失败";
+    case "missing": return t("projectMap.missing");
+    case "ready": return t("projectMap.ready");
+    case "stale": return t("projectMap.stale");
+    case "updating": return t("projectMap.updating");
+    case "failed": return t("projectMap.failed");
     default: return status;
   }
 }
@@ -132,9 +135,10 @@ export function ProjectMapStatusBadge({
   status: ProjectMapStatus | null;
   onClick?: () => void;
 }) {
+  const { t } = useTranslation();
   const label = status
-    ? `项目地图：${statusLabel(status.status)}，${status.nodes} 个节点 / ${status.edges} 条边`
-    : "项目地图：加载中";
+    ? t("projectMap.summary", { status: statusLabel(status.status, t), nodes: status.nodes, edges: status.edges })
+    : t("projectMap.loadingMap");
   return (
     <HoverInfo content={label}><button
       type="button"
@@ -148,6 +152,7 @@ export function ProjectMapStatusBadge({
 }
 
 export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
+  const { t, i18n } = useTranslation();
   const [overview, setOverview] = useState<ProjectMapOverview | null>(null);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<ProjectMapHit[]>([]);
@@ -280,7 +285,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
     ),
     [overview?.complex_nodes]
   );
-  const listTitle = query.trim() ? "搜索结果" : hasComplexNodes ? "复杂模块" : "节点列表";
+  const listTitle = query.trim() ? t("projectMap.results") : hasComplexNodes ? t("projectMap.complexModules") : t("projectMap.nodeList");
   const showDebugPanel = debugButtonVisible && debugEnabled;
 
   const handleRefresh = async () => {
@@ -310,7 +315,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex shrink-0 items-center whitespace-nowrap">
             <Network className="mr-2 h-4 w-4 text-text-secondary" aria-hidden="true" />
-            <div className="text-[15px] font-medium text-text-base">项目地图</div>
+            <div className="text-[15px] font-medium text-text-base">{t("chatView.tools.project_map")}</div>
 
             {status !== "missing" && status !== "failed" && !showDebugPanel && (
               <div className="ml-3 inline-flex h-7 shrink-0 rounded-lg border border-border-theme bg-sidebar-bg p-0.5 text-[12px]">
@@ -319,14 +324,14 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                   className={`px-2.5 rounded-md transition-colors ${mode === "graph" ? "bg-elevated-bg text-text-base shadow-sm" : "text-text-secondary hover:text-text-base"}`}
                   onClick={() => setMode("graph")}
                 >
-                  图谱
+                  {t("projectMap.graph")}
                 </button>
                 <button
                   type="button"
                   className={`px-2.5 rounded-md transition-colors ${mode === "list" ? "bg-elevated-bg text-text-base shadow-sm" : "text-text-secondary hover:text-text-base"}`}
                   onClick={() => setMode("list")}
                 >
-                  列表
+                  {t("projectMap.list")}
                 </button>
               </div>
             )}
@@ -335,7 +340,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
             {debugButtonVisible && (
               <ProjectMapDebugToggle enabled={debugEnabled} onChange={updateDebugEnabled} />
             )}
-            <HoverInfo content="使用 Understand-Anything 刷新地图"><button
+            <HoverInfo content={t("projectMap.refreshHint")}><button
               type="button"
               className="flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap ui-button-sm bg-ui-tint-strong px-3 text-text-base transition-colors duration-100 ease-out hover:bg-hover-bg disabled:opacity-50"
               onClick={handleRefresh}
@@ -343,7 +348,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
 
             >
               <RotateCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : "text-text-secondary"}`} aria-hidden="true" />
-              <span className="text-[13px] font-medium">刷新</span>
+              <span className="text-[13px] font-medium">{t("projectMap.refresh")}</span>
             </button></HoverInfo>
           </div>
         </div>
@@ -351,13 +356,13 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
         <div className="mt-3 flex min-h-6 flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-text-secondary">
           <span className="flex shrink-0 items-center whitespace-nowrap">
             <span className={`mr-1.5 h-2 w-2 rounded-full ${statusClass(refreshing ? "updating" : status)}`} />
-            {refreshing ? "生成中" : loading ? "加载中" : statusLabel(status)}
+            {refreshing ? t("projectMap.generating") : loading ? t("projectMap.loading") : statusLabel(status, t)}
           </span>
-          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.nodes ?? 0}</span> 节点</span>
-          {mode === "graph" && graph && <span className="whitespace-nowrap">图中 {graph.nodes.length}</span>}
-          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.edges ?? 0}</span> 边</span>
-          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.files ?? 0}</span> 文件</span>
-          <span className="whitespace-nowrap">更新于 {formatTime(stats?.updated_at ?? null)}</span>
+          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.nodes ?? 0}</span> {t("projectMap.nodes")}</span>
+          {mode === "graph" && graph && <span className="whitespace-nowrap">{t("projectMap.inGraph", { nodes: graph.nodes.length })}</span>}
+          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.edges ?? 0}</span> {t("projectMap.edges")}</span>
+          <span className="whitespace-nowrap"><span className="font-medium text-text-base">{stats?.files ?? 0}</span> {t("projectMap.files")}</span>
+          <span className="whitespace-nowrap">{t("projectMap.updated", { time: formatTime(stats?.updated_at ?? null, t, i18n.language) })}</span>
         </div>
 
         {/* notice 提示已隐藏 */}
@@ -373,10 +378,10 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
             <div className="flex min-h-full flex-col items-center justify-center gap-[18px] p-4">
               <Network className="size-8 shrink-0 text-text-secondary" strokeWidth={1.8} aria-hidden="true" />
               <h2 aria-live="polite" className="text-base font-medium leading-6 text-text-base">
-                {refreshing ? "正在生成项目地图" : "未找到项目地图"}
+                {refreshing ? t("projectMap.creating") : t("projectMap.notFound")}
               </h2>
               <Button disabled={refreshing} aria-busy={refreshing} onClick={handleRefresh}>
-                {refreshing ? "生成中…" : "生成项目地图"}
+                {refreshing ? `${t("projectMap.generating")}…` : t("projectMap.generate")}
               </Button>
             </div>
           )}
@@ -384,7 +389,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
       ) : status === "failed" ? (
         <div className="flex-1 min-h-0 overflow-y-auto p-5 text-[13px] text-text-secondary leading-6">
           <div className="rounded-xl border border-border-theme bg-sidebar-bg p-4">
-            {stats?.last_error ?? "项目地图加载失败。"}
+            {stats?.last_error ?? t("projectMap.loadError")}
           </div>
         </div>
       ) : (
@@ -406,7 +411,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                     <input
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
-                      placeholder="搜索文件、函数、模块"
+                      placeholder={t("projectMap.search")}
                       className="w-full h-9 rounded-lg border border-border-theme pl-8 pr-3 text-[13px] outline-none focus:border-text-secondary"
                     />
                   </div>
@@ -437,17 +442,17 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                           <span className="text-[13px] font-medium text-text-base truncate">{hit.name}</span>
                         </div>
                         <span className={`text-[10px] border rounded px-1.5 py-0.5 whitespace-nowrap flex-shrink-0 ${complexityClass(hit.complexity)}`}>
-                          {translateComplexity(hit.complexity)}
+                          {translateComplexity(hit.complexity, t)}
                         </span>
                       </div>
                       <div className="mt-1 text-[11px] truncate text-text-secondary">
-                        {hit.file_path ?? translateNodeType(hit.node_type)}
+                        {hit.file_path ?? translateNodeType(hit.node_type, t)}
                       </div>
                     </button>
                   ))}
                   {hits.length === 0 && (
                     <div className="px-3 py-8 text-center text-[13px] text-text-secondary">
-                      {query.trim() ? "没有匹配节点" : "没有可显示节点"}
+                      {query.trim() ? t("projectMap.noMatches") : t("projectMap.noNodes")}
                     </div>
                   )}
                 </div>
@@ -464,7 +469,7 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                         </div>
                       </div>
                       <span className={`text-[11px] border rounded px-2 py-1 whitespace-nowrap flex-shrink-0 ${complexityClass(selected.complexity)}`}>
-                        {translateComplexity(selected.complexity)}
+                        {translateComplexity(selected.complexity, t)}
                       </span>
                     </div>
 
@@ -475,18 +480,18 @@ export function ProjectMapPanel({ projectPath, onStatusChange }: Props) {
                     )}
 
                     <div className="mt-4 text-[12px] text-text-secondary">
-                      关系数量：{relationCount}
+                      {t("projectMap.relations", { total: relationCount })}
                     </div>
 
-                    <RelationBlock title="导入了" items={neighbors?.imports ?? []} onSelect={setSelected} />
-                    <RelationBlock title="被导入" items={neighbors?.imported_by ?? []} onSelect={setSelected} />
-                    <RelationBlock title="调用了" items={neighbors?.calls ?? []} onSelect={setSelected} />
-                    <RelationBlock title="被调用" items={neighbors?.called_by ?? []} onSelect={setSelected} />
-                    <RelationBlock title="相关联" items={neighbors?.related ?? []} onSelect={setSelected} />
+                    <RelationBlock title={t("projectMap.imports")} items={neighbors?.imports ?? []} onSelect={setSelected} />
+                    <RelationBlock title={t("projectMap.importedBy")} items={neighbors?.imported_by ?? []} onSelect={setSelected} />
+                    <RelationBlock title={t("projectMap.calls")} items={neighbors?.calls ?? []} onSelect={setSelected} />
+                    <RelationBlock title={t("projectMap.calledBy")} items={neighbors?.called_by ?? []} onSelect={setSelected} />
+                    <RelationBlock title={t("projectMap.related")} items={neighbors?.related ?? []} onSelect={setSelected} />
                   </div>
                 ) : (
                   <div className="h-full flex items-center justify-center text-[13px] text-text-secondary">
-                    选择一个节点查看详情
+                    {t("projectMap.select")}
                   </div>
                 )}
               </div>
@@ -507,6 +512,7 @@ function ProjectMapGraphView({
   selected: ProjectMapHit | null;
   onSelect: (hit: ProjectMapHit | null) => void;
 }) {
+  const { t } = useTranslation();
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const frameRef = useRef<number | null>(null);
@@ -598,10 +604,10 @@ function ProjectMapGraphView({
       ctx.fillText(shortLabel(node.name, node.node_type === "function" ? 12 : 15), x + 30, y + 19);
       ctx.font = "9px sans-serif";
       ctx.fillStyle = isSelected ? palette.text : palette.secondary;
-      ctx.fillText(translateNodeType(node.node_type), x + 30, y + 34);
+      ctx.fillText(translateNodeType(node.node_type, t), x + 30, y + 34);
     }
     ctx.restore();
-  }, [layout, selected]);
+  }, [layout, selected, t]);
   const drawRef = useRef(draw);
   drawRef.current = draw;
   const scheduleDraw = useCallback(() => {
@@ -656,7 +662,7 @@ function ProjectMapGraphView({
 
   useEffect(() => {
     scheduleDraw();
-  }, [scheduleDraw, selected]);
+  }, [scheduleDraw, selected, t]);
 
   useEffect(() => () => {
     if (frameRef.current !== null) {
@@ -755,7 +761,7 @@ function ProjectMapGraphView({
   if (!graph) {
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center text-[13px] text-text-secondary">
-        图谱加载中
+        {t("projectMap.loadingGraph")}
       </div>
     );
   }
@@ -763,19 +769,19 @@ function ProjectMapGraphView({
   if (layout.nodes.length === 0) {
     return (
       <div className="flex-1 min-h-0 flex items-center justify-center text-[13px] text-text-secondary">
-        没有可展示的图谱节点
+        {t("projectMap.emptyGraph")}
       </div>
     );
   }
 
   return (
     <div className="relative min-h-0 flex-1">
-      <div ref={viewportRef} className="absolute inset-0 overflow-hidden" role="region" aria-label="项目地图画布" tabIndex={0}>
+      <div ref={viewportRef} className="absolute inset-0 overflow-hidden" role="region" aria-label={t("projectMap.canvas")} tabIndex={0}>
         <canvas
           ref={canvasRef}
           className="block h-full w-full touch-none select-none cursor-grab active:cursor-grabbing"
           role="img"
-          aria-label="项目关系图谱"
+          aria-label={t("projectMap.relationships")}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
@@ -784,23 +790,23 @@ function ProjectMapGraphView({
       </div>
 
       <div data-app-surface="popover" className="absolute bottom-4 right-4 z-10 flex items-center gap-1 rounded-xl border border-border-theme bg-elevated-bg p-1 shadow-sm">
-        <HoverInfo content="缩小">
-          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="缩小项目地图" disabled={zoomPercent <= MIN_GRAPH_ZOOM * 100} onClick={() => zoomAtCenter(1 / GRAPH_ZOOM_STEP)}>
+        <HoverInfo content={t("knowledgeView.zoomOut")}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("projectMap.zoomOut")} disabled={zoomPercent <= MIN_GRAPH_ZOOM * 100} onClick={() => zoomAtCenter(1 / GRAPH_ZOOM_STEP)}>
             <ZoomOut className="h-4 w-4" aria-hidden="true" />
           </Button>
         </HoverInfo>
-        <HoverInfo content="重置为 100%">
-          <Button variant="ghost" size="sm" className="h-7 min-w-[48px] px-1.5" aria-label="重置项目地图缩放" onClick={resetView}>
+        <HoverInfo content={t("projectMap.reset")}>
+          <Button variant="ghost" size="sm" className="h-7 min-w-[48px] px-1.5" aria-label={t("projectMap.resetZoom")} onClick={resetView}>
             {zoomPercent}%
           </Button>
         </HoverInfo>
-        <HoverInfo content="放大">
-          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="放大项目地图" disabled={zoomPercent >= MAX_GRAPH_ZOOM * 100} onClick={() => zoomAtCenter(GRAPH_ZOOM_STEP)}>
+        <HoverInfo content={t("knowledgeView.zoomIn")}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("projectMap.zoomIn")} disabled={zoomPercent >= MAX_GRAPH_ZOOM * 100} onClick={() => zoomAtCenter(GRAPH_ZOOM_STEP)}>
             <ZoomIn className="h-4 w-4" aria-hidden="true" />
           </Button>
         </HoverInfo>
-        <HoverInfo content="适应画布">
-          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="适应项目地图画布" onClick={fitView}>
+        <HoverInfo content={t("projectMap.fit")}>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={t("projectMap.fitMap")} onClick={fitView}>
             <Maximize className="h-4 w-4" aria-hidden="true" />
           </Button>
         </HoverInfo>
@@ -808,17 +814,17 @@ function ProjectMapGraphView({
 
       {selected && (
           <div data-app-surface="popover" className="popover-menu absolute right-4 top-4 w-[280px] max-w-[calc(100%-32px)] rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-border-theme bg-elevated-bg backdrop-blur-md p-4 flex flex-col max-h-[calc(100%-88px)] overflow-y-auto custom-scrollbar z-10">
-            <div className="text-[12px] font-medium text-text-secondary mb-3">当前节点信息</div>
+            <div className="text-[12px] font-medium text-text-secondary mb-3">{t("projectMap.nodeInfo")}</div>
             <div className="text-[14px] font-medium text-text-base break-words">{selected.name}</div>
             <div className="mt-1 text-[11px] text-text-secondary break-all">
               {selected.file_path ?? selected.node_id}
             </div>
             <div className="mt-3 flex items-center gap-2">
               <span className="text-[10px] border rounded px-1.5 py-0.5 text-text-secondary bg-sidebar-bg">
-                {translateNodeType(selected.node_type)}
+                {translateNodeType(selected.node_type, t)}
               </span>
               <span className={`text-[10px] border rounded px-1.5 py-0.5 whitespace-nowrap flex-shrink-0 ${complexityClass(selected.complexity)}`}>
-                {translateComplexity(selected.complexity)}
+                {translateComplexity(selected.complexity, t)}
               </span>
             </div>
             {selected.summary && (
@@ -863,6 +869,7 @@ function RelationBlock({
   items: { node: ProjectMapHit }[];
   onSelect: (hit: ProjectMapHit) => void;
 }) {
+  const { t } = useTranslation();
   if (items.length === 0) return null;
   return (
     <div className="mt-4">
@@ -877,7 +884,7 @@ function RelationBlock({
             <div className="min-w-0">
               <div className="text-[13px] text-text-base truncate">{item.node.name}</div>
               <div className="text-[11px] text-text-secondary truncate">
-                {item.node.file_path ?? translateNodeType(item.node.node_type)}
+                {item.node.file_path ?? translateNodeType(item.node.node_type, t)}
               </div>
             </div>
             <ChevronRight className="h-3.5 w-3.5 text-text-secondary" aria-hidden="true" />
@@ -888,23 +895,23 @@ function RelationBlock({
   );
 }
 
-const typeMap: Record<string, string> = {
-  class: "类",
-  function: "函数",
-  file: "文件",
-  service: "服务",
-  endpoint: "接口",
-  method: "方法",
-};
-function translateNodeType(type: string): string {
-  return typeMap[type] || type;
+function translateNodeType(type: string, t: TFunction): string {
+  switch (type) {
+    case "class": return t("projectMap.type.class");
+    case "function": return t("projectMap.type.function");
+    case "file": return t("projectMap.type.file");
+    case "service": return t("projectMap.type.service");
+    case "endpoint": return t("projectMap.type.endpoint");
+    case "method": return t("projectMap.type.method");
+    default: return type;
+  }
 }
 
-const complexityMap: Record<string, string> = {
-  complex: "复杂",
-  moderate: "中等",
-  simple: "简单",
-};
-function translateComplexity(comp: string): string {
-  return complexityMap[comp] || comp;
+function translateComplexity(comp: string, t: TFunction): string {
+  switch (comp) {
+    case "complex": return t("projectMap.complexity.complex");
+    case "moderate": return t("projectMap.complexity.moderate");
+    case "simple": return t("projectMap.complexity.simple");
+    default: return comp;
+  }
 }

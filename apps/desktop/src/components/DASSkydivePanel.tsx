@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { getHarnessModelSelection } from "../harnessModelsApi";
 import { attachmentIngest } from "../api";
 import type { ComposerAttachment, PersistedAttachment } from "../types";
@@ -32,6 +33,7 @@ function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl: strin
  * submit path so provider protocols remain behind the model factory.
  */
 export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
+  const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const [model, setModel] = useState<string | null>(null);
@@ -69,7 +71,7 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const startCapture = useCallback(async () => {
     setError(null);
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      setError("当前桌面运行环境不支持屏幕媒体采集");
+      setError(t("skydive.unsupported"));
       return;
     }
     try {
@@ -87,7 +89,7 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
       }
       setCapturing(true);
     } catch (cause) {
-      setError(`无法启动屏幕采集：${String(cause)}`);
+      setError(t("skydive.startFailed", { error: String(cause) }));
       stopCapture();
     }
   }, [stopCapture]);
@@ -96,7 +98,7 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
     const prompt = task.trim();
     const video = videoRef.current;
     if (!prompt || !video || !capturing || video.videoWidth < 1 || video.videoHeight < 1) {
-      setError("请先启动屏幕采集并填写测试任务");
+      setError(t("skydive.taskRequired"));
       return;
     }
     setBusy(true);
@@ -117,11 +119,11 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
       });
       const attachment = attachmentFromPersisted(persisted, dataUrl);
       if (attachment.status !== "ready" || !attachment.originalPath) {
-        throw new Error(attachment.error || "无法保存屏幕帧");
+        throw new Error(attachment.error || t("skydive.saveFrameFailed"));
       }
       await onSubmit(`[DAS-Skydive MVP] ${prompt}`, [attachment]);
     } catch (cause) {
-      setError(`Skydive 测试失败：${String(cause)}`);
+      setError(t("skydive.testFailed", { error: String(cause) }));
     } finally {
       setBusy(false);
     }
@@ -135,40 +137,40 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
         <header className="flex items-center justify-between border-b border-border-theme px-5 py-4">
           <div>
             <h2 className="text-base font-semibold text-text-base">DAS-Skydive MVP</h2>
-            <p className="mt-1 text-xs text-text-secondary">
-              {model ? `Harness：${model}` : "正在读取 Harness 当前模型"}
+          <p className="mt-1 text-xs text-text-secondary">
+              {model ? t("skydive.harnessModel", { model }) : t("skydive.loadingModel")}
             </p>
           </div>
-          <Button variant="ghost" size="sm" onClick={onClose}>关闭</Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>{t("skydive.close")}</Button>
         </header>
         <div className="grid gap-4 p-5 md:grid-cols-[1.35fr_1fr]">
           <div className="overflow-hidden rounded-xl border border-border-theme bg-black">
             <video ref={videoRef} className="aspect-video w-full object-contain" muted playsInline />
             <div className="flex items-center justify-between border-t border-white/10 px-3 py-2 text-xs text-white/70">
-              <span>{capturing ? "正在采集桌面视频流" : "尚未启动桌面采集"}</span>
-              <span>模型请求走 Harness 工厂</span>
+              <span>{capturing ? t("skydive.capturing") : t("skydive.notCapturing")}</span>
+              <span>{t("skydive.harnessRoute")}</span>
             </div>
           </div>
           <div className="flex flex-col gap-3">
             <div className="rounded-xl border border-border-theme bg-sidebar-bg p-3 text-xs leading-5 text-text-secondary">
-              这是第一阶段探针。桌面以媒体流方式采集，测试执行时取当前帧，通过现有 Harness 模型工厂发送给当前选中的模型。后续接入实时媒体协议时，不需要改动模型选择入口。
+              {t("skydive.description")}
             </div>
             <textarea
               value={task}
               onChange={event => setTask(event.target.value)}
-              placeholder="例如：打开记事本并输入一段测试文本"
+              placeholder={t("skydive.taskPlaceholder")}
               className="min-h-24 resize-none rounded-xl border border-border-theme bg-sidebar-bg px-3 py-2 text-sm text-text-base outline-none placeholder:text-text-secondary focus:border-theme-accent"
               disabled={busy}
             />
             <div className="flex gap-2">
               <Button size="sm" onClick={() => void startCapture()} disabled={busy} data-skydive-start>
-                {capturing ? "重新采集" : "开始采集"}
+                {capturing ? t("skydive.restartCapture") : t("skydive.startCapture")}
               </Button>
               <Button size="sm" variant="outline" onClick={stopCapture} disabled={!capturing || busy}>
-                停止采集
+                {t("skydive.stopCapture")}
               </Button>
               <Button size="sm" variant="secondary" onClick={() => void executeProbe()} disabled={!capturing || busy} data-skydive-execute>
-                {busy ? "执行中…" : "执行一次"}
+                {busy ? t("skydive.executing") : t("skydive.execute")}
               </Button>
             </div>
             {error && <p className="text-xs text-red-500">{error}</p>}

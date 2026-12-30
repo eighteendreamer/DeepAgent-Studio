@@ -10,7 +10,8 @@ fs.writeFileSync(path.join(output, 'entry.tsx'), `
 import React,{useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {mockIPC,mockWindows} from '@tauri-apps/api/mocks';
-import '/src/i18n';
+import i18n from '/src/i18n';
+window.setLanguage = lang => i18n.changeLanguage(lang).then(() => {});
 import '/src/styles.css';
 import {AppNavigationRail} from '/src/components/AppNavigationRail';
 import {WorkspacePlaceholder} from '/src/components/WorkspacePlaceholder';
@@ -42,7 +43,7 @@ function Fixture(){
     <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={noop} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
     {view==='database'&&<div className="w-64 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}/></div>}
     {view==='remote'&&<div className="w-60 shrink-0"><RemoteSidebar selected={null} connectRequestId={null} onSelect={noop} onConnectRequestHandled={noop}/></div>}
-    <main className="min-w-0 flex-1">{view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type);setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
+    <main className="min-w-0 flex-1">{view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type, {}, {title:card.title});setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
   </div>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
@@ -62,6 +63,17 @@ async function main() {
     await utilities.click();
     await page.getByRole('region', { name: '小工具', exact: true }).waitFor();
     assert.equal(await page.getByRole('heading', { name: '小工具', exact: true }).count(), 0);
+    for (const lang of require('./test-i18n.cjs').browserLanguages) {
+      const labels = require(`../src/locales/${lang}.json`);
+      await page.evaluate(lang => window.setLanguage(lang), lang);
+      await page.locator('[data-workbench-tab="utilities"]').getByText(labels.chatView.tools.utilities, { exact: true }).waitFor({ timeout: 3000 });
+      await page.getByRole('region', { name: labels.chatView.tools.utilities, exact: true }).getByText(labels.common.underConstruction).waitFor({ timeout: 3000 });
+    }
+    if (process.argv.includes('--locales')) {
+      assert.deepEqual(errors, []);
+      console.log('Utilities tab and content switched languages in place');
+      return;
+    }
     await page.screenshot({ path: path.join(output, 'utilities.png') });
     await page.getByRole('button', { name: '切换测试插件' }).click();
     await page.getByRole('region', { name: '小工具', exact: true }).waitFor({ state: 'hidden' });

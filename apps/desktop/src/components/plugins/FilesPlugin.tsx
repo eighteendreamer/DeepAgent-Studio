@@ -124,7 +124,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
   }, [enhancedViewEnabled]);
 
   const projectLabel = useMemo(() => {
-    return getPathLabel(rootPath ?? projectPath ?? "") || t("chatView.tools.files", { defaultValue: "文件" });
+    return getPathLabel(rootPath ?? projectPath ?? "") || t("chatView.tools.files");
   }, [projectPath, rootPath, t]);
 
   const selectedRelPath = selectedEntry?.rel_path ?? "";
@@ -161,21 +161,21 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
       await navigator.clipboard.writeText(text);
       toast.success(successMessage);
     } catch {
-      toast.error("复制失败");
+      toast.error(t("plugins.files.copyError"));
     }
   };
 
   const handleCopyCurrentPath = async () => {
     if (!selectedOpenPath) return;
-    await copyToClipboard(selectedOpenPath, "路径已复制");
+    await copyToClipboard(selectedOpenPath, t("plugins.files.pathCopied"));
   };
 
   const handleCopyFileContent = async () => {
     if (!preview?.text) {
-      toast.info("当前文件没有可复制的文本内容");
+      toast.info(t("plugins.files.noText"));
       return;
     }
-    await copyToClipboard(preview.text, "文件内容已复制");
+    await copyToClipboard(preview.text, t("plugins.files.copied"));
   };
 
   const handleOpenLocation = async (path: string | null) => {
@@ -192,42 +192,42 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
   return (
     <div className={cn(styles.workspace, "flex h-full w-full min-w-0 flex-col gap-3 !rounded-none bg-bg-base px-4 pb-3 text-text-base")} data-files-workspace data-app-surface="copy">
       <div className="flex h-[57px] shrink-0 items-center gap-1.5 border-b border-border-theme py-3">
-        <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel="文件路径" /></div>
+        <div className="min-w-0 flex-1"><Breadcrumb items={breadcrumbItems} ariaLabel={t("plugins.files.path")} /></div>
         <div className="flex shrink-0 items-center gap-1">
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="文件操作"><Ellipsis size={16} /></Button>
+              <Button variant="ghost" size="icon" aria-label={t("plugins.files.actions")}><Ellipsis size={16} /></Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent reveal="liquid" align="end">
               <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleCopyCurrentPath()}>
-                <Copy className="mr-2 h-4 w-4" />复制路径
+                <Copy className="mr-2 h-4 w-4" />{t("changes.copyPath")}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={preview?.text == null} onSelect={() => void handleCopyFileContent()}>
-                <FileText className="mr-2 h-4 w-4" />复制文件内容
+                <FileText className="mr-2 h-4 w-4" />{t("plugins.files.copyContents")}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => setEnhancedViewEnabled(prev => !prev)}>
-                <Code2 className="mr-2 h-4 w-4" />{enhancedViewEnabled ? "禁用增强视图" : "启用增强视图"}
+                <Code2 className="mr-2 h-4 w-4" />{enhancedViewEnabled ? t("plugins.files.disableEnhanced") : t("plugins.files.enableEnhanced")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="sm" className={cn(fileActionClass, "h-8 gap-1.5 rounded-xl px-2")} aria-label="打开文件位置">
-                <FolderOpen size={16} /><span>打开</span><ChevronDown size={13} />
+              <Button variant="ghost" size="sm" className={cn(fileActionClass, "h-8 gap-1.5 rounded-xl px-2")} aria-label={t("plugins.files.location")}>
+                <FolderOpen size={16} /><span>{t("plugins.files.open")}</span><ChevronDown size={13} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent reveal="liquid" align="end">
               <DropdownMenuItem disabled={!selectedOpenPath} onSelect={() => void handleOpenLocation(selectedOpenPath)}>
-                <FolderOpen className="mr-2 h-4 w-4" />打开当前文件位置
+                <FolderOpen className="mr-2 h-4 w-4" />{t("plugins.files.openCurrent")}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={!rootPath} onSelect={() => void handleOpenLocation(rootPath)}>
-                <Folder className="mr-2 h-4 w-4" />打开项目根目录
+                <Folder className="mr-2 h-4 w-4" />{t("plugins.files.openRoot")}
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          <HoverInfo content={treeCollapsed ? "展开文件树" : "收起文件树"}>
-            <Button variant="ghost" size="icon" aria-label={treeCollapsed ? "展开文件树" : "收起文件树"}
+          <HoverInfo content={treeCollapsed ? t("plugins.files.expand") : t("plugins.files.collapse")}>
+            <Button variant="ghost" size="icon" aria-label={treeCollapsed ? t("plugins.files.expand") : t("plugins.files.collapse")}
               aria-expanded={!treeCollapsed} onClick={() => setTreeCollapsed(prev => !prev)}>
               {treeCollapsed ? <ChevronsLeft size={16} /> : <ChevronsRight size={16} />}
             </Button>
@@ -249,16 +249,16 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
                 <FolderOpen className="mt-1 h-6 w-6 text-text-secondary" />
                 <div className="min-w-0">
                   <h1 className="break-words text-xl font-semibold">{selectedEntry?.name ?? projectLabel}</h1>
-                  <p className="mt-1 text-xs text-text-secondary">{directoryStats.dirs} 个目录 · {directoryStats.files} 个文件</p>
+                  <p className="mt-1 text-xs text-text-secondary">{t("plugins.files.totals", directoryStats)}</p>
                 </div>
               </div>
               {directoryError ? (
                 <div role="alert" className="space-y-2 text-[13px]">
                   <p className="whitespace-pre-wrap text-red-500">{directoryError}</p>
-                  <Button variant="outline" size="sm" className={cn(fileActionClass, "bg-transparent shadow-none")} onClick={() => selectedPath && void loadDirectory(selectedPath)}>重新加载目录</Button>
+                  <Button variant="outline" size="sm" className={cn(fileActionClass, "bg-transparent shadow-none")} onClick={() => selectedPath && void loadDirectory(selectedPath)}>{t("plugins.files.reload")}</Button>
                 </div>
               ) : selectedPath && loadingDirs[selectedPath] ? (
-                <div role="status" className="flex items-center gap-2 text-[13px] text-text-secondary"><LoaderCircle size={15} className="animate-spin" />正在加载目录…</div>
+                <div role="status" className="flex items-center gap-2 text-[13px] text-text-secondary"><LoaderCircle size={15} className="animate-spin" />{t("plugins.files.loading")}</div>
               ) : selectedDirectoryEntries.length === 0 ? (
                 <p className="text-[13px] text-text-secondary">{t("plugins.files.emptyDirectory")}</p>
               ) : (
@@ -269,7 +269,7 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
                       onClick={() => selectEntry(entry.path)}>
                       <EntryIcon className="h-4 w-4 shrink-0 text-text-secondary" />
                       <span className="min-w-0 flex-1 truncate text-left">{entry.name}</span>
-                      <span className="shrink-0 text-xs text-text-secondary">{entry.is_dir ? "目录" : formatSize(entry.size_bytes)}</span>
+                      <span className="shrink-0 text-xs text-text-secondary">{entry.is_dir ? t("remote.transfers.directory") : formatSize(entry.size_bytes)}</span>
                     </Button>;
                   })}
                 </div>
@@ -283,9 +283,9 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
               <div className="flex h-7 shrink-0 items-center gap-3 border-t border-border-theme px-3 text-[11px] text-text-secondary">
                 <span>{preview.metadata.ext.toUpperCase() || preview.metadata.kind}</span>
                 <span>{formatSize(preview.metadata.size_bytes)}</span>
-                {preview.text != null && <span>{preview.text.split(/\r?\n/).length} 行</span>}
+                {preview.text != null && <span>{t("plugins.files.lines", { lines: preview.text.split(/\r?\n/).length })}</span>}
                 {preview.truncated && <span>{t("plugins.filePreview.truncated")}</span>}
-                <span className="ml-auto">只读</span>
+                <span className="ml-auto">{t("settings.config.readOnly")}</span>
               </div>
             </>
           ) : (
@@ -294,12 +294,12 @@ export function FilesPlugin({ projectPath = null, request }: FilesPluginProps) {
         </div>
 
         {!treeCollapsed && (
-          <aside className="flex w-[32%] min-w-[min(172px,50%)] max-w-[280px] shrink-0 flex-col pl-1.5" aria-label="项目文件">
+          <aside className="flex w-[32%] min-w-[min(172px,50%)] max-w-[280px] shrink-0 flex-col pl-1.5" aria-label={t("plugins.files.project")}>
             <div className="pb-1">
               <div className="relative">
                 <Search size={16} strokeWidth={1.8} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-text-secondary" />
-                <HoverInfo content="筛选已加载的文件和目录">
-                  <Input ref={filterRef} type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label="筛选文件"
+                <HoverInfo content={t("plugins.files.filterHint")}>
+                  <Input ref={filterRef} type="search" value={filter} onChange={event => setFilter(event.target.value)} aria-label={t("plugins.files.filter")}
                     placeholder={t("plugins.files.filterPlaceholder")} className="h-10 rounded-xl bg-transparent pl-8 pr-2 text-[13px]" />
                 </HoverInfo>
               </div>

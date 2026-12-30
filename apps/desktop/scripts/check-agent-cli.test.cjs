@@ -38,15 +38,15 @@ test('CLI cards hide paths and group actions by installation state without auto-
   });
   const html=renderToStaticMarkup(React.createElement(SubagentSettings));
   const cards=Object.fromEntries([...html.matchAll(/<article[^>]*data-agent-cli="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)].map(([,id,content])=>[id,content]));
-  assert.match(cards.gemini,/>安装</);
+  assert.match(cards.gemini,/>安装|>settings\.agentCli\.install</);
   assert.doesNotMatch(cards.gemini,/aria-checked|>卸载</);
   for(const id of ['codex','claude-code']){
-    assert.doesNotMatch(cards[id],/>安装</);
+    assert.doesNotMatch(cards[id],/>安装|>settings\.agentCli\.install</);
     assert.match(cards[id],/data-agent-cli-actions/);
-    assert.match(cards[id],/>卸载</);
+    assert.match(cards[id],/>卸载|>settings\.agentCli\.uninstall</);
     assert.match(cards[id],/aria-checked="false"/);
   }
-  assert.match(cards.codex,/检查更新/);
+  assert.match(cards.codex,/检查更新|settings\.agentCli\.update/);
   assert.match(cards.codex,/v1\.0\.0/);
   assert.doesNotMatch(html,/D:\/fixture|常见安装目录|PATH/);
   for(const id of Object.keys(cards)) assert.match(cards[id],new RegExp(`src="/agent-clis/${id}\\.`));

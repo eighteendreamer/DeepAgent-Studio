@@ -97,7 +97,8 @@ export function UsageSettings() {
   const currentModelPage = Math.min(modelPage, modelPageCount - 1);
   const chartLabels = useMemo(() => ({ total: t("settings.usage.total"),
     summary: t("settings.usage.chartSummary"),
-    error: t("settings.usage.chartError") }), [t]);
+    error: t("settings.usage.chartError"),
+    category: t("settings.usage.date") }), [t]);
   const number = useMemo(() => new Intl.NumberFormat(locale), [locale]);
   const percentage = useMemo(() => new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1,
     minimumFractionDigits: 1 }), [locale]);

@@ -52,7 +52,12 @@ test('utilities is a first-party host app exposed through the enabled-plugin pro
 });
 
 test('microphone permission recovery distinguishes access denial from device failures', () => {
-  const { recordingFailure } = loadTypeScript('../src/components/plugins/recordingFailure.ts');
+  const { recordingFailure: describeFailure } = loadTypeScript('../src/components/plugins/recordingFailure.ts');
+  const recordingFailure = error => describeFailure(error, require('../src/locales/zh.json').plugins.recording.permission);
+  const denied = 'stream play: Access denied';
+  const ka = require('../src/locales/ka.json').plugins.recording.permission;
+  assert.equal(describeFailure(denied, ka).message, ka);
+  assert.equal(describeFailure(denied, ka).detail, denied);
   assert.equal(recordingFailure('build input stream: 拒绝访问。(0x80070005)').permissionDenied, true);
   assert.match(recordingFailure('build input stream: 拒绝访问。(0x80070005)').message, /麦克风/);
   assert.equal(recordingFailure('device disconnected').permissionDenied, false);

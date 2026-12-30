@@ -28,8 +28,8 @@ const STUDIO_CANVAS_CARD: ToolLauncherCard = {
 
 const MOBILE_PREVIEW_CARD: ToolLauncherCard = {
   type: "mobile_preview",
-  title: "移动端预览",
-  desc: "预览移动端应用",
+  title: "Mobile preview",
+  desc: "Preview the mobile app",
 };
 
 interface RightSidebarWorkbenchProps {
@@ -144,7 +144,7 @@ export function RightSidebarWorkbench({
     ++pending.current;
     if (card.type === STUDIO_CANVAS_CARD.type) {
       void openStudioCanvasWindow().catch((error) => {
-        message.error(`打开工作画布失败：${String(error)}`);
+        message.error(t("chatView.canvasOpenFailed", { error: String(error) }));
       });
       return;
     }
@@ -202,6 +202,7 @@ export function RightSidebarWorkbench({
     if (!open || !activeTab) setToolRequest(undefined);
   }, [open, activeTab]);
 
+  const fullscreenLabel = t(isMaximized ? "chatView.exitFileFullscreen" : "chatView.fileFullscreen");
   const tabContent = (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className={showingSubagent ? "hidden" : "flex min-h-0 flex-1 flex-col overflow-hidden motion-safe:animate-[view-frame-in_120ms_ease-out]"} inert={showingSubagent}>
@@ -224,10 +225,10 @@ export function RightSidebarWorkbench({
     activeTab?.type === "files" || activeTab?.type === "changes" || extraActions ? (
       <>
         {activeTab?.type === "files" || activeTab?.type === "changes" ? (
-          <HoverInfo content={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}><Button
+          <HoverInfo content={fullscreenLabel}><Button
             variant="ghost"
             size="icon"
-            aria-label={isMaximized ? "退出全屏文件视图" : "全屏文件视图"}
+            aria-label={fullscreenLabel}
             onClick={() => setIsMaximized((value) => !value)}
             className="flex size-8 flex-shrink-0 items-center justify-center rounded-[10px] text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg hover:text-text-base"
 
@@ -244,13 +245,13 @@ export function RightSidebarWorkbench({
     ) : null;
 
   return (
-    <ResizablePanels label="对话与工作区" className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
+    <ResizablePanels label={t("chatView.splitWorkspace")} className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
       initialPaneIndex={1} initialPaneWidth={workspaceWidth}
       overlay={isMaximized ? 1 : undefined} overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
-      <ResizablePanel id={`${panelId}-conversation`} label="对话" defaultSize={65} minSize={MIN_CHAT_WIDTH}>
+      <ResizablePanel id={`${panelId}-conversation`} label={t("chatView.chat")} defaultSize={65} minSize={MIN_CHAT_WIDTH}>
         {children}
       </ResizablePanel>
-      <ResizablePanel id={`${panelId}-workspace`} label="工作区" defaultSize={35} minSize={sidebarMinWidth}
+      <ResizablePanel id={`${panelId}-workspace`} label={t("chatView.bottomPanel.workspace")} defaultSize={35} minSize={sidebarMinWidth}
         overlaySize={workspaceWidth} collapsible collapsed={!open}
         onCollapsedChange={(collapsed) => {
           onOpenChange(!collapsed);

@@ -304,20 +304,20 @@ export function ModelsSettings() {
       </div>
       <Dialog open={providerEditorOpen} onOpenChange={setProviderEditorOpen}>
         <DialogContent className="models-settings-surface max-w-[576px]" aria-labelledby="provider-editor-title" closeOnBackdrop={false}>
-          <DialogHeader className="items-center"><DialogTitle id="provider-editor-title">{providerEditor?.provider ? "编辑供应商" : "添加供应商"}</DialogTitle><DialogCloseIcon aria-label="关闭供应商编辑"><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
+          <DialogHeader className="items-center"><DialogTitle id="provider-editor-title">{providerEditor?.provider ? t("settings.models.editProvider") : t("settings.models.addProvider")}</DialogTitle><DialogCloseIcon aria-label={t("settings.models.closeProvider")}><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
           {providerEditor && <HarnessProviderEditor key={providerEditor.provider?.id ?? "new"} provider={providerEditor.provider} onSave={saveProvider} onCancel={() => setProviderEditorOpen(false)} />}
         </DialogContent>
       </Dialog>
       <Dialog open={deleting} onOpenChange={setDeleting}>
         <DialogContent className="models-settings-surface max-w-[400px]" aria-labelledby="provider-delete-title" closeOnBackdrop={!busy} closeOnEscape={!busy}>
-          <DialogHeader><DialogTitle id="provider-delete-title" className="text-base">删除 {selected?.channel}？</DialogTitle></DialogHeader>
-          <p className="px-6 pb-4 text-sm text-text-secondary">此供应商的模型与已保存的密钥会一并删除。</p>
-          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>取消</Button><Button variant="destructive" disabled={busy} onClick={remove}>{busy ? "删除中" : "删除"}</Button></DialogFooter>
+          <DialogHeader><DialogTitle id="provider-delete-title" className="text-base">{t("settings.models.removeTitle", { provider: selected?.channel })}</DialogTitle></DialogHeader>
+          <p className="px-6 pb-4 text-sm text-text-secondary">{t("settings.models.removeWarning")}</p>
+          <DialogFooter><Button variant="outline" disabled={busy} onClick={() => setDeleting(false)}>{t("feedback.cancel")}</Button><Button variant="destructive" disabled={busy} onClick={remove}>{busy ? t("settings.models.deleting") : t("settings.mcp.delete")}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={modelEditorOpen} onOpenChange={setModelEditorOpen}>
         <DialogContent className="models-settings-surface max-w-[596px] max-h-[calc(100dvh-32px)]" aria-labelledby="model-editor-title" closeOnBackdrop={false}>
-          <DialogHeader className="items-center"><DialogTitle id="model-editor-title">编辑模型</DialogTitle><DialogCloseIcon aria-label="关闭模型编辑"><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
+          <DialogHeader className="items-center"><DialogTitle id="model-editor-title">{t("settings.models.editModel")}</DialogTitle><DialogCloseIcon aria-label={t("settings.models.closeModel")}><X size={16} strokeWidth={1.8} aria-hidden /></DialogCloseIcon></DialogHeader>
           {editing && <HarnessModelEditor key={`${editing.providerId}:${editing.modelName}`} model={editing} onCancel={() => setModelEditorOpen(false)} onSave={async input => {
             modelRequests.current.set(input.providerId, (modelRequests.current.get(input.providerId) ?? 0) + 1);
             const saved = await saveHarnessModel(input);

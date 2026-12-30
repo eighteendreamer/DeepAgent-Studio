@@ -1,3 +1,4 @@
+import { explicitLabel, toolLabel } from "./plugins/toolLabels";
 import { useState, type ReactNode } from "react";
 import { Bot, Plus, X } from "lucide-react";
 import { HoverInfo } from "./ui/HoverInfo";
@@ -25,39 +26,6 @@ interface Props {
   extraActions?: ReactNode;
   reserveRightActionsSpace?: boolean;
   className?: string;
-}
-
-const FALLBACK_TOOL_NAMES: Record<string, string> = {
-  changes: "变更",
-  utilities: "小工具",
-  files: "Files",
-  chat: "Side Chat",
-  browser: "Browser",
-  terminal: "Terminal",
-  project_map: "Project Map",
-  recording: "Recording",
-  file_preview: "File Preview",
-};
-
-function toolLabel(type: string) {
-  return FALLBACK_TOOL_NAMES[type] ?? type;
-}
-
-function normalizeToolText(value: string) {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[\s-]+/g, "_")
-    .toLowerCase();
-}
-
-function explicitLabel(value: string | undefined, type: string) {
-  if (!value || value.startsWith("chatView.")) return "";
-  const normalized = normalizeToolText(value);
-  const fallback = normalizeToolText(toolLabel(type));
-  if (normalized === type || normalized === fallback) return "";
-  if (type === "chat" && normalized === "side_chat") return "";
-  if (type === "recording" && normalized === "meeting_recorder") return "";
-  return value;
 }
 
 export function SidebarPluginHeader({

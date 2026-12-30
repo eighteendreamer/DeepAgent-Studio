@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { Bot, RefreshCw, Search } from "lucide-react";
 import type { AgentCliEntry, AgentCliManagementRequest } from "../../agentCliTypes";
 import {agentCliManagement} from "../../agentCliManagement";
@@ -14,8 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { openExternalUrl } from "../../api";
 
 type Filter = "all" | "enabled" | "installed" | "missing";
-const filters: [Filter, string][] = [["all", "全部"], ["enabled", "已启用"], ["installed", "已安装"], ["missing", "未发现"]];
-const categories = [["all", "全部领域"], ["coding", "编程代理"], ["modeling", "建模渲染"], ["mail", "邮件协作"], ["documents", "文档排版"], ["games", "游戏开发"], ["media", "图像影音"], ["development", "开发协作"], ["cloud", "云盘同步"]];
+
 const logos: Record<string, string> = {
   "claude-code": "claude-code.svg",
   codex: "codex.svg",
@@ -39,6 +39,9 @@ export function filterAgentClis(entries: AgentCliEntry[], query: string, filter:
 
 export function SubagentSettings() {
   const { status, error } = useAgentCliCatalog();
+  const { t } = useTranslation();
+  const filters: [Filter, string][] = [["all", t("settings.agentCli.all")], ["enabled", t("settings.agentCli.enabled")], ["installed", t("settings.agentCli.installed")], ["missing", t("settings.agentCli.missing")]];
+  const categories = [["all", t("settings.agentCli.allCategories")], ["coding", t("settings.agentCli.coding")], ["modeling", t("settings.agentCli.modeling")], ["mail", t("settings.agentCli.mail")], ["documents", t("settings.agentCli.documents")], ["games", t("settings.agentCli.games")], ["media", t("settings.agentCli.media")], ["development", t("settings.agentCli.development")], ["cloud", t("settings.agentCli.cloud")]];
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [category, setCategory] = useState("all");
@@ -68,19 +71,19 @@ export function SubagentSettings() {
       saving.current = false;
     }
   };
-  if (!status?.plugin_enabled) return <h1 className="text-2xl font-semibold">子代理管理未启用</h1>;
+  if (!status?.plugin_enabled) return <h1 className="text-2xl font-semibold">{t("settings.agentCli.notEnabled")}</h1>;
   return <div className="space-y-5" data-agent-cli-settings>
     <div className="flex items-center justify-between gap-4">
-      <h1 className="text-2xl font-semibold">子代理</h1>
+      <h1 className="text-2xl font-semibold">{t("settings.agentCli.title")}</h1>
       <Button variant="outline" disabled={refreshing || status.refreshing} onClick={() => void refresh()}>
         <RefreshCw className={`h-4 w-4 ${refreshing || status.refreshing ? "animate-spin" : ""}`} />
-        {refreshing || status.refreshing ? "探测中" : "刷新状态"}
+        {refreshing || status.refreshing ? t("settings.agentCli.probing") : t("settings.agentCli.refresh")}
       </Button>
     </div>
     {error && <div role="alert" className="rounded-lg border border-border-theme p-3 text-sm text-text-base">{error}</div>}
     <div className="flex flex-wrap items-center gap-3">
-      <div className="relative min-w-48 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-secondary" /><Input aria-label="搜索子代理" className="pl-9" value={query} onChange={event => setQuery(event.target.value)} placeholder="搜索名称或能力" /></div>
-      <Select value={category} onValueChange={setCategory}><SelectTrigger className="w-36" aria-label="CLI 领域"><SelectValue placeholder={categories.find(([id]) => id === category)?.[1]} /></SelectTrigger><SelectContent>{categories.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent></Select>
+      <div className="relative min-w-48 flex-1"><Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-text-secondary" /><Input aria-label={t("settings.agentCli.search")} className="pl-9" value={query} onChange={event => setQuery(event.target.value)} placeholder={t("settings.agentCli.searchPlaceholder")} /></div>
+      <Select value={category} onValueChange={setCategory}><SelectTrigger className="w-36" aria-label={t("settings.agentCli.category")}><SelectValue placeholder={categories.find(([id]) => id === category)?.[1]} /></SelectTrigger><SelectContent>{categories.map(([id, label]) => <SelectItem key={id} value={id}>{label}</SelectItem>)}</SelectContent></Select>
       <Tabs value={filter} onValueChange={value => setFilter(value as Filter)}><TabsList>{filters.map(([value, label]) => <TabsTrigger key={value} value={value}>{label}</TabsTrigger>)}</TabsList></Tabs>
     </div>
     <div className="preference-pair gap-4">
@@ -100,33 +103,33 @@ export function SubagentSettings() {
         </div>
         <p className="mt-3 text-[13px] leading-[18px] text-text-secondary">{entry.description}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs font-medium text-text-secondary">
-          <span className="preference-tag bg-hover-bg">{enabled ? "已启用" : "未启用"}</span>
-          <span className="preference-tag bg-hover-bg">{entry.installations.some(row => row.probe_status === "detected") ? "已发现" : entry.installations.length ? "版本探测失败" : status.checked_at ? "未发现 CLI" : "尚未探测"}</span>
-          <span className="preference-tag bg-hover-bg">{entry.protocol === "command" ? "命令行" : entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
+          <span className="preference-tag bg-hover-bg">{enabled ? t("settings.agentCli.statusEnabled") : t("settings.agentCli.statusDisabled")}</span>
+          <span className="preference-tag bg-hover-bg">{entry.installations.some(row => row.probe_status === "detected") ? t("settings.agentCli.statusDetected") : entry.installations.length ? t("settings.agentCli.statusProbeFailed") : status.checked_at ? t("settings.agentCli.statusMissing") : t("settings.agentCli.statusNotChecked")}</span>
+          <span className="preference-tag bg-hover-bg">{entry.protocol === "command" ? t("settings.agentCli.protocolCommand") : entry.protocol === "acp" ? "ACP" : entry.protocol === "claude-sdk" ? "Agent SDK" : "App Server"}</span>
         </div>
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3 pt-4">
           <div className="min-w-0 flex-1 text-xs text-text-secondary">
-            {installed && <span className="break-words">{versions.join(" / ") || "版本未知"}{entry.installations.length > 1 ? ` · ${entry.installations.length} 个实例` : ""}</span>}
+            {installed && <span className="break-words">{versions.join(" / ") || t("settings.agentCli.versionUnknown")}{entry.installations.length > 1 ? ` · ${t("settings.agentCli.instances", { count: entry.installations.length })}` : ""}</span>}
           </div>
           <div data-agent-cli-actions className="flex shrink-0 items-center gap-3">
             {!installed && status.management_available && <Button variant="outline" size="sm" disabled={busy} onClick={() => {
               if (entry.install_mode === "official_site") void openExternalUrl(entry.website).catch(error => message.error(String(error)));
               else setManagement({entry, operation: "install"});
-            }}>{entry.install_mode === "official_site" ? "官网安装" : "安装"}</Button>}
+            }}>{entry.install_mode === "official_site" ? t("settings.agentCli.officialInstall") : t("settings.agentCli.install")}</Button>}
             {installed && <>
               {status.management_available && <>
-                {managed && <HoverInfo content="检查更新"><Button variant="ghost" size="icon" aria-label={`检查更新 ${entry.name}`} disabled={busy} onClick={() => setManagement({entry, operation: "update"})}><RefreshCw className="h-4 w-4" /></Button></HoverInfo>}
-                <Button variant="outline" size="sm" disabled={busy} onClick={() => setManagement({entry, operation: "uninstall"})}>卸载</Button>
+                {managed && <HoverInfo content={t("settings.agentCli.update")}><Button variant="ghost" size="icon" aria-label={`${t("settings.agentCli.update")} ${entry.name}`} disabled={busy} onClick={() => setManagement({entry, operation: "update"})}><RefreshCw className="h-4 w-4" /></Button></HoverInfo>}
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => setManagement({entry, operation: "uninstall"})}>{t("settings.agentCli.uninstall")}</Button>
               </>}
-              <Switch aria-label={`启用 ${entry.name}`} checked={enabled} disabled={busy} onCheckedChange={value => void toggle(entry, value)} />
+              <Switch aria-label={`${t("settings.agentCli.enabled")} ${entry.name}`} checked={enabled} disabled={busy} onCheckedChange={value => void toggle(entry, value)} />
             </>}
           </div>
         </div>
-        {status.operations?.filter(op=>op.cli_id===entry.id).map(op=><div key={op.cli_id} className="mt-3 flex items-center gap-3 text-sm" role="status"><span>{({waiting_for_tasks:"等待任务退出",downloading:"下载依赖",verifying_version:"校验版本",verifying_protocol:"协议握手",verifying_command:"检查命令",publishing:"保存安装记录",removing:"卸载中"} as Record<string,string>)[op.phase]??op.phase}{op.downloaded>0?` · ${(op.downloaded/1048576).toFixed(1)} MB`:""}</span><Button variant="ghost" onClick={()=>void agentCliManagement.cancel(entry.id).catch(error=>message.error(String(error)))}>取消</Button></div>)}
+        {status.operations?.filter(op=>op.cli_id===entry.id).map(op=><div key={op.cli_id} className="mt-3 flex items-center gap-3 text-sm" role="status"><span>{({waiting_for_tasks:t("settings.agentCli.waiting_for_tasks"),downloading:t("settings.agentCli.downloading"),verifying_version:t("settings.agentCli.verifying_version"),verifying_protocol:t("settings.agentCli.verifying_protocol"),verifying_command:t("settings.agentCli.verifying_command"),publishing:t("settings.agentCli.publishing"),removing:t("settings.agentCli.removing")} as Record<string,string>)[op.phase]??op.phase}{op.downloaded>0?` · ${(op.downloaded/1048576).toFixed(1)} MB`:""}</span><Button variant="ghost" onClick={()=>void agentCliManagement.cancel(entry.id).catch(error=>message.error(String(error)))}>{t("settings.agentCli.cancel")}</Button></div>)}
       </article>;
       })}
     </div>
-    {!entries.length && <div className="py-8 text-center text-sm text-text-base">没有匹配的子代理</div>}
+    {!entries.length && <div className="py-8 text-center text-sm text-text-base">{t("settings.agentCli.noMatches")}</div>}
     {management&&<AgentCliManagementDialog key={`${management.entry.id}:${management.operation}`} {...management} onClose={()=>setManagement(null)}/>}
   </div>;
 }

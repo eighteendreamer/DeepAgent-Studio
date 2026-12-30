@@ -1,3 +1,4 @@
+import { explicitLabel, toolDescription, toolLabel } from "./plugins/toolLabels";
 import { useTranslation } from "react-i18next";
 import { useKeyboardBindings } from "../keyboardShortcuts";
 import { toolIconComponent } from "./plugins/toolIconComponents";
@@ -14,56 +15,6 @@ interface Props<T extends ToolLauncherCard = ToolLauncherCard> {
   onSelect: (card: T) => void;
   showHeading?: boolean;
   variant?: "sidebar" | "bottom" | "codex";
-}
-
-const FALLBACK_TOOL_NAMES: Record<string, string> = {
-  utilities: "小工具",
-  files: "Files",
-  chat: "Side Chat",
-  browser: "Browser",
-  terminal: "Terminal",
-  project_map: "Project Map",
-  recording: "Recording",
-  file_preview: "File Preview",
-  canvas: "Studio Canvas",
-  mobile_preview: "移动端预览",
-};
-
-const FALLBACK_TOOL_DESCRIPTIONS: Record<string, string> = {
-  files: "Browse project files",
-  chat: "Start a side chat",
-  browser: "Open website",
-  terminal: "Launch interactive shell",
-  project_map: "Inspect module relationships",
-  recording: "Meeting recording and transcription",
-  file_preview: "Preview office documents",
-  canvas: "Open extensible workspace",
-  mobile_preview: "Preview the mobile app",
-};
-
-function toolLabel(type: string) {
-  return FALLBACK_TOOL_NAMES[type] ?? type;
-}
-
-function toolDescription(type: string) {
-  return FALLBACK_TOOL_DESCRIPTIONS[type] ?? "";
-}
-
-function normalizeToolText(value: string) {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[\s-]+/g, "_")
-    .toLowerCase();
-}
-
-function explicitLabel(value: string | undefined, type: string, suffix = "") {
-  if (!value || value.startsWith("chatView.")) return "";
-  const normalized = normalizeToolText(value);
-  const fallback = normalizeToolText(suffix ? toolDescription(type) : toolLabel(type));
-  const key = suffix ? `${type}${suffix}` : type;
-  if (normalized === normalizeToolText(key) || normalized === fallback) return "";
-  if (!suffix && type === "chat" && normalized === "side_chat") return "";
-  return value;
 }
 
 export function ToolLauncherPanel<T extends ToolLauncherCard>({

@@ -107,6 +107,16 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await page.waitForFunction(previous =>
       document.querySelector('[data-slot="arc-drawer"]').getBoundingClientRect().width === previous, preferred);
     await click("时间");
+    for (const lang of require("./test-i18n.cjs").browserLanguages) {
+      const labels = require(`../src/locales/${lang}.json`).mobileDebug;
+      await page.evaluate(async language => {
+        const { default: i18n } = await import("/src/i18n.ts");
+        await i18n.changeLanguage(language);
+      }, lang);
+      await drawer.getByText(labels.queued, { exact: true }).waitFor();
+      await drawer.getByText(labels.wait, { exact: true }).waitFor();
+      await drawer.getByRole("button", { name: labels.timing, pressed: true, exact: true }).waitFor();
+    }
     assert.match(await drawer.innerText(), /总耗时/);
     const light = await background(drawer);
     assert.equal(light, await background(page.locator("main > div").first()));

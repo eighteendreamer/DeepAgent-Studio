@@ -81,3 +81,18 @@ test("settings and conversation labels are localized beyond the base languages",
     }
   }
 });
+
+test("workspace, recording and model controls have translations in every shipped language", () => {
+  const { en, ...locales } = loadLocales();
+  for (const key of [
+    "chatView.tools.utilities", "chatView.tools.recordingDesc", "chatView.tools.mobile_preview",
+    "settings.general.agentEnvironments.wslDesc", "settings.models.removeWarning", "sidebar.database",
+    "common.underConstruction", "plugins.files.filterHint", "plugins.recording.permission",
+    "projectMap.refreshHint", "mobileDebug.pick",
+  ]) {
+    for (const [language, messages] of Object.entries(locales)) {
+      assert.ok(messages[key]?.trim(), `${language} missing ${key}`);
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+  }
+});

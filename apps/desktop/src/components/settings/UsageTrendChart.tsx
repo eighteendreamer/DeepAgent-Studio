@@ -6,7 +6,7 @@ import type { UsagePoint } from "./usageStatistics";
 interface Props {
   points: readonly UsagePoint[];
   locale: string;
-  labels: { total: string; summary: string; error: string };
+  labels: { total: string; summary: string; error: string; category: string };
 }
 
 /** Arc line chart for the usage trend. One series, no legend, no second comparison line. */
@@ -37,7 +37,7 @@ export const UsageTrendChart = memo(function UsageTrendChart({ points, locale, l
   return <LineChart
     className="usage-trend-chart"
     label={labels.summary}
-    categoryLabel={locale.startsWith("zh") ? "日期" : "Date"}
+    categoryLabel={labels.category}
     data={data}
     series={series}
     height={188}

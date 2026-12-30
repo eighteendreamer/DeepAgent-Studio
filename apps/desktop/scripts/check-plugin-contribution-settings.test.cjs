@@ -11,7 +11,7 @@ const { pluginSettingsPages } = loadTypeScript('../src/components/settings/plugi
     } },
   },
 });
-const { pluginMoreMenuPages, pluginAppToToolCard } = loadTypeScript('../src/components/plugins/pluginRegistry.tsx', {
+const { createPluginTab, pluginMoreMenuPages, pluginAppToToolCard } = loadTypeScript('../src/components/plugins/pluginRegistry.tsx', {
   '../WorkspacePlaceholder': { WorkspacePlaceholder: () => null },
   './toolIconComponents': loadTypeScript('../src/components/plugins/toolIconComponents.ts'),
 });
@@ -98,4 +98,18 @@ test('More lists only available, enabled pages declared for that menu', () => {
   assert.equal(pluginSettingsPages([plugin]).length, 0, 'More and right sidebar pages do not appear in settings');
   assert.equal(pluginAppToToolCard({ placement: 'more-menu', component: 'builtin:files' }), null);
   assert.equal(pluginAppToToolCard({ placement: 'right-sidebar', component: 'builtin:files' }).type, 'files');
+});
+
+test('built-in tools use stable labels while contributed names and paths stay intact', () => {
+  const app = { component: 'builtin:utilities', placement: 'right-sidebar', title: '小工具', description: '实用工具工作区' };
+  const builtin = pluginAppToToolCard({ ...app, plugin_id: 'utilities@builtin' });
+  assert.equal(builtin.title, 'Utilities');
+  assert.equal(builtin.desc, 'Open utility tools');
+  const custom = pluginAppToToolCard({ ...app, plugin_id: 'custom@local', title: '我的工作台' });
+  assert.equal(custom.title, '我的工作台');
+  assert.equal(custom.desc, app.description);
+  const context = { t: () => '旧语言', activeProjectPath: '/work/example' };
+  assert.equal(createPluginTab('project_map', context).title, 'Project Map');
+  assert.equal(createPluginTab('files', context).title, 'example');
+  assert.equal(createPluginTab('browser', context, { url: 'https://example.org/path' }).title, 'example.org');
 });

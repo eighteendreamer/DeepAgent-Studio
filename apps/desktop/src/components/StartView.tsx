@@ -292,14 +292,10 @@ export function StartView({ petDraft = false, onCancelPetDraft, projectName, act
       if (existingTab) return tabs;
       return [
         ...tabs,
-        {
-          id: PROJECT_MAP_TAB_ID,
-          type: "project_map",
-          title: t("chatView.tools.project_map", { defaultValue: "项目地图" }),
-        },
+        createPluginTab("project_map", {}, { id: PROJECT_MAP_TAB_ID }),
       ];
     });
-  }, [t]);
+  }, []);
 
   useEffect(() => {
     if (projectMapOpenSignal > 0) openProjectMapSidebar();
