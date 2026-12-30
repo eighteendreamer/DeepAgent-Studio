@@ -3986,5 +3986,21 @@
     "copyPath": "Copy path",
     "collapseDiff": "Collapse diff",
     "expandDiff": "Expand diff"
+  },
+  "chatTimeline": {
+    "editedFiles": "{{count}} edited files",
+    "undone": "Undone",
+    "undo": "Undo",
+    "showMoreFiles": "Show {{count}} more files",
+    "copyChangedCode": "Copy changed code",
+    "diffTooLarge": "The change is too large to preview",
+    "diffFailed": "Failed to load code diff: {{error}}",
+    "calculatingDiff": "Calculating code diff…",
+    "loadingHistory": "Loading…",
+    "retryOlder": "Retry loading older conversations",
+    "loadOlder": "Load older conversations",
+    "reloadRecent": "Reload recent conversations",
+    "readFullHistory": "Read full history",
+    "codeChange": "Code change"
   }
 }

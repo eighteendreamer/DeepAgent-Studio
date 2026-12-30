@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { FileCode } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { computeDiff } from "../../api";
@@ -7,6 +8,7 @@ import { CodeBlock, CodeBlockActions, CodeBlockContent, CodeBlockCopyButton, Cod
 import { canPreviewChange, type FileChange } from "./toolPresentation";
 
 export function FileChangeBlock({ change, path }: { change: FileChange; path: string }) {
+  const { t } = useTranslation();
   const [result, setResult] = useState<{ change: FileChange; diff?: DiffResult; error?: string }>();
   const bounded = canPreviewChange(change);
   useEffect(() => {
@@ -25,14 +27,14 @@ export function FileChangeBlock({ change, path }: { change: FileChange; path: st
   return <CodeBlock size="sm">
     <CodeBlockHeader>
       <FileCode size={13} className="shrink-0 text-text-secondary" />
-      <HoverInfo content={path}><CodeBlockTitle>{path.split(/[\\/]/).pop() || "代码变更"}</CodeBlockTitle></HoverInfo>
+      <HoverInfo content={path}><CodeBlockTitle>{path.split(/[\\/]/).pop() || t("changes.codeChange")}</CodeBlockTitle></HoverInfo>
       {diff && <span className="flex shrink-0 gap-2 font-mono text-[11px] tabular-nums">
         <span className="text-emerald-700 dark:text-emerald-400">+{diff.added}</span>
         <span className="text-red-600 dark:text-red-400">−{diff.removed}</span>
       </span>}
-      <CodeBlockActions><CodeBlockCopyButton value={change.after} aria-label="复制修改后代码" /></CodeBlockActions>
+      <CodeBlockActions><CodeBlockCopyButton value={change.after} aria-label={t("chatTimeline.copyChangedCode")} /></CodeBlockActions>
     </CodeBlockHeader>
-    {diff ? <CodeBlockContent aria-label="代码变更">
+    {diff ? <CodeBlockContent aria-label={t("changes.codeChange")}>
       {diff.lines.map((item, index) => <CodeBlockLine key={index}
         variant={item.kind === "context" ? "default" : item.kind}
         gutter={<span aria-hidden="true" className="mr-3 inline-flex shrink-0 select-none gap-2 text-right tabular-nums text-text-secondary">
@@ -40,7 +42,7 @@ export function FileChangeBlock({ change, path }: { change: FileChange; path: st
           <span className="diff-sign w-3">{item.kind === "added" ? "+" : item.kind === "removed" ? "−" : " "}</span>
         </span>}>{item.content}</CodeBlockLine>)}
     </CodeBlockContent> : <p role="status" className="px-3 py-2 text-xs text-text-secondary">
-      {!bounded ? "变更过大，未展开代码预览" : current?.error ? `代码差异加载失败：${current.error}` : "正在计算代码差异…"}
+      {!bounded ? t("chatTimeline.diffTooLarge") : current?.error ? t("chatTimeline.diffFailed", { error: current.error }) : t("chatTimeline.calculatingDiff")}
     </p>}
   </CodeBlock>;
 }

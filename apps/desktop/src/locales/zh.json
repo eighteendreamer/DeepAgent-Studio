@@ -3986,5 +3986,21 @@
     "copyPath": "复制路径",
     "collapseDiff": "折叠差异",
     "expandDiff": "展开差异"
+  },
+  "chatTimeline": {
+    "editedFiles": "已编辑 {{count}} 个文件",
+    "undone": "已撤销",
+    "undo": "撤销",
+    "showMoreFiles": "再显示 {{count}} 个文件",
+    "copyChangedCode": "复制修改后代码",
+    "diffTooLarge": "变更过大，未展开代码预览",
+    "diffFailed": "代码差异加载失败：{{error}}",
+    "calculatingDiff": "正在计算代码差异…",
+    "loadingHistory": "正在加载…",
+    "retryOlder": "重试加载更早的对话",
+    "loadOlder": "加载更早的对话",
+    "reloadRecent": "重新加载最近对话",
+    "readFullHistory": "读取完整历史",
+    "codeChange": "代码变更"
   }
 }

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronUp, FileCode, Undo2, LoaderCircle } from "lucide-react";
 import type { EditedFile } from "../../types";
 import { HoverInfo } from "../ui/HoverInfo";
@@ -20,7 +21,8 @@ function Counts({
   deleted: number;
   available?: boolean;
 }) {
-  if (!available) return <span className="text-[11px] text-text-secondary">行数未统计</span>;
+  const { t } = useTranslation();
+  if (!available) return <span className="text-[11px] text-text-secondary">{t("changes.untrackedStats")}</span>;
   return (
     <span className="inline-flex gap-1.5 font-mono text-[11px] leading-4">
       <span className="theme-diff-added text-[#2b7745] dark:text-green-400">+{added}</span>
@@ -36,6 +38,7 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
   undoing?: boolean;
   undone?: boolean;
 }) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
   if (!files || files.length === 0) return null;
@@ -54,7 +57,7 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="truncate text-[13px] font-medium leading-[18px] text-[var(--theme-fg)]">
-            已编辑 {files.length} 个文件
+            {t("chatTimeline.editedFiles", { count: files.length })}
           </span>
           <span className="flex text-[11px] leading-4 text-[var(--theme-text-secondary)]">
             <Counts added={totalAdded} deleted={totalDeleted} available={files.every(file => file.statsAvailable !== false)} />
@@ -63,9 +66,9 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
         <div className="flex shrink-0 items-center gap-1.5">
           {(onUndoChanges || undone) && <Button variant="ghost" size="sm" className="h-8 gap-1.5 rounded-[10px] px-2 text-[13px]"
             disabled={undoing || undone} onClick={onUndoChanges}>
-            {undone ? "已撤销" : "撤销"}{undoing ? <LoaderCircle size={14} className="animate-spin" /> : <Undo2 size={14} />}
+            {undone ? t("chatTimeline.undone") : t("chatTimeline.undo")}{undoing ? <LoaderCircle size={14} className="animate-spin" /> : <Undo2 size={14} />}
           </Button>}
-          {onOpenChanges && <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-sm shadow-none" onClick={onOpenChanges}>查看更改</Button>}
+          {onOpenChanges && <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-sm shadow-none" onClick={onOpenChanges}>{t("changes.viewChanges")}</Button>}
         </div>
       </div>
 
@@ -98,8 +101,8 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
         >
           <span>
             {expanded
-              ? "收起"
-              : `再显示 ${files.length - COLLAPSED_ROWS} 个文件`}
+              ? t("changes.collapse")
+              : t("chatTimeline.showMoreFiles", { count: files.length - COLLAPSED_ROWS })}
           </span>
           {expanded ? (
             <ChevronUp size={14} />
