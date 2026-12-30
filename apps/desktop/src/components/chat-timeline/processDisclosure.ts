@@ -1,4 +1,5 @@
 /** View state only. Run outcomes remain owned by the existing runtime/event log. */
+import i18n from "../../i18n";
 export type ProcessPhase = "working" | "answering" | "settled";
 
 export interface TurnActivity {
@@ -28,13 +29,13 @@ export interface TurnProgress {
 
 function retrySummary(data: Record<string, unknown>): NonNullable<TurnProgress["retry"]> {
   const error = typeof data.reason === "string" ? data.reason.slice(0, 4096).toLowerCase() : "";
-  let reason = "模型请求中断";
-  if (error.includes("idle timeout")) reason = "模型响应超时";
+  let reason = i18n.t("chatTimeline.modelInterrupted");
+  if (error.includes("idle timeout")) reason = i18n.t("chatTimeline.modelResponseTimeout");
   else if (/timeout|timed out/.test(error)) reason = /connect|error sending request/.test(error)
-    ? "连接模型服务超时" : "模型请求超时";
-  else if (/rate.?limit|\b429\b/.test(error)) reason = "模型服务请求限流";
-  else if (/connect|network|eof|closed|reset/.test(error)) reason = "模型连接中断";
-  else if (/\b5\d\d\b|server error/.test(error)) reason = "模型服务暂时不可用";
+    ? i18n.t("chatTimeline.modelConnectionTimeout") : i18n.t("chatTimeline.modelRequestTimeout");
+  else if (/rate.?limit|\b429\b/.test(error)) reason = i18n.t("chatTimeline.modelRateLimited");
+  else if (/connect|network|eof|closed|reset/.test(error)) reason = i18n.t("chatTimeline.modelDisconnected");
+  else if (/\b5\d\d\b|server error/.test(error)) reason = i18n.t("chatTimeline.modelUnavailable");
   const attempt = typeof data.attempt === "number" && Number.isFinite(data.attempt)
     ? Math.max(1, Math.floor(data.attempt)) : 1;
   const maxAttempts = typeof data.max_attempts === "number" && Number.isFinite(data.max_attempts)
@@ -124,18 +125,18 @@ export function projectTurnProgress(activity: TurnActivity | undefined, type: st
 export function progressLabel(progress?: TurnProgress): string {
   if (progress?.retry) {
     return progress.retry.retrying
-      ? `正在重试（${progress.retry.attempt}/${progress.retry.maxAttempts}）`
-      : `模型请求失败（第 ${progress.retry.attempt}/${progress.retry.maxAttempts}）`;
+      ? i18n.t("chatTimeline.retryingModel", { attempt: progress.retry.attempt, maxAttempts: progress.retry.maxAttempts })
+      : i18n.t("chatTimeline.modelRequestFailed", { attempt: progress.retry.attempt, maxAttempts: progress.retry.maxAttempts });
   }
   switch (progress?.kind) {
-    case "waiting": return "等待模型响应";
-    case "reasoning": return "正在思考";
-    case "content": return "正在输出";
-    case "tool_arguments": return progress.complete ? "准备执行工具" :
-      progress.name === "write_file" || progress.name === "edit_file" ? "正在生成文件内容" : "正在生成工具参数";
-    case "tool": return progress.name === "write_file" ? "正在写入文件" : progress.name === "read_file" ? "正在读取文件" : "正在执行工具";
-    case "verification": return progress.name === "adversarial" ? "正在审查结果" : progress.name === "stall_classification" ? "正在确认完成状态" : "正在校验";
-    default: return "深度探索";
+    case "waiting": return i18n.t("chatTimeline.waitingModel");
+    case "reasoning": return i18n.t("chatTimeline.thinking");
+    case "content": return i18n.t("chatTimeline.outputting");
+    case "tool_arguments": return progress.complete ? i18n.t("chatTimeline.prepareTool") :
+      progress.name === "write_file" || progress.name === "edit_file" ? i18n.t("chatTimeline.generatingFile") : i18n.t("chatTimeline.generatingToolArgs");
+    case "tool": return progress.name === "write_file" ? i18n.t("chatTimeline.writingFile") : progress.name === "read_file" ? i18n.t("chatTimeline.readingFile") : i18n.t("chatTimeline.executingTool");
+    case "verification": return progress.name === "adversarial" ? i18n.t("chatTimeline.reviewingResult") : progress.name === "stall_classification" ? i18n.t("chatTimeline.confirmingCompletion") : i18n.t("chatTimeline.verifying");
+    default: return i18n.t("chatTimeline.deepExplore");
   }
 }
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { WorkingOrb } from "./WorkingOrb";
 import { formatMs } from "./format";
 import { progressLabel, type TurnActivity } from "./processDisclosure";
@@ -25,6 +26,7 @@ export function WorkMetaRow({
   activity?: TurnActivity;
   collapsible?: boolean;
 }) {
+  const { t } = useTranslation();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (!processing || activity?.startedAt === undefined) return;
@@ -46,15 +48,15 @@ export function WorkMetaRow({
       <span className="flex h-5 w-5 items-center justify-center">
         <WorkingOrb active={processing} />
       </span>
-      <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : "深度探索"}</span>
+      <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : t("chatTimeline.deepExplore")}</span>
       {!processing && itemCount > 0 && (
         <span className="text-xs font-normal text-text-secondary/80">
-          · {itemCount} 项{toolCount > 0 ? `，${toolCount} 个工具` : ""}
+          · {t("chatTimeline.itemCount", { count: itemCount })}{toolCount > 0 ? `，${t("chatTimeline.toolCount", { count: toolCount })}` : ""}
         </span>
       )}
       {processing && activity?.progress?.retry && <span className="truncate text-xs font-normal">{activity.progress.retry.reason}</span>}
       {processing && activity?.progress?.kind === "tool_arguments" && !!activity.progress.argumentChars &&
-        <span className="text-xs font-normal tabular-nums">已接收 {activity.progress.argumentChars.toLocaleString()} 字符</span>}
+        <span className="text-xs font-normal tabular-nums">{t("chatTimeline.receivedChars", { count: activity.progress.argumentChars.toLocaleString() })}</span>}
       {(processing || elapsed > 0) && <span data-elapsed-time
         className="inline-flex min-w-[3ch] shrink-0 items-baseline text-[12px] font-normal tabular-nums text-text-secondary"
         aria-label={processing ? `${seconds} 秒` : undefined}>
