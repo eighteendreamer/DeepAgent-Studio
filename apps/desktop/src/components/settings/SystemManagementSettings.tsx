@@ -228,16 +228,24 @@ export function SystemManagementSettings({ onOpenResources }: Props) {
       </header>
 
       <Section title="系统集成">
-        <Row icon={Power} title="登录后启动">
-          <Switch aria-label="登录后启动" checked={integration?.startup_enabled ?? false}
-            disabled={integration?.supported === false || integrationBusy !== undefined}
-            onCheckedChange={enabled => void toggleIntegration("startup", enabled)} />
-        </Row>
-        <Row icon={Terminal} title="命令行工具 PATH">
-          <Switch aria-label="命令行工具 PATH" checked={integration?.path_enabled ?? false}
-            disabled={integration?.supported === false || integrationBusy !== undefined}
-            onCheckedChange={enabled => void toggleIntegration("path", enabled)} />
-        </Row>
+        {integration?.supported === false ? (
+          <div role="status" className="px-1 py-2 text-sm text-text-secondary">
+            当前平台暂不提供登录启动和命令行 PATH 集成。
+          </div>
+        ) : (
+          <>
+            <Row icon={Power} title="登录后启动">
+              <Switch aria-label="登录后启动" checked={integration?.startup_enabled ?? false}
+                disabled={integrationBusy !== undefined}
+                onCheckedChange={enabled => void toggleIntegration("startup", enabled)} />
+            </Row>
+            <Row icon={Terminal} title="命令行工具 PATH">
+              <Switch aria-label="命令行工具 PATH" checked={integration?.path_enabled ?? false}
+                disabled={integrationBusy !== undefined}
+                onCheckedChange={enabled => void toggleIntegration("path", enabled)} />
+            </Row>
+          </>
+        )}
       </Section>
 
       <Section title="环境诊断">

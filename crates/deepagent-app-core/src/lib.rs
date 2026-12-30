@@ -124,6 +124,9 @@ mod hook_input;
 pub mod hook_runtime;
 #[path = "platform/host_lock.rs"]
 pub mod host_lock;
+#[path = "platform/host.rs"]
+pub mod host_platform;
+pub use host_platform::HostPlatform;
 #[path = "execution/http_runtime.rs"]
 mod http_runtime;
 #[path = "execution/input_runtime.rs"]

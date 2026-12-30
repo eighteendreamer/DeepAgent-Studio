@@ -672,6 +672,7 @@ export interface ComputerGrant {
 
 export interface ComputerControlStatus {
   capabilities?: {
+    host_platform?: string;
     platform: string;
     supported: boolean;
     background_input: boolean;
@@ -1048,7 +1049,8 @@ export interface SettingsView {
   configured: boolean;
   approval_policy: string;
   sandbox_mode: "read_only" | "workspace_write" | "full_access";
-  terminal_shell: "powershell" | "command_prompt" | "git_bash" | "wsl";
+  terminal_shell: "powershell" | "command_prompt" | "git_bash" | "wsl" | "bash" | "zsh" | "sh";
+  platform: string;
   reasoning_effort: "default" | "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   web_search: WebSearchSettings;
   execution_features: ExecutionFeatures;

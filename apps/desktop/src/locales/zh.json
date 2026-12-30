@@ -2057,7 +2057,7 @@
       "desc": "由 DeepAgent 管理 Cua Driver，观察和控制已授权应用或隔离浏览器的主页面。",
       "component": "控制组件",
       "loading": "正在读取已保存状态…",
-      "unsupported": "当前仅支持 Windows x64",
+      "unsupported": "完整电脑控制需要 Windows x64，当前平台提供有限能力",
       "pluginDisabled": "电脑控制插件已停用",
       "notInstalled": "驱动尚未下载或未通过校验",
       "policyBlocked": "请求批准模式下不可使用电脑工具",

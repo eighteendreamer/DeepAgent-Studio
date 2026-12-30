@@ -4215,7 +4215,7 @@ fn set_permission_preset_visibility(
 #[tauri::command]
 fn set_terminal_shell(state: State<'_, AppState>, shell: String) -> Result<SettingsView, String> {
     let parsed = TerminalShell::parse(&shell).ok_or_else(|| {
-        "shell must be one of: powershell, command_prompt, git_bash, wsl".to_string()
+        "shell must be one of: powershell, command_prompt, git_bash, wsl, bash, zsh, sh".to_string()
     })?;
     state
         .settings

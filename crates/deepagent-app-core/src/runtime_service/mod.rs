@@ -72,44 +72,16 @@ pub enum Platform {
 impl Platform {
     /// The platform this binary was built for.
     pub fn current() -> Platform {
-        #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-        {
-            Platform::WindowsX64
-        }
-        #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
-        {
-            Platform::WindowsArm64
-        }
-        #[cfg(all(
-            target_os = "windows",
-            not(any(target_arch = "x86_64", target_arch = "aarch64"))
-        ))]
-        {
-            Platform::WindowsX64
-        }
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        {
-            Platform::MacOsArm64
-        }
-        #[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
-        {
-            Platform::MacOsX64
-        }
-        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-        {
-            Platform::LinuxArm64
-        }
-        #[cfg(all(target_os = "linux", not(target_arch = "aarch64")))]
-        {
-            Platform::LinuxX64
-        }
-        #[cfg(all(
-            not(target_os = "windows"),
-            not(target_os = "macos"),
-            not(target_os = "linux")
-        ))]
-        {
-            Platform::LinuxX64
+        match crate::host_platform::HostPlatform::current() {
+            crate::host_platform::HostPlatform::WindowsX64 => Platform::WindowsX64,
+            crate::host_platform::HostPlatform::WindowsArm64 => Platform::WindowsArm64,
+            crate::host_platform::HostPlatform::MacOsX64 => Platform::MacOsX64,
+            crate::host_platform::HostPlatform::MacOsArm64 => Platform::MacOsArm64,
+            crate::host_platform::HostPlatform::LinuxX64 => Platform::LinuxX64,
+            crate::host_platform::HostPlatform::LinuxArm64 => Platform::LinuxArm64,
+            // Preserve the historical fallback for unsupported targets while
+            // keeping all supported targets in one canonical match.
+            crate::host_platform::HostPlatform::Unsupported => Platform::LinuxX64,
         }
     }
 }
@@ -2988,6 +2960,12 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
          "05ed5839bbdfb2da36bb9095961e6b4cfa470d55e29a9795100627dbc36df2ba",
          "speech/sherpa-onnx", "sherpa-onnx-osx.tar.bz2", ArchiveKind::TarBz2,
          "sherpa-onnx-v1.13.6-osx-universal2-shared/bin/sherpa-onnx-offline"),
+        (Platform::MacOsArm64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-osx-universal2-shared.tar.bz2",
+         &[] as &[&str],
+         "05ed5839bbdfb2da36bb9095961e6b4cfa470d55e29a9795100627dbc36df2ba",
+         "speech/sherpa-onnx", "sherpa-onnx-osx.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-osx-universal2-shared/bin/sherpa-onnx-offline"),
         (Platform::LinuxX64,
          "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-linux-x64-shared.tar.bz2",
          &[] as &[&str],
@@ -3264,7 +3242,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             capability: "java".to_string(),
             size_bytes: 205 * 1024 * 1024,
             artifacts: jdk_21_artifacts,
-            probe: "java.exe".to_string(),
+            probe: if cfg!(target_os = "windows") { "java.exe" } else { "java" }.to_string(),
             system_probe_paths: vec![],
         },
         RuntimeEntry {
@@ -3274,7 +3252,7 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             capability: "java".to_string(),
             size_bytes: 141 * 1024 * 1024,
             artifacts: jdk_25_artifacts,
-            probe: "java.exe".to_string(),
+            probe: if cfg!(target_os = "windows") { "java.exe" } else { "java" }.to_string(),
             system_probe_paths: vec![],
         },
         RuntimeEntry {
@@ -3301,6 +3279,8 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             artifacts: sherpa_artifacts,
             probe: if cfg!(target_os = "windows") {
                 "sherpa-onnx-v1.13.6-win-x64-shared-MD-Release/bin/sherpa-onnx-offline.exe"
+            } else if cfg!(target_os = "macos") {
+                "sherpa-onnx-v1.13.6-osx-universal2-shared/bin/sherpa-onnx-offline"
             } else {
                 "sherpa-onnx-v1.13.6-linux-x64-shared/bin/sherpa-onnx-offline"
             }

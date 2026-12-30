@@ -16,6 +16,12 @@ export const OPEN_TARGET_OPTIONS = [
   { title: "WSL", logoUrl: "/open-targets/wsl.png" },
 ];
 
+export function availableOpenTargetOptions() {
+  const platform = (navigator.platform || "").toLowerCase();
+  if (platform.includes("win")) return OPEN_TARGET_OPTIONS;
+  return OPEN_TARGET_OPTIONS.filter(({ title }) => title !== "Terminal" && title !== "WSL");
+}
+
 export function OpenTargetIcon({ src }: { src: string }) {
   return createElement("img", {
     src, alt: "", width: 16, height: 16, draggable: false, className: "size-4 shrink-0 object-contain",

@@ -1,7 +1,7 @@
 import { Archive, ArrowUpRightFromSquare, Check, Clock, Copy, Ellipsis, Eye, EyeOff, Folder, GitBranch, Pencil, Share, SquareArrowOutUpRight } from "lucide-react";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import type { Project, SidebarSection } from "../types";
-import { OPEN_TARGET_OPTIONS, OpenTargetIcon } from "./openTargets";
+import { availableOpenTargetOptions, OpenTargetIcon } from "./openTargets";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem,
   DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger,
@@ -91,7 +91,7 @@ export function ChatSessionMenu({ title, pinned, open, onOpenChange, contextMenu
       <DropdownMenuItem className={item} onSelect={onOpenInNewWindow}><ArrowUpRightFromSquare className={icon}/>在新窗口中打开</DropdownMenuItem>
       <DropdownMenuSub><DropdownMenuSubTrigger className={item}><SquareArrowOutUpRight className={icon}/>打开方式</DropdownMenuSubTrigger>
         <DropdownMenuSubContent collisionPadding={8} style={subMenuStyle("12rem")} data-custom-contextmenu="1">
-          {OPEN_TARGET_OPTIONS.map(({ title, logoUrl }) => {
+          {availableOpenTargetOptions().map(({ title, logoUrl }) => {
             const current = title === defaultOpenTarget;
             return <DropdownMenuItem key={title} className={item} aria-current={current || undefined}
               disabled={!onOpenTarget} onSelect={() => onOpenTarget?.(title)}>

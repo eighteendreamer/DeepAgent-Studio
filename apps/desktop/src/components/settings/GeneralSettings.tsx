@@ -2,7 +2,7 @@ import { HoverInfo } from "../ui/HoverInfo";
 import { SegmentedControl } from "./SegmentedControl";
 import { DictationSettingsSection } from "./DictationSettingsSection";
 import { NotificationSettingsSection } from "./NotificationSettingsSection";
-import { OPEN_TARGET_OPTIONS, OpenTargetIcon } from "../openTargets";
+import { availableOpenTargetOptions, OpenTargetIcon } from "../openTargets";
 import { changeSidebarPreferences, loadSidebarPreferences, useSidebarPreferences } from "../sidebarPreferences";
 import { message } from "../message";
 import { BriefcaseBusiness, Check, ChevronDown, Circle, CircleCheck, CodeXml, Search } from "lucide-react";
@@ -28,7 +28,7 @@ import {
 import type { OutputStyle } from "../../api";
 import type { ExecutionFeatures } from "../../types";
 
-type TargetOption = (typeof OPEN_TARGET_OPTIONS)[number];
+type TargetOption = ReturnType<typeof availableOpenTargetOptions>[number];
 type PreferenceOption = { title: string; description?: string } | TargetOption;
 
 const preferenceTrigger = "preference-field inline-flex min-w-0 items-center gap-2 rounded-[12px] bg-ui-tint px-3 text-[13px] font-medium text-text-base transition-colors duration-100 ease-out hover:bg-ui-tint-strong aria-expanded:bg-ui-tint-strong";
@@ -125,19 +125,45 @@ function SearchableDropdown({
   );
 }
 
-const AGENT_ENV_OPTIONS = [
+const WINDOWS_AGENT_ENV_OPTIONS = [
   { title: "Windows 原生", description: "直接在 Windows 中运行智能体" },
   { title: "适用于 Linux 的 Windows 子系统", description: "在 WSL 中运行智能体" }
 ];
 
-const SHELL_OPTIONS = [
+const WINDOWS_SHELL_OPTIONS = [
   { title: "PowerShell" },
   { title: "Command Prompt" },
   { title: "Git Bash" },
   { title: "WSL" }
 ];
 
-function shellKeyToTitle(shell: "powershell" | "command_prompt" | "git_bash" | "wsl"): string {
+const POSIX_SHELL_OPTIONS = [
+  { title: "Bash" },
+  { title: "Zsh" },
+  { title: "Sh" },
+  { title: "PowerShell" }
+];
+
+function detectHostPlatform(): string {
+  const browserPlatform = (navigator as Navigator & { userAgentData?: { platform?: string } }).userAgentData?.platform
+    ?? navigator.platform
+    ?? "";
+  const value = browserPlatform.toLowerCase();
+  if (value.includes("win")) return "windows-x64";
+  if (value.includes("mac") || value.includes("darwin")) return "macos-x64";
+  if (value.includes("linux")) return "linux-x64";
+  return "unsupported";
+}
+
+function isWindowsPlatform(platform: string): boolean {
+  return platform.startsWith("windows-");
+}
+
+function shellOptionsForPlatform(platform: string) {
+  return isWindowsPlatform(platform) ? WINDOWS_SHELL_OPTIONS : POSIX_SHELL_OPTIONS;
+}
+
+function shellKeyToTitle(shell: "powershell" | "command_prompt" | "git_bash" | "wsl" | "bash" | "zsh" | "sh"): string {
   switch (shell) {
     case "command_prompt":
       return "Command Prompt";
@@ -145,13 +171,19 @@ function shellKeyToTitle(shell: "powershell" | "command_prompt" | "git_bash" | "
       return "Git Bash";
     case "wsl":
       return "WSL";
+    case "bash":
+      return "Bash";
+    case "zsh":
+      return "Zsh";
+    case "sh":
+      return "Sh";
     case "powershell":
     default:
       return "PowerShell";
   }
 }
 
-function shellTitleToKey(title: string): "powershell" | "command_prompt" | "git_bash" | "wsl" {
+function shellTitleToKey(title: string): "powershell" | "command_prompt" | "git_bash" | "wsl" | "bash" | "zsh" | "sh" {
   switch (title) {
     case "Command Prompt":
       return "command_prompt";
@@ -159,6 +191,12 @@ function shellTitleToKey(title: string): "powershell" | "command_prompt" | "git_
       return "git_bash";
     case "WSL":
       return "wsl";
+    case "Bash":
+      return "bash";
+    case "Zsh":
+      return "zsh";
+    case "Sh":
+      return "sh";
     case "PowerShell":
     default:
       return "powershell";
@@ -245,10 +283,14 @@ export function GeneralSettings() {
   const editorTarget = useSidebarPreferences((state) => state.preferences.default_open_target);
   useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(String(error))); }, []);
   const [agentEnv, setAgentEnv] = useState("Windows 原生");
-  const [terminalShell, setTerminalShell] = useState("PowerShell");
+  const [hostPlatform, setHostPlatform] = useState(detectHostPlatform);
+  const [terminalShell, setTerminalShell] = useState(() => isWindowsPlatform(detectHostPlatform()) ? "PowerShell" : "Bash");
   useEffect(() => {
     getSettings()
       .then((view) => {
+        if (view?.platform) {
+          setHostPlatform(view.platform);
+        }
         if (view?.terminal_shell) {
           setTerminalShell(shellKeyToTitle(view.terminal_shell));
         }
@@ -607,23 +649,25 @@ export function GeneralSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.defaultTargetDesc")}</div>
             </div>
             <PreferenceDropdown dropdownWidth="w-[232px]"
-              options={OPEN_TARGET_OPTIONS}
+              options={availableOpenTargetOptions()}
               selectedTitle={editorTarget}
               onChange={(target) => { void changeSidebarPreferences({ type: "set_open_target", target }).catch((error) => message.error(String(error))); }}
             />
           </div>
 
-          <div className="preference-row justify-between">
-            <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.agentEnv")}</div>
-              <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.agentEnvDesc")}</div>
+          {isWindowsPlatform(hostPlatform) && (
+            <div className="preference-row justify-between">
+              <div>
+                <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.generalSection.agentEnv")}</div>
+                <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.agentEnvDesc")}</div>
+              </div>
+              <PreferenceDropdown
+                options={WINDOWS_AGENT_ENV_OPTIONS}
+                selectedTitle={agentEnv}
+                onChange={setAgentEnv}
+              />
             </div>
-            <PreferenceDropdown
-              options={AGENT_ENV_OPTIONS}
-              selectedTitle={agentEnv}
-              onChange={setAgentEnv}
-            />
-          </div>
+          )}
 
           <div className="preference-row justify-between">
             <div>
@@ -631,7 +675,7 @@ export function GeneralSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.shellDesc")}</div>
             </div>
             <PreferenceDropdown
-              options={SHELL_OPTIONS}
+              options={shellOptionsForPlatform(hostPlatform)}
               selectedTitle={terminalShell}
               onChange={(title) => {
                 setTerminalShell(title);

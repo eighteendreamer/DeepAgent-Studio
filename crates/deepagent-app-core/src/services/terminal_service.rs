@@ -1229,15 +1229,27 @@ fn terminal_command_for_execution(
 ) -> Result<CommandBuilder> {
     let mut cmd = match shell {
         TerminalShell::PowerShell => {
-            let mut cmd = CommandBuilder::new("powershell.exe");
+            let mut cmd = CommandBuilder::new(powershell_executable());
             cmd.arg("-NoLogo");
             if command.is_some() {
                 cmd.arg("-NoProfile");
             }
             cmd
         }
-        TerminalShell::CommandPrompt => CommandBuilder::new("cmd.exe"),
+        TerminalShell::CommandPrompt => {
+            if !cfg!(windows) {
+                return Err(CoreError::invalid(
+                    "Command Prompt is only available on Windows",
+                ));
+            }
+            CommandBuilder::new("cmd.exe")
+        }
         TerminalShell::GitBash => {
+            if !cfg!(windows) {
+                return Err(CoreError::invalid(
+                    "Git Bash selection is only available on Windows; use Bash instead",
+                ));
+            }
             let bash = find_git_bash_exe()
                 .ok_or_else(|| CoreError::not_found("Git Bash was not found on this computer"))?;
             let mut cmd = CommandBuilder::new(bash);
@@ -1249,6 +1261,9 @@ fn terminal_command_for_execution(
             cmd
         }
         TerminalShell::Wsl => {
+            if !cfg!(windows) {
+                return Err(CoreError::invalid("WSL is only available on Windows"));
+            }
             let mut cmd = CommandBuilder::new("wsl.exe");
             if let Some(wsl_cwd) = to_wsl_path(cwd) {
                 cmd.arg("--cd");
@@ -1256,6 +1271,21 @@ fn terminal_command_for_execution(
             }
             cmd
         }
+        TerminalShell::Bash => {
+            let mut cmd = CommandBuilder::new("bash");
+            if command.is_some() {
+                cmd.args(["--noprofile", "--norc"]);
+            }
+            cmd
+        }
+        TerminalShell::Zsh => {
+            let mut cmd = CommandBuilder::new("zsh");
+            if command.is_some() {
+                cmd.args(["--no-rcs"]);
+            }
+            cmd
+        }
+        TerminalShell::Sh => CommandBuilder::new("sh"),
     };
     if let Some(command) = command {
         match shell {
@@ -1264,6 +1294,9 @@ fn terminal_command_for_execution(
             TerminalShell::GitBash => cmd.args(["-c", command]),
             TerminalShell::Wsl => {
                 cmd.args(["--exec", "bash", "--noprofile", "--norc", "-c", command])
+            }
+            TerminalShell::Bash | TerminalShell::Zsh | TerminalShell::Sh => {
+                cmd.args(["-c", command])
             }
         }
     }
@@ -1324,19 +1357,64 @@ fn spawn_system_terminal(
             cmd.spawn()
                 .map_err(|e| CoreError::other(format!("failed to open WSL: {e}")))?;
         }
+        TerminalShell::Bash | TerminalShell::Zsh | TerminalShell::Sh => {
+            let program = match shell {
+                TerminalShell::Bash => "bash.exe",
+                TerminalShell::Zsh => "zsh.exe",
+                TerminalShell::Sh => "sh.exe",
+                _ => unreachable!(),
+            };
+            Command::new(program)
+                .current_dir(cwd)
+                .envs(environment)
+                .spawn()
+                .map_err(|e| CoreError::other(format!("failed to open {program}: {e}")))?;
+        }
     }
     Ok(())
 }
 
 #[cfg(not(target_os = "windows"))]
 fn spawn_system_terminal(
-    _shell: TerminalShell,
-    _cwd: &str,
-    _environment: &std::collections::BTreeMap<String, String>,
+    shell: TerminalShell,
+    cwd: &str,
+    environment: &std::collections::BTreeMap<String, String>,
 ) -> Result<()> {
-    Err(CoreError::other(
-        "opening a system terminal is currently supported on Windows only",
-    ))
+    let program = match shell {
+        TerminalShell::PowerShell => powershell_executable(),
+        TerminalShell::Bash => "bash",
+        TerminalShell::Zsh => "zsh",
+        TerminalShell::Sh => "sh",
+        TerminalShell::CommandPrompt | TerminalShell::GitBash | TerminalShell::Wsl => {
+            return Err(CoreError::invalid(format!(
+                "terminal shell '{}' is unavailable on this host",
+                shell.label()
+            )))
+        }
+    };
+    std::process::Command::new(program)
+        .current_dir(cwd)
+        .envs(environment)
+        .spawn()
+        .map_err(|error| CoreError::other(format!("failed to open {program}: {error}")))?;
+    Ok(())
+}
+
+fn powershell_executable() -> &'static str {
+    if cfg!(windows) {
+        "powershell.exe"
+    } else if command_available("pwsh") {
+        "pwsh"
+    } else {
+        "powershell"
+    }
+}
+
+fn command_available(program: &str) -> bool {
+    std::process::Command::new(program)
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success())
 }
 
 #[cfg(target_os = "windows")]

@@ -14,6 +14,7 @@ use deepagent_models::ReasoningEffort;
 use deepagent_persistence::document_store::DocumentStore;
 use deepagent_persistence::Database;
 
+use crate::host_platform::HostPlatform;
 use crate::secret_store::SecretStore;
 
 /// The document-store collection + id the (non-secret) settings live under.
@@ -313,14 +314,38 @@ impl VerificationPolicy {
 }
 
 /// Which shell the desktop-integrated terminal should launch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TerminalShell {
-    #[default]
     PowerShell,
     CommandPrompt,
     GitBash,
     Wsl,
+    Bash,
+    Zsh,
+    Sh,
+}
+
+impl Default for TerminalShell {
+    #[cfg(windows)]
+    fn default() -> Self {
+        Self::PowerShell
+    }
+
+    #[cfg(target_os = "macos")]
+    fn default() -> Self {
+        Self::Zsh
+    }
+
+    #[cfg(target_os = "linux")]
+    fn default() -> Self {
+        Self::Bash
+    }
+
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+    fn default() -> Self {
+        Self::Sh
+    }
 }
 
 impl TerminalShell {
@@ -331,6 +356,9 @@ impl TerminalShell {
             TerminalShell::CommandPrompt => "command_prompt",
             TerminalShell::GitBash => "git_bash",
             TerminalShell::Wsl => "wsl",
+            TerminalShell::Bash => "bash",
+            TerminalShell::Zsh => "zsh",
+            TerminalShell::Sh => "sh",
         }
     }
 
@@ -341,8 +369,37 @@ impl TerminalShell {
             "command_prompt" | "commandprompt" | "cmd" => Some(Self::CommandPrompt),
             "git_bash" | "gitbash" => Some(Self::GitBash),
             "wsl" => Some(Self::Wsl),
+            "bash" => Some(Self::Bash),
+            "zsh" => Some(Self::Zsh),
+            "sh" => Some(Self::Sh),
             _ => None,
         }
+    }
+
+    /// Whether this shell can be launched by the current host platform.
+    pub fn supported_on_host(self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(
+                self,
+                Self::PowerShell
+                    | Self::CommandPrompt
+                    | Self::GitBash
+                    | Self::Wsl
+                    | Self::Bash
+                    | Self::Zsh
+                    | Self::Sh
+            )
+        }
+        #[cfg(not(windows))]
+        {
+            matches!(self, Self::PowerShell | Self::Bash | Self::Zsh | Self::Sh)
+        }
+    }
+
+    /// Stable platform label used by the desktop settings UI.
+    pub fn host_platform() -> &'static str {
+        HostPlatform::current().id()
     }
 }
 
@@ -770,6 +827,8 @@ pub struct SettingsView {
     pub sandbox_mode: String,
     /// Current preferred integrated-terminal shell.
     pub terminal_shell: String,
+    /// Host platform label used to filter platform-specific settings.
+    pub platform: String,
     /// Current canonical DeepSeek Responses reasoning effort.
     pub reasoning_effort: String,
     /// Current web-search settings.
@@ -1160,7 +1219,11 @@ impl SettingsService {
 
     /// The preferred integrated-terminal shell.
     pub fn terminal_shell(&self) -> Result<TerminalShell> {
-        Ok(self.load()?.map(|s| s.terminal_shell).unwrap_or_default())
+        Ok(self
+            .load()?
+            .map(|s| s.terminal_shell)
+            .filter(|shell| shell.supported_on_host())
+            .unwrap_or_default())
     }
 
     /// The current route's effective user-controlled thinking level.
@@ -1667,6 +1730,13 @@ impl SettingsService {
 
     /// Set the preferred integrated-terminal shell, persisting it.
     pub fn set_terminal_shell(&self, shell: TerminalShell) -> Result<SettingsView> {
+        if !shell.supported_on_host() {
+            return Err(CoreError::invalid(format!(
+                "terminal shell '{}' is unavailable on {}",
+                shell.label(),
+                TerminalShell::host_platform()
+            )));
+        }
         let settings = self.update_settings(|settings| {
             settings.terminal_shell = shell;
             Ok(())
@@ -1786,12 +1856,18 @@ impl SettingsService {
                     "default".into()
                 }
             };
+        let terminal_shell = if settings.terminal_shell.supported_on_host() {
+            settings.terminal_shell
+        } else {
+            TerminalShell::default()
+        };
         Ok(SettingsView {
             configured,
             approval_policy: settings.approval_policy.label().to_string(),
             approval_prompt: settings.approval_prompt.label().to_string(),
             sandbox_mode: settings.sandbox_mode.label().to_string(),
-            terminal_shell: settings.terminal_shell.label().to_string(),
+            terminal_shell: terminal_shell.label().to_string(),
+            platform: TerminalShell::host_platform().to_string(),
             reasoning_effort,
             web_search: normalized_web_search_settings(settings.web_search.clone()),
             execution_features: settings.execution_features,

@@ -3,6 +3,9 @@ use super::*;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ComputerCapabilities {
+    /// Stable OS/CPU target used by resource and packaging decisions.
+    pub host_platform: String,
+    /// Active computer-control provider, such as Windows CUA or Linux AT-SPI.
     pub platform: String,
     pub system_backend: bool,
     pub observation_only: bool,
@@ -81,8 +84,11 @@ impl Platform {
         };
         let input = ready && !matches!(self, Self::Wayland | Self::Unsupported);
         ComputerCapabilities {
+            host_platform: crate::host_platform::HostPlatform::current()
+                .id()
+                .to_string(),
             platform: if self == Self::Windows {
-                "windows-x64"
+                crate::host_platform::HostPlatform::current().id()
             } else {
                 self.provider()
             }

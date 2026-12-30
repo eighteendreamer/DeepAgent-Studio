@@ -2058,7 +2058,7 @@
       "desc": "DeepAgent manages Cua Driver for authorized applications and isolated browser main pages.",
       "component": "Control component",
       "loading": "Reading saved state…",
-      "unsupported": "Windows x64 is required",
+      "unsupported": "Full computer control requires Windows x64; this platform has limited support",
       "pluginDisabled": "Computer Control plugin is disabled",
       "notInstalled": "Driver is missing or has not passed verification",
       "policyBlocked": "Computer tools are unavailable in request-approval mode",

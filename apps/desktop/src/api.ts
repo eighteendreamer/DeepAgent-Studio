@@ -672,7 +672,7 @@ export async function setReasoningEffort(
 
 /** Persist the preferred integrated-terminal shell. */
 export async function setTerminalShell(
-  shell: "powershell" | "command_prompt" | "git_bash" | "wsl"
+  shell: "powershell" | "command_prompt" | "git_bash" | "wsl" | "bash" | "zsh" | "sh"
 ): Promise<SettingsView> {
   const invoke = getInvoke();
   if (invoke) {
