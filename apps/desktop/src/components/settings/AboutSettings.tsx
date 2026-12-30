@@ -32,6 +32,44 @@ const STACK = [
   { name: "MCP", logo: new URL("../../runtime-logos/mcp.svg", import.meta.url).href, mono: true },
 ];
 
+const OPEN_SOURCE_GROUPS = [
+  {
+    title: "智能体与桌面自动化",
+    items: [
+      ["CC Switch", "farion1231/cc-switch", "https://github.com/farion1231/cc-switch"],
+      ["cockpit-tools", "jlcodes99/cockpit-tools", "https://github.com/jlcodes99/cockpit-tools"],
+      ["CUA", "trycua/cua", "https://github.com/trycua/cua"],
+      ["Codex", "openai/codex", "https://github.com/openai/codex"],
+      ["DeepSeek Harness", "deepseek-ai/deepseek-harness", "https://github.com/deepseek-ai/deepseek-harness"],
+      ["Tianshu Harness", "Primordial-Order/Tianshu-harness", "https://github.com/Primordial-Order/Tianshu-harness"],
+      ["NextCoWork", "AIDotNet/NextCoWork", "https://github.com/AIDotNet/NextCoWork"],
+      ["OpenSkydive", "Mars-CRM-Agent/OpenSkydive", "https://github.com/Mars-CRM-Agent/OpenSkydive"],
+      ["antigravity-computer-use", "CarlWilliam0112/antigravity-computer-use", "https://github.com/CarlWilliam0112/antigravity-computer-use"],
+    ],
+  },
+  {
+    title: "开发工具与工作台",
+    items: [
+      ["Warp", "warpdotdev/warp", "https://github.com/warpdotdev/warp"],
+      ["file-viewer", "flyfish-dev/file-viewer", "https://github.com/flyfish-dev/file-viewer"],
+      ["REA", "morluto/rea", "https://github.com/morluto/rea"],
+      ["Navop", "feigeCode/navop", "https://github.com/feigeCode/navop"],
+      ["AnySearch", "anysearch.com", "https://www.anysearch.com/"],
+      ["Penguin Magic", "leishifu666/Penguin-Magic", "https://github.com/leishifu666/Penguin-Magic"],
+    ],
+  },
+  {
+    title: "界面与基础设施",
+    items: [
+      ["shadcn/ui", "shadcn-ui/ui", "https://github.com/shadcn-ui/ui"],
+      ["UIArc", "kuratlielia/uiarc", "https://github.com/kuratlielia/uiarc"],
+      ["async-openai", "64bit/async-openai", "https://github.com/64bit/async-openai"],
+      ["anthropic-sdk-rs", "Haleclipse/anthropic-sdk-rs", "https://github.com/Haleclipse/anthropic-sdk-rs"],
+      ["ai-pet-7in1", "Houraiji9/ai-pet-7in1", "https://github.com/Houraiji9/ai-pet-7in1"],
+    ],
+  },
+] as const;
+
 const SOCIAL = [
   ["xiaohongshu", "xiaohongshu", "https://www.xiaohongshu.com/user/profile/6099461d000000000100a198"],
   ["douyin", "tiktok", "https://www.douyin.com/user/MS4wLjABAAAA52vL_DY6wZ88oy716GEdXpbu8vOxeaBaNoVaDokNC3E"],
@@ -254,6 +292,39 @@ function DeveloperCard({ developer }: { developer: Developer }) {
   );
 }
 
+function OpenSourceAcknowledgements() {
+  return (
+    <section className="about-acknowledgements" aria-labelledby="about-acknowledgements-title">
+      <div className="about-acknowledgements-heading">
+        <div>
+          <h2 id="about-acknowledgements-title" className="preference-heading">开源致谢</h2>
+          <p>感谢这些开源项目为 DeepAgent Studio 的设计、实现与验证提供参考，列表会持续补充。</p>
+        </div>
+        <span className="about-acknowledgements-count">{OPEN_SOURCE_GROUPS.reduce((count, group) => count + group.items.length, 0)} 个项目</span>
+      </div>
+      <div className="about-acknowledgements-groups">
+        {OPEN_SOURCE_GROUPS.map(group => (
+          <section key={group.title} className="about-acknowledgements-group" aria-labelledby={`about-ack-${group.title}`}>
+            <h3 id={`about-ack-${group.title}`}>{group.title}</h3>
+            <div className="about-acknowledgements-grid">
+              {group.items.map(([name, repository, href]) => (
+                <ExternalLink key={href} href={href} label={`打开 ${name} 项目仓库`} className="about-acknowledgement">
+                  <span className="about-acknowledgement-icon"><Mark name="github" size={16} /></span>
+                  <span className="about-acknowledgement-copy">
+                    <strong>{name}</strong>
+                    <small>{repository}</small>
+                  </span>
+                </ExternalLink>
+              ))}
+            </div>
+          </section>
+        ))}
+      </div>
+      <p className="about-acknowledgements-note">项目名称、商标与许可证归其各自所有者所有，具体许可证请以对应项目仓库为准。</p>
+    </section>
+  );
+}
+
 export function AboutSettings() {
   const { t } = useTranslation();
   return (
@@ -278,6 +349,7 @@ export function AboutSettings() {
           <DeveloperCard developer="designer" />
         </div>
       </section>
+      <OpenSourceAcknowledgements />
     </div>
   );
 }

@@ -65,6 +65,93 @@
 }
 .about-stack img { width: calc(var(--mark) * 1.2); height: var(--mark); object-fit: contain; }
 .about-team { gap: 16px; }
+.about-acknowledgements {
+  margin-top: 24px;
+}
+.about-acknowledgements-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.about-acknowledgements-heading p, .about-acknowledgements-note {
+  margin-top: 4px;
+  color: var(--about-muted);
+  font-size: 13px;
+  line-height: 20px;
+}
+.about-acknowledgements-count {
+  flex: none;
+  color: var(--about-muted);
+  font-size: 12px;
+  line-height: 20px;
+}
+.about-acknowledgements-groups {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--theme-border);
+  border-radius: 16px;
+  background: var(--theme-elevated);
+}
+.about-acknowledgements-group h3 {
+  margin-bottom: 8px;
+  color: var(--theme-fg);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.about-acknowledgements-grid {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 8px;
+}
+.about-acknowledgement {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 9px;
+  min-height: 52px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  color: var(--theme-fg);
+}
+.about-acknowledgement:hover {
+  border-color: var(--theme-border);
+  background: var(--about-tint);
+}
+.about-acknowledgement-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--about-tint);
+}
+.about-acknowledgement-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.about-acknowledgement-copy strong, .about-acknowledgement-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.about-acknowledgement-copy strong {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+.about-acknowledgement-copy small {
+  color: var(--about-muted);
+  font-size: 11px;
+  line-height: 16px;
+}
+.about-acknowledgements-note { margin: 10px 4px 0; }
 .about-person {
   display: flex;
   flex-direction: column;
@@ -146,11 +233,16 @@
   .about-project span { font-size: 13px; }
   .about-project button { min-width: 92px; }
   .about-team { gap: 12px; }
+  .about-acknowledgements-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
 }
 @container preferences (max-width: 390px) {
   .about-project h2 { font-size: 18px; line-height: 26px; }
   .about-stack { grid-template-columns: repeat(2,minmax(0,1fr)); min-height: 168px; padding: 11px 15px; --mark: 18px; }
   .about-stack li { flex-direction: row; justify-content: start; gap: 6px; }
+  .about-acknowledgements { margin-top: 20px; }
+  .about-acknowledgements-heading { align-items: start; flex-direction: column; gap: 2px; }
+  .about-acknowledgements-groups { padding: 12px; }
+  .about-acknowledgements-grid { grid-template-columns: minmax(0,1fr); }
 }
 @container developer (max-width: 335px) {
   .about-person footer { width: calc(100% - 8px); }

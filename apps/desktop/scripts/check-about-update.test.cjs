@@ -74,12 +74,13 @@ test('About settings, update lifecycle and team actions', async t => {
   assert.deepEqual(await page.evaluate(() => window.updates), ['check', 'download']);
 
   const links = page.getByRole('link');
-  assert.equal(await links.count(), 8);
+  assert.equal(await page.locator('.about-acknowledgement').count(), 20);
+  assert.equal(await links.count(), 28);
   for (const link of await links.all()) await link.click();
-  await page.waitForFunction(() => window.urls.length === 8);
+  await page.waitForFunction(() => window.urls.length === 28);
   const opened = await page.evaluate(() => window.urls.slice().sort());
   assert.deepEqual(opened, await links.evaluateAll(els => els.map(el => el.href).sort()));
-  assert.equal(new Set(opened).size, 8);
+  assert.equal(new Set(opened).size, 28);
   assert.equal(await page.locator('.about-stack li').count(), 8);
   const dialog = page.getByRole('dialog');
   await page.setViewportSize({ width: 375, height: 850 });
