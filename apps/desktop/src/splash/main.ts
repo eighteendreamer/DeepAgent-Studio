@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { APP_LANGUAGE_KEY, languageFromLocale, normalizeLanguage } from "../locale";
 import { mountOpening } from "./opening";
 
 function reportFinished() {
@@ -10,14 +11,22 @@ function reportFinished() {
 function start() {
   const opening = mountOpening();
   opening.draw(reportFinished);
-  window.setTimeout(() => {
+  window.setTimeout(async () => {
     const status = document.createElement("span");
-    const language = localStorage.getItem("appLanguage") || "zh";
+    const language = normalizeLanguage(localStorage.getItem(APP_LANGUAGE_KEY) ||
+      languageFromLocale(navigator.languages?.[0] ?? navigator.language));
     status.className = "opening-status";
     status.lang = language;
-    status.textContent = language === "zh" ? "正在启动…"
-      : language.startsWith("zh-") ? "正在啟動…" : language === "ja" ? "起動中…" : "Starting…";
+    // Only a slow launch needs this message. Keep React and the locale bundles
+    // off the splash window's first paint path.
+    status.textContent = "…";
     opening.stage.append(status);
+    try {
+      const messages = await import(`../locales/${language}.json`);
+      status.textContent = messages.default.splash.starting;
+    } catch (error) {
+      console.warn("Could not load splash status", language, error);
+    }
   }, 5300);
 }
 

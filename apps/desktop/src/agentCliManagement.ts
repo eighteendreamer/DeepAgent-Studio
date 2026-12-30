@@ -1,9 +1,10 @@
 import {getInvoke} from "./api";
+import i18n from "./i18n";
 import type {AgentCliManagementRequest, AgentCliManagementPreview, AgentCliManagementOutcome} from "./agentCliTypes";
 
 function invoke<T>(command:string,args:Record<string,unknown>):Promise<T> {
   const transport=getInvoke();
-  if(!transport) return Promise.reject(new Error("子代理管理需要桌面运行环境"));
+  if(!transport) return Promise.reject(new Error(i18n.t("desktopHost.operation", { action: i18n.t("desktopHost.agent") })));
   return transport<T>(command,args);
 }
 export const agentCliManagement = {

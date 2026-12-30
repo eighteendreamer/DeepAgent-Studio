@@ -1,10 +1,12 @@
+import i18n from "./i18n";
+
 export async function writeClipboardText(text: string): Promise<void> {
   if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return; }
   copyTextViaSelection(text);
 }
 
 export function copySelection(): void {
-  if (!document.execCommand("copy")) throw new Error("剪贴板写入失败");
+  if (!document.execCommand("copy")) throw new Error(i18n.t("plugins.files.copyError"));
 }
 
 export async function copyMessageText(text: string): Promise<void> {
@@ -48,6 +50,6 @@ export async function writeClipboardHtml(html: string, text: string): Promise<vo
   };
   document.addEventListener("copy", onCopy);
   try {
-    if (!document.execCommand("copy") || !copied) throw new Error("无法复制带样式的表格，请重试");
+    if (!document.execCommand("copy") || !copied) throw new Error(i18n.t("desktopHost.copyTable"));
   } finally { document.removeEventListener("copy", onCopy); }
 }

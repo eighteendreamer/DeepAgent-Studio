@@ -21,6 +21,7 @@ function fixture(t, response, tauri = true) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   loaded.require = (specifier) => {
+    if (specifier === "./i18n") return require("./test-i18n.cjs");
     if (specifier === "./harnessModelsApi") return {};
     if (specifier === "./queryDispatcher") {
       return require('./audit-workflow-contract.cjs').loadTypeScript('../src/queryDispatcher.ts', {

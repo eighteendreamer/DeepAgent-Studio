@@ -9,7 +9,7 @@ function host() {
   const module = {exports:{}};
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'), {
     compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022},
-  }).outputText,{module,exports:module.exports});
+  }).outputText,{module,exports:module.exports,require: name => { assert.equal(name, "./i18n"); return require("./test-i18n.cjs"); }});
   return module.exports;
 }
 function page(first,last,cursor='older') {

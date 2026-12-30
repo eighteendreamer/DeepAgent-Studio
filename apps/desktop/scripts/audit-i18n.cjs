@@ -4,7 +4,7 @@ const ts = require("typescript");
 
 const desktopRoot = path.resolve(__dirname, "..");
 const localeRoot = path.join(desktopRoot, "src", "locales");
-const sourceRoot = path.join(desktopRoot, "src", "components");
+const sourceRoot = path.join(desktopRoot, "src");
 
 function flatten(value, prefix = "", output = {}) {
   if (value && typeof value === "object" && !Array.isArray(value)) {
@@ -38,41 +38,13 @@ function walk(directory) {
   return files;
 }
 
-function hardcodedUiLines() {
-  const results = [];
-  let excluded = 0;
-  const nonUiFiles = [
-    /composerActivityMock\.ts$/,
-    /conversationModePreview\.ts$/,
-    /mobileDebugTypes\.ts$/,
-    /recordingFailure\.ts$/,
-    /remote[\\/]sshError\.ts$/,
-    /settings[\\/]appearancePreferences\.ts$/,
-  ];
-  const isNonUiCandidate = (file, text) => nonUiFiles.some(pattern => pattern.test(file)) ||
+// Only exclude known fixtures, language names and markers used to read existing data.
+function isNonUiCandidate(file, text) {
+  return /(?:composerActivityMock|conversationModePreview)\.ts$/.test(file) ||
     /AskUserQuestionCard\.tsx$/.test(file) && /RECOMMENDED_MARKER|includes\("多选"\)/.test(text) ||
-    /ChatView\.tsx$/.test(file) && /OFFICE_FIELD_LABELS|fields\.get|filter\(\(\[label\]\)/.test(text) ||
-    /ModelFamilyIcon\.tsx$/.test(file) ||
-    /OnboardingWizard\.tsx$/.test(file) ||
+    /ChatView\.tsx$/.test(file) && /OFFICE_FIELD_LABELS|OFFICE_TRANSCRIPT|fields\.get/.test(text) ||
+    /OnboardingWizard\.tsx$/.test(file) && /id: "(?:zh|zh-TW|zh-HK|ja)", label:/.test(text) ||
     /RecordingPlugin\.tsx$/.test(file) && /<office-context>|类型: 录音转写|内容:/.test(text);
-  for (const file of walk(sourceRoot)) {
-    const lines = fs.readFileSync(file, "utf8").split(/\r?\n/);
-    lines.forEach((line, index) => {
-      const withoutComments = line
-        .replace(/\{\/\*.*?\*\/\}/g, "")
-        .replace(/\/\/.*$/, "");
-      const trimmed = withoutComments.trim();
-      if (!/[\u3400-\u9fff]/.test(withoutComments)) return;
-      if (/^(?:\/\*|\*|\*\/)/.test(trimmed)) return;
-      if (/locales[\\/]/.test(file) || /(?:\.test\.|__tests__)/.test(file)) return;
-      if (isNonUiCandidate(file, trimmed)) {
-        excluded++;
-        return;
-      }
-      results.push({ file: path.relative(desktopRoot, file), line: index + 1, text: trimmed });
-    });
-  }
-  return { results, excluded };
 }
 
 const locales = readLocales();
@@ -123,11 +95,16 @@ if (missing.length) {
 
 // A missing key can be absent from every language, so comparing bundles alone
 // cannot detect it. Inspect literal branches only, leaving dynamic ids alone.
-function missingReferences() {
+function auditSources() {
+  const hardcoded = [];
+  let excluded = 0;
   const findings = new Map();
-  for (const file of walk(path.join(desktopRoot, "src"))) {
+  for (const file of walk(sourceRoot)) {
     const source = fs.readFileSync(file, "utf8");
-    if (!source.includes("t(")) continue;
+    if (/(?:\.test\.|__tests__)/.test(file)) continue;
+    if (!source.includes("t(") && !source.includes("i18nKey") && !/\p{Script=Han}/u.test(source)) continue;
+    const lines = source.split(/\r?\n/);
+    const candidates = new Set();
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
     function check(argument) {
       if (ts.isConditionalExpression(argument)) {
@@ -141,6 +118,18 @@ function missingReferences() {
       }
     }
     function visit(node) {
+      // Inspect literal text only. A line-based scan misses URLs and counts comments and regexes.
+      if ((ts.isStringLiteralLike(node) || ts.isTemplateLiteralToken(node) || ts.isJsxText(node)) &&
+          /\p{Script=Han}/u.test(node.text)) {
+        const start = ast.getLineAndCharacterOfPosition(node.getStart(ast)).line;
+        const end = ast.getLineAndCharacterOfPosition(node.end).line;
+        for (let i = start; i <= end; i++) {
+          if (/\p{Script=Han}/u.test(lines[i])) candidates.add(i);
+        }
+      }
+      if (ts.isJsxAttribute(node) && node.name.getText(ast) === "i18nKey" && node.initializer) {
+        check(ts.isJsxExpression(node.initializer) ? node.initializer.expression ?? node.initializer : node.initializer);
+      }
       if (ts.isCallExpression(node) && node.arguments.length &&
           (ts.isIdentifier(node.expression) && node.expression.text === "t" ||
            ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t")) {
@@ -149,18 +138,28 @@ function missingReferences() {
       ts.forEachChild(node, visit);
     }
     visit(ast);
+    for (const index of candidates) {
+      const text = lines[index].trim();
+      if (isNonUiCandidate(file, text)) excluded++;
+      else hardcoded.push({ file: path.relative(desktopRoot, file), line: index + 1, text });
+    }
   }
-  return findings;
+  return { references: findings, hardcoded, excluded };
 }
 
-const references = missingReferences();
+const { references, hardcoded, excluded } = auditSources();
 console.log(`Missing literal translation keys: ${references.size}`);
 for (const [key, location] of references) console.log(`${location} ${key}`);
 
-const hardcodedReport = hardcodedUiLines();
-const hardcoded = hardcodedReport.results;
 console.log(`\nHardcoded Chinese UI candidates: ${hardcoded.length}`);
-console.log(`Non-UI Chinese strings excluded: ${hardcodedReport.excluded}`);
+const byArea = new Map();
+for (const { file } of hardcoded) {
+  const parts = file.split(path.sep);
+  const area = parts.length > 2 ? parts[1] : "(src root)";
+  byArea.set(area, (byArea.get(area) ?? 0) + 1);
+}
+console.log("Candidates by directory:", Object.fromEntries(byArea));
+console.log(`Non-UI Chinese strings excluded: ${excluded}`);
 for (const item of process.argv.includes("--all") ? hardcoded : hardcoded.slice(0, 80)) console.log(`${item.file}:${item.line} ${item.text}`);
 if (hardcoded.length > 80 && !process.argv.includes("--all")) console.log(`... ${hardcoded.length - 80} more. Run with --all to see all locations.`);
 

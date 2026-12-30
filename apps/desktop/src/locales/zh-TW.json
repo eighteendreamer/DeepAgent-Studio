@@ -2724,6 +2724,11 @@
       "plum": "雪裡尋梅",
       "off": "關閉",
       "ringOnly": "關閉花園，僅顯示用量環"
+    },
+    "preferences": {
+      "protocolMismatch": "輸入協定版本不符，請重新啟動應用程式",
+      "unavailable": "傳送設定無法使用",
+      "desktopOnly": "後續任務需要使用桌面應用程式"
     }
   },
   "approvalDialog": {
@@ -3131,7 +3136,12 @@
     "canvasOpenFailed": "開啟工作畫布失敗：{{error}}",
     "exitFileFullscreen": "退出全屏檔案檢視",
     "fileFullscreen": "全屏檔案檢視",
-    "splitWorkspace": "對話與工作區"
+    "splitWorkspace": "對話與工作區",
+    "office": {
+      "fileType": "檔案類型",
+      "path": "路徑",
+      "exported": "已匯出"
+    }
   },
   "searchModal": {
     "searchChats": "搜尋對話",
@@ -4948,7 +4958,7 @@
     "stageHistory": "阶段记录",
     "target": "目标：",
     "targetBranch": "目标分支：",
-    "validateCandidate": "验证候选",
+    "validateCandidate": "驗證候選項目",
     "validationFailed": "组合检查未通过",
     "validationNotActive": "验证尚在准备或已结束，请刷新后重试",
     "validationPassed": "组合检查通过",
@@ -4956,108 +4966,33 @@
     "viewResult": "查看成果",
     "workspaceLimit": "仅显示前 100 个工作区",
     "states": {
-      "queued": {
-        "en": "Queued",
-        "zh": "待处理"
-      },
-      "preparing": {
-        "en": "Preparing",
-        "zh": "准备待完成"
-      },
-      "prepared": {
-        "en": "Ready for review",
-        "zh": "待审阅"
-      },
-      "validating": {
-        "en": "Validating",
-        "zh": "验证待完成"
-      },
-      "validation_failed": {
-        "en": "Validation failed",
-        "zh": "验证未通过"
-      },
-      "validated": {
-        "en": "Combined checks passed",
-        "zh": "组合检查通过"
-      },
-      "validation_failed_stage": {
-        "en": "Combined checks failed",
-        "zh": "组合检查未通过"
-      },
-      "blocked": {
-        "en": "Needs attention",
-        "zh": "需处理"
-      },
-      "stale": {
-        "en": "Needs regeneration",
-        "zh": "需重新生成"
-      },
-      "merging": {
-        "en": "Merge interrupted",
-        "zh": "合并中断"
-      },
-      "merged": {
-        "en": "Merged",
-        "zh": "已合并"
-      },
-      "abandoned": {
-        "en": "Removed",
-        "zh": "已移出"
-      },
-      "interrupted": {
-        "en": "Interrupted stage restored",
-        "zh": "已恢复中断阶段"
-      },
-      "cleanup_running": {
-        "en": "Cleanup started",
-        "zh": "开始清理"
-      },
-      "cleanup_done": {
-        "en": "Candidate cleaned",
-        "zh": "候选已清理"
-      },
-      "cleanup_retained": {
-        "en": "Retained for review",
-        "zh": "保留待检查"
-      },
-      "archived": {
-        "en": "Archived",
-        "zh": "已归档"
-      },
-      "recovered_merged": {
-        "en": "Merge restored",
-        "zh": "合入已恢复"
-      },
-      "recovered_stale": {
-        "en": "Merge incomplete",
-        "zh": "合入未完成"
-      }
+      "queued": "待處理",
+      "preparing": "準備中",
+      "prepared": "待審閱",
+      "validating": "驗證中",
+      "validation_failed": "驗證未通過",
+      "validated": "組合檢查通過",
+      "validation_failed_stage": "組合檢查未通過",
+      "blocked": "需處理",
+      "stale": "需重新產生",
+      "merging": "合併中斷",
+      "merged": "已合併",
+      "abandoned": "已移出",
+      "interrupted": "已復原中斷階段",
+      "cleanup_running": "開始清理",
+      "cleanup_done": "候選已清理",
+      "cleanup_retained": "保留待檢查",
+      "archived": "已封存",
+      "recovered_merged": "合併已復原",
+      "recovered_stale": "合併未完成"
     },
     "verificationStates": {
-      "running": {
-        "en": "Combined validation running",
-        "zh": "组合检查中"
-      },
-      "passed": {
-        "en": "Combined validation passed",
-        "zh": "组合检查通过"
-      },
-      "failed": {
-        "en": "Combined validation failed",
-        "zh": "组合检查未通过"
-      },
-      "cancelled": {
-        "en": "Combined validation cancelled",
-        "zh": "组合检查已取消"
-      },
-      "stale": {
-        "en": "Validation stale",
-        "zh": "验证已失效"
-      },
-      "interrupted": {
-        "en": "Validation interrupted",
-        "zh": "验证已中断"
-      }
+      "running": "組合檢查中",
+      "passed": "組合檢查通過",
+      "failed": "組合檢查未通過",
+      "cancelled": "組合檢查已取消",
+      "stale": "驗證已失效",
+      "interrupted": "驗證已中斷"
     }
   },
   "markdown": {
@@ -5090,7 +5025,7 @@
     "userName": "用户名",
     "email": "邮箱",
     "identitySaved": "Git 身份已保存",
-    "saveIdentity": "保存 Git 身份",
+    "saveIdentity": "儲存 Git 身分",
     "fetch": "拉取",
     "push": "推送",
     "configured": "已配置",
@@ -5136,7 +5071,9 @@
     "stageAll": "暂存全部改动",
     "commitInstructions": "提交说明",
     "commitInstructionsPlaceholder": "输入提交说明",
-    "save": "保存设置"
+    "save": "保存设置",
+    "instructionsLimit": "提交說明偏好最多 {{limit}} 個字元。",
+    "invalidPrefix": "分支前綴包含 Git 不支援的字元或路徑。"
   },
   "remoteChat": {
     "openTerminalFirst": "请先打开终端",
@@ -5209,5 +5146,136 @@
     "clear": "清除快捷键",
     "useAnyway": "仍然使用",
     "keepPrevious": "保留之前的快捷键"
+  },
+  "canvas": {
+    "dropImage": "放開以將圖片加入畫布",
+    "addNode": "按兩下畫面<action>新增節點</action>",
+    "creativeHint": "拖入圖片或影片、按 Ctrl+V 貼上，或按兩下新增創作節點",
+    "professionalHint": "新增 LLM、程式碼、HTTP 等工作流程節點",
+    "restoring": "正在還原畫布…",
+    "restoreFailed": "無法還原畫布，請重試",
+    "mode": {
+      "label": "畫布模式",
+      "creative": "創作",
+      "professional": "專業"
+    },
+    "grid": "格線",
+    "snap": "吸附對齊",
+    "redo": "重做",
+    "autoLayout": "自動排列",
+    "fit": "符合螢幕大小",
+    "zoom": "畫布縮放比例",
+    "resetZoom": "重設縮放",
+    "minimap": "畫布縮圖",
+    "mapControls": "縮圖控制項",
+    "showMap": "顯示縮圖",
+    "hideMap": "隱藏縮圖",
+    "toolbar": "工具列",
+    "tools": "畫布工具",
+    "align": {
+      "left": "靠左對齊",
+      "center-x": "水平置中",
+      "right": "靠右對齊",
+      "top": "靠上對齊",
+      "center-y": "垂直置中",
+      "bottom": "靠下對齊"
+    },
+    "alignHint": "請選取至少兩個節點以對齊",
+    "empty": "畫布是空的",
+    "nodes": "{{count}} 個節點",
+    "run": "執行",
+    "settings": "畫布設定",
+    "shortcuts": "快速鍵",
+    "theme": {
+      "followSystem": "跟隨系統",
+      "current": "目前",
+      "light": "淺色主題",
+      "dark": "深色主題",
+      "system": "自動套用系統設定",
+      "description": "主題變更會立即同步到所有視窗。畫布節點區會保留 Penguin 深色風格。"
+    }
+  },
+  "appNotice": {
+    "panels": "目錄與主工作區",
+    "directory": "目錄",
+    "main": "主工作區",
+    "sidebarFailed": "讀取側邊欄設定失敗：{{error}}",
+    "switchFailed": "切換專案失敗：{{error}}",
+    "sessionMismatch": "工作階段目錄與目前的工作階段不符",
+    "createFailed": "建立對話失敗：{{error}}",
+    "openProjectFailed": "開啟專案失敗：{{error}}",
+    "removed": "已移除專案",
+    "removeFailed": "移除失敗：{{error}}",
+    "pinned": "已釘選對話",
+    "unpinned": "已取消釘選對話",
+    "pinFailed": "更新釘選狀態失敗：{{error}}",
+    "archived": "已封存對話",
+    "alreadyArchived": "對話已封存",
+    "archiveFailed": "封存失敗：{{error}}",
+    "archiveCount": "已封存 {{count}} 個對話",
+    "noChats": "沒有可封存的對話",
+    "partialArchive": "部分對話封存失敗：{{error}}",
+    "projectPinned": "已釘選專案",
+    "projectUnpinned": "已取消釘選專案",
+    "openFailed": "開啟失敗：{{error}}",
+    "updated": "已更新專案",
+    "loggedOut": "已登出",
+    "logoutFailed": "登出失敗：{{error}}",
+    "planOnFailed": "開啟計畫模式失敗：{{error}}",
+    "planOffFailed": "離開計畫模式失敗：{{error}}",
+    "followUpPending": "正在建立對話，請稍後傳送後續訊息",
+    "followUpFailed": "無法傳送後續訊息：{{error}}",
+    "sectionFailed": "無法將新對話加入分區：{{error}}",
+    "toolNoResult": "工具未傳回結果，執行已停止、逾時或事件中斷",
+    "noContent": "模型未傳回可見內容，請重試或切換模型。",
+    "toolStopped": "使用者已停止，工具可能只執行了一部分，請重新檢查目前狀態",
+    "stoppedUnsaved": "執行已停止，但結果未儲存：{{error}}",
+    "answerRetry": "提交失敗，執行仍在等待這個答案，請重試。",
+    "forkLoading": "對話尚未載入完成，無法建立分支",
+    "forkCreated": "已建立分支對話",
+    "forkFailed": "建立分支失敗：{{error}}",
+    "rollbackFailed": "回復失敗：{{error}}",
+    "jsonExported": "已匯出 JSON",
+    "chatExported": "已匯出對話",
+    "exportFailed": "匯出失敗：{{error}}",
+    "chatCopied": "已複製對話",
+    "renamed": "已重新命名對話",
+    "renameFailed": "重新命名失敗：{{error}}",
+    "windowFailed": "開啟新視窗失敗：{{error}}",
+    "linkCopied": "已複製深層連結",
+    "cwdCopied": "已複製工作目錄",
+    "idCopied": "已複製對話 ID"
+  },
+  "desktopHost": {
+    "required": "此操作需要在 Tauri 桌面版執行。",
+    "operation": "請在桌面應用程式中執行此操作（{{action}}）。",
+    "unavailable": "桌面執行環境無法使用",
+    "agent": "子代理管理",
+    "sidebar": "儲存側邊欄設定",
+    "cwd": "讀取工作階段的工作目錄",
+    "open": "以外部應用程式開啟",
+    "dependencies": "安裝外掛程式相依項目",
+    "search": "修改搜尋設定",
+    "mobileTimeout": "等候行動裝置偵錯視窗就緒逾時",
+    "historyVersion": "不支援此變更記錄版本",
+    "diffVersion": "不支援此差異版本",
+    "noDiff": "目前沒有主機差異記錄",
+    "undo": "復原檔案變更",
+    "invalidUndo": "復原結果無效，請重新整理後檢查檔案狀態",
+    "draft": "依提交說明產生草稿",
+    "initRepo": "初始化儲存庫",
+    "saveCredential": "儲存 Git 認證資料",
+    "credentials": "管理 Git 認證資料",
+    "ssh": "檢查 SSH 主機",
+    "queue": "管理合併佇列",
+    "recover": "復原工作區",
+    "readConfig": "讀取本機設定",
+    "syncConfig": "同步本機設定",
+    "copyTable": "無法複製含格式的表格，請再試一次",
+    "historyChanged": "歷史記錄範圍已變更，請重新開啟對話",
+    "petSync": "儲存寵物設定失敗（{{write}}），重新讀取也失敗（{{read}}）"
+  },
+  "splash": {
+    "starting": "正在啟動…"
   }
 }

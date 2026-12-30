@@ -1,3 +1,4 @@
+import i18n from "./i18n";
 import type { ChatMessage, SessionDetail } from "./types";
 
 /** Authority coordinates, rather than timestamps or message text, prove adjacency. */
@@ -6,7 +7,7 @@ export function mergeSessionHistory(current: SessionDetail, older: SessionDetail
   if (!a || !b || current.summary.id !== older.summary.id
     || a.generation !== b.generation || a.through_bytes !== b.through_bytes
     || b.last_sequence + 1 !== a.first_sequence) {
-    throw new Error("历史范围已变化，请重新打开会话");
+    throw new Error(i18n.t("desktopHost.historyChanged"));
   }
   return {
     ...current,

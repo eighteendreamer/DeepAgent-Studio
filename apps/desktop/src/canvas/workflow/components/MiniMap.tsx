@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { HoverInfo } from "../../../components/ui/HoverInfo";
 import { useState } from "react";
 import { continuousCornerStyle } from "../../../theme/continuousCorners";
@@ -123,6 +124,7 @@ interface Props {
 }
 
 export function MiniMap({ containerWidth, containerHeight }: Props) {
+  const { t } = useTranslation();
   const { fitView, getViewport, setViewport: setFlowViewport } = useReactFlow<WorkflowNode, WorkflowEdge>();
   const [minimapVisible, setMinimapVisible] = useState(true);
   const mode = useCanvasStore((s) => s.mode);
@@ -265,7 +267,7 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
           pointerEvents: minimapVisible ? "auto" : "none",
           transition: "opacity 180ms ease",
         }}
-        aria-label="画布小地图"
+        aria-label={t("canvas.minimap")}
       >
         <svg width="100%" height="100%" viewBox={`0 0 ${LENS_SIZE} ${LENS_SIZE}`}>
           {minimapVisible && nodes.map((node) => {
@@ -294,7 +296,7 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
 
       <div
         role="toolbar"
-        aria-label="小地图控制"
+        aria-label={t("canvas.mapControls")}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => event.stopPropagation()}
         style={{
@@ -318,20 +320,20 @@ export function MiniMap({ containerWidth, containerHeight }: Props) {
           pointerEvents: "auto",
         }}
       >
-        <HoverInfo content="缩小"><button type="button" onClick={() => changeZoom(-0.1)}  aria-label="缩小" className={CONTROL_BUTTON_CLASS}>
+        <HoverInfo content={t("knowledgeView.zoomOut")}><button type="button" onClick={() => changeZoom(-0.1)}  aria-label={t("knowledgeView.zoomOut")} className={CONTROL_BUTTON_CLASS}>
           <ZoomOut size={16} strokeWidth={1.8} />
         </button></HoverInfo>
-        <HoverInfo content="适应屏幕"><button type="button" onClick={handleFitView}  aria-label="适应屏幕" className={CONTROL_BUTTON_CLASS}>
+        <HoverInfo content={t("canvas.fit")}><button type="button" onClick={handleFitView}  aria-label={t("canvas.fit")} className={CONTROL_BUTTON_CLASS}>
           <Maximize2 size={16} strokeWidth={1.8} />
         </button></HoverInfo>
-        <HoverInfo content="放大"><button type="button" onClick={() => changeZoom(0.1)}  aria-label="放大" className={CONTROL_BUTTON_CLASS}>
+        <HoverInfo content={t("knowledgeView.zoomIn")}><button type="button" onClick={() => changeZoom(0.1)}  aria-label={t("knowledgeView.zoomIn")} className={CONTROL_BUTTON_CLASS}>
           <ZoomIn size={16} strokeWidth={1.8} />
         </button></HoverInfo>
-        <HoverInfo content={minimapVisible ? "隐藏小地图" : "显示小地图"}><button
+        <HoverInfo content={t(minimapVisible ? "canvas.hideMap" : "canvas.showMap")}><button
           type="button"
           onClick={() => setMinimapVisible((visible) => !visible)}
 
-          aria-label={minimapVisible ? "隐藏小地图" : "显示小地图"}
+          aria-label={t(minimapVisible ? "canvas.hideMap" : "canvas.showMap")}
           className={CONTROL_BUTTON_CLASS}
         >
           {minimapVisible ? <Eye size={16} strokeWidth={1.8} /> : <EyeOff size={16} strokeWidth={1.8} />}

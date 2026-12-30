@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import {
   Cpu,
@@ -21,15 +22,15 @@ type TabId = "theme" | "model" | "workspace" | "shortcuts";
 
 interface TabDef {
   id: TabId;
-  label: string;
+  labelKey: string;
   Icon: LucideIcon;
 }
 
 const TABS: TabDef[] = [
-  { id: "theme", label: "主题", Icon: Palette },
-  { id: "model", label: "模型", Icon: Cpu },
-  { id: "workspace", label: "工作区", Icon: FolderOpen },
-  { id: "shortcuts", label: "快捷键", Icon: Keyboard },
+  { id: "theme", labelKey: "settings.appearance.theme", Icon: Palette },
+  { id: "model", labelKey: "settings.tabs.models", Icon: Cpu },
+  { id: "workspace", labelKey: "chatView.bottomPanel.workspace", Icon: FolderOpen },
+  { id: "shortcuts", labelKey: "canvas.shortcuts", Icon: Keyboard },
 ];
 
 const NAV_BG = "var(--wf-nav)";
@@ -58,6 +59,7 @@ function TabContent({ tab }: { tab: TabId }) {
 }
 
 export function CanvasSettingsDialog() {
+  const { t } = useTranslation();
   const settingsOpen = useCanvasStore((s) => s.settingsOpen);
   const closeSettings = useCanvasStore((s) => s.closeSettings);
   const [activeTab, setActiveTab] = useState<TabId>("theme");
@@ -78,7 +80,7 @@ export function CanvasSettingsDialog() {
           border: `1px solid ${NAV_BORDER}`,
         }}
       >
-        <DialogTitle className="sr-only">画布设置</DialogTitle>
+        <DialogTitle className="sr-only">{t("canvas.settings")}</DialogTitle>
         <div className="flex h-full min-h-0">
           <nav className="flex shrink-0 flex-col gap-[3px]"
             style={{
@@ -89,7 +91,7 @@ export function CanvasSettingsDialog() {
               flexShrink: 0,
             }}
           >
-            {TABS.map(({ id, label, Icon }) => {
+            {TABS.map(({ id, labelKey, Icon }) => {
               const active = activeTab === id;
               return (
                 <button
@@ -109,7 +111,7 @@ export function CanvasSettingsDialog() {
                   }}
                 >
                   <Icon size={16} strokeWidth={1.8} />
-                  <span>{label}</span>
+                  <span>{t(labelKey)}</span>
                 </button>
               );
             })}

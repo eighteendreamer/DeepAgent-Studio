@@ -1,3 +1,4 @@
+import i18n from "../i18n";
 import type { Preferences } from "./api";
 
 export type PetPreferenceEdit = Partial<Preferences> | ((current: Preferences) => Partial<Preferences>);
@@ -39,7 +40,7 @@ export function createPetPreferenceQueue(options: {
           // receipt before projecting later edits; never replay the failed patch.
           let problem = error;
           try { confirmed = await options.read(); }
-          catch (readError) { problem = new Error(`保存宠物设置失败：${String(error)}；重新读取失败：${String(readError)}`); }
+          catch (readError) { problem = new Error(i18n.t("desktopHost.petSync", { write: String(error), read: String(readError) })); }
           options.onError(problem);
         } finally {
           active = undefined;

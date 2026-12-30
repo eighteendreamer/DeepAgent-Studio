@@ -2938,6 +2938,11 @@
       "plum": "Winter plum",
       "off": "Off",
       "ringOnly": "Show usage ring only"
+    },
+    "preferences": {
+      "protocolMismatch": "Input protocol versions differ. Restart the app.",
+      "unavailable": "Send settings are unavailable.",
+      "desktopOnly": "Follow-up tasks require the desktop app."
     }
   },
   "balanceChip": {
@@ -3376,7 +3381,12 @@
     "canvasOpenFailed": "Could not open the canvas: {{error}}",
     "exitFileFullscreen": "Exit full-screen file view",
     "fileFullscreen": "View files in full screen",
-    "splitWorkspace": "Chat and workspace"
+    "splitWorkspace": "Chat and workspace",
+    "office": {
+      "fileType": "File type",
+      "path": "Path",
+      "exported": "Exported"
+    }
   },
   "git": {
     "title": "Git",
@@ -4956,108 +4966,33 @@
     "viewResult": "View result",
     "workspaceLimit": "Showing the first 100 workspaces",
     "states": {
-      "queued": {
-        "en": "Queued",
-        "zh": "待处理"
-      },
-      "preparing": {
-        "en": "Preparing",
-        "zh": "准备待完成"
-      },
-      "prepared": {
-        "en": "Ready for review",
-        "zh": "待审阅"
-      },
-      "validating": {
-        "en": "Validating",
-        "zh": "验证待完成"
-      },
-      "validation_failed": {
-        "en": "Validation failed",
-        "zh": "验证未通过"
-      },
-      "validated": {
-        "en": "Combined checks passed",
-        "zh": "组合检查通过"
-      },
-      "validation_failed_stage": {
-        "en": "Combined checks failed",
-        "zh": "组合检查未通过"
-      },
-      "blocked": {
-        "en": "Needs attention",
-        "zh": "需处理"
-      },
-      "stale": {
-        "en": "Needs regeneration",
-        "zh": "需重新生成"
-      },
-      "merging": {
-        "en": "Merge interrupted",
-        "zh": "合并中断"
-      },
-      "merged": {
-        "en": "Merged",
-        "zh": "已合并"
-      },
-      "abandoned": {
-        "en": "Removed",
-        "zh": "已移出"
-      },
-      "interrupted": {
-        "en": "Interrupted stage restored",
-        "zh": "已恢复中断阶段"
-      },
-      "cleanup_running": {
-        "en": "Cleanup started",
-        "zh": "开始清理"
-      },
-      "cleanup_done": {
-        "en": "Candidate cleaned",
-        "zh": "候选已清理"
-      },
-      "cleanup_retained": {
-        "en": "Retained for review",
-        "zh": "保留待检查"
-      },
-      "archived": {
-        "en": "Archived",
-        "zh": "已归档"
-      },
-      "recovered_merged": {
-        "en": "Merge restored",
-        "zh": "合入已恢复"
-      },
-      "recovered_stale": {
-        "en": "Merge incomplete",
-        "zh": "合入未完成"
-      }
+      "queued": "Queued",
+      "preparing": "Preparing",
+      "prepared": "Ready for review",
+      "validating": "Validating",
+      "validation_failed": "Validation failed",
+      "validated": "Combined checks passed",
+      "validation_failed_stage": "Combined checks failed",
+      "blocked": "Needs attention",
+      "stale": "Needs regeneration",
+      "merging": "Merge interrupted",
+      "merged": "Merged",
+      "abandoned": "Removed",
+      "interrupted": "Interrupted stage restored",
+      "cleanup_running": "Cleanup started",
+      "cleanup_done": "Candidate cleaned",
+      "cleanup_retained": "Retained for review",
+      "archived": "Archived",
+      "recovered_merged": "Merge restored",
+      "recovered_stale": "Merge incomplete"
     },
     "verificationStates": {
-      "running": {
-        "en": "Combined validation running",
-        "zh": "组合检查中"
-      },
-      "passed": {
-        "en": "Combined validation passed",
-        "zh": "组合检查通过"
-      },
-      "failed": {
-        "en": "Combined validation failed",
-        "zh": "组合检查未通过"
-      },
-      "cancelled": {
-        "en": "Combined validation cancelled",
-        "zh": "组合检查已取消"
-      },
-      "stale": {
-        "en": "Validation stale",
-        "zh": "验证已失效"
-      },
-      "interrupted": {
-        "en": "Validation interrupted",
-        "zh": "验证已中断"
-      }
+      "running": "Combined validation running",
+      "passed": "Combined validation passed",
+      "failed": "Combined validation failed",
+      "cancelled": "Combined validation cancelled",
+      "stale": "Validation stale",
+      "interrupted": "Validation interrupted"
     }
   },
   "markdown": {
@@ -5136,7 +5071,9 @@
     "stageAll": "Stage all changes",
     "commitInstructions": "Commit instructions",
     "commitInstructionsPlaceholder": "Enter commit instructions",
-    "save": "Save settings"
+    "save": "Save settings",
+    "instructionsLimit": "Commit instructions can contain up to {{limit}} characters.",
+    "invalidPrefix": "The branch prefix contains a character or path that Git does not support."
   },
   "remoteChat": {
     "openTerminalFirst": "Open a terminal first",
@@ -5209,5 +5146,136 @@
     "clear": "Clear shortcut",
     "useAnyway": "Use anyway",
     "keepPrevious": "Kept the previous shortcut"
+  },
+  "canvas": {
+    "dropImage": "Drop to add images to the canvas",
+    "addNode": "Double-click to <action>add a node</action>",
+    "creativeHint": "Drag in images or videos, paste with Ctrl+V, or double-click to add a creative node",
+    "professionalHint": "Add workflow nodes for LLMs, code, HTTP and more",
+    "restoring": "Restoring canvas…",
+    "restoreFailed": "Couldn’t restore the canvas. Try again.",
+    "mode": {
+      "label": "Canvas mode",
+      "creative": "Creative",
+      "professional": "Professional"
+    },
+    "grid": "Grid",
+    "snap": "Snap to grid",
+    "redo": "Redo",
+    "autoLayout": "Auto layout",
+    "fit": "Fit to screen",
+    "zoom": "Canvas zoom",
+    "resetZoom": "Reset zoom",
+    "minimap": "Canvas minimap",
+    "mapControls": "Minimap controls",
+    "showMap": "Show minimap",
+    "hideMap": "Hide minimap",
+    "toolbar": "Toolbar",
+    "tools": "Canvas tools",
+    "align": {
+      "left": "Align left",
+      "center-x": "Center horizontally",
+      "right": "Align right",
+      "top": "Align top",
+      "center-y": "Center vertically",
+      "bottom": "Align bottom"
+    },
+    "alignHint": "Select at least two nodes to align",
+    "empty": "Canvas is empty",
+    "nodes": "Nodes · {{count}}",
+    "run": "Run",
+    "settings": "Canvas settings",
+    "shortcuts": "Shortcuts",
+    "theme": {
+      "followSystem": "Follow system",
+      "current": "Current",
+      "light": "Light theme",
+      "dark": "Dark theme",
+      "system": "Match system settings automatically",
+      "description": "Theme changes apply immediately to all windows. Canvas nodes keep the dark Penguin style."
+    }
+  },
+  "appNotice": {
+    "panels": "Directory and main workspace",
+    "directory": "Directory",
+    "main": "Main workspace",
+    "sidebarFailed": "Couldn’t read sidebar settings: {{error}}",
+    "switchFailed": "Couldn’t switch projects: {{error}}",
+    "sessionMismatch": "The directory doesn’t match the current session.",
+    "createFailed": "Couldn’t create a chat: {{error}}",
+    "openProjectFailed": "Couldn’t open the project: {{error}}",
+    "removed": "Project removed",
+    "removeFailed": "Couldn’t remove the project: {{error}}",
+    "pinned": "Chat pinned",
+    "unpinned": "Chat unpinned",
+    "pinFailed": "Couldn’t update pin status: {{error}}",
+    "archived": "Chat archived",
+    "alreadyArchived": "Chat already archived",
+    "archiveFailed": "Couldn’t archive chats: {{error}}",
+    "archiveCount": "Chats archived · {{count}}",
+    "noChats": "No chats to archive",
+    "partialArchive": "Some chats couldn’t be archived: {{error}}",
+    "projectPinned": "Project pinned",
+    "projectUnpinned": "Project unpinned",
+    "openFailed": "Couldn’t open: {{error}}",
+    "updated": "Project updated",
+    "loggedOut": "Signed out",
+    "logoutFailed": "Couldn’t sign out: {{error}}",
+    "planOnFailed": "Couldn’t enter plan mode: {{error}}",
+    "planOffFailed": "Couldn’t exit plan mode: {{error}}",
+    "followUpPending": "Wait for the chat to be created before sending a follow-up.",
+    "followUpFailed": "Couldn’t send the follow-up: {{error}}",
+    "sectionFailed": "Couldn’t add the new chat to the section: {{error}}",
+    "toolNoResult": "The tool returned no result. The run stopped, timed out, or lost its event stream.",
+    "noContent": "The model returned no visible content. Try again or switch models.",
+    "toolStopped": "Stopped by the user. The tool may have run only partially. Check the current state again.",
+    "stoppedUnsaved": "The run stopped, but the result wasn’t saved: {{error}}",
+    "answerRetry": "Submission failed. The run is still waiting for this answer. Try again.",
+    "forkLoading": "Wait for the chat to load before branching.",
+    "forkCreated": "Chat branch created",
+    "forkFailed": "Couldn’t create a branch: {{error}}",
+    "rollbackFailed": "Rollback failed: {{error}}",
+    "jsonExported": "JSON exported",
+    "chatExported": "Chat exported",
+    "exportFailed": "Export failed: {{error}}",
+    "chatCopied": "Chat copied",
+    "renamed": "Chat renamed",
+    "renameFailed": "Rename failed: {{error}}",
+    "windowFailed": "Couldn’t open a new window: {{error}}",
+    "linkCopied": "Deep link copied",
+    "cwdCopied": "Working directory copied",
+    "idCopied": "Session ID copied"
+  },
+  "desktopHost": {
+    "required": "This action requires the Tauri desktop app.",
+    "operation": "Use the desktop app for this action ({{action}}).",
+    "unavailable": "Desktop runtime unavailable",
+    "agent": "Manage subagents",
+    "sidebar": "Save sidebar settings",
+    "cwd": "Read the session working directory",
+    "open": "Open in another app",
+    "dependencies": "Install plugin dependencies",
+    "search": "Change search settings",
+    "mobileTimeout": "Timed out waiting for the mobile debugging window.",
+    "historyVersion": "Unsupported change history version",
+    "diffVersion": "Unsupported diff version",
+    "noDiff": "No diff available from the host",
+    "undo": "Undo file changes",
+    "invalidUndo": "Invalid undo result. Refresh and check the files.",
+    "draft": "Generate a draft using commit instructions",
+    "initRepo": "Initialize repository",
+    "saveCredential": "Save Git credentials",
+    "credentials": "Manage Git credentials",
+    "ssh": "Check SSH host",
+    "queue": "Manage the merge queue",
+    "recover": "Restore workspace",
+    "readConfig": "Read local configuration",
+    "syncConfig": "Sync local configuration",
+    "copyTable": "Could not copy the formatted table. Try again.",
+    "historyChanged": "The history range has changed. Reopen the conversation.",
+    "petSync": "Could not save pet settings ({{write}}) or reload them ({{read}})."
+  },
+  "splash": {
+    "starting": "Starting…"
   }
 }

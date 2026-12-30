@@ -2,11 +2,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getInvoke, isTauri, PLUGINS_CHANGED_EVENT } from "../api";
 import { createAgentCliController } from "../agentCliState";
+import i18n from "../i18n";
 import type { AgentCliStatus } from "../agentCliTypes";
 
 function invoke(command: string, args?: Record<string, unknown>): Promise<AgentCliStatus> {
   const transport = getInvoke();
-  if (!transport) return Promise.reject(new Error("子代理管理需要桌面运行环境"));
+  if (!transport) return Promise.reject(new Error(i18n.t("desktopHost.operation", { action: i18n.t("desktopHost.agent") })));
   return transport<AgentCliStatus>(command, args);
 }
 

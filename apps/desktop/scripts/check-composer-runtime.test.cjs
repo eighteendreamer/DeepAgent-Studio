@@ -1,16 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const i18n = require('./test-i18n.cjs');
 const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 
 test('old host is detected once and never receives unsupported queue commands', async () => {
   const calls = [];
   const api = { getInvoke: () => async command => { calls.push(command); throw `Command ${command} not found`; } };
-  const preferences = loadTypeScript('../src/components/composerPreferences.ts', { '../api': api, '@tauri-apps/api/event': { listen: async () => () => {} } });
+  const preferences = loadTypeScript('../src/components/composerPreferences.ts', { '../i18n': i18n, '../api': api, '@tauri-apps/api/event': { listen: async () => () => {} } });
   await Promise.all([preferences.loadComposerPreferences(), preferences.loadComposerPreferences()]);
   await preferences.loadComposerPreferences();
   assert.equal(preferences.useComposerPreferences.getState().status, 'unsupported');
   assert.equal(calls.length, 1);
-  const queues = loadTypeScript('../src/followUpApi.ts', { './api': api, './components/composerPreferences': preferences });
+  const queues = loadTypeScript('../src/followUpApi.ts', { './i18n': i18n, './api': api, './components/composerPreferences': preferences });
   await queues.loadFollowUps('old-session');
   assert.deepEqual(calls, ['composer_initialize']);
   await assert.rejects(queues.submitFollowUp('old-session', {}), /重启/);
@@ -21,7 +22,7 @@ test('queue baselines are passive, coalesce inflight loads, refresh on reattach 
   let resolveRead, revision = 3;
   const queue = { revision, paused: false, items: [{ state: 'dispatching', request: { id: 'claimed' } }] };
   const imports = {
-    './api': { getInvoke: () => async command => { calls.push(command); if (calls.length === 1) return new Promise(resolve => { resolveRead = resolve; }); return { ...queue, revision }; } },
+    './i18n': i18n, './api': { getInvoke: () => async command => { calls.push(command); if (calls.length === 1) return new Promise(resolve => { resolveRead = resolve; }); return { ...queue, revision }; } },
     './components/composerPreferences': { loadComposerPreferences: async () => {}, useComposerPreferences: { getState: () => ({ status: 'ready' }) } },
     '@tauri-apps/api/event': { listen: async (name, handler) => { handlers.set(name, handler); return () => {}; } },
   };
@@ -45,9 +46,12 @@ test('queue baselines are passive, coalesce inflight loads, refresh on reattach 
 });
 
 test('a failed handshake retries only explicitly and detects an incompatible protocol version', async () => {
+  const instance = i18n.testI18n('zh');
+  const ja = require('../src/locales/ja.json');
+  instance.default.addResourceBundle('ja', 'translation', ja);
   let calls = 0;
   const state = loadTypeScript('../src/components/composerPreferences.ts', {
-    '../api': { getInvoke: () => async () => { if (++calls === 1) throw Error('temporary host failure'); return { protocol_version: 99 }; } },
+    '../i18n': instance, '../api': { getInvoke: () => async () => { if (++calls === 1) throw Error('temporary host failure'); return { protocol_version: 99 }; } },
     '@tauri-apps/api/event': { listen: async () => () => {} },
   });
   await assert.rejects(state.loadComposerPreferences(), /temporary host failure/);
@@ -56,4 +60,6 @@ test('a failed handshake retries only explicitly and detects an incompatible pro
   await state.loadComposerPreferences(true);
   assert.equal(state.useComposerPreferences.getState().status, 'unsupported');
   assert.equal(calls, 2);
+  await instance.default.changeLanguage('ja');
+  assert.equal(state.composerPreferenceError(state.useComposerPreferences.getState()), ja.composer.preferences.protocolMismatch);
 });

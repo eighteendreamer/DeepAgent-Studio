@@ -1,12 +1,11 @@
+import { useTranslation } from "react-i18next";
 import { useCanvasStore } from "../store/canvasStore";
 import type { CanvasMode } from "../types";
 
-const MODES: Array<{ key: CanvasMode; label: string }> = [
-  { key: "creative", label: "创作" },
-  { key: "professional", label: "专业" },
-];
+const MODES: CanvasMode[] = ["creative", "professional"];
 
 export function ModeSwitcher() {
+  const { t } = useTranslation();
   const mode = useCanvasStore((s) => s.mode);
   const setMode = useCanvasStore((s) => s.setMode);
   const settingsOpen = useCanvasStore((s) => s.settingsOpen);
@@ -14,15 +13,15 @@ export function ModeSwitcher() {
   if (settingsOpen) return null;
 
   return (
-    <div className="wf-mode" role="group" aria-label="画布模式">
+    <div className="wf-mode" role="group" aria-label={t("canvas.mode.label")}>
       {MODES.map((m) => (
         <button
-          key={m.key}
-          onClick={() => setMode(m.key)}
+          key={m}
+          onClick={() => setMode(m)}
           type="button"
-          aria-pressed={mode === m.key}
+          aria-pressed={mode === m}
         >
-          {m.label}
+          {t(`canvas.mode.${m}`)}
         </button>
       ))}
     </div>

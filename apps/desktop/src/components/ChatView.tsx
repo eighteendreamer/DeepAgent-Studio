@@ -21,7 +21,7 @@ import type {
 import { Composer } from "./Composer";
 import { FollowUpPanel } from "./FollowUpPanel";
 import { useFollowUpEditor } from "./useFollowUpEditor";
-import { loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
+import { composerPreferenceError, loadComposerPreferences, useComposerPreferences } from "./composerPreferences";
 import { ComposerGoalBar, PlanReviewActions } from "./ConversationModeCards";
 import type { SessionGoal } from "../api";
 import { ComposerActivityBar } from "./ComposerActivityBar";
@@ -173,15 +173,14 @@ type OfficeContextView = {
   prompt: string;
 };
 
-const OFFICE_FIELD_LABELS = [
-  "类型",
-  "当前预览文件",
-  "文件类型",
-  "路径",
-  "已导出",
-  "内容",
-  "提取内容摘要",
-];
+// Stable field names in stored <office-context> messages, independent of the display language.
+const OFFICE_META_KEYS: Record<string, string> = {
+  文件类型: "chatView.office.fileType",
+  路径: "chatView.office.path",
+  已导出: "chatView.office.exported",
+};
+const OFFICE_FIELD_LABELS = ["类型", "当前预览文件", ...Object.keys(OFFICE_META_KEYS), "内容", "提取内容摘要"];
+const OFFICE_TRANSCRIPT = "录音转写";
 
 function parseOfficeContextMessage(content: string): OfficeContextView | null {
   const match = content.match(/<office-context>\s*([\s\S]*?)\s*<\/office-context>\s*([\s\S]*)/);
@@ -192,8 +191,8 @@ function parseOfficeContextMessage(content: string): OfficeContextView | null {
   const title = fields.get("当前预览文件");
   const body = fields.get("内容") || fields.get("提取内容摘要");
   const meta = Array.from(fields.entries())
-    .filter(([label]) => !["类型", "当前预览文件", "内容", "提取内容摘要"].includes(label))
-    .map(([label, value]) => ({ label, value }));
+    .filter(([label]) => label in OFFICE_META_KEYS)
+    .map(([label, value]) => ({ label: OFFICE_META_KEYS[label], value }));
 
   return {
     type,
@@ -236,23 +235,12 @@ function parseOfficeFields(context: string): Map<string, string> {
 
 function parseCompactOfficeFields(context: string): Map<string, string> {
   const fields = new Map<string, string>();
-  const hits: Array<{ label: string; start: number; valueStart: number }> = [];
-
-  for (const label of OFFICE_FIELD_LABELS) {
-    const needle = `${label}:`;
-    let start = context.indexOf(needle);
-    while (start >= 0) {
-      hits.push({ label, start, valueStart: start + needle.length });
-      start = context.indexOf(needle, start + needle.length);
-    }
-  }
-
-  hits.sort((a, b) => a.start - b.start);
-  for (let i = 0; i < hits.length; i++) {
-    const hit = hits[i];
-    const end = hits[i + 1]?.start ?? context.length;
-    const value = context.slice(hit.valueStart, end).trim();
-    if (value) fields.set(hit.label, value);
+  // Match whole labels in a single pass so a longer label cannot also match its suffix.
+  const pattern = new RegExp(`(${OFFICE_FIELD_LABELS.join("|")}):`, "g");
+  const hits = Array.from(context.matchAll(pattern));
+  for (const [index, hit] of hits.entries()) {
+    const value = context.slice(hit.index + hit[0].length, hits[index + 1]?.index).trim();
+    if (value) fields.set(hit[1], value);
   }
 
   return fields;
@@ -661,7 +649,7 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
         <div className="flex flex-wrap items-center gap-2 text-[14px] leading-relaxed">
           <span className="inline-flex shrink-0 items-center rounded-md bg-primary/10 px-2 py-1 text-[13px] font-semibold text-primary">
             <FileText className="mr-1.5 inline-block size-3 shrink-0" />
-            {office.type || t("chatView.officeContext")}
+            {office.type === OFFICE_TRANSCRIPT ? t("plugins.recording.transcriptTab") : office.type || t("chatView.officeContext")}
           </span>
           {office.title && (
             <span className="font-medium text-text-base">
@@ -682,7 +670,7 @@ function OfficeContextBubble({ office }: { office: OfficeContextView }) {
                 key={`${item.label}-${item.value}`}
                 className="inline-flex max-w-full items-center rounded-md bg-sidebar-bg/80 px-2 py-0.5 text-[12px] text-text-secondary"
               >
-                <span className="mr-1 shrink-0">{item.label}</span>
+                <span className="mr-1 shrink-0">{t(item.label)}</span>
                 <span className="truncate text-text-base">{item.value}</span>
               </span>
             ))}
@@ -1358,7 +1346,7 @@ export function ChatView({
             />}
             <div data-composer-follow-ups>
             {(inputRuntime.status === "unsupported" || inputRuntime.status === "error") && <div className="flex h-7 items-center justify-end px-3 text-xs text-text-secondary" role="status">
-              <HoverInfo content={inputRuntime.error}><span>{inputRuntime.status === "unsupported" ? t("chatView.queueRestartRequired") : t("chatView.queueUnavailable")}</span></HoverInfo>
+              <HoverInfo content={composerPreferenceError(inputRuntime)}><span>{inputRuntime.status === "unsupported" ? t("chatView.queueRestartRequired") : t("chatView.queueUnavailable")}</span></HoverInfo>
               {inputRuntime.status === "error" && <Button size="sm" variant="ghost" onClick={() => void loadComposerPreferences(true).catch(() => {})}>{t("chatView.retry")}</Button>}
             </div>}
             {goalPreview && (

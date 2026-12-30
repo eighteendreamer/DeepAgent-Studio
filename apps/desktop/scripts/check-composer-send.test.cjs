@@ -89,7 +89,7 @@ test('composer preferences coalesce reads, ignore stale snapshots, retain confir
     if (fail) throw Error('database unavailable');
     saved = { ...saved, ...args.patch, revision: saved.revision + 1 }; return saved;
   } };
-  const imports = { '../api': api, '@tauri-apps/api/event': { listen: async (_, fn) => { event = fn; return () => {}; } } };
+  const imports = { '../i18n': require('./test-i18n.cjs'), '../api': api, '@tauri-apps/api/event': { listen: async (_, fn) => { event = fn; return () => {}; } } };
   const store = loadTypeScript('../src/components/composerPreferences.ts', imports);
   const first = store.loadComposerPreferences(), second = store.loadComposerPreferences();
   await new Promise(setImmediate);

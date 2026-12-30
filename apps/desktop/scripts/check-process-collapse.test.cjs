@@ -374,6 +374,7 @@ function liveAccumulator() {
   let running = new Set(["session-a"]);
   let stopping = new Set(["run-a"]);
   const context = vm.createContext({
+    i18n: require("./test-i18n.cjs").default,
     liveTranscripts, runKey: "session-a", runId: "run-a", runStart: Date.now(), advanceTurnActivity, projectTurnProgress,
     rewindModelAttemptParts, syncFileDraftParts, upsertTimelineTool,
     activeRunIdsRef: activeRuns, pendingKey: "pending-a", ownerTask: undefined,

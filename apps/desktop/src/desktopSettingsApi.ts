@@ -1,3 +1,4 @@
+import i18n from "./i18n";
 import { getInvoke } from "./api";
 
 export interface NotificationSettings {
@@ -21,7 +22,7 @@ export interface DictationSnapshot {
 
 async function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("此功能需要在 Tauri 桌面端运行。");
+  if (!invoke) throw new Error(i18n.t("desktopHost.required"));
   return invoke<T>(command, args);
 }
 export const loadNotificationSettings = () => call<NotificationSettings>("desktop_notification_settings");

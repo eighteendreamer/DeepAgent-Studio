@@ -3,6 +3,21 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { chromium } = require(process.env.TERMINAL_PLAYWRIGHT || "playwright");
 
+async function checkLanguages(page) {
+  for (const language of require("./test-i18n.cjs").browserLanguages) {
+    const { canvas } = require(`../src/locales/${language}.json`);
+    await page.evaluate(async lng => (await import("/src/i18n.ts")).default.changeLanguage(lng), language);
+    const modes = page.getByRole("group", { name: canvas.mode.label, exact: true });
+    await modes.getByRole("button", { name: canvas.mode.creative, exact: true }).waitFor();
+    await modes.getByRole("button", { name: canvas.mode.professional, exact: true }).click();
+    await page.getByText(canvas.professionalHint, { exact: true }).waitFor();
+    await modes.getByRole("button", { name: canvas.mode.creative, exact: true }).click();
+    await page.getByText(canvas.creativeHint, { exact: true }).waitFor();
+    assert.equal(await page.locator(".wf-empty span").textContent(), canvas.addNode.match(/<action>(.+)<\/action>/)[1]);
+    assert.equal(await page.locator(".canvas-bottom-dock__tools").getAttribute("aria-label"), canvas.tools);
+  }
+}
+
 async function checkSettings(page) {
   await page.evaluate(async () => {
     const { useCanvasSettingsStore } = await import("/src/canvas/workflow/store/canvasSettingsStore.ts");
@@ -106,6 +121,7 @@ async function checkPrompt(page) {
     await page.goto(server.resolvedUrls.local[0] + "#window=canvas", { timeout: 90000 });
     await page.getByText("创作", { exact: true }).first().waitFor({ timeout: 60000 });
     page.setDefaultTimeout(6000);
+    await checkLanguages(page);
     await checkSettings(page);
     await checkPrompt(page);
     console.log("PASS canvas settings and prompt editor");

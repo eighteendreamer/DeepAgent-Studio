@@ -44,7 +44,7 @@ async function run() {
   const server = await createServer({root, configFile:path.join(root,'vite.config.ts'), logLevel:'error',
     cacheDir:path.join(output,'vite-cache'),
     optimizeDeps:{entries:[path.join(output,'index.html')]},
-    server:{host:'127.0.0.1',port:1434,strictPort:true,watch:null},
+    server:{host:'127.0.0.1',port:1434,strictPort:true,watch:null,hmr:false},
     plugins:[{name:'navigation-api-fixture',enforce:'pre',transform(source,id) {
       id=id.replace(/\\/g,'/');
       if(id.endsWith('/src/harnessModelsApi.ts')) return source.replace(
@@ -68,7 +68,7 @@ async function run() {
     const results=[];
     for(const preset of ['codex','pine']) for(const mode of ['light','dark']) for(const wallpaper of ['on','off']) {
       const page=await browser.newPage({viewport:{width:1280,height:800}}),errors=[];
-      page.on('pageerror',error=>errors.push(error.message));
+      page.on('pageerror',error=>{errors.push(error.message);console.error(error.message);});
       const gates=new Map();
       for(const name of ['SkillsView','KnowledgeView']) {
         let release;
@@ -78,10 +78,19 @@ async function run() {
       }
       await page.goto(`http://127.0.0.1:1434/target/navigation-background/index.html?${new URLSearchParams({preset,mode,wallpaper})}`,{waitUntil:'domcontentloaded',timeout:120000});
       await page.locator('[data-surface="start"] .composer-textarea').first().waitFor({timeout:120000});
+      if (!results.length) for (const language of require('./test-i18n.cjs').browserLanguages) {
+        await page.evaluate(async lng => (await import('/src/i18n.ts')).default.changeLanguage(lng), language);
+        const label = require(`../src/locales/${language}.json`).appNotice.panels;
+        await page.getByRole('group', { name: label, exact: true }).waitFor();
+      }
+      async function navigate(surface) {
+        if (surface === 'skills') await page.locator('[data-nav="customize"]').evaluate(node=>node.click());
+        await page.locator(`[data-nav="${surface}"]`).evaluate(node=>node.click());
+      }
       await page.waitForTimeout(150);
       for(const [surface,name] of [['skills','SkillsView'],['knowledge','KnowledgeView']]) {
         // Click without hover/focus preloading, as on a cold keyboard navigation.
-        await page.locator(`[data-nav="${surface}"]`).evaluate(node=>node.click());
+        await navigate(surface);
         const workspace=page.locator('.app-main-surface');
         const frames=await workspace.evaluate(async node=>{
           const frames=[];
@@ -115,13 +124,15 @@ async function run() {
             assert.ok(frame.ancestors.every(element=>element.alpha===0),`${label}: loading layer obscures wallpaper: ${JSON.stringify(frame)}`);
             assert.notEqual(frame.wallpaper,'none');
           } else {
-            assert.equal(frame.ancestors[0].background,frame.theme,`${label}: loading background must match the active theme`);
+            // Transparent view wrappers let the enclosing workspace paint the background.
+            const painted = frame.ancestors.find(element => element.alpha > 0);
+            assert.equal(painted?.background,frame.theme,`${label}: loading background must match the active theme`);
           }
         }
       }
       // Warm page returns reuse their content and must not show a new fallback.
       for(const surface of ['skills','knowledge','skills','knowledge']) {
-        await page.locator(`[data-nav="${surface}"]`).evaluate(node=>node.click());
+        await navigate(surface);
         await page.locator(`[data-surface="${surface}"]:not([hidden]) [data-app-surface="workspace"]`).waitFor();
         assert.equal(await page.locator('.app-main-surface [aria-busy="true"]:visible').count(),0);
       }

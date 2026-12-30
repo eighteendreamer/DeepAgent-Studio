@@ -1,3 +1,4 @@
+import i18n from "../../i18n";
 import { gitPreferences, gitPreferencesSave, type GitIdentity } from "../../api";
 
 export interface GitUiSettings {
@@ -74,9 +75,10 @@ export function normalizeGitUiSettings(value: unknown): GitUiSettings {
 
 export async function saveGitUiSettings(settings: GitUiSettings): Promise<GitUiSettings> {
   const next = normalizeGitUiSettings(settings);
-  if (next.commitInstructions.length > 4000) throw new Error("提交说明偏好最多 4000 个字符。");
+  const limit = 4000;
+  if (next.commitInstructions.length > limit) throw new Error(i18n.t("gitSettings.instructionsLimit", { limit }));
   if (next.branchPrefix && (/[\s~^:?*\[\\]/.test(next.branchPrefix) || next.branchPrefix.includes("..") || next.branchPrefix.includes("@{") || next.branchPrefix.split("/").slice(0, -1).some(part => !part || part.startsWith(".") || part.endsWith(".") || part.endsWith(".lock")))) {
-    throw new Error("分支前缀包含 Git 不支持的字符或路径。");
+    throw new Error(i18n.t("gitSettings.invalidPrefix"));
   }
   const saved = await gitPreferencesSave({ ...next, identity: settings.identity ?? { name: "", email: "" } });
   cacheSnapshot(saved);

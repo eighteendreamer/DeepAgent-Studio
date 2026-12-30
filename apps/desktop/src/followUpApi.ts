@@ -1,8 +1,9 @@
 import { create } from "zustand";
+import i18n from "./i18n";
 import { getInvoke } from "./api";
 import type { ComposerAttachment, RunAttachment } from "./types";
 import type { FollowUpBehavior } from "./components/composerSendPolicy";
-import { loadComposerPreferences, useComposerPreferences } from "./components/composerPreferences";
+import { composerPreferenceError, loadComposerPreferences, useComposerPreferences } from "./components/composerPreferences";
 
 export const FOLLOW_UP_STARTED = "deepagent:follow-up-started";
 export interface FollowUpRequest {
@@ -58,18 +59,18 @@ export async function submitFollowUp(session: string, request: FollowUpRequest) 
   await requireRuntime();
   await listen();
   const invoke = getInvoke();
-  if (!invoke) throw new Error("跟进任务需要在桌面应用中使用");
+  if (!invoke) throw new Error(i18n.t("composer.preferences.desktopOnly"));
   apply(session, await invoke<FollowUpQueue>("follow_up_submit", { sessionId: session, request }));
 }
 export async function controlFollowUps(session: string, action: { type: "pause" | "resume" | "remove" | "begin_edit" | "cancel_edit" | "edit" | "guide" | "retry"; id?: string; prompt?: string }) {
   await requireRuntime();
   await listen();
   const invoke = getInvoke();
-  if (!invoke) throw new Error("跟进任务需要在桌面应用中使用");
+  if (!invoke) throw new Error(i18n.t("composer.preferences.desktopOnly"));
   apply(session, await invoke<FollowUpQueue>("follow_up_control", { sessionId: session, action }));
 }
 
 async function requireRuntime() {
   await loadComposerPreferences();
-  if (useComposerPreferences.getState().status !== "ready") throw new Error(useComposerPreferences.getState().error ?? "请重启应用以启用对话队列");
+  if (useComposerPreferences.getState().status !== "ready") throw new Error(composerPreferenceError(useComposerPreferences.getState()));
 }

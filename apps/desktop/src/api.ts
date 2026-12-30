@@ -1,5 +1,6 @@
 import type { MobileDebugSnapshot } from "./components/plugins/mobileDebugTypes";
 import type { UsageCounts, UsageDay } from "./components/settings/usageStatistics";
+import i18n from "./i18n";
 import { invoke as invokeQuery } from "./queryDispatcher";
 // API bridge to the Rust kernel via Tauri commands.
 //
@@ -110,6 +111,10 @@ import type {
 
 type InvokeFn = <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 
+function desktopRequired(action: string): string {
+  return i18n.t("desktopHost.operation", { action });
+}
+
 export async function getSidebarPreferences(): Promise<import("./types").SidebarPreferences> {
   const invoke = getInvoke();
   if (invoke) return invoke("get_sidebar_preferences");
@@ -118,19 +123,19 @@ export async function getSidebarPreferences(): Promise<import("./types").Sidebar
 
 export async function updateSidebarPreferences(action: import("./types").SidebarPreferenceAction): Promise<import("./types").SidebarPreferences> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("侧栏设置保存需要桌面运行环境");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.sidebar")));
   return invoke("update_sidebar_preferences", { action });
 }
 
 export async function sessionWorkingDirectory(sessionId: string): Promise<string> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("读取会话工作目录需要桌面运行环境");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.cwd")));
   return invoke("session_working_directory", { sessionId });
 }
 
 export async function openSessionTarget(sessionId: string, target: string): Promise<void> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("外部打开需要桌面运行环境");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.open")));
   return invoke("open_session_target", { sessionId, target });
 }
 
@@ -1526,7 +1531,7 @@ export async function sandboxStatus(): Promise<SandboxStatus> {
 
 export async function initializePluginDependencies(id: string, personalConfirmed = false): Promise<void> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("插件依赖安装需要桌面应用");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.dependencies")));
   await invoke<void>("initialize_plugin_dependencies", { id, personalConfirmed });
 }
 
@@ -1541,7 +1546,7 @@ export async function onboardingResources(): Promise<OnboardingResources> {
       supported: false,
       checking: false,
       ready: false,
-      message: "资源初始化需要桌面应用",
+      message: desktopRequired(i18n.t("onboarding.resourceInit")),
     },
     resources: [],
   };
@@ -1966,7 +1971,7 @@ export async function setWebSearchSettings(
     emitSettingsChanged({ reason: "web_search" });
     return value;
   }
-  throw new Error("修改搜索设置需要在桌面应用中执行");
+  throw new Error(desktopRequired(i18n.t("desktopHost.search")));
 }
 
 /** Inspect whether an AnySearch API key is configured. */
@@ -2001,7 +2006,7 @@ export async function testWebSearchEngine(
     run_id: "",
     session_id: "",
     ok: false,
-    error: "桌面运行环境不可用",
+    error: i18n.t("desktopHost.unavailable"),
     count: null,
   };
 }
@@ -2569,7 +2574,7 @@ export async function openStudioCanvasWindow(): Promise<void> {
 
     const webview = new WebviewWindow(label, {
       url,
-      title: "DeepAgent Studio · 工作画布",
+      title: `DeepAgent Studio · ${i18n.t("chatView.tools.canvas")}`,
       width: 1280,
       height: 820,
       minWidth: 840,
@@ -2629,7 +2634,7 @@ export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Pro
     try {
       const webview = new WebviewWindow(label, {
         url,
-        title: "DeepAgent Studio · 移动端调试",
+        title: `DeepAgent Studio · ${i18n.t("chatView.tools.mobile_preview")}`,
         width: 1120,
         height: 760,
         minWidth: 820,
@@ -2645,7 +2650,7 @@ export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Pro
       await webview.once("tauri://destroyed", () => { mobileDebugProjectPath = undefined; });
       if (snapshot) {
         await Promise.race([ready, new Promise<never>((_, reject) => {
-          timer = window.setTimeout(() => reject(new Error("等待移动端调试窗口就绪超时")), 15000);
+          timer = window.setTimeout(() => reject(new Error(i18n.t("desktopHost.mobileTimeout"))), 15000);
         })]);
         await emitTo(label, "mobile-debug:snapshot", currentSnapshot());
       }
@@ -2694,23 +2699,23 @@ export async function workspaceChangeTurns(sessionId: string): Promise<Workspace
   const invoke = getInvoke();
   if (!invoke) return [];
   const turns = await invoke<WorkspaceChangeTurn[]>("workspace_change_turns", { sessionId });
-  if (!Array.isArray(turns) || turns.some(t => t.version !== 1)) throw new Error("不支持的变更记录版本");
+  if (!Array.isArray(turns) || turns.some(t => t.version !== 1)) throw new Error(i18n.t("desktopHost.historyVersion"));
   return turns;
 }
 
 export async function workspaceChangeDiff(sessionId: string, checkpointId: string, filePath: string): Promise<WorkspaceChangeDiff> {
   const invoke = getInvoke();
-  if (!invoke) return { version: 1, text: "", truncated: false, unavailable_reason: "当前没有宿主差异记录" };
+  if (!invoke) return { version: 1, text: "", truncated: false, unavailable_reason: i18n.t("desktopHost.noDiff") };
   const diff = await invoke<WorkspaceChangeDiff>("workspace_change_diff", { sessionId, checkpointId, filePath });
-  if (diff.version !== 1) throw new Error("不支持的变更差异版本");
+  if (diff.version !== 1) throw new Error(i18n.t("desktopHost.diffVersion"));
   return diff;
 }
 
 export async function workspaceChangeUndo(sessionId: string, runId: string): Promise<WorkspaceChangeTurn> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("当前环境不支持撤销文件修改");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.undo")));
   const turn = await invoke<WorkspaceChangeTurn>("workspace_change_undo", { sessionId, runId });
-  if (turn.version !== 1 || turn.run_id !== runId || !turn.undone) throw new Error("撤销结果无效，请刷新后检查文件状态");
+  if (turn.version !== 1 || turn.run_id !== runId || !turn.undone) throw new Error(i18n.t("desktopHost.invalidUndo"));
   return turn;
 }
 
@@ -2787,7 +2792,7 @@ export async function gitCommit(path: string, message: string, files?: string[])
 export async function gitCommitMessageDraft(path: string, instructions?: string): Promise<GitCommitMessageDraft> {
   const invoke = getInvoke();
   if (invoke) return invoke<GitCommitMessageDraft>("git_commit_message_draft", { path, instructions: instructions?.trim() || null });
-  if (instructions?.trim()) throw new Error("使用提交说明生成草稿需要在 Tauri 桌面端运行。");
+  if (instructions?.trim()) throw new Error(desktopRequired(i18n.t("desktopHost.draft")));
   return mockGitCommitMessageDraft(path);
 }
 
@@ -2850,23 +2855,23 @@ export async function gitConnectionSettings(path: string): Promise<GitConnection
   return invoke("git_connection_settings", { path });
 }
 export async function gitInitializeRepository(path: string): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中初始化仓库");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.initRepo")));
   return invoke("git_initialize_repository", { path });
 }
 export async function gitIdentitySave(path: string, name: string, email: string): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中保存 Git 身份");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("gitConnection.saveIdentity")));
   return invoke("git_identity_save", { path, name, email });
 }
 export async function gitCredentialSave(path: string, request: GitCredentialUpdate): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中保存 Git 凭据");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.saveCredential")));
   return invoke("git_credential_save", { path, request });
 }
 export async function gitCredentialRemove(path: string, remote: string, direction: string): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中管理 Git 凭据");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.credentials")));
   return invoke("git_credential_remove", { path, remote, direction });
 }
 export async function gitSshHostInspect(path: string, remote: string, direction: string): Promise<{ fingerprint: string }> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中检查 SSH 主机");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.ssh")));
   return invoke("git_ssh_host_inspect", { path, remote, direction });
 }
 
@@ -2891,11 +2896,11 @@ export async function gitIntegrationList(path: string): Promise<GitIntegrationEn
   const invoke = getInvoke(); return invoke ? invoke("git_integration_list", { path }) : [];
 }
 export async function gitIntegrationAction(path: string, id: string, action: string, reviewedRevision?: string): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中管理合并队列");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.queue")));
   return invoke("git_integration_action", { path, id, action, reviewedRevision: reviewedRevision ?? null });
 }
 export async function gitIntegrationValidate(path: string, id: string, reviewedRevision: string, runId: string, onApproval: (request: ApprovalRequest) => void): Promise<GitIntegrationEntry> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中验证合并候选");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("gitIntegration.validateCandidate")));
   const { listen } = await import("@tauri-apps/api/event");
   const unlisten = await listen<RunEventEnvelope<ApprovalRequest>>("chat://approval", event => {
     if (event.payload.run_id === runId) onApproval({ ...event.payload.payload, run_id: runId });
@@ -2907,7 +2912,7 @@ export async function gitRecoveryStatus(path: string): Promise<GitRecoveryStatus
   const invoke = getInvoke(); return invoke ? invoke("git_recovery_status", { path }) : { checkout: null, worktrees: [], outputs: [], truncated: false };
 }
 export async function gitRecoveryApply(path: string, action: string, name?: string, revision?: string): Promise<void> {
-  const invoke = getInvoke(); if (!invoke) throw new Error("请在桌面应用中恢复工作区");
+  const invoke = getInvoke(); if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.recover")));
   return invoke("git_recovery_apply", { path, action, name: name ?? null, revision: revision ?? null });
 }
 
@@ -3558,13 +3563,13 @@ export async function pickProjectFolder(title = "Select Project Root"): Promise<
 
 export async function createProject(parent: string | null, name: string): Promise<Project> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("请在桌面应用中创建项目");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("createProject.title")));
   return invoke("create_project", { parent, name });
 }
 
 export async function defaultProjectParent(): Promise<string> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("请在桌面应用中创建项目");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("createProject.title")));
   return invoke("default_project_parent");
 }
 
@@ -3584,12 +3589,12 @@ export async function gitPreferencesSave(preferences: GitPreferences): Promise<G
 }
 export async function gitLocalIdentity(): Promise<LocalGitIdentity> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("请在桌面应用中读取本机配置");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.readConfig")));
   return invoke("git_local_identity");
 }
 export async function gitIdentitySync(expected: LocalGitIdentity, desired: GitIdentity): Promise<void> {
   const invoke = getInvoke();
-  if (!invoke) throw new Error("请在桌面应用中同步本机配置");
+  if (!invoke) throw new Error(desktopRequired(i18n.t("desktopHost.syncConfig")));
   return invoke("git_identity_sync", { expected, desired });
 }
 

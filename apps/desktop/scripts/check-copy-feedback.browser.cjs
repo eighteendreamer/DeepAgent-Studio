@@ -59,6 +59,7 @@ fs.writeFileSync(path.join(output, "fixture.tsx"), `
         }} /></div>
         <div id="map"><ProjectMapDebugView /></div>
         <div id="theme" className="settings-section" data-settings-category="appearance"><AppearanceThemeSection /></div>
+        <div id="office"><UserTurn message={{ content: "<office-context>类型: 录音转写 文件类型: WAV 路径: /demo/voice.wav 已导出: voice.txt</office-context>保留原文" }} busy={false} /></div>
       </main>
     </ThemeProvider>
   ));
@@ -112,6 +113,15 @@ async function main() {
         y: face.top + face.height / 2 - rect.top - rect.height / 2 };
     });
     await button("reply").waitFor({ timeout: 60000 });
+    const office = page.locator("#office");
+    for (const language of require("./test-i18n.cjs").browserLanguages) {
+      const messages = require(`../src/locales/${language}.json`);
+      await page.evaluate(async lng => (await import("/src/i18n.ts")).default.changeLanguage(lng), language);
+      await office.getByText(messages.plugins.recording.transcriptTab, { exact: true }).waitFor();
+      for (const text of [...Object.values(messages.chatView.office), "WAV", "/demo/voice.wav", "voice.txt", "保留原文"]) {
+        assert.ok(await office.getByText(text, { exact: true }).isVisible(), `${language} ${text}`);
+      }
+    }
     for (const colorScheme of ["dark", "light"]) {
       await page.emulateMedia({ colorScheme });
       await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, colorScheme === "dark");

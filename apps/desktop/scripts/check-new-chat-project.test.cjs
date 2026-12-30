@@ -24,6 +24,7 @@ const tick = () => new Promise(setImmediate);
 function host(overrides = {}) {
   const calls = [], errors = [];
   const state = {
+    i18n: require('./test-i18n.cjs').default,
     view: 'chat', activeId: 'workspace-session', activeIdRef: { current: 'workspace-session' },
     activeProjectPath: 'D:/cs-test', detailRef: { current: { summary: { id: 'workspace-session' }, project_path: 'D:/cs-workspace' } },
     sessions: [{ id: 'workspace-session', updated_at: 1 }],
@@ -68,6 +69,12 @@ test('stale detail is resolved by session identity without guessing folder names
 test('directory failure leaves the conversation open and reports a message', async () => {
   const h = host({ setActiveProject: async () => { throw Error('directory unavailable'); } });
   await h.onNewChat(); assert.deepEqual(h.calls, []); assert.match(h.errors.join(), /directory unavailable/);
+});
+test('an asynchronous project error uses the current language and keeps the cause', async () => {
+  const i18n = require('./test-i18n.cjs').testI18n('ka').default;
+  const h = host({ i18n, setActiveProject: async () => { throw Error('offline'); } });
+  await h.onNewChat();
+  assert.deepEqual(h.errors, [i18n.t('appNotice.switchFailed', { error: 'Error: offline' })]);
 });
 test('navigation supersedes a pending session lookup', async () => {
   const read = deferred(); const h = host({ detailRef: { current: null }, sessionPrefetch: { take: () => read.promise } });

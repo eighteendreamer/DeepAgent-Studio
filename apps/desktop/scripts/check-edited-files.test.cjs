@@ -14,6 +14,7 @@ function load(relative) {
   new Function('module', 'exports', 'require', code)(module, module.exports, name => {
     if (name === "react-i18next") return require("./test-i18n.cjs");
     if (!name.startsWith('.')) return require(name);
+    if (name.endsWith('/i18n') || name === './i18n' || name === '../i18n') return require("./test-i18n.cjs");
     if (name.endsWith('.css')) return {};
     const base = path.join(path.dirname(relative), name);
     return load([base + '.ts', base + '.tsx'].find(file => fs.existsSync(path.join(root, file))));

@@ -4,9 +4,9 @@ const path = require('node:path');
 const test = require('node:test');
 const ts = require('typescript');
 const moduleUnderTest = { exports: {} };
-new Function('exports', ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/pet/preferences.ts'), 'utf8'), {
+new Function('exports', 'require', ts.transpileModule(fs.readFileSync(path.join(__dirname, '../src/pet/preferences.ts'), 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-}).outputText)(moduleUnderTest.exports);
+}).outputText)(moduleUnderTest.exports, name => { assert.equal(name, '../i18n'); return require('./test-i18n.cjs'); });
 const { createPetPreferenceQueue } = moduleUnderTest.exports;
 
 function fixture() {

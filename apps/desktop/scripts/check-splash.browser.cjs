@@ -15,6 +15,8 @@ async function checkSplash(browser, reduced) {
   });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
+  const language = reduced ? "ka" : "zh-HK";
+  await page.addInitScript(lng => localStorage.setItem("appLanguage", lng), language);
   // Keep the standalone WebView alive after the native gate would close it.
   await page.addInitScript(area => {
     Object.defineProperties(screen, { availWidth: { value: area.width }, availHeight: { value: area.height } });
@@ -102,6 +104,10 @@ async function checkSplash(browser, reduced) {
   assert.equal(await page.locator(".opening-whale").count(), 0);
   const resting = await page.locator(".opening-mark").boundingBox();
   await page.locator(".opening-status").waitFor();
+  await page.waitForFunction(({ language, text }) => {
+    const status = document.querySelector(".opening-status");
+    return status?.lang === language && status.textContent === text;
+  }, { language, text: require(`../src/locales/${language}.json`).splash.starting });
   assert.deepEqual(await page.locator(".opening-mark").boundingBox(), resting);
   assert.deepEqual(await page.evaluate(() => window.signals), [["splash_signal", "animation"]]);
   assert.deepEqual(errors, []);

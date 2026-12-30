@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { getInvoke } from "../api";
+import i18n from "../i18n";
 import type { FollowUpBehavior } from "./composerSendPolicy";
 
 export interface ComposerPreferences {
@@ -12,6 +13,13 @@ export const useComposerPreferences = create<{
   status: "idle" | "loading" | "ready" | "unsupported" | "error";
   preferences: ComposerPreferences; ready: boolean; saving: boolean; error: string | null;
 }>(() => ({ status: "idle", preferences: { revision: 0, long_text_protection: false, follow_up_behavior: "queue" }, ready: false, saving: false, error: null }));
+
+// Unsupported hosts keep a message key so changing languages also updates an existing error.
+export function composerPreferenceError(state: Pick<ReturnType<typeof useComposerPreferences.getState>, "status" | "error">) {
+  if (state.status === "unsupported") return state.error === "protocolMismatch"
+    ? i18n.t("composer.preferences.protocolMismatch") : i18n.t("chatView.queueRestartRequired");
+  return state.error ?? i18n.t("composer.preferences.unavailable");
+}
 
 let initialization: Promise<void> | undefined;
 let writes = Promise.resolve();
@@ -40,13 +48,13 @@ export function loadComposerPreferences(retry = false): Promise<void> {
     try { baseline = await invoke("composer_initialize"); }
     catch (error) {
       if (/Command composer_initialize not found/i.test(String(error))) {
-        useComposerPreferences.setState({ status: "unsupported", ready: false, error: "请重启应用以启用对话队列" });
+        useComposerPreferences.setState({ status: "unsupported", ready: false, error: "oldHost" });
         return;
       }
       throw error;
     }
     if (baseline.protocol_version !== 1) {
-      useComposerPreferences.setState({ status: "unsupported", ready: false, error: "前后端输入协议不一致，请重启应用" });
+      useComposerPreferences.setState({ status: "unsupported", ready: false, error: "protocolMismatch" });
       return;
     }
     apply(baseline.preferences, true);
@@ -63,7 +71,7 @@ export function changeComposerPreferences(patch: ComposerPreferencesPatch): Prom
   useComposerPreferences.setState({ saving: true });
   const task = writes.then(async () => {
     await loadComposerPreferences();
-    if (!useComposerPreferences.getState().ready) throw new Error(useComposerPreferences.getState().error ?? "发送设置不可用");
+    if (!useComposerPreferences.getState().ready) throw new Error(composerPreferenceError(useComposerPreferences.getState()));
     const invoke = getInvoke();
     if (invoke) apply(await invoke<ComposerPreferences>("update_composer_settings", { patch }));
     else apply({ ...useComposerPreferences.getState().preferences, ...patch, revision: useComposerPreferences.getState().preferences.revision + 1 });

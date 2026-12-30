@@ -63,6 +63,7 @@ test("a predecessor completion cannot clear its replacement run", () => {
 });
 
 function callback(bindings, name = "onRewindSession") {
+  bindings = { i18n: require("./test-i18n.cjs").default, ...bindings };
   const file = path.resolve(__dirname, "../src/App.tsx");
   const ast = ts.createSourceFile(file, fs.readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let expression;

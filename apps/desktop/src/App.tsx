@@ -33,6 +33,7 @@ import {
   ProcessDisclosureStore,
 } from "./components/chat-timeline/processDisclosure";
 import { useTranslation } from "react-i18next";
+import i18n from "./i18n";
 import {
   ARCHIVE_CHANGED_EVENT,
   CREATE_AUTOMATION_CHAT_EVENT,
@@ -231,6 +232,7 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
   mainRef: RefObject<HTMLElement | null>;
   sidebarRef: RefObject<HTMLDivElement | null>;
 }) {
+  const { t } = useTranslation();
   const [isCompactLayout, setIsCompactLayout] = useState(() => window.matchMedia("(max-width: 740px)").matches);
   const [directoryOpen, setDirectoryOpen] = useState(() => !isCompactLayout && readLeftSidebarOpen());
   const [customizeOpen, setCustomizeOpen] = useState(!isCompactLayout);
@@ -306,14 +308,14 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
     if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(directoryOpen));
   }, [directoryOpen, isCompactLayout]);
 
-  return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label="目录与主工作区" overlay={isCompactLayout ? 0 : undefined}
+  return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label={t("appNotice.panels")} overlay={isCompactLayout ? 0 : undefined}
     initialPaneWidth={sidebar === null ? undefined : overlaySize}>
-    <ResizablePanel id="app-directory-panel" label="目录" defaultSize={overlaySize} minSize={200} maxSize={360}
+    <ResizablePanel id="app-directory-panel" label={t("appNotice.directory")} defaultSize={overlaySize} minSize={200} maxSize={360}
       overlaySize={overlaySize} collapsible collapsed={!isSidebarOpen}
       onCollapsedChange={collapsed => { if (sidebar === null) return; if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
       {sidebar}
     </ResizablePanel>
-    <ResizablePanel id="app-main-panel" label="主工作区" defaultSize={Math.max(360, window.innerWidth - 56 - overlaySize)} minSize={360} className="app-main-panel">
+    <ResizablePanel id="app-main-panel" label={t("appNotice.main")} defaultSize={Math.max(360, window.innerWidth - 56 - overlaySize)} minSize={360} className="app-main-panel">
       {main}
     </ResizablePanel>
   </ResizablePanels>;
@@ -667,7 +669,7 @@ export function App() {
   const sidebarPreferences = useSidebarPreferences((state) => state.preferences);
   const [sectionDialogFor, setSectionDialogFor] = useState<{ session: string | null } | null>(null);
   const pendingNewChatSectionRef = useRef<string | null>(null);
-  useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(`读取侧栏设置失败：${String(error)}`)); }, []);
+  useEffect(() => { void loadSidebarPreferences().catch((error) => message.error(i18n.t("appNotice.sidebarFailed", { error: String(error) }))); }, []);
   const [processDisclosureStore] = useState(() => new ProcessDisclosureStore());
   const { t } = useTranslation();
   const requestedSessionIdRef = useRef<string | null>(null);
@@ -1225,7 +1227,7 @@ export function App() {
         setActiveProjectPath(path);
         return true;
       } catch (error) {
-        message.error(`切换项目失败：${String(error)}`);
+        message.error(i18n.t("appNotice.switchFailed", { error: String(error) }));
         return false;
       }
     })();
@@ -1249,7 +1251,7 @@ export function App() {
           const cached = detailRef.current;
           const session = cached?.summary.id === activeId ? cached
             : await sessionPrefetch.take(activeId, sessions.find(item => item.id === activeId)?.updated_at ?? 0);
-          if (session.summary.id !== activeId) throw new Error("会话目录与当前会话不匹配");
+          if (session.summary.id !== activeId) throw new Error(i18n.t("appNotice.sessionMismatch"));
           path = session.project_path?.trim() ? session.project_path : null;
         }
       }
@@ -1260,7 +1262,7 @@ export function App() {
       navigateTo(null, "start", "new-chat");
       return true;
     } catch (error) {
-      if (navigationIntentRef.current === request) message.error(`新建对话失败：${String(error)}`);
+      if (navigationIntentRef.current === request) message.error(i18n.t("appNotice.createFailed", { error: String(error) }));
       return false;
     }
   }, [activeProjectPath, activeId, view, sessions, sessionPrefetch, navigateTo, onSelectProject]);
@@ -1589,7 +1591,7 @@ export function App() {
   }, []);
   const onAddProject = useCallback(() => {
     pickProjectFolder().then(path => path ? openProjectFolder(path) : undefined)
-      .catch(error => message.error(`打开项目失败：${String(error)}`));
+      .catch(error => message.error(i18n.t("appNotice.openProjectFailed", { error: String(error) })));
   }, [openProjectFolder]);
   const onCreateProject = useCallback(async (parent: string | null, name: string) => {
     const project = await createProject(parent, name);
@@ -1615,10 +1617,10 @@ export function App() {
           setMessages([]);
           setView("start");
         }
-        message.success("已移除项目");
+        message.success(i18n.t("appNotice.removed"));
       })
       .catch((err) => {
-        message.error(`移除失败：${String(err)}`);
+        message.error(i18n.t("appNotice.removeFailed", { error: String(err) }));
       });
   }, [activeId]);
 
@@ -1626,10 +1628,10 @@ export function App() {
     (sessionId: string, pinned: boolean) => {
       pinSession(sessionId, pinned)
         .then(() => {
-          message.success(pinned ? "已置顶会话" : "已取消置顶会话");
+          message.success(pinned ? i18n.t("appNotice.pinned") : i18n.t("appNotice.unpinned"));
         })
         .catch((err) => {
-          message.error(`更新置顶失败：${String(err)}`);
+          message.error(i18n.t("appNotice.pinFailed", { error: String(err) }));
         });
     },
     [pinSession]
@@ -1646,10 +1648,10 @@ export function App() {
             setMessages([]);
             setView("start");
           }
-          message.success(archived ? "已归档对话" : "对话已在归档中");
+          message.success(archived ? i18n.t("appNotice.archived") : i18n.t("appNotice.alreadyArchived"));
         })
         .catch((err) => {
-          message.error(`归档失败：${String(err)}`);
+          message.error(i18n.t("appNotice.archiveFailed", { error: String(err) }));
         });
     },
     [activeId, refreshSessions]
@@ -1666,11 +1668,11 @@ export function App() {
           setView("start");
         }
         message.success(
-          archivedCount > 0 ? `已归档 ${archivedCount} 个对话` : "没有可归档的对话"
+          archivedCount > 0 ? i18n.t("appNotice.archiveCount", { count: archivedCount }) : i18n.t("appNotice.noChats")
         );
       })
       .catch((err) => {
-        message.error(`归档失败：${String(err)}`);
+        message.error(i18n.t("appNotice.archiveFailed", { error: String(err) }));
       });
   }, [activeId, refreshSessions]);
 
@@ -1684,8 +1686,10 @@ export function App() {
       navigateTo(null, "start");
     }
     const errors = results.filter((result) => result.status === "rejected");
-    if (errors.length) throw new Error(`部分会话归档失败：${errors.map((result) => String(result.reason)).join("；")}`);
-    message.success(ids.length ? `已归档 ${ids.length} 个对话` : "没有可归档的对话");
+    if (errors.length) throw new Error(i18n.t("appNotice.partialArchive", {
+      error: errors.map((result) => String(result.reason)).join("\n"),
+    }));
+    message.success(ids.length ? i18n.t("appNotice.archiveCount", { count: ids.length }) : i18n.t("appNotice.noChats"));
   }, [sessions, refreshSessions, navigateTo]);
 
   const onPinProject = useCallback(
@@ -1693,10 +1697,10 @@ export function App() {
       setProjectPinned(path, pinned)
         .then(() => refreshSessions())
         .then(() => {
-          message.success(pinned ? "已置顶项目" : "已取消置顶项目");
+          message.success(pinned ? i18n.t("appNotice.projectPinned") : i18n.t("appNotice.projectUnpinned"));
         })
         .catch((err) => {
-          message.error(`更新置顶失败：${String(err)}`);
+          message.error(i18n.t("appNotice.pinFailed", { error: String(err) }));
         });
     },
     [refreshSessions]
@@ -1704,7 +1708,7 @@ export function App() {
 
   const onOpenProject = useCallback((path: string) => {
     openProjectInFileManager(path).catch((err) => {
-      message.error(`打开失败：${String(err)}`);
+      message.error(i18n.t("appNotice.openFailed", { error: String(err) }));
     });
   }, []);
 
@@ -1726,7 +1730,7 @@ export function App() {
         setActiveProjectPath(folder);
       }
       await refreshSessions();
-      message.success("已更新项目");
+      message.success(i18n.t("appNotice.updated"));
     },
     [activeProjectPath, refreshSessions]
   );
@@ -1745,12 +1749,12 @@ export function App() {
           }
           message.success(
             result.archived_count > 0
-              ? `已归档 ${result.archived_count} 个对话`
-              : "没有可归档的对话"
+              ? i18n.t("appNotice.archiveCount", { count: result.archived_count })
+              : i18n.t("appNotice.noChats")
           );
         })
         .catch((err) => {
-          message.error(`归档失败：${String(err)}`);
+          message.error(i18n.t("appNotice.archiveFailed", { error: String(err) }));
         });
     },
     [activeId, refreshSessions, sessions]
@@ -1764,8 +1768,8 @@ export function App() {
         localStorage.removeItem("onboarding_complete");
         setFeedback(undefined);
         setShowOnboarding(true);
-        message.success("已退出登录");
-      }).catch(error => message.error(`退出失败：${String(error)}`));
+        message.success(i18n.t("appNotice.loggedOut"));
+      }).catch(error => message.error(i18n.t("appNotice.logoutFailed", { error: String(error) })));
   }, []);
 
   const updateSessionPlanMode = useCallback(async (sessionId: string, requested: boolean) => {
@@ -1776,7 +1780,7 @@ export function App() {
       if (visibleSessionIdRef.current === sessionId) setPlanMode(active);
       return true;
     } catch (error) {
-      message.error(`${requested ? "开启" : "退出"}计划模式失败：${String(error)}`);
+      message.error(i18n.t(requested ? "appNotice.planOnFailed" : "appNotice.planOffFailed", { error: String(error) }));
       return false;
     } finally {
       planModeChangeKeys.current.delete(sessionId);
@@ -1867,7 +1871,7 @@ export function App() {
         return false;
       }
       if (followUpBehavior !== undefined && !continueId) {
-        message.warning("正在创建会话，请稍后发送跟进消息");
+        message.warning(i18n.t("appNotice.followUpPending"));
         return false;
       }
       if (continueId && planModeChangeKeys.current.has(continueId)) return false;
@@ -1890,7 +1894,7 @@ export function App() {
             overrides: {}, display: { text: displayText ?? body, attachments: attachments.map(({ id, kind, name, mime, size, originalPath, sha256, status }) => ({ id, kind, name, mime, size, originalPath, sha256, status })) },
           });
           return true;
-        } catch (error) { message.error(`提交跟进消息失败：${String(error)}`); return false; }
+        } catch (error) { message.error(i18n.t("appNotice.followUpFailed", { error: String(error) })); return false; }
       }
       if (approvedPlan && !continueId) return;
       if (!continueId && activePendingRunKey) return;
@@ -1902,7 +1906,7 @@ export function App() {
         if (!sid || !newSessionSectionId || sectionAssignmentStarted) return;
         sectionAssignmentStarted = true;
         void changeSidebarPreferences({ type: "set_section", session_id: sid, section_id: newSessionSectionId })
-          .catch((error) => message.error(`新会话归入分区失败：${String(error)}`));
+          .catch((error) => message.error(i18n.t("appNotice.sectionFailed", { error: String(error) })));
       };
       const goal = mentions.find((mention) => mention.kind === "goal");
       const goalInput: GoalRunInput | undefined = goal
@@ -2255,7 +2259,7 @@ export function App() {
                 tool: {
                   ...part.tool,
                   status: "error",
-                  detail: "该工具未返回结果：运行已结束（被停止、超时或事件中断）",
+                  detail: i18n.t("appNotice.toolNoResult"),
                 },
               };
             }
@@ -2282,7 +2286,7 @@ export function App() {
             // explicit instead of leaving a blank assistant block on screen.
             parts.push({
               kind: "text",
-              text: "模型未返回可见内容，请重试或切换模型。",
+              text: i18n.t("appNotice.noContent"),
               tone: "error",
             });
           }
@@ -2333,7 +2337,7 @@ export function App() {
                 tool: {
                   ...part.tool,
                   status: "error" as const,
-                  detail: "用户已停止，工具可能只执行了一部分；请重新检查当前状态",
+                  detail: i18n.t("appNotice.toolStopped"),
                 },
               };
             });
@@ -2365,7 +2369,7 @@ export function App() {
       const appendSettledRunError = (detail: string) => {
         if (settledErrorReported) return;
         settledErrorReported = true;
-        const text = `运行已停止，但结果未保存：${detail}`;
+        const text = i18n.t("appNotice.stoppedUnsaved", { error: detail });
         updateTranscript((prev) => {
           const next = [...prev];
           const lastIdx = next.length - 1;
@@ -3021,7 +3025,7 @@ export function App() {
         await respondQuestion(request.session_id, request.question_id, answers ?? undefined);
       } catch (error) {
         console.error("respond question failed:", error);
-        message.error("提交失败，运行仍在等待这个答案，请重试。");
+        message.error(i18n.t("appNotice.answerRetry"));
         return;
       }
       setQuestionsBySession((prev) =>
@@ -3037,7 +3041,7 @@ export function App() {
     // Silent-return + swallowed rejection made the Fork button appear dead
     // (manual acceptance M-16). Every early exit and failure now surfaces.
     if (!sessionId) {
-      message.warning("会话尚未加载完成，无法创建分支");
+      message.warning(i18n.t("appNotice.forkLoading"));
       return;
     }
     try {
@@ -3049,10 +3053,10 @@ export function App() {
       const res = await forkSession(sessionId, lastSeq);
       refreshSessions();
       navigateTo(res.new_session_id, "chat");
-      message.success("已创建分支会话");
+      message.success(i18n.t("appNotice.forkCreated"));
     } catch (error) {
       console.error("fork_session failed", error);
-      message.error(`创建分支失败：${String(error)}`);
+      message.error(i18n.t("appNotice.forkFailed", { error: String(error) }));
     }
   }, [activeId, detail, refreshSessions, navigateTo]);
 
@@ -3082,7 +3086,7 @@ export function App() {
       } catch (error) {
         // keep current screen state if rewind fails, but never silently
         console.error("rewind_session failed", error);
-        message.error(`回退失败：${String(error)}`);
+        message.error(i18n.t("appNotice.rollbackFailed", { error: String(error) }));
       }
     },
     [activeId, refreshSessions]
@@ -3102,9 +3106,9 @@ export function App() {
         const suggestedName = `${safeTitle || `session-${sessionId}`}.${transcript.extension}`;
         const savedPath = await saveTranscriptFile(transcript, suggestedName);
         if (!savedPath) return;
-        message.success(format === "json" ? "JSON 已导出" : "对话已导出");
+        message.success(format === "json" ? i18n.t("appNotice.jsonExported") : i18n.t("appNotice.chatExported"));
       } catch (err) {
-        message.error(`导出失败：${String(err)}`);
+        message.error(i18n.t("appNotice.exportFailed", { error: String(err) }));
       }
     },
     [activeId, sessions]
@@ -3115,10 +3119,10 @@ export function App() {
     exportTranscript(sessionId, "markdown")
       .then(async (transcript) => {
         await writeClipboardText(transcript.content);
-        message.success("已复制对话");
+        message.success(i18n.t("appNotice.chatCopied"));
       })
       .catch((err) => {
-        message.error(`复制失败：${String(err)}`);
+        message.error(i18n.t("changes.copyFailed", { error: String(err) }));
       });
   }, [activeId]);
 
@@ -3134,9 +3138,9 @@ export function App() {
         await refreshSessions();
         const latest = await getSessionDetail(sessionId);
         if (activeIdRef.current === sessionId) setDetail(latest);
-        message.success("已重命名对话");
+        message.success(i18n.t("appNotice.renamed"));
       } catch (err) {
-        message.error(`重命名失败：${String(err)}`);
+        message.error(i18n.t("appNotice.renameFailed", { error: String(err) }));
         throw err;
       }
     },
@@ -3147,7 +3151,7 @@ export function App() {
     if (!sessionId) return;
     openSessionInNewWindow(sessionId)
       .catch((err) => {
-        message.error(`打开新窗口失败：${String(err)}`);
+        message.error(i18n.t("appNotice.windowFailed", { error: String(err) }));
       });
   }, [activeId]);
 
@@ -3166,10 +3170,10 @@ export function App() {
     },
     onCreateSection: () => setSectionDialogFor({ session: id }),
     onCopyDeepLink: () => {
-      void writeClipboardText(sessionDeepLink(id)).then(() => message.success("已复制深度链接")).catch((error) => message.error(String(error)));
+      void writeClipboardText(sessionDeepLink(id)).then(() => message.success(i18n.t("appNotice.linkCopied"))).catch((error) => message.error(String(error)));
     },
     onCopyDirectory: () => {
-      void sessionWorkingDirectory(id).then(writeClipboardText).then(() => message.success("已复制工作目录")).catch((error) => message.error(String(error)));
+      void sessionWorkingDirectory(id).then(writeClipboardText).then(() => message.success(i18n.t("appNotice.cwdCopied"))).catch((error) => message.error(String(error)));
     },
     onOpenTarget: (target: string) => { void openSessionTarget(id, target).catch((error) => message.error(String(error))); },
   });
@@ -3283,13 +3287,13 @@ export function App() {
     manageAutomations: () => navigateTo(activeId, "automation"),
     copyAsMarkdown: () => { if (activeId) onCopySession(activeId); },
     copyDeeplink: () => {
-      if (activeId) void writeClipboardText(sessionDeepLink(activeId)).then(() => message.success("已复制深度链接")).catch(error => message.error(String(error)));
+      if (activeId) void writeClipboardText(sessionDeepLink(activeId)).then(() => message.success(i18n.t("appNotice.linkCopied"))).catch(error => message.error(String(error)));
     },
     copySessionId: () => {
-      if (activeId) void writeClipboardText(activeId).then(() => message.success("已复制会话 ID")).catch(error => message.error(String(error)));
+      if (activeId) void writeClipboardText(activeId).then(() => message.success(i18n.t("appNotice.idCopied"))).catch(error => message.error(String(error)));
     },
     copyWorkingDirectory: () => {
-      if (activeId) void sessionWorkingDirectory(activeId).then(writeClipboardText).then(() => message.success("已复制工作目录")).catch(error => message.error(String(error)));
+      if (activeId) void sessionWorkingDirectory(activeId).then(writeClipboardText).then(() => message.success(i18n.t("appNotice.cwdCopied"))).catch(error => message.error(String(error)));
     },
   }, !showOnboarding);
 
@@ -3603,7 +3607,7 @@ export function App() {
                   renderPluginMenuPage(activePluginPage, activeProjectPath)
                 ) : (
                   <p role="status" className="m-auto px-6 text-sm text-text-secondary">
-                    {t("sidebar.pluginPageUnavailable", "插件页面已不可用")}
+                    {t("sidebar.pluginPageUnavailable")}
                   </p>
                 )}
               </div>

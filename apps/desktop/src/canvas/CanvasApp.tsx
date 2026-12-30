@@ -1,3 +1,4 @@
+import { Trans, useTranslation } from "react-i18next";
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import {
   ReactFlow,
@@ -87,6 +88,7 @@ function makeBatchConnectionPath(from: BatchConnectionPoint, to: BatchConnection
 }
 
 function WorkflowCanvasInner() {
+  const { t } = useTranslation();
   const mode = useCanvasStore((s) => s.mode);
   const settingsOpen = useCanvasStore((s) => s.settingsOpen);
   const gridVisible = useCanvasStore((s) => s.gridVisible);
@@ -838,7 +840,7 @@ function WorkflowCanvasInner() {
             }}
           >
             <span className="text-sm font-medium" style={{ color: "rgba(248,248,248,0.85)" }}>
-              释放以添加图片到画布
+              {t("canvas.dropImage")}
             </span>
           </div>
         </div>
@@ -892,9 +894,9 @@ function WorkflowCanvasInner() {
       {nodes.length === 0 && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="wf-empty" data-mode={mode}>
-            <div>双击屏幕<span>添加节点</span></div>
+            <div><Trans i18nKey="canvas.addNode" components={{ action: <span /> }} /></div>
             <div>
-              {mode === "creative" ? "拖入图片/视频、Ctrl+V 粘贴，或双击添加创作节点" : "添加 LLM、代码、HTTP 等工作流节点"}
+              {t(mode === "creative" ? "canvas.creativeHint" : "canvas.professionalHint")}
             </div>
           </div>
         </div>
@@ -968,14 +970,15 @@ function WorkflowCanvasInner() {
 }
 
 export function CanvasApp() {
+  const { t } = useTranslation();
   const { ready, error, retry, problems, preserveAndReload, retrySave } = useWorkflowPersistence();
   return (
     <div className="studio-canvas relative h-screen w-full overflow-hidden">
       <WorkflowPersistenceNotice problems={problems} preserveAndReload={preserveAndReload} retrySave={retrySave} />
       {!ready ? (
         <div className="flex h-full flex-col items-center justify-center gap-3 bg-[#0a0a0a] text-sm text-white/60" role={error ? "alert" : "status"}>
-          <span>{error ? "画布恢复失败，请重试" : "正在恢复画布…"}</span>
-          {error && <Button variant="secondary" size="sm" onClick={retry}>重新加载</Button>}
+          <span>{t(error ? "canvas.restoreFailed" : "canvas.restoring")}</span>
+          {error && <Button variant="secondary" size="sm" onClick={retry}>{t("viewLoading.reload")}</Button>}
         </div>
       ) : <ReactFlowProvider>
         <WorkflowCanvasInner />

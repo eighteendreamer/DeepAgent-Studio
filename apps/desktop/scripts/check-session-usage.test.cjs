@@ -281,7 +281,7 @@ test("workflow persisted usage reaches the production mapper and rendered footer
   const { renderToStaticMarkup } = require("react-dom/server");
   const format = loadUsageComponent("components/chat-timeline/format.ts");
   const { TurnFooter } = loadUsageComponent("components/chat-timeline/TurnFooter.tsx", {
-    "../../clipboard": loadUsageComponent("clipboard.ts"),
+    "../../clipboard": loadUsageComponent("clipboard.ts", { "./i18n": require("./test-i18n.cjs") }),
     "../ui/CopyFeedback": loadUsageComponent("components/ui/CopyFeedback.tsx", {
       "./copyFeedback.css": {},
       "react-i18next": require("./test-i18n.cjs"),

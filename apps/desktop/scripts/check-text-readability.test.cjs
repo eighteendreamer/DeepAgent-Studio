@@ -88,6 +88,8 @@ test("Tailwind generates tertiary and alpha colors using the live theme variable
 
 const loadUi = () => loader({
   "react-i18next": { useTranslation: () => ({ t: key => key }) },
+  "./i18n": { t: key => key, default: { t: key => key } },
+  "../i18n": { t: key => key, default: { t: key => key } },
   "./ui/SlidingPill": { useSlidingIndicator: () => ({ containerProps: {}, indicatorStyle: {} }), SlidingPill: () => null },
   "./settings/settingsCategories": { preloadSettingsCategory: async () => {} },
   "../hooks/usePluginContributions": { usePluginContributions: () => [

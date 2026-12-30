@@ -1,34 +1,35 @@
+import { useTranslation } from "react-i18next";
 import { useTheme, type ThemeMode } from "../../../../hooks/useTheme";
 import { Sun, Moon, Monitor } from "lucide-react";
 import { TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER_COLOR, CARD_BG, ACCENT } from "../CanvasSettingsDialog";
 
 interface ThemeOption {
   mode: ThemeMode;
-  label: string;
+  labelKey: string;
   Icon: typeof Sun;
-  desc: string;
 }
 
 const THEME_OPTIONS: ThemeOption[] = [
-  { mode: "light", label: "浅色", Icon: Sun, desc: "明亮主题" },
-  { mode: "dark", label: "深色", Icon: Moon, desc: "暗色主题" },
-  { mode: "system", label: "跟随系统", Icon: Monitor, desc: "自动匹配系统设置" },
+  { mode: "light", labelKey: "settings.appearance.light", Icon: Sun },
+  { mode: "dark", labelKey: "settings.appearance.dark", Icon: Moon },
+  { mode: "system", labelKey: "canvas.theme.followSystem", Icon: Monitor },
 ];
 
 export function ThemeSettingsTab() {
+  const { t } = useTranslation();
   const { config, switchTheme } = useTheme();
 
   return (
     <>
       <h2 className="text-xl font-semibold mb-1.5" style={{ color: TEXT_PRIMARY }}>
-        主题
+        {t("settings.appearance.theme")}
       </h2>
       <p className="text-xs mb-[18px]" style={{ color: TEXT_MUTED }}>
-        与主窗口共享同一套主题状态，切换即时同步到全部窗口。画布节点区保持 Penguin 暗色风格不变。
+        {t("canvas.theme.description")}
       </p>
 
       <div className="space-y-3">
-        {THEME_OPTIONS.map(({ mode, label, Icon, desc }) => {
+        {THEME_OPTIONS.map(({ mode, labelKey, Icon }) => {
           const active = config.mode === mode;
           return (
             <button
@@ -51,10 +52,10 @@ export function ThemeSettingsTab() {
               />
               <div className="flex-1">
                 <div className="text-sm font-medium" style={{ color: TEXT_PRIMARY }}>
-                  {label}
+                  {t(labelKey)}
                 </div>
                 <div className="text-xs" style={{ color: TEXT_MUTED }}>
-                  {desc}
+                  {t(`canvas.theme.${mode}`)}
                 </div>
               </div>
               {active && (
@@ -62,7 +63,7 @@ export function ThemeSettingsTab() {
                   className="rounded-full px-2.5 py-1 text-xs font-medium"
                   style={{ background: "var(--wf-accent-soft)", color: "var(--wf-accent-text)" }}
                 >
-                  当前
+                  {t("canvas.theme.current")}
                 </div>
               )}
             </button>

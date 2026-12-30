@@ -61,7 +61,7 @@ test("appearance follows system motion, persists overrides and updates other win
 
 test("Git preferences persist typed values and notify only after a successful write", async () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../i18n": require("./test-i18n.cjs"), "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
     const saved = await git.saveGitUiSettings({ branchPrefix: "feature", confirmBeforePush: false, batchStageAll: true, commitInstructions: "提交信息使用中文" });
     assert.equal(saved.branchPrefix, "feature/");
@@ -77,10 +77,11 @@ test("Git preferences persist typed values and notify only after a successful wr
 
 test("malformed stored fields cannot turn false into truthy strings or discard valid fields", async () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../i18n": require("./test-i18n.cjs"), "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
     fixture.values.set("deepagent.git.settings.v1", JSON.stringify({ branchPrefix: 42, confirmBeforePush: "false", batchStageAll: true, commitInstructions: null }));
     assert.deepEqual(git.getGitUiSettings(), { ...git.DEFAULT_GIT_UI_SETTINGS, batchStageAll: true });
+    await assert.rejects(git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, commitInstructions: "a".repeat(4001) }), /4000/);
     for (const prefix of ["bad..ref", "bad ref", "refs/.hidden", "bad.lock/", "/start", "a//b"]) {
       await assert.rejects(() => git.saveGitUiSettings({ ...git.DEFAULT_GIT_UI_SETTINGS, branchPrefix: prefix }), /分支前缀/);
     }
@@ -90,7 +91,7 @@ test("malformed stored fields cannot turn false into truthy strings or discard v
 
 test("new Git preferences use the product prefix and preserve a user's existing prefix", () => {
   const fixture = storage();
-  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
+  const git = loadTypeScript("../src/components/git/gitSettings.ts", { "../../i18n": require("./test-i18n.cjs"), "../../api": { gitPreferences: async () => null, gitPreferencesSave: async value => value } });
   try {
     assert.equal(git.getGitUiSettings().branchPrefix, "deepagent/");
     fixture.values.set("deepagent.git.settings.v1", JSON.stringify({ branchPrefix: "codex/" }));

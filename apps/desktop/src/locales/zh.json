@@ -2938,6 +2938,11 @@
       "plum": "雪里寻梅",
       "off": "关闭",
       "ringOnly": "关闭花园，仅显示用量环"
+    },
+    "preferences": {
+      "protocolMismatch": "前后端输入协议不一致，请重启应用",
+      "unavailable": "发送设置不可用",
+      "desktopOnly": "跟进任务需要在桌面应用中使用"
     }
   },
   "balanceChip": {
@@ -3376,7 +3381,12 @@
     "canvasOpenFailed": "打开工作画布失败：{{error}}",
     "exitFileFullscreen": "退出全屏文件视图",
     "fileFullscreen": "全屏文件视图",
-    "splitWorkspace": "对话与工作区"
+    "splitWorkspace": "对话与工作区",
+    "office": {
+      "fileType": "文件类型",
+      "path": "路径",
+      "exported": "已导出"
+    }
   },
   "git": {
     "title": "Git",
@@ -4956,108 +4966,33 @@
     "viewResult": "查看成果",
     "workspaceLimit": "仅显示前 100 个工作区",
     "states": {
-      "queued": {
-        "en": "Queued",
-        "zh": "待处理"
-      },
-      "preparing": {
-        "en": "Preparing",
-        "zh": "准备待完成"
-      },
-      "prepared": {
-        "en": "Ready for review",
-        "zh": "待审阅"
-      },
-      "validating": {
-        "en": "Validating",
-        "zh": "验证待完成"
-      },
-      "validation_failed": {
-        "en": "Validation failed",
-        "zh": "验证未通过"
-      },
-      "validated": {
-        "en": "Combined checks passed",
-        "zh": "组合检查通过"
-      },
-      "validation_failed_stage": {
-        "en": "Combined checks failed",
-        "zh": "组合检查未通过"
-      },
-      "blocked": {
-        "en": "Needs attention",
-        "zh": "需处理"
-      },
-      "stale": {
-        "en": "Needs regeneration",
-        "zh": "需重新生成"
-      },
-      "merging": {
-        "en": "Merge interrupted",
-        "zh": "合并中断"
-      },
-      "merged": {
-        "en": "Merged",
-        "zh": "已合并"
-      },
-      "abandoned": {
-        "en": "Removed",
-        "zh": "已移出"
-      },
-      "interrupted": {
-        "en": "Interrupted stage restored",
-        "zh": "已恢复中断阶段"
-      },
-      "cleanup_running": {
-        "en": "Cleanup started",
-        "zh": "开始清理"
-      },
-      "cleanup_done": {
-        "en": "Candidate cleaned",
-        "zh": "候选已清理"
-      },
-      "cleanup_retained": {
-        "en": "Retained for review",
-        "zh": "保留待检查"
-      },
-      "archived": {
-        "en": "Archived",
-        "zh": "已归档"
-      },
-      "recovered_merged": {
-        "en": "Merge restored",
-        "zh": "合入已恢复"
-      },
-      "recovered_stale": {
-        "en": "Merge incomplete",
-        "zh": "合入未完成"
-      }
+      "queued": "待处理",
+      "preparing": "准备中",
+      "prepared": "待审阅",
+      "validating": "验证中",
+      "validation_failed": "验证未通过",
+      "validated": "组合检查通过",
+      "validation_failed_stage": "组合检查未通过",
+      "blocked": "需处理",
+      "stale": "需重新生成",
+      "merging": "合并中断",
+      "merged": "已合并",
+      "abandoned": "已移出",
+      "interrupted": "已恢复中断阶段",
+      "cleanup_running": "开始清理",
+      "cleanup_done": "候选已清理",
+      "cleanup_retained": "保留待检查",
+      "archived": "已归档",
+      "recovered_merged": "合入已恢复",
+      "recovered_stale": "合入未完成"
     },
     "verificationStates": {
-      "running": {
-        "en": "Combined validation running",
-        "zh": "组合检查中"
-      },
-      "passed": {
-        "en": "Combined validation passed",
-        "zh": "组合检查通过"
-      },
-      "failed": {
-        "en": "Combined validation failed",
-        "zh": "组合检查未通过"
-      },
-      "cancelled": {
-        "en": "Combined validation cancelled",
-        "zh": "组合检查已取消"
-      },
-      "stale": {
-        "en": "Validation stale",
-        "zh": "验证已失效"
-      },
-      "interrupted": {
-        "en": "Validation interrupted",
-        "zh": "验证已中断"
-      }
+      "running": "组合检查中",
+      "passed": "组合检查通过",
+      "failed": "组合检查未通过",
+      "cancelled": "组合检查已取消",
+      "stale": "验证已失效",
+      "interrupted": "验证已中断"
     }
   },
   "markdown": {
@@ -5136,7 +5071,9 @@
     "stageAll": "暂存全部改动",
     "commitInstructions": "提交说明",
     "commitInstructionsPlaceholder": "输入提交说明",
-    "save": "保存设置"
+    "save": "保存设置",
+    "instructionsLimit": "提交说明偏好最多 {{limit}} 个字符。",
+    "invalidPrefix": "分支前缀包含 Git 不支持的字符或路径。"
   },
   "remoteChat": {
     "openTerminalFirst": "请先打开终端",
@@ -5209,5 +5146,136 @@
     "clear": "清除快捷键",
     "useAnyway": "仍然使用",
     "keepPrevious": "保留之前的快捷键"
+  },
+  "canvas": {
+    "dropImage": "释放以添加图片到画布",
+    "addNode": "双击屏幕<action>添加节点</action>",
+    "creativeHint": "拖入图片/视频、Ctrl+V 粘贴，或双击添加创作节点",
+    "professionalHint": "添加 LLM、代码、HTTP 等工作流节点",
+    "restoring": "正在恢复画布…",
+    "restoreFailed": "画布恢复失败，请重试",
+    "mode": {
+      "label": "画布模式",
+      "creative": "创作",
+      "professional": "专业"
+    },
+    "grid": "网格",
+    "snap": "磁吸",
+    "redo": "重做",
+    "autoLayout": "自动布局",
+    "fit": "适应屏幕",
+    "zoom": "画布缩放比例",
+    "resetZoom": "重置缩放",
+    "minimap": "画布小地图",
+    "mapControls": "小地图控制",
+    "showMap": "显示小地图",
+    "hideMap": "隐藏小地图",
+    "toolbar": "工具栏",
+    "tools": "画布工具",
+    "align": {
+      "left": "左对齐",
+      "center-x": "水平居中对齐",
+      "right": "右对齐",
+      "top": "顶端对齐",
+      "center-y": "垂直居中对齐",
+      "bottom": "底端对齐"
+    },
+    "alignHint": "选择至少两个节点后可对齐",
+    "empty": "画布为空",
+    "nodes": "{{count}} 节点",
+    "run": "运行",
+    "settings": "画布设置",
+    "shortcuts": "快捷键",
+    "theme": {
+      "followSystem": "跟随系统",
+      "current": "当前",
+      "light": "明亮主题",
+      "dark": "暗色主题",
+      "system": "自动匹配系统设置",
+      "description": "与主窗口共享同一套主题状态，切换即时同步到全部窗口。画布节点区保持 Penguin 暗色风格不变。"
+    }
+  },
+  "appNotice": {
+    "panels": "目录与主工作区",
+    "directory": "目录",
+    "main": "主工作区",
+    "sidebarFailed": "读取侧栏设置失败：{{error}}",
+    "switchFailed": "切换项目失败：{{error}}",
+    "sessionMismatch": "会话目录与当前会话不匹配",
+    "createFailed": "新建对话失败：{{error}}",
+    "openProjectFailed": "打开项目失败：{{error}}",
+    "removed": "已移除项目",
+    "removeFailed": "移除失败：{{error}}",
+    "pinned": "已置顶会话",
+    "unpinned": "已取消置顶会话",
+    "pinFailed": "更新置顶失败：{{error}}",
+    "archived": "已归档对话",
+    "alreadyArchived": "对话已在归档中",
+    "archiveFailed": "归档失败：{{error}}",
+    "archiveCount": "已归档 {{count}} 个对话",
+    "noChats": "没有可归档的对话",
+    "partialArchive": "部分会话归档失败：{{error}}",
+    "projectPinned": "已置顶项目",
+    "projectUnpinned": "已取消置顶项目",
+    "openFailed": "打开失败：{{error}}",
+    "updated": "已更新项目",
+    "loggedOut": "已退出登录",
+    "logoutFailed": "退出失败：{{error}}",
+    "planOnFailed": "开启计划模式失败：{{error}}",
+    "planOffFailed": "退出计划模式失败：{{error}}",
+    "followUpPending": "正在创建会话，请稍后发送跟进消息",
+    "followUpFailed": "提交跟进消息失败：{{error}}",
+    "sectionFailed": "新会话归入分区失败：{{error}}",
+    "toolNoResult": "该工具未返回结果：运行已结束（被停止、超时或事件中断）",
+    "noContent": "模型未返回可见内容，请重试或切换模型。",
+    "toolStopped": "用户已停止，工具可能只执行了一部分；请重新检查当前状态",
+    "stoppedUnsaved": "运行已停止，但结果未保存：{{error}}",
+    "answerRetry": "提交失败，运行仍在等待这个答案，请重试。",
+    "forkLoading": "会话尚未加载完成，无法创建分支",
+    "forkCreated": "已创建分支会话",
+    "forkFailed": "创建分支失败：{{error}}",
+    "rollbackFailed": "回退失败：{{error}}",
+    "jsonExported": "JSON 已导出",
+    "chatExported": "对话已导出",
+    "exportFailed": "导出失败：{{error}}",
+    "chatCopied": "已复制对话",
+    "renamed": "已重命名对话",
+    "renameFailed": "重命名失败：{{error}}",
+    "windowFailed": "打开新窗口失败：{{error}}",
+    "linkCopied": "已复制深度链接",
+    "cwdCopied": "已复制工作目录",
+    "idCopied": "已复制会话 ID"
+  },
+  "desktopHost": {
+    "required": "此操作需要在 Tauri 桌面端运行。",
+    "operation": "{{action}}需要在桌面应用中执行。",
+    "unavailable": "桌面运行环境不可用",
+    "agent": "子代理管理",
+    "sidebar": "保存侧栏设置",
+    "cwd": "读取会话工作目录",
+    "open": "使用外部应用打开",
+    "dependencies": "安装插件依赖",
+    "search": "修改搜索设置",
+    "mobileTimeout": "等待移动端调试窗口就绪超时",
+    "historyVersion": "不支持的变更记录版本",
+    "diffVersion": "不支持的变更差异版本",
+    "noDiff": "当前没有宿主差异记录",
+    "undo": "撤销文件修改",
+    "invalidUndo": "撤销结果无效，请刷新后检查文件状态",
+    "draft": "按提交说明生成草稿",
+    "initRepo": "初始化仓库",
+    "saveCredential": "保存 Git 凭据",
+    "credentials": "管理 Git 凭据",
+    "ssh": "检查 SSH 主机",
+    "queue": "管理合并队列",
+    "recover": "恢复工作区",
+    "readConfig": "读取本机配置",
+    "syncConfig": "同步本机配置",
+    "copyTable": "无法复制带样式的表格，请重试",
+    "historyChanged": "历史范围已变化，请重新打开会话",
+    "petSync": "保存宠物设置失败（{{write}}），重新读取也失败（{{read}}）"
+  },
+  "splash": {
+    "starting": "正在启动…"
   }
 }

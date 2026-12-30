@@ -15,6 +15,7 @@ function actions() {
   const record = (name, result) => async (...args) => { calls.push([name, ...args]); return result; };
   const summary = { id: "target", title: "Target title" };
   const context = {
+    i18n: require("./test-i18n.cjs").default,
     useCallback: (fn) => fn, activeId: "current", activeIdRef: { current: "current" },
     detailRef: { current: null }, historyEpoch: { current: 0 },
     detail: { summary: { id: "current" }, timeline: [{ sequence: 999 }] }, sessions: [summary],
@@ -141,6 +142,7 @@ function appFunction(name, context) {
   visit(ast);
   assert.ok(initializer, `production function ${name} exists`);
   const code = ts.transpileModule(`result = ${initializer};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  context.i18n ??= require("./test-i18n.cjs").default;
   vm.runInNewContext(code, context);
   return context.result;
 }

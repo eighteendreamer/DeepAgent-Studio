@@ -96,3 +96,33 @@ test("workspace, recording and model controls have translations in every shipped
     }
   }
 });
+
+test("Git integration status keys resolve to translated text in every language", () => {
+  const { testI18n } = require("./test-i18n.cjs");
+  const { gitIntegration } = require("../src/locales/en.json");
+  for (const [language, messages] of Object.entries(loadLocales())) {
+    const { t } = testI18n(language);
+    for (const group of ["states", "verificationStates"]) {
+      for (const [state, english] of Object.entries(gitIntegration[group])) {
+        const key = `gitIntegration.${group}.${state}`;
+        const text = t(key, { returnObjects: true });
+        assert.equal(typeof text, "string", `${language} expected text for ${key}`);
+        assert.ok(text.trim() && text === messages[key], `${language} missing ${key}`);
+        if (language !== "en") assert.notEqual(text, english, `${language} English fallback at ${key}`);
+      }
+    }
+  }
+});
+
+test("app notices, canvas controls, queue errors and Office metadata are translated without fallback", () => {
+  const { en, ...locales } = loadLocales();
+  const keys = Object.keys(en).filter(key => /^(appNotice|desktopHost|splash|canvas|composer\.preferences|chatView\.office)\./.test(key));
+  keys.push("gitSettings.instructionsLimit", "gitSettings.invalidPrefix", "chatView.queueRestartRequired", "chatView.queueUnavailable");
+  for (const [language, messages] of Object.entries(locales)) {
+    for (const key of keys) {
+      assert.ok(messages[key]?.trim(), `${language} missing ${key}`);
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+    assert.match(messages["canvas.addNode"], /<action>[^<>]+<\/action>/, language);
+  }
+});
