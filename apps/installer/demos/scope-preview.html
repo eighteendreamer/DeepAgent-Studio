@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>DeepAgent Studio · 安装范围交互预览</title>
+<style>
+* {box-sizing:border-box}
+:root {font:13px/1.5 "Segoe UI Variable","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#111827;--muted:#616b7a;--edge:#dfe3e9;--soft:#f6f7f9;--ink:#111827;--paper:white;--amber:#984800}
+body {margin:0;min-height:100dvh;display:grid;place-content:center;background:radial-gradient(ellipse at 50% 35%,#f9fafb,#e8ebf0);padding:24px 12px}
+[hidden]{display:none!important}
+button,input {font:inherit;color:inherit}
+button,label {cursor:pointer}
+button {display:inline-flex;align-items:center;justify-content:center;gap:8px;background:none;border:none;padding:0 14px;border-radius:8px;height:36px;font-weight:500;white-space:nowrap;transition:background .15s}
+button:hover {background:var(--soft)}
+button:active {transform:translateY(1px)}
+button:disabled {opacity:.5;cursor:default;transform:none}
+:focus-visible {outline:2px solid #0485f7;outline-offset:3px}
+svg {width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mark {stroke:none;width:23px;height:23px}
+.window {position:relative;width:min(760px,calc(100vw - 24px));height:480px;background:var(--paper);border-radius:13px;box-shadow:0 18px 56px #1723381a,0 3px 9px #1723380b,0 0 0 1px #17233815;overflow:hidden}
+header,footer,.line,.nav,.path,.controls,.choice,.status,.head {display:flex;align-items:center}
+header {height:44px;padding:0 10px 0 21px;gap:9px;font-size:12px;background:linear-gradient(95deg,var(--soft),var(--paper) 72%)}
+header b {font-size:13px;letter-spacing:-.25px}
+header small,.muted,.nav,.note,.status,.ghost {color:var(--muted)}
+header small {font-size:11px}
+.controls {margin-left:auto;gap:2px}
+.controls button {width:32px;height:30px;padding:0;border-radius:5px}
+.controls button:last-child:hover:enabled {background:#c42b1c;color:white}
+main {height:calc(100% - 44px);position:relative}
+section {height:100%;animation:enter .2s ease-out}
+@keyframes enter {from{opacity:.4;transform:translateY(3px)}}
+#custom {padding:13px 34px 0}
+.head {justify-content:space-between;margin-bottom:13px}
+h1,h2,p,fieldset,legend {padding:0;margin:0;border:0}
+h1 {font-size:22px;letter-spacing:-.6px;font-weight:650;line-height:1.4}
+h2,legend,.field-label {font-size:13px;font-weight:600}
+.head span {display:flex;align-items:center;gap:6px;font-size:11px;color:var(--muted)}
+.head svg {color:#27815b;width:14px}
+.choices,.prefs {display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.choices {margin-top:7px}
+.choice {border:1px solid var(--edge);border-radius:10px;gap:11px;height:67px;padding:0 14px;transition:background .16s,border-color .16s}
+.choice:hover {border-color:#9ca3af;background:var(--soft)}
+.choice:has(:checked) {border-color:var(--ink);box-shadow:inset 0 0 0 .5px var(--ink);background:var(--soft)}
+.choice:has(:focus-visible) {outline:2px solid #0485f7;outline-offset:2px}
+.choice input {margin:0 0 0 auto;outline:0;flex:none}
+.choice b {font-weight:600;font-size:14px}
+.choice small {display:block;color:var(--muted);font-size:12px;margin-top:2px}
+.tile {display:grid;place-items:center;width:34px;height:34px;border-radius:9px;background:var(--soft);color:var(--muted)}
+.tile svg {width:19px;height:19px}
+.choice:has(:checked) .tile,.primary {background:var(--ink);color:var(--paper)}
+input[type=radio],input[type=checkbox] {width:16px;height:16px;accent-color:var(--ink);cursor:pointer}
+.location {margin:15px 0 14px}
+.path {margin-top:7px;gap:9px}
+.path div {position:relative;flex:1}
+.path svg {position:absolute;left:12px;top:11px;color:var(--muted)}
+.path input {width:100%;height:38px;background:var(--paper);padding:0 12px 0 37px;border:1px solid var(--edge);border-radius:8px;font-size:13px}
+.outline {border:1px solid var(--edge);height:38px;padding:0 21px}
+.note {font-size:11.5px;display:flex;align-items:center;gap:6px;margin-top:6px}
+.note svg,.status svg {width:14px;height:14px}
+.prefs {border-top:1px solid var(--edge);padding-top:12px}
+.prefs h2 {color:var(--muted);font-size:12px;font-weight:500;margin-bottom:7px}
+.prefs label {display:flex;align-items:center;gap:9px;width:fit-content;margin:7px 0}
+.prefs input {margin:0}
+footer {position:absolute;bottom:0;left:0;right:0;padding:0 34px 0 24px;height:64px;border-top:1px solid var(--edge);background:var(--soft);gap:16px}
+footer .ghost:hover {background:var(--paper)}
+.status {margin-left:auto;gap:6px;font-size:12px}
+.warn {color:var(--amber)}
+.primary {padding:0 20px;font-weight:600;height:38px;min-width:132px;box-shadow:0 2px 4px #1118270d}
+.primary:hover {background:#293448}
+.center {display:flex;align-items:center;justify-content:center;flex-direction:column;padding:0 24px 32px;text-align:center}
+.center h1 {font-size:26px;margin:17px 0 7px}
+.center p {font-size:13px;color:var(--muted)}
+.center .primary {min-width:212px;margin:26px 0 5px;height:43px;font-size:14px}
+.center .mark {width:85px;height:85px}
+#welcome {background:radial-gradient(ellipse at 50% 30%,var(--soft),transparent 65%)}
+#welcome h1 {font-size:32px;letter-spacing:-1px;margin-top:10px}
+#welcome .mark {width:103px;height:103px}
+.meta {position:absolute;bottom:20px;left:30px;right:30px;display:flex;justify-content:space-between;color:var(--muted);font-size:11.5px}
+.line {gap:6px}
+.badge {display:grid;place-items:center;width:64px;height:64px;background:var(--ink);color:var(--paper);border-radius:50%}
+.badge svg {width:32px;height:32px}
+.track {width:min(420px,90%);margin:26px 0 10px;display:flex;justify-content:space-between;align-items:center;gap:14px}
+progress {height:7px;flex:1;appearance:none;border:0;border-radius:10px;overflow:hidden;background:var(--edge)}
+progress::-webkit-progress-bar {background:var(--edge)}
+progress::-webkit-progress-value {background:var(--ink);border-radius:10px}
+.track b {min-width:44px;text-align:right;font-variant-numeric:tabular-nums}
+.where {max-width:95%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;color:var(--muted)}
+.nav {justify-content:center;margin-top:22px;gap:10px;font-size:12px;flex-wrap:wrap}
+.nav button {height:28px;padding:0 8px;font-size:12px;gap:5px;color:var(--ink)}
+.nav button:hover {background:#858fa51a}
+.nav svg {width:14px;height:14px}
+.nav i {width:1px;height:13px;background:#abb3bf}
+dialog {background:var(--paper);border:1px solid var(--edge);color:inherit;border-radius:14px;width:min(408px,90vw);padding:24px;box-shadow:0 20px 64px #11182729}
+dialog::backdrop {background:#121b2b54}
+dialog h2 {font-size:19px;margin:10px 0 8px}
+dialog p {color:var(--muted);line-height:1.7;overflow-wrap:anywhere}
+dialog .actions {display:flex;justify-content:flex-end;gap:8px;margin-top:21px}
+dialog .primary {min-width:98px}
+dialog .line {font-size:12px}
+#folders button {font-size:12px;justify-content:flex-start;white-space:normal;overflow-wrap:anywhere;text-align:left;height:auto;padding:10px;width:100%;margin-top:5px}
+#folders {margin-top:12px}
+#summary {font-size:12px;margin-top:12px}
+@media(max-height:555px) and (min-width:760px){body{padding:0;display:block}.window{width:760px;margin:auto;border-radius:0}.nav{margin-top:6px}}
+@media(max-width:699px){
+ body{display:block;padding:12px}.window{height:auto;min-height:480px}#custom{padding:12px 18px 0}
+ .choices,.prefs{grid-template-columns:1fr;gap:8px}.head span{font-size:10px}.head h1{font-size:20px}
+ footer{position:static;margin:12px -18px 0;padding:10px 16px;flex-wrap:wrap;height:auto;justify-content:space-between;gap:8px}
+ .status{order:-1;width:100%}.center{min-height:436px}.meta{left:16px;right:16px}.nav{gap:4px;margin-top:14px}.nav span{flex-basis:100%;text-align:center}
+ header{padding-left:14px;gap:6px}header small{font-size:10px}.path input{font-size:12px}.choice{padding:0 10px}.outline{padding:0 13px}
+}
+@media(prefers-color-scheme:dark){
+ :root{color-scheme:dark;color:#fcfcfc;--paper:#18181b;--ink:#fcfcfc;--soft:#242427;--muted:#b4b4bd;--edge:#414147;--amber:#ff9f43}
+ body{background:#101013}.primary:hover{background:#e4e4e7}.mark{filter:brightness(2.9)}.head svg{color:#66cda6}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute;width:0;height:0" aria-hidden="true"><defs>
+<symbol id="brand" viewBox="0 0 512 512"><defs><linearGradient id="brandA" gradientUnits="userSpaceOnUse" x1="110" y1="100" x2="430" y2="400"><stop offset="0" stop-color="#111827"/><stop offset="0.45" stop-color="#1F2937"/><stop offset="1" stop-color="#374151"/></linearGradient></defs><path id="whitesA" fill="#FFFFFF" d="M268.89 227.97 A11.15 11.15 0 0 1 282.28 222.21 A38.62 38.62 0 0 1 310.14 241.61 A60.27 60.27 0 0 1 319.73 260.67 A8.40 8.40 0 0 1 319.43 263.04 A16.31 16.31 0 0 1 300.81 264.24 A15.46 15.46 0 0 1 290.20 247.24 A13.23 13.23 0 0 0 274.98 234.33 A6.48 6.48 0 0 1 268.89 227.97 Z M95.77 227.98 A49.57 49.57 0 0 1 115.78 223.57 A117.96 117.96 0 0 1 195.11 253.51 A327.43 327.43 0 0 1 245.95 307.58 A242.58 242.58 0 0 0 299.40 361.07 A2.88 2.88 0 0 1 301.38 363.21 A76.88 76.88 0 0 1 291.76 372.78 A66.45 66.45 0 0 1 257.95 360.39 A335.15 335.15 0 0 1 223.34 333.42 A73.03 73.03 0 0 0 193.44 317.47 A9.09 9.09 0 0 0 182.08 320.45 A16.53 16.53 0 0 0 187.30 333.96 A38.40 38.40 0 0 1 194.49 347.11 A7.15 7.15 0 0 1 185.78 354.90 A59.69 59.69 0 0 1 154.93 343.37 A136.53 136.53 0 0 1 94.55 234.94 A10.21 10.21 0 0 1 95.77 227.98 Z M270.47 246.86 a6.0 6.0 0 1 0 12.0 0 a6.0 6.0 0 1 0 -12.0 0 Z"/><path fill="url(#brandA)" fill-rule="evenodd" d="M76.00 203.15 A23.66 23.66 0 0 1 76.94 190.88 A167.52 167.52 0 0 1 186.99 71.48 A158.07 158.07 0 0 1 284.11 70.04 L284.62 70.66 A15.28 15.28 0 0 1 283.98 81.38 A9.93 9.93 0 0 1 275.59 80.36 A147.44 147.44 0 0 0 174.64 90.77 A168.07 168.07 0 0 0 99.04 161.61 A193.59 193.59 0 0 0 76.00 203.15 Z M216.90 428.15 L232.35 426.76 A71.61 71.61 0 0 0 273.10 402.08 A875.87 875.87 0 0 0 309.76 364.19 A67.36 67.36 0 0 0 310.46 344.35 A112.44 112.44 0 0 1 326.92 325.97 L344.97 306.72 A12.90 12.90 0 0 0 357.22 302.26 A12.03 12.03 0 1 0 337.55 300.10 A3.40 3.40 0 0 1 338.26 303.08 L304.37 340.29 L303.81 360.21 A3.39 3.39 0 0 1 301.87 362.54 A228.91 228.91 0 0 1 247.81 309.89 A343.88 343.88 0 0 0 195.61 253.89 A121.12 121.12 0 0 0 121.27 223.54 A68.78 68.78 0 0 0 96.30 227.53 A133.18 133.18 0 0 1 95.72 228.06 A40.45 40.45 0 0 0 95.30 246.98 A135.80 135.80 0 0 0 167.39 350.34 A31.78 31.78 0 0 0 191.11 353.71 A7.73 7.73 0 0 0 192.00 341.38 A78.97 78.97 0 0 1 182.08 325.15 A6.24 6.24 0 0 1 189.44 316.83 A57.25 57.25 0 0 1 219.44 330.50 L255.19 358.57 A73.47 73.47 0 0 0 290.68 373.17 A5.45 5.45 0 0 1 287.43 377.41 A309.32 309.32 0 0 1 250.05 413.39 A61.72 61.72 0 0 1 202.26 419.48 A173.62 173.62 0 0 1 107.44 353.50 A168.52 168.52 0 0 1 73.68 239.26 A119.50 119.50 0 0 1 142.24 146.65 A118.78 118.78 0 0 1 228.52 139.39 A10.35 10.35 0 0 0 237.77 139.77 A89.62 89.62 0 0 1 272.45 132.02 A2.58 2.58 0 0 1 273.93 133.79 A6.04 6.04 0 0 1 269.56 138.93 A19.90 19.90 0 0 0 259.83 151.84 A42.28 42.28 0 0 0 273.32 162.73 A352.64 352.64 0 0 1 321.76 204.31 A80.49 80.49 0 0 0 352.97 224.30 A16.30 16.30 0 0 0 372.52 206.90 A11.23 11.23 0 0 0 367.20 194.62 A72.36 72.36 0 0 1 337.39 96.04 A4.75 4.75 0 0 1 342.93 92.56 A10.71 10.71 0 0 1 346.17 99.62 A46.04 46.04 0 0 0 373.47 125.93 A35.34 35.34 0 0 1 393.23 161.36 L393.01 168.45 A4.34 4.34 0 0 0 395.17 164.43 A31.58 31.58 0 0 1 424.92 142.98 A56.97 56.97 0 0 0 460.33 132.99 L468.11 126.23 L468.85 125.92 A8.01 8.01 0 0 1 472.54 135.44 A73.27 73.27 0 0 1 450.91 191.65 A71.09 71.09 0 0 1 409.54 208.56 A3.02 3.02 0 0 0 407.66 209.91 L405.02 241.71 A141.88 141.88 0 0 1 386.75 296.98 L362.64 322.53 L349.98 323.55 A493.63 493.63 0 0 0 322.96 351.90 L322.15 368.53 A1424.25 1424.25 0 0 1 263.83 426.69 A28.37 28.37 0 0 1 245.79 431.97 A95.49 95.49 0 0 1 217.45 428.73 A836.89 836.89 0 0 1 216.90 428.15 Z M319.53 262.64 A28.24 28.24 0 0 0 313.37 246.61 A46.58 46.58 0 0 0 286.61 222.83 A16.68 16.68 0 0 0 269.50 226.08 A7.27 7.27 0 0 0 268.91 228.39 A8.50 8.50 0 0 0 279.39 234.56 A14.14 14.14 0 0 1 290.33 250.07 A16.08 16.08 0 0 0 302.65 265.02 A15.74 15.74 0 0 0 319.17 263.33 L319.53 262.64 Z M274.38 426.91 L323.84 375.89 A15.10 15.10 0 0 0 329.81 368.60 L330.35 354.29 A309.38 309.38 0 0 1 353.80 330.39 L365.69 329.42 A1107.61 1107.61 0 0 0 405.68 289.16 A12.59 12.59 0 1 1 426.81 289.37 A12.26 12.26 0 0 1 412.97 294.81 L355.91 353.07 L379.82 353.54 A241.24 241.24 0 0 0 403.93 330.24 A12.53 12.53 0 1 1 426.49 326.24 A12.80 12.80 0 0 1 410.15 336.27 L384.12 361.00 L368.21 360.85 A37.94 37.94 0 0 0 358.94 370.68 A176.86 176.86 0 0 1 281.09 425.53 L275.00 427.30 A609.34 609.34 0 0 1 274.38 426.91 Z M310.72 421.31 A2.35 2.35 0 0 1 313.22 419.26 A208.56 208.56 0 0 0 368.27 372.43 A42.27 42.27 0 0 1 386.31 372.92 A10.76 10.76 0 0 1 381.33 380.51 A153.31 153.31 0 0 1 310.72 421.31 Z M411.04 282.46 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M342.89 294.33 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M409.12 323.62 a5.25 5.25 0 1 0 10.5 0 a5.25 5.25 0 1 0 -10.5 0 Z M290.73 78.94 a11.25 11.25 0 1 0 22.5 0 a11.25 11.25 0 1 0 -22.5 0 Z M270.47 246.86 a6.0 6.0 0 1 0 12.0 0 a6.0 6.0 0 1 0 -12.0 0 Z"/></symbol>
+<symbol id="user" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4.5 21v-2a5 5 0 0 1 5-5h5a5 5 0 0 1 5 5v2"/></symbol>
+<symbol id="users" viewBox="0 0 24 24"><circle cx="9" cy="7.5" r="3.8"/><path d="M2 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 4a4 4 0 0 1 0 7m2 3a5 5 0 0 1 4 5v2"/></symbol>
+<symbol id="folder" viewBox="0 0 24 24"><path d="M3 19V6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v1M3 19l2.6-8h17l-2.7 8a2 2 0 0 1-2 1H5q-2 0-2-1Z"/></symbol>
+<symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 8 3v6q0 7-8 11-8-4-8-11V5Z"/><path d="m8.5 12 2.2 2.2 4.8-5"/></symbol>
+<symbol id="ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><path d="m8 12 3 3 5-6"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></symbol>
+<symbol id="drive" viewBox="0 0 24 24"><rect x="2" y="12" width="20" height="8" rx="2"/><path d="m2 14 3-9q.4-1 2-1h10q1.6 0 2 1l3 9M6 16h.1M10 16h.1"/></symbol>
+</defs></svg>
+<div class="window" id="window">
+<header><svg class="mark"><use href="#brand"/></svg><b>DeepAgent Studio</b><small>安装程序 · v1.0.0-dev.1</small>
+<div class="controls"><button id="min" aria-label="最小化"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button id="close" aria-label="关闭预览"><svg viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg></button></div></header>
+<main>
+<section class="center" id="welcome" hidden>
+<svg class="mark"><use href="#brand"/></svg><h1>DeepAgent Studio</h1><p>DeepSeek 原生的智能体工作台</p>
+<button class="primary" id="quick">立即安装<svg><use href="#arrow"/></svg></button>
+<button class="ghost" id="configure">自定义安装 <svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+<div class="meta"><span class="line"><svg><use href="#shield"/></svg><span id="welcomeScope"></span></span><span>Windows x64</span></div>
+</section>
+<section id="custom">
+<div class="head"><h1>自定义安装</h1><span><svg><use href="#ok"/></svg>WebView2 已就绪</span></div>
+<fieldset><legend>安装范围</legend>
+<div class="choices">
+<label class="choice"><span class="tile"><svg><use href="#user"/></svg></span><span><b>仅当前用户</b><small>仅此账户可用，无需管理员权限</small></span><input type="radio" name="scope" value="personal" checked></label>
+<label class="choice"><span class="tile"><svg><use href="#users"/></svg></span><span><b>所有用户</b><small>这台电脑上的所有账户都可使用</small></span><input type="radio" name="scope" value="machine"></label>
+</div></fieldset>
+<div class="location"><label class="field-label" for="directory">安装位置</label>
+<div class="path"><div><svg><use href="#folder"/></svg><input id="directory" spellcheck="false" autocomplete="off"></div><button id="browse" class="outline">浏览</button></div>
+<div class="note" id="disk"><svg><use href="#drive"/></svg><span>预计需要 860 MB　·　可用空间 126 GB</span></div></div>
+<div class="prefs">
+<div><h2 id="links">快捷方式</h2>
+<label><input type="checkbox" checked>创建桌面快捷方式</label><label><input type="checkbox" checked>添加到开始菜单</label></div>
+<div><h2>个人设置（仅当前账户）</h2>
+<label><input type="checkbox">将 deepagent 加入 PATH</label><label><input type="checkbox">登录 Windows 时启动</label></div></div>
+<footer><button class="ghost" id="back"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg>返回</button>
+<span class="status" role="status"><svg><use href="#shield"/></svg><span id="hint"></span></span>
+<button class="primary" id="start"><span>开始安装</span><svg><use href="#arrow"/></svg></button></footer>
+</section>
+<section id="installing" class="center" hidden><svg class="mark"><use href="#brand"/></svg><h1 id="phase" aria-live="polite"></h1><p id="scopeText"></p>
+<div class="track"><progress max="100" value="0" aria-label="模拟安装进度"></progress><b id="percent"></b></div><div class="where"></div></section>
+<section id="done" class="center" hidden><div class="badge"><svg viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg></div><h1>安装完成</h1><p id="result"></p>
+<button class="primary" id="launch">立即体验<svg><use href="#arrow"/></svg></button><button class="ghost" id="later">稍后打开</button>
+<div class="where" id="summary"></div></section>
+</main>
+</div>
+<nav class="nav" aria-label="预览工具"><span id="caption">交互预览 · 环境数据为示例，不会实际安装</span><i></i>
+<button id="home">欢迎页</button><button id="reset"><svg viewBox="0 0 24 24"><path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7"/></svg>重新预览</button></nav>
+<dialog id="confirm" aria-labelledby="promptTitle"><div class="line warn"><svg><use href="#shield"/></svg>交互预览 · 模拟授权</div>
+<h2 id="promptTitle">允许为所有用户安装吗？</h2><p>正式安装时，Windows 会请求管理员授权。授权仅用于安装，DeepAgent Studio 将以普通权限启动。</p>
+<p class="note" id="target"></p><div class="actions"><button id="deny" class="outline" autofocus>取消</button><button id="allow" class="primary">模拟允许</button></div></dialog>
+<dialog id="picker" aria-labelledby="pickerTitle"><h2 id="pickerTitle">选择安装位置</h2><p>以下是示例位置，也可以返回直接编辑路径。</p><div id="folders"></div><div class="actions"><button class="outline" id="cancelBrowse">取消</button></div></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const defaults = {
+  personal: "C:\\Users\\Alex\\AppData\\Local\\DeepAgent Studio",
+  machine: "C:\\Program Files\\DeepAgent Studio"
+};
+const paths = {...defaults};
+const preview = $("caption").textContent;
+let scope = "personal", timer;
+const machine = () => scope === "machine";
+const label = () => machine() ? "所有用户" : "仅当前用户";
+function show(name) {
+  clearInterval(timer);
+  const minimized = $("window").hidden && name === "done";
+  for (const section of document.querySelectorAll("main > section")) section.hidden = name !== section.id;
+  $("close").disabled = name === "installing";
+  if (minimized) {
+    $("caption").textContent = "模拟安装已完成";
+    return;
+  }
+  $("window").hidden = false;
+  $("caption").textContent = preview;
+  $("home").textContent = "欢迎页";
+  if (name === "welcome") $("welcomeScope").textContent = label() + (machine() ? " · 需要管理员授权" : " · 无需管理员权限");
+}
+function update() {
+  const path = paths[scope].trim();
+  const valid = /^[a-z]:\\[^\\]/i.test(path) && !/[<>?"|*]/.test(path) && !path.slice(2).includes(":") && !path.split("\\").includes("..");
+  const protectedPath = !machine() && /^C:\\(?:Program Files(?: \(x86\))?|Windows)(?:\\|$)/i.test(path);
+  $("start").disabled = !valid || protectedPath;
+  $("quick").disabled = $("start").disabled;
+  $("directory").setAttribute("aria-invalid",String($("start").disabled));
+  $("hint").textContent = !valid ? "请填写完整的本地安装路径" : protectedPath ? "请选择个人目录，或切换至所有用户" :
+    machine() ? "继续安装时需要管理员授权" : "无需管理员权限";
+  $("hint").parentElement.classList.toggle("warn",machine() || $("start").disabled);
+  $("links").textContent = machine() ? "快捷方式（所有用户）" : "快捷方式";
+  $("disk").hidden = !valid;
+  $("disk").querySelector("span").textContent = "预计需要 860 MB　·　" + path.charAt(0).toUpperCase() + " 盘可用 " + (/^C:/i.test(path) ? "126" : "248") + " GB";
+  $("start").querySelector("use").setAttribute("href",machine() ? "#shield" : "#arrow");
+}
+function select(value) {
+  scope = value;
+  $("directory").value = paths[scope];
+  update();
+}
+document.querySelectorAll("[name=scope]").forEach(radio => radio.onchange = () => select(radio.value));
+$("directory").oninput = e => { paths[scope] = e.target.value; update(); };
+$("browse").onclick = () => {
+  $("folders").replaceChildren();
+  for (const folder of [defaults[scope],machine() ? "D:\\Program Files\\DeepAgent Studio" : "D:\\Apps\\DeepAgent Studio"]) {
+    const item = document.createElement("button");
+    item.textContent = folder;
+    item.onclick = () => { paths[scope] = folder; select(scope); $("picker").close(); };
+    $("folders").append(item);
+  }
+  $("picker").showModal();
+};
+$("cancelBrowse").onclick = () => $("picker").close();
+$("back").onclick = () => show("welcome");
+$("configure").onclick = () => show("custom");
+$("quick").onclick = $("start").onclick = () => {
+  if ($("start").disabled) return;
+  if (!machine()) return install();
+  $("target").textContent = paths[scope];
+  $("confirm").showModal();
+};
+function decline() {
+  $("confirm").close();
+  show("custom");
+  $("hint").textContent = "已取消授权，未开始安装";
+  $("start").focus();
+}
+$("confirm").oncancel = event => {event.preventDefault(); decline();};
+$("deny").onclick = decline;
+$("allow").onclick = () => { $("confirm").close(); install(); };
+function install() {
+  show("installing");
+  $("scopeText").textContent = label() + " · 模拟安装";
+  document.querySelectorAll(".where").forEach(el => el.textContent = el.title = paths[scope].trim());
+  let percent = 0;
+  function tick() {
+    document.querySelector("progress").value = percent;
+    $("percent").textContent = percent + "%";
+    const phase = percent < 12 ? "正在准备安装包" : percent < 78 ? "正在安装 DeepAgent Studio" : percent < 91 ? "正在校验安装文件" : "正在应用安装选项";
+    if ($("phase").textContent !== phase) $("phase").textContent = phase;
+    if (percent === 100) {
+      $("result").textContent = (machine() ? "所有用户均可使用" : "仅当前用户可使用") + "，应用将以普通权限启动。";
+      show("done");
+    }
+    percent += 2;
+  }
+  tick();
+  timer = setInterval(tick,80);
+}
+function hide(message) {
+  $("window").hidden = true;
+  $("caption").textContent = message;
+  $("home").textContent = "返回预览";
+}
+$("min").onclick = () => hide("预览已最小化");
+$("close").onclick = $("later").onclick = () => hide("预览已关闭，未更改系统");
+$("launch").onclick = () => hide("演示结束 · 正式版将以普通权限打开工作台");
+$("home").onclick = () => {
+  if (!$("window").hidden) return show("welcome");
+  $("window").hidden = false;
+  $("caption").textContent = preview;
+  $("home").textContent = "欢迎页";
+};
+$("reset").onclick = () => {
+  document.querySelectorAll("input[type=checkbox],input[type=radio]").forEach(input => input.checked = input.defaultChecked);
+  Object.assign(paths,defaults);
+  select("personal");
+  show("custom");
+};
+select("personal");
+</script>
+</body>
+</html>
