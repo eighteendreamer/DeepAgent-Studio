@@ -11,6 +11,7 @@ const os = require("node:os");
 const readline = require("node:readline");
 const { spawn, spawnSync } = require("node:child_process");
 const { prepareNativeBuildEnv } = require("./native-build-env.cjs");
+const { isFresh, writeCache } = require("./native-build-cache.cjs");
 
 const repoRoot = path.resolve(__dirname, "..", "..", "..");
 
@@ -152,6 +153,17 @@ async function prepareSandboxHelper({
   }
 
   env = await prepareEnv({ root, env: { ...env, TAURI_ENV_TARGET_TRIPLE: plan.target } });
+  const cacheFile = path.join(root, "target", ".deepagent-sandbox-cache.json");
+  const inputs = [path.join(root, "Cargo.toml"), path.join(root, "Cargo.lock"), path.join(root, "crates/deepagent-sandbox-runner"), template];
+  const key = `${plan.target}:${plan.release ? "release" : "debug"}`;
+  const profile = plan.release ? "release" : "debug";
+  const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
+  const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
+  const required = [manifest, targetResource, runtimeManifest];
+  if (isFresh({ cacheFile, key, inputs, artifact: destination, required })) {
+    console.log(`[prepare-sandbox-helper] cached: ${destination}`);
+    return { ...plan, skipped: false, executable: destination, destination, cached: true };
+  }
   console.log(`[prepare-sandbox-helper] building ${plan.target} (${plan.release ? "release" : "debug"})`);
   const executable = await build([
     ...plan.args, "--manifest-path", path.join(root, "Cargo.toml"),
@@ -159,19 +171,17 @@ async function prepareSandboxHelper({
   const stat = fs.statSync(executable);
   if (!stat.isFile() || stat.size === 0) throw new Error("sandbox helper executable is missing or empty");
 
-  const profile = plan.release ? "release" : "debug";
-  const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
   if (plan.release && !env.WINDOWS_CERTIFICATE) {
     throw new Error("WINDOWS_CERTIFICATE is required for a release Windows sandbox helper");
   }
   const copied = copyIfChanged(executable, destination);
   if (env.WINDOWS_CERTIFICATE) signWindowsHelper(destination, env);
   const targetCopied = copyIfChanged(destination, targetResource);
-  const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
   writeRuntimeManifest(template, manifest, sha256(destination), {
     signatureRequired: plan.release,
   });
   copyIfChanged(manifest, runtimeManifest);
+  writeCache({ cacheFile, key, inputs, artifact: destination });
   console.log(`[prepare-sandbox-helper] ${copied || targetCopied ? "prepared" : "unchanged"}: ${destination}`);
   return {
     ...plan,

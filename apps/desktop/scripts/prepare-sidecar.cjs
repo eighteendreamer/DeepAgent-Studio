@@ -9,6 +9,7 @@ const crypto = require("node:crypto");
 const readline = require("node:readline");
 const { spawn, spawnSync } = require("node:child_process");
 const { prepareNativeBuildEnv } = require("./native-build-env.cjs");
+const { isFresh, writeCache } = require("./native-build-cache.cjs");
 
 const repoRoot = path.resolve(__dirname, "..", "..", "..");
 
@@ -60,7 +61,7 @@ function digest(file) {
 
 async function prepareSidecar({
   mode = "dev", root = repoRoot, env = process.env, host, build = runCargo,
-  prepareEnv = prepareNativeBuildEnv,
+  prepareEnv = prepareNativeBuildEnv, envIsPrepared = false,
 } = {}) {
   if (!host) {
     const result = spawnSync(env.RUSTC || "rustc", ["-vV"], {
@@ -71,15 +72,21 @@ async function prepareSidecar({
     host = /^host:\s*(\S+)/m.exec(result.stdout)?.[1];
   }
   const plan = buildPlan(mode, env, host);
-  env = await prepareEnv({ root, env: { ...env, TAURI_ENV_TARGET_TRIPLE: plan.target } });
+  env = envIsPrepared ? env : await prepareEnv({ root, env: { ...env, TAURI_ENV_TARGET_TRIPLE: plan.target } });
+  const destination = path.join(root, "apps/desktop/src-tauri/binaries", `deepagent-${plan.target}${plan.target.includes("-windows-") ? ".exe" : ""}`);
+  const cacheFile = path.join(root, "target", ".deepagent-sidecar-cache.json");
+  const inputs = [path.join(root, "Cargo.toml"), path.join(root, "Cargo.lock"), path.join(root, "apps/cli"), path.join(root, "crates")];
+  const key = `${plan.target}:${plan.release ? "release" : "debug"}`;
+  if (isFresh({ cacheFile, key, inputs, artifact: destination })) {
+    console.log(`[prepare-sidecar] cached: ${destination}`);
+    return { ...plan, executable: destination, destination, copied: false, cached: true };
+  }
   console.log(`[prepare-sidecar] building ${plan.target} (${plan.release ? "release" : "debug"})`);
   const executable = await build([
     ...plan.args, "--manifest-path", path.join(root, "Cargo.toml"),
   ], { cwd: root, env });
   const stat = fs.statSync(executable);
   if (!stat.isFile() || stat.size === 0) throw new Error("CLI executable is missing or empty");
-  const extension = plan.target.includes("-windows-") ? ".exe" : "";
-  const destination = path.join(root, "apps/desktop/src-tauri/binaries", `deepagent-${plan.target}${extension}`);
   const copied = !fs.existsSync(destination) || digest(executable) !== digest(destination);
   if (copied) {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -96,6 +103,7 @@ async function prepareSidecar({
       if (ownsTemporary && fs.existsSync(temporary)) fs.unlinkSync(temporary);
     }
   }
+  writeCache({ cacheFile, key, inputs, artifact: destination });
   console.log(`[prepare-sidecar] ${copied ? "prepared" : "unchanged"}: ${destination}`);
   return { ...plan, executable, destination, copied };
 }
@@ -134,7 +142,7 @@ async function runTauri(args, {
     // dev-server wait, which a clean Rust build can legitimately exceed.
     await prepare({ mode: "build", env: { ...env,
       TAURI_ENV_DEBUG: options.includes("--release") ? "false" : "true",
-    } });
+    }, envIsPrepared: true });
   }
   await run(args, env);
 }

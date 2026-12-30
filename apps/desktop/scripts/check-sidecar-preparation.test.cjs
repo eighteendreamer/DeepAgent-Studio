@@ -153,24 +153,26 @@ test("a clean checkout uses Cargo's reported artifact and creates the target-suf
   assert.equal(fs.readFileSync(result.destination, "utf8"), "synthetic executable");
 });
 
-test("each preparation checks Cargo freshness; equal output is not rewritten and changed output replaces it", async (t) => {
+test("preparation caches an unchanged output and rebuilds after an input change", async (t) => {
   const { root, executable } = fixture(t);
   let calls = 0;
   const options = { root, host, env: {}, build: async () => { calls++; return executable; } };
   const first = await prepareSidecar(options);
   const fixedTime = new Date("2020-01-01T00:00:00Z");
   fs.utimesSync(first.destination, fixedTime, fixedTime);
-  assert.equal((await prepareSidecar(options)).copied, false);
+  assert.equal((await prepareSidecar(options)).cached, true);
   assert.equal(fs.statSync(first.destination).mtimeMs, fixedTime.getTime());
+  fs.writeFileSync(path.join(root, "Cargo.lock"), "new dependency lock\n");
   fs.writeFileSync(executable, "new CLI build");
   assert.equal((await prepareSidecar(options)).copied, true);
   assert.equal(fs.readFileSync(first.destination, "utf8"), "new CLI build");
-  assert.equal(calls, 3);
+  assert.equal(calls, 2);
 });
 
 test("build failure never reuses an old sidecar or changes it", async (t) => {
   const { root, executable } = fixture(t);
   const first = await prepareSidecar({ root, host, env: {}, build: async () => executable });
+  fs.appendFileSync(path.join(root, "Cargo.lock"), "changed\n");
   await assert.rejects(prepareSidecar({ root, host, env: {}, build: async () => {
     throw new Error("synthetic Cargo failure");
   } }), /synthetic Cargo failure/);
