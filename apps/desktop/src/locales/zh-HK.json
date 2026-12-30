@@ -4163,8 +4163,11 @@
       "download": "下载计划",
       "copied": "已复制计划",
       "copy": "复制计划",
-      "openPreview": "在侧边面板中打开计划"
-    }
+      "openPreview": "在侧边面板中打开计划",
+      "defaultTitle": "实施计划"
+    },
+    "itemAndToolCount": "{{itemCount}} 个项目，{{toolCount}} 个工具",
+    "seconds": "{{count}} 秒"
   },
   "chatSession": {
     "copyDeepLink": "Copy deep link",

@@ -51,7 +51,9 @@ export function WorkMetaRow({
       <span role={processing ? "status" : undefined}>{processing ? progressLabel(activity?.progress) : t("chatTimeline.deepExplore")}</span>
       {!processing && itemCount > 0 && (
         <span className="text-xs font-normal text-text-secondary/80">
-          · {t("chatTimeline.itemCount", { count: itemCount })}{toolCount > 0 ? `，${t("chatTimeline.toolCount", { count: toolCount })}` : ""}
+          · {toolCount > 0
+            ? t("chatTimeline.itemAndToolCount", { itemCount, toolCount })
+            : t("chatTimeline.itemCount", { count: itemCount })}
         </span>
       )}
       {processing && activity?.progress?.retry && <span className="truncate text-xs font-normal">{activity.progress.retry.reason}</span>}
@@ -59,7 +61,7 @@ export function WorkMetaRow({
         <span className="text-xs font-normal tabular-nums">{t("chatTimeline.receivedChars", { count: activity.progress.argumentChars.toLocaleString() })}</span>}
       {(processing || elapsed > 0) && <span data-elapsed-time
         className="inline-flex min-w-[3ch] shrink-0 items-baseline text-[12px] font-normal tabular-nums text-text-secondary"
-        aria-label={processing ? `${seconds} 秒` : undefined}>
+        aria-label={processing ? t("chatTimeline.seconds", { count: seconds }) : undefined}>
         {processing ? <span aria-hidden="true"><RollingNumber word={String(seconds)} fast />s</span> : formatMs(elapsed)}
       </span>}
       {collapsible && <CollapseChevron open={expanded} className="opacity-45 group-hover:opacity-80" />}

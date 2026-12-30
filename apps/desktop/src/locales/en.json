@@ -4163,8 +4163,11 @@
       "download": "Download plan",
       "copied": "Plan copied",
       "copy": "Copy plan",
-      "openPreview": "Open plan in side panel"
-    }
+      "openPreview": "Open plan in side panel",
+      "defaultTitle": "Implementation plan"
+    },
+    "itemAndToolCount": "{{itemCount}} items, {{toolCount}} tools",
+    "seconds": "{{count}} seconds"
   },
   "chatSession": {
     "copyDeepLink": "Copy deep link",
