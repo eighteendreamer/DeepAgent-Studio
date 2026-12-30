@@ -2603,6 +2603,21 @@
       "addFilesDesc": "从本机选择",
       "hoverLabel": "添加文件",
       "tooltipDesc": "从本机选择文件，或粘贴图片与文本"
+    },
+    "activity": {
+      "ariaLabel": "任务进度与文件变更",
+      "todoAria": "待办，已完成 {{completed}} 项，共 {{total}} 项",
+      "todo": "待办",
+      "todoList": "待办清单",
+      "inProgress": "进行中",
+      "changeReadFailed": "变更读取失败，打开工作区重试",
+      "changeReadFailedShort": "变更读取失败",
+      "changeAllUnknownAria": "变更，{{count}} 个文件，行数未统计",
+      "changeAria": "变更，{{count}} 个文件，新增 {{additions}} 行，删除 {{deletions}} 行{{unknown}}",
+      "changeCount": "{{count}} 个文件变更",
+      "changes": "变更",
+      "allUnknown": "未统计行数",
+      "partialUnknown": "部分未统计"
     }
   },
   "balanceChip": {

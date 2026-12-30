@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { CheckCircle2, ChevronUp, Circle, GitCompareArrows, ListTodo, LoaderCircle } from "lucide-react";
 import { Button } from "./shadcn/button";
 import { Item, ItemActions, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "./shadcn/item";
@@ -32,6 +33,7 @@ const triggerClass = "h-8 gap-1.5 rounded-none px-2 text-[11px] font-normal text
 
 /** Presentation only: data is supplied by the chat view, never fetched here. */
 export function ComposerActivityBar({ runActive, todos, changes, gitLoading = false, gitError, onOpenChanges, changesOpen = false }: Props) {
+  const { t } = useTranslation();
   const barRef = useRef<HTMLDivElement>(null);
   const todoButton = useRef<HTMLButtonElement>(null);
   const [active, setActive] = useState<"todos" | null>(null);
@@ -49,17 +51,17 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
 
   return (
     <div className="mb-2.5 flex justify-center">
-      <div ref={barRef} role="group" aria-label="任务进度与文件变更" className="flex max-w-full items-center overflow-hidden rounded-full border border-border-theme bg-elevated-bg shadow-[0_2px_8px_rgb(0,0,0,0.035)]">
+      <div ref={barRef} role="group" aria-label={t("composer.activity.ariaLabel")} className="flex max-w-full items-center overflow-hidden rounded-full border border-border-theme bg-elevated-bg shadow-[0_2px_8px_rgb(0,0,0,0.035)]">
         {showTodos && <Popover open={active === "todos"} onOpenChange={(open) => setActive((current) => open ? "todos" : current === "todos" ? null : current)}>
-          <PopoverTrigger ref={todoButton} render={<Button variant="ghost" className={triggerClass} />} aria-label={`待办，已完成 ${completed} 项，共 ${todos.length} 项`}>
+          <PopoverTrigger ref={todoButton} render={<Button variant="ghost" className={triggerClass} />} aria-label={t("composer.activity.todoAria", { completed, total: todos.length })}>
             <ListTodo size={13} className="hidden sm:block" />
-            <span>待办 <span className="ml-1 tabular-nums">{completed}/{todos.length}</span></span>
+            <span>{t("composer.activity.todo")} <span className="ml-1 tabular-nums">{completed}/{todos.length}</span></span>
             <ChevronUp size={12} className="hidden opacity-60 sm:block" />
           </PopoverTrigger>
           <PopoverContent motionTone="compact" liquidFrom={todoButton} side="top" anchor={barRef} className="w-[460px] max-w-[calc(100vw-32px)] overflow-hidden">
-            <PopoverTitle className="sr-only">待办清单</PopoverTitle>
+            <PopoverTitle className="sr-only">{t("composer.activity.todoList")}</PopoverTitle>
             <div className="max-h-[min(340px,calc(100dvh-280px))] overflow-y-auto overscroll-contain p-1.5">
-              <ItemGroup aria-label="待办清单">
+              <ItemGroup aria-label={t("composer.activity.todoList")}>
                 {todos.map((todo) => (
                   <Item key={todo.id} size="sm" variant={todo.status === "in_progress" ? "muted" : "default"}>
                     <ItemMedia className="self-start pt-0.5">
@@ -70,7 +72,7 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
                     <ItemContent>
                       <ItemTitle className={cn("font-normal", todo.status === "completed" && "text-text-secondary line-through decoration-text-secondary/40")}>{todo.text}</ItemTitle>
                     </ItemContent>
-                    {todo.status === "in_progress" && <ItemActions className="text-[10px] text-blue-500">进行中</ItemActions>}
+                    {todo.status === "in_progress" && <ItemActions className="text-[10px] text-blue-500">{t("composer.activity.inProgress")}</ItemActions>}
                   </Item>
                 ))}
               </ItemGroup>
@@ -81,15 +83,17 @@ export function ComposerActivityBar({ runActive, todos, changes, gitLoading = fa
         {showChanges && <Button variant="ghost" className={triggerClass}
           data-composer-changes aria-expanded={changesOpen}
           onClick={() => { setActive(null); onOpenChanges?.(); }}
-          aria-label={gitError ? "变更读取失败，打开工作区重试" : allStatsUnknown ? `变更，${changes.length} 个文件，行数未统计` : `变更，${changes.length} 个文件，新增 ${additions} 行，删除 ${deletions} 行${unknownStats ? "，部分未统计" : ""}`}>
+          aria-label={gitError ? t("composer.activity.changeReadFailed") : allStatsUnknown
+            ? t("composer.activity.changeAllUnknownAria", { count: changes.length })
+            : t("composer.activity.changeAria", { count: changes.length, additions, deletions, unknown: unknownStats > 0 ? t("composer.activity.partialUnknown") : "" })}>
           {gitLoading ? <LoaderCircle size={13} className="animate-spin" /> : <GitCompareArrows size={13} className="hidden sm:block" />}
-          <span className="whitespace-nowrap">{gitError ? "变更读取失败" : changes.length ? `${changes.length} 个文件变更` : "变更"}</span>
+          <span className="whitespace-nowrap">{gitError ? t("composer.activity.changeReadFailedShort") : changes.length ? t("composer.activity.changeCount", { count: changes.length }) : t("composer.activity.changes")}</span>
           {!gitError && <>
             {!allStatsUnknown && changes.length > 0 && <>
               <span className="tabular-nums text-green-600">+{additions}</span>
               <span className="tabular-nums text-red-500">−{deletions}</span>
             </>}
-            {unknownStats > 0 && <span className="text-[10px]">{allStatsUnknown ? "未统计行数" : "部分未统计"}</span>}
+            {unknownStats > 0 && <span className="text-[10px]">{allStatsUnknown ? t("composer.activity.allUnknown") : t("composer.activity.partialUnknown")}</span>}
           </>}
         </Button>}
       </div>

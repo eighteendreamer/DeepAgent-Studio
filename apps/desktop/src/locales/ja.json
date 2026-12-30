@@ -2166,6 +2166,21 @@
       "addFilesDesc": "Choose from device",
       "hoverLabel": "Add files",
       "tooltipDesc": "Pick files from your device, or paste images and text"
+    },
+    "activity": {
+      "ariaLabel": "Task progress and file changes",
+      "todoAria": "To-do, {{completed}} of {{total}} complete",
+      "todo": "To-do",
+      "todoList": "To-do list",
+      "inProgress": "In progress",
+      "changeReadFailed": "Could not read changes. Open the workspace and retry",
+      "changeReadFailedShort": "Change read failed",
+      "changeAllUnknownAria": "Changes, {{count}} files, line counts unavailable",
+      "changeAria": "Changes, {{count}} files, {{additions}} additions, {{deletions}} deletions{{unknown}}",
+      "changeCount": "{{count}} file changes",
+      "changes": "Changes",
+      "allUnknown": "Line counts unavailable",
+      "partialUnknown": "Partially unavailable"
     }
   },
   "approvalDialog": {
