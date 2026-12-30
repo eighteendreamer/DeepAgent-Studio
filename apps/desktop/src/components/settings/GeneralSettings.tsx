@@ -77,10 +77,14 @@ function SearchableDropdown({
   options,
   selectedTitle,
   onChange,
+  searchLabel,
+  noResultsLabel,
 }: {
   options: { title: string }[];
   selectedTitle: string;
   onChange: (title: string) => void;
+  searchLabel: string;
+  noResultsLabel: string;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -96,11 +100,11 @@ function SearchableDropdown({
         <span className="truncate">{selectedTitle}</span>
         <ChevronDown className="ml-auto text-text-secondary" size={14} />
       </PopoverTrigger>
-      <PopoverContent align="end" sideOffset={4} motionTone="compact" initialFocus={searchRef} aria-label="搜索语言"
+      <PopoverContent align="end" sideOffset={4} motionTone="compact" initialFocus={searchRef} aria-label={searchLabel}
         className="flex max-h-[min(320px,var(--available-height))] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-1.5 p-1.5">
         <label className="flex h-9 shrink-0 items-center gap-2 rounded-[12px] bg-ui-tint px-2.5 focus-within:ring-1 focus-within:ring-[var(--theme-accent)]">
           <Search className="shrink-0 text-text-secondary" size={16} strokeWidth={1.8} />
-          <input type="text" ref={searchRef} aria-label="搜索语言" placeholder="搜索语言"
+          <input type="text" ref={searchRef} aria-label={searchLabel} placeholder={searchLabel}
             className="min-w-0 flex-1 border-none bg-transparent text-[13px] outline-none placeholder:text-text-secondary"
             value={search} onChange={event => setSearch(event.target.value)} />
         </label>
@@ -117,18 +121,13 @@ function SearchableDropdown({
             </button>
           ))}
           {filteredOptions.length === 0 && (
-            <div role="status" className="px-4 py-3 text-center text-xs text-text-secondary">未找到相关语言</div>
+            <div role="status" className="px-4 py-3 text-center text-xs text-text-secondary">{noResultsLabel}</div>
           )}
         </div>
       </PopoverContent>
     </Popover>
   );
 }
-
-const WINDOWS_AGENT_ENV_OPTIONS = [
-  { title: "Windows 原生", description: "直接在 Windows 中运行智能体" },
-  { title: "适用于 Linux 的 Windows 子系统", description: "在 WSL 中运行智能体" }
-];
 
 const WINDOWS_SHELL_OPTIONS = [
   { title: "PowerShell" },
@@ -204,20 +203,20 @@ function shellTitleToKey(title: string): "powershell" | "command_prompt" | "git_
 }
 
 const LANGUAGE_OPTIONS = [
-  { title: "自动检测" },
-  { title: "阿尔巴尼亚语 (阿尔巴尼亚)" },
-  { title: "冰岛语 (冰岛)" },
-  { title: "格鲁吉亚语 (格鲁吉亚)" },
-  { title: "马其顿语 (北马其顿)" },
-  { title: "蒙古语" },
-  { title: "缅甸语 (缅甸)" },
-  { title: "日本语 (日本) · 日语 (日本)" },
-  { title: "索马里语 (索马里)" },
-  { title: "亚美尼亚语 (亚美尼亚)" },
-  { title: "中文 (台湾) · 中文 (台湾)" },
-  { title: "中文 (香港)" },
-  { title: "中文 (简体)" },
-  { title: "English (US)" }
+  { key: "auto", titleKey: "auto" },
+  { key: "sq", titleKey: "albanian" },
+  { key: "is", titleKey: "icelandic" },
+  { key: "ka", titleKey: "georgian" },
+  { key: "mk", titleKey: "macedonian" },
+  { key: "mn", titleKey: "mongolian" },
+  { key: "my", titleKey: "burmese" },
+  { key: "ja", titleKey: "japanese" },
+  { key: "so", titleKey: "somali" },
+  { key: "hy", titleKey: "armenian" },
+  { key: "zh-TW", titleKey: "traditionalChinese" },
+  { key: "zh-HK", titleKey: "hongKongChinese" },
+  { key: "zh", titleKey: "simplifiedChinese" },
+  { key: "en", titleKey: "english" },
 ];
 
 export function GeneralSettings() {
@@ -349,50 +348,20 @@ export function GeneralSettings() {
       .catch((e) => console.error("revoke trust failed:", e));
   };
 
-  const mapLangToTitle = (lng: string) => {
-    switch (lng) {
-      case "sq": return "阿尔巴尼亚语 (阿尔巴尼亚)";
-      case "is": return "冰岛语 (冰岛)";
-      case "ka": return "格鲁吉亚语 (格鲁吉亚)";
-      case "mk": return "马其顿语 (北马其顿)";
-      case "mn": return "蒙古语";
-      case "my": return "缅甸语 (缅甸)";
-      case "ja": return "日本语 (日本) · 日语 (日本)";
-      case "so": return "索马里语 (索马里)";
-      case "hy": return "亚美尼亚语 (亚美尼亚)";
-      case "zh-TW": return "中文 (台湾) · 中文 (台湾)";
-      case "zh-HK": return "中文 (香港)";
-      case "zh": return "中文 (简体)";
-      case "en": return "English (US)";
-      default: return "自动检测";
-    }
-  };
-
-  const mapTitleToLang = (title: string) => {
-    switch (title) {
-      case "阿尔巴尼亚语 (阿尔巴尼亚)": return "sq";
-      case "冰岛语 (冰岛)": return "is";
-      case "格鲁吉亚语 (格鲁吉亚)": return "ka";
-      case "马其顿语 (北马其顿)": return "mk";
-      case "蒙古语": return "mn";
-      case "缅甸语 (缅甸)": return "my";
-      case "日本语 (日本) · 日语 (日本)": return "ja";
-      case "索马里语 (索马里)": return "so";
-      case "亚美尼亚语 (亚美尼亚)": return "hy";
-      case "中文 (台湾) · 中文 (台湾)": return "zh-TW";
-      case "中文 (香港)": return "zh-HK";
-      case "中文 (简体)": return "zh";
-      case "English (US)": return "en";
-      default: return "zh"; // Fallback
-    }
-  };
-
+  const languageLabel = (key: string) => t(`settings.general.languages.${key}`);
+  const languageOptions = LANGUAGE_OPTIONS.map(option => ({ title: languageLabel(option.titleKey), key: option.key }));
+  const mapLangToTitle = (lng: string) => languageLabel(LANGUAGE_OPTIONS.find(option => option.key === lng)?.titleKey ?? "auto");
+  const mapTitleToLang = (title: string) => languageOptions.find(option => option.title === title)?.key ?? "zh";
   const [appLanguage, setAppLanguage] = useState(mapLangToTitle(i18n.language));
+
+  useEffect(() => {
+    setAppLanguage(mapLangToTitle(i18n.language));
+  }, [i18n.language]);
 
   const composerPreferences = useComposerPreferences();
   useEffect(() => { void loadComposerPreferences().catch(() => {}); }, []);
   const saveComposerPreference = (patch: Parameters<typeof changeComposerPreferences>[0]) => {
-    void changeComposerPreferences(patch).catch(error => message.error(`保存发送设置失败：${String(error)}`));
+    void changeComposerPreferences(patch).catch(error => message.error(t("settings.general.errors.saveComposer", { error: String(error) })));
   };
   const [suggestPrompt, setSuggestPrompt] = useState(true);
   const [noProjectChat, setNoProjectChat] = useState(false);
@@ -406,6 +375,11 @@ export function GeneralSettings() {
     localStorage.setItem("appLanguage", lng);
     localStorage.setItem("appLanguageMode", "manual");
   };
+
+  const agentEnvOptions = [
+    { title: t("settings.general.agentEnvironments.windows"), description: t("settings.general.agentEnvironments.windowsDesc") },
+    { title: t("settings.general.agentEnvironments.wsl"), description: t("settings.general.agentEnvironments.wslDesc") },
+  ];
 
   return (
     <>
@@ -463,7 +437,7 @@ export function GeneralSettings() {
               </div>
             </div>
             <div className="flex shrink-0 items-center gap-3">
-              <span className="preference-tag bg-red-500/10 text-red-600 dark:text-red-400">高风险</span>
+              <span className="preference-tag bg-red-500/10 text-red-600 dark:text-red-400">{t("settings.general.permissions.highRisk")}</span>
               <ToggleSwitch aria-label={t("settings.general.permissions.full")} checked={permFull} onChange={() => togglePerm("full", !permFull)} />
             </div>
           </div>
@@ -472,14 +446,14 @@ export function GeneralSettings() {
         {/* 声明式权限规则（allow / ask / deny 模式，每行一条；支持 Bash(git:*)） */}
         <div className="mt-5">
           <div className="preference-heading-row mb-2.5">
-            <h2 className="preference-heading">工具权限规则</h2>
-            <HoverInfo content="每行一条，支持工具名或命令前缀。">
-              <p tabIndex={0} className="text-[13px] text-text-secondary">拒绝优先，其次询问，最后允许</p>
+            <h2 className="preference-heading">{t("settings.general.permissionRules.title")}</h2>
+            <HoverInfo content={t("settings.general.permissionRules.help")}>
+              <p tabIndex={0} className="text-[13px] text-text-secondary">{t("settings.general.permissionRules.priority")}</p>
             </HoverInfo>
           </div>
           <div className="preference-card permission-rules bg-white" data-app-surface="card">
             <div>
-              <label htmlFor="rule-allow" className="preference-tag mb-2 bg-green-500/10 text-green-700 dark:text-green-400">允许</label>
+              <label htmlFor="rule-allow" className="preference-tag mb-2 bg-green-500/10 text-green-700 dark:text-green-400">{t("settings.general.permissionRules.allow")}</label>
               <textarea
                 id="rule-allow"
                 value={rulesAllow}
@@ -491,7 +465,7 @@ export function GeneralSettings() {
               />
             </div>
             <div>
-              <label htmlFor="rule-ask" className="preference-tag mb-2 bg-amber-500/10 text-amber-700 dark:text-amber-400">询问</label>
+              <label htmlFor="rule-ask" className="preference-tag mb-2 bg-amber-500/10 text-amber-700 dark:text-amber-400">{t("settings.general.permissionRules.ask")}</label>
               <textarea
                 id="rule-ask"
                 value={rulesAsk}
@@ -503,7 +477,7 @@ export function GeneralSettings() {
               />
             </div>
             <div>
-              <label htmlFor="rule-deny" className="preference-tag mb-2 bg-red-500/10 text-red-700 dark:text-red-400">拒绝</label>
+              <label htmlFor="rule-deny" className="preference-tag mb-2 bg-red-500/10 text-red-700 dark:text-red-400">{t("settings.general.permissionRules.deny")}</label>
               <textarea
                 id="rule-deny"
                 value={rulesDeny}
@@ -520,20 +494,20 @@ export function GeneralSettings() {
 
       {/* Section: 高级执行防护（§2.2/§2.3/§6.1/§6.2，默认均关） */}
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">高级执行防护</h2>
+        <h2 className="text-[15px] font-medium text-text-base mb-1">{t("settings.general.execution.title")}</h2>
         <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
-          选入式安全岗哨，默认关闭。均为“宁可漏过不可误杀”的建议性机制（fail-open，不会阻断 run）。开启后会在相应时机额外调用一次轻量模型判定。
+          {t("settings.general.execution.desc")}
         </div>
         <div className="preference-card preference-control-list">
           <div className="preference-row justify-between">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">停滞/假完成检测</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.execution.stall.title")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
-                终答时审查是否“只声称完成但无实际证据”，命中时注入一次建议提醒让模型继续。
+                {t("settings.general.execution.stall.desc")}
               </div>
             </div>
             <ToggleSwitch
-              aria-label="停滞/假完成检测"
+              aria-label={t("settings.general.execution.stall.title")}
               checked={execFeatures.stall_detector}
               onChange={() => toggleExecFeature("stall_detector")}
             />
@@ -541,13 +515,13 @@ export function GeneralSettings() {
 
           <div className="preference-row justify-between">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">命令注入检测（LLM）</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.execution.command.title")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
-                对结构可疑的 shell 命令做一次模型复审，疑似注入/渗出时升级为人工审批。
+                {t("settings.general.execution.command.desc")}
               </div>
             </div>
             <ToggleSwitch
-              aria-label="命令注入检测（LLM）"
+              aria-label={t("settings.general.execution.command.title")}
               checked={execFeatures.command_guard}
               onChange={() => toggleExecFeature("command_guard")}
             />
@@ -555,13 +529,13 @@ export function GeneralSettings() {
 
           <div className="preference-row justify-between">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">项目信任网关</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.execution.trust.title")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
-                未信任的项目目录下，即使是白名单命令也将 bash/shell 升级为人工审批。
+                {t("settings.general.execution.trust.desc")}
               </div>
             </div>
             <ToggleSwitch
-              aria-label="项目信任网关"
+              aria-label={t("settings.general.execution.trust.title")}
               checked={execFeatures.project_trust}
               onChange={() => toggleExecFeature("project_trust")}
             />
@@ -569,13 +543,13 @@ export function GeneralSettings() {
 
           <div className="preference-row justify-between">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">对抗式目标验证</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.execution.adversarial.title")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
-                任务改动文件并声称完成后，由一个只读“怀疑者面板”审核目标是否真正达成（多数驳回）。
+                {t("settings.general.execution.adversarial.desc")}
               </div>
             </div>
             <ToggleSwitch
-              aria-label="对抗式目标验证"
+              aria-label={t("settings.general.execution.adversarial.title")}
               checked={execFeatures.adversarial_verify}
               onChange={() => toggleExecFeature("adversarial_verify")}
             />
@@ -584,12 +558,12 @@ export function GeneralSettings() {
 
         {/* §6.2 已信任项目列表 + 撤销 */}
         <div className="mt-4 rounded-[18px] border border-border-theme bg-elevated-bg p-4">
-          <div className="text-[14px] font-medium text-text-base mb-1">已信任的项目</div>
+          <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.execution.trustedProjects.title")}</div>
           <div className="text-[12px] text-text-secondary mb-3 leading-relaxed">
-            你通过信任弹框授予信任的项目目录（子目录自动继承，不单列）。撤销后，开启信任网关时该目录将重新需要确认。
+            {t("settings.general.execution.trustedProjects.desc")}
           </div>
           {trustedProjects.length === 0 ? (
-            <div className="text-[12px] text-text-secondary italic">暂无已信任的项目。</div>
+            <div className="text-[12px] text-text-secondary italic">{t("settings.general.execution.trustedProjects.empty")}</div>
           ) : (
             <div className="flex flex-col gap-2">
               {trustedProjects.map((path) => (
@@ -603,7 +577,7 @@ export function GeneralSettings() {
                     onClick={() => revokeTrust(path)}
                     className="preference-action shrink-0" data-tone="danger"
                   >
-                    撤销
+                    {t("settings.general.execution.trustedProjects.revoke")}
                   </button>
                 </div>
               ))}
@@ -614,23 +588,23 @@ export function GeneralSettings() {
 
       {/* Section: 输出风格（§7.1 output styles） */}
       <div className="mb-12 max-w-[700px]">
-        <h2 className="text-[15px] font-medium text-text-base mb-1">输出风格</h2>
+        <h2 className="text-[15px] font-medium text-text-base mb-1">{t("settings.general.outputStyle.title")}</h2>
         <div data-settings-copy className="text-[12px] text-text-secondary mb-4 leading-relaxed">
-          内置系统提示风格，切换后自下一次会话生效（注入稳定可缓存的风格块）。
+          {t("settings.general.outputStyle.desc")}
         </div>
         <div className="preference-card preference-control-list">
           <div className="preference-row justify-between">
             <div>
-              <div className="text-[14px] font-medium text-text-base mb-1">回复风格</div>
+              <div className="text-[14px] font-medium text-text-base mb-1">{t("settings.general.outputStyle.replyTitle")}</div>
               <div className="text-[12px] text-text-secondary leading-relaxed">
-                默认：由基座提示词控制；解释型：边交付边补“为何”洞见；学习型：教学式讲解概念与思路。
+                {t("settings.general.outputStyle.replyDesc")}
               </div>
             </div>
-            <SegmentedControl label="回复风格"
+            <SegmentedControl label={t("settings.general.outputStyle.replyTitle")}
               options={[
-                { label: "默认", value: "default" },
-                { label: "解释型", value: "explanatory" },
-                { label: "学习型", value: "learning" },
+                { label: t("settings.general.outputStyle.default"), value: "default" },
+                { label: t("settings.general.outputStyle.explanatory"), value: "explanatory" },
+                { label: t("settings.general.outputStyle.learning"), value: "learning" },
               ]}
               value={outputStyle}
               onChange={changeOutputStyle}
@@ -662,7 +636,7 @@ export function GeneralSettings() {
                 <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.agentEnvDesc")}</div>
               </div>
               <PreferenceDropdown
-                options={WINDOWS_AGENT_ENV_OPTIONS}
+                options={agentEnvOptions}
                 selectedTitle={agentEnv}
                 onChange={setAgentEnv}
               />
@@ -691,9 +665,11 @@ export function GeneralSettings() {
               <div className="text-[12px] text-text-secondary">{t("settings.general.generalSection.languageDesc")}</div>
             </div>
             <SearchableDropdown
-              options={LANGUAGE_OPTIONS}
+              options={languageOptions}
               selectedTitle={appLanguage}
               onChange={handleLanguageChange}
+              searchLabel={t("settings.general.generalSection.searchLanguage")}
+              noResultsLabel={t("settings.general.generalSection.noLanguageFound")}
             />
           </div>
 
@@ -706,7 +682,7 @@ export function GeneralSettings() {
               aria-label={t("settings.general.generalSection.longText")}
               checked={composerPreferences.preferences.long_text_protection} disabled={composerPreferences.saving}
               onChange={() => saveComposerPreference({ long_text_protection: !composerPreferences.preferences.long_text_protection })} />
-              : <span role="status" className="text-xs text-text-secondary">{composerPreferences.error ? "加载失败" : "加载中…"}</span>}
+              : <span role="status" className="text-xs text-text-secondary">{composerPreferences.error ? t("settings.general.generalSection.loadFailed") : t("settings.general.generalSection.loading")}</span>}
           </div>
 
           <div className="preference-row justify-between">
@@ -721,7 +697,7 @@ export function GeneralSettings() {
               value={composerPreferences.ready ? composerPreferences.preferences.follow_up_behavior : undefined}
               disabled={!composerPreferences.ready || composerPreferences.saving}
               onChange={value => saveComposerPreference({ follow_up_behavior: value })}>
-              {composerPreferences.status === "unsupported" ? <span className="px-2 text-xs text-text-secondary">重启应用后可用</span> : composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences(true).catch(() => {})}>重试</Button>}
+              {composerPreferences.status === "unsupported" ? <span className="px-2 text-xs text-text-secondary">{t("settings.general.generalSection.restartRequired")}</span> : composerPreferences.error && <Button variant="ghost" size="sm" onClick={() => void loadComposerPreferences(true).catch(() => {})}>{t("settings.general.generalSection.retry")}</Button>}
             </SegmentedControl>
           </div>
 

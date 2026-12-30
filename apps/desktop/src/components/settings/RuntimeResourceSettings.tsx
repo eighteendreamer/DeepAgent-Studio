@@ -26,22 +26,22 @@ import { Progress } from "../shadcn/progress";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from "../shadcn/item";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../shadcn/tooltip";
 
-const groups = ["运行环境", "语言服务", "电脑控制", "语音输入", "多媒体与文档", "其他资源"] as const;
+const groups = ["runtime", "languageServer", "computerControl", "speech", "media", "other"] as const;
 type ResourceGroup = typeof groups[number];
 
 const resourceVisuals: Partial<Record<string, readonly [ResourceGroup, string]>> = {
-  "node": ["运行环境", new URL("../../runtime-logos/node.svg", import.meta.url).href],
-  "python": ["运行环境", new URL("../../runtime-logos/python.svg", import.meta.url).href],
-  "java": ["运行环境", new URL("../../runtime-logos/temurin.png", import.meta.url).href],
-  "speech-model": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
-  "speech-engine": ["语音输入", new URL("../../runtime-logos/whisper-cpp.jpg", import.meta.url).href],
-  "speech-vad": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
-  "speech-speaker": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
-  "speech-speaker-segmentation": ["语音输入", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
-  "video-media-tools": ["多媒体与文档", new URL("../../runtime-logos/ffmpeg.ico", import.meta.url).href],
-  "doc-convert": ["多媒体与文档", new URL("../../runtime-logos/pandoc.svg", import.meta.url).href],
-  "pdf-render": ["多媒体与文档", new URL("../../runtime-logos/chromium.svg", import.meta.url).href],
-  "office-suite": ["多媒体与文档", new URL("../../runtime-logos/libreoffice.png", import.meta.url).href],
+  "node": ["runtime", new URL("../../runtime-logos/node.svg", import.meta.url).href],
+  "python": ["runtime", new URL("../../runtime-logos/python.svg", import.meta.url).href],
+  "java": ["runtime", new URL("../../runtime-logos/temurin.png", import.meta.url).href],
+  "speech-model": ["speech", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
+  "speech-engine": ["speech", new URL("../../runtime-logos/whisper-cpp.jpg", import.meta.url).href],
+  "speech-vad": ["speech", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
+  "speech-speaker": ["speech", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
+  "speech-speaker-segmentation": ["speech", new URL("../../runtime-logos/whisper.png", import.meta.url).href],
+  "video-media-tools": ["media", new URL("../../runtime-logos/ffmpeg.ico", import.meta.url).href],
+  "doc-convert": ["media", new URL("../../runtime-logos/pandoc.svg", import.meta.url).href],
+  "pdf-render": ["media", new URL("../../runtime-logos/chromium.svg", import.meta.url).href],
+  "office-suite": ["media", new URL("../../runtime-logos/libreoffice.png", import.meta.url).href],
 };
 
 const languageServerLogos: Partial<Record<string, string>> = {
@@ -52,8 +52,8 @@ const languageServerLogos: Partial<Record<string, string>> = {
 };
 
 function resourceVisual(runtime: RuntimeStatus): readonly [ResourceGroup, string?] {
-  if (runtime.capability === "language-server") return ["语言服务", languageServerLogos[runtimeFamily(runtime)]];
-  return resourceVisuals[runtime.capability] ?? ["其他资源"];
+  if (runtime.capability === "language-server") return ["languageServer", languageServerLogos[runtimeFamily(runtime)]];
+  return resourceVisuals[runtime.capability] ?? ["other"];
 }
 
 function runtimeFamily(runtime: RuntimeStatus): string {
@@ -64,7 +64,7 @@ type ActiveDownload = { started: boolean; ready: boolean; cancelRequested: boole
 
 function unavailableReason(runtime: RuntimeStatus) {
   if (runtime.installed) return undefined;
-  if (!runtime.available_for_platform) return "当前系统不可用";
+  if (!runtime.available_for_platform) return "unavailable";
 }
 
 function managedInstalled(runtime: RuntimeStatus): boolean {
@@ -75,7 +75,7 @@ function systemAvailable(runtime: RuntimeStatus): boolean {
   return runtime.system_available ?? runtime.install_source === "system";
 }
 
-const filters = ["全部", "已安装", "未安装", "下载中"] as const;
+const filters = ["all", "installed", "notInstalled", "downloading"] as const;
 type ResourceFilter = typeof filters[number];
 const outlineButton = "preference-action";
 
@@ -89,9 +89,9 @@ type RuntimeFamily = {
   downloading: boolean;
 };
 
-function formatBytes(bytes: number): string {
+function formatBytes(bytes: number, unknownLabel = "Unknown size"): string {
   if (bytes === 0) return "0 B";
-  if (!Number.isFinite(bytes) || bytes < 0) return "未知大小";
+  if (!Number.isFinite(bytes) || bytes < 0) return unknownLabel;
   const units = ["B", "KB", "MB", "GB"];
   let value = bytes;
   let unit = 0;
@@ -157,6 +157,8 @@ function mergeRuntimeSelections(items: RuntimeStatus[], current: Record<string, 
 
 export function RuntimeResourceSettings() {
   const { t } = useTranslation();
+  const groupLabel = (group: ResourceGroup) => t("settings.resources.groups." + group);
+  const filterLabel = (filterKey: ResourceFilter) => t("settings.resources.filters." + filterKey);
   const [initial] = useState(peekRuntimeList);
   const [runtimes, setRuntimes] = useState<RuntimeStatus[]>(initial ?? []);
   const [roots, setRoots] = useState<RuntimeRoots | null>(null);
@@ -170,7 +172,7 @@ export function RuntimeResourceSettings() {
   const [uninstallTarget, setUninstallTarget] = useState<RuntimeStatus | null>(null);
   const [uninstalling, setUninstalling] = useState(false);
   const [selectedIds, setSelectedIds] = useState(() => mergeRuntimeSelections(initial ?? [], {}));
-  const [filter, setFilter] = useState<ResourceFilter>("全部");
+  const [filter, setFilter] = useState<ResourceFilter>("all");
   const [query, setQuery] = useState("");
   const [progress, setProgress] = useState<Record<string, RuntimeProgress>>({});
   const refreshSequence = useRef(0);
@@ -205,7 +207,7 @@ export function RuntimeResourceSettings() {
     } catch (e) {
       if (sequence !== refreshSequence.current) return;
       console.error("runtime resources failed:", e);
-      message.error("资源列表加载失败");
+        message.error(t("settings.resources.errors.load"));
     } finally {
       if (sequence === refreshSequence.current) setLoading(false);
     }
@@ -232,7 +234,7 @@ export function RuntimeResourceSettings() {
       console.error("runtime_cancel failed:", error);
       if (activeDownloads.current.get(runtime.id) === transfer) {
         transfer.cancelRequested = false;
-        message.error(`${runtime.name} 取消失败`);
+        message.error(t("settings.resources.errors.cancel", { name: runtime.name }));
       }
     } finally {
       if (activeDownloads.current.get(runtime.id) === transfer) {
@@ -258,27 +260,27 @@ export function RuntimeResourceSettings() {
         setProgress((prev) => ({ ...prev, [runtime.id]: p }));
       });
       if (transfer.cancelRequested) {
-        message.info(`${runtime.name} 已取消下载`);
+        message.info(t("settings.resources.status.downloadCancelled", { name: runtime.name }));
         return;
       }
       transfer.started = true;
       const installed = await runtimeInstall(runtime.id);
       if (installed.id !== runtime.id || !installed.installed) {
-        throw new Error("安装后未检测到可用资源，请刷新状态或重试");
+        throw new Error(t("settings.resources.errors.installVerification"));
       }
       setRuntimes((items) => items.map((item) => item.id === installed.id ? installed : item));
       setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
-      const result = runtime.maintenance === "repair" ? "已修复" : runtime.maintenance === "update" ? "已更新" : "已安装";
+      const result = runtime.maintenance === "repair" ? t("settings.resources.status.repaired") : runtime.maintenance === "update" ? t("settings.resources.status.updated") : t("settings.resources.status.installed");
       message.success(runtime.name + " " + result);
       refresh();
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       if (reason === "download cancelled") {
-        message.info(`${runtime.name} 已取消下载`);
+        message.info(t("settings.resources.status.downloadCancelled", { name: runtime.name }));
       } else {
         console.error("runtime_install failed:", error);
         setFailedIds((ids) => new Set(ids).add(runtime.id));
-        message.error(`${runtime.name} 安装失败：${reason}`);
+        message.error(t("settings.resources.errors.install", { name: runtime.name, reason }));
       }
     } finally {
       unlisten?.();
@@ -305,16 +307,16 @@ export function RuntimeResourceSettings() {
           install_path: null, install_source: systemAvailable(item) ? "system" : null,
           actual_size_bytes: undefined, maintenance: undefined, installed_version: undefined,
         } : item));
-        message.success(`${runtime.name} 已卸载`);
+        message.success(t("settings.resources.status.uninstalled", { name: runtime.name }));
       } else {
-        message.info(`${runtime.name} 没有可卸载的安装`);
+        message.info(t("settings.resources.status.nothingToUninstall", { name: runtime.name }));
       }
       setFailedIds((ids) => new Set([...ids].filter((id) => id !== runtime.id)));
       setUninstallTarget(null);
       refresh();
     } catch (error) {
       console.error("runtime_uninstall failed:", error);
-      message.error(`${runtime.name} 卸载失败`);
+      message.error(t("settings.resources.errors.uninstall", { name: runtime.name }));
     } finally {
       setUninstalling(false);
     }
@@ -326,7 +328,7 @@ export function RuntimeResourceSettings() {
       await revealItemInDir(runtime.install_path);
     } catch (error) {
       console.error("reveal runtime failed:", error);
-      message.error(`无法定位 ${runtime.name}`);
+      message.error(t("settings.resources.errors.reveal", { name: runtime.name }));
     }
   };
 
@@ -346,10 +348,10 @@ export function RuntimeResourceSettings() {
       setRuntimes(items);
       setUnverified(false);
       setRoots(await runtimeRoots());
-      message.success("资源已迁移到当前资源目录");
+      message.success(t("settings.resources.status.migrated"));
     } catch (e) {
       console.error("runtime_migrate_resources failed:", e);
-      message.error("资源迁移失败，旧目录仍会继续作为兼容读取目录");
+      message.error(t("settings.resources.errors.migrate"));
     } finally {
       setLoading(false);
     }
@@ -359,11 +361,11 @@ export function RuntimeResourceSettings() {
     try {
       await runtimeSetDefault(runtime.id);
       setSelectedIds(current => ({ ...current, [runtimeFamily(runtime)]: runtime.id }));
-      message.success(`${runtime.name} ${runtime.version} 已设为默认版本`);
+      message.success(t("settings.resources.status.defaultSet", { name: runtime.name, version: runtime.version }));
       refresh();
     } catch (error) {
       console.error("runtime_set_default failed:", error);
-      message.error(`${runtime.name} 默认版本设置失败`);
+      message.error(t("settings.resources.errors.defaultSet", { name: runtime.name }));
     }
   };
 
@@ -380,17 +382,17 @@ export function RuntimeResourceSettings() {
         ?? variants.find(item => item.system_available)
         ?? variants[0];
       const installed = variants.find(item => managedInstalled(item)) ?? null;
-      const selected = filter === "已安装" && installed && !managedInstalled(choice) ? installed : choice;
+      const selected = filter === "installed" && installed && !managedInstalled(choice) ? installed : choice;
       const managed = managedInstalled(selected) ? selected : null;
       const system = variants.find(item => systemAvailable(item)) ?? null;
       return { key, variants, selected, managed, installed, system, downloading: variants.some(item => installingIds.has(item.id)) };
     });
   }, [runtimes, selectedIds, installingIds, filter]);
   const byFilter: Record<ResourceFilter, RuntimeFamily[]> = {
-    全部: families,
-    已安装: unverified ? [] : families.filter((family) => family.installed !== null),
-    未安装: unverified ? [] : families.filter((family) => family.installed === null && !family.downloading),
-    下载中: families.filter((family) => family.downloading),
+    all: families,
+    installed: unverified ? [] : families.filter((family) => family.installed !== null),
+    notInstalled: unverified ? [] : families.filter((family) => family.installed === null && !family.downloading),
+    downloading: families.filter((family) => family.downloading),
   };
   const installedSize = runtimes
     .filter(managedInstalled)
@@ -409,39 +411,39 @@ export function RuntimeResourceSettings() {
             {!!roots?.fallback_roots.length && (
               <Button variant="outline" size="sm" className={outlineButton} onClick={migrateResources} disabled={loading || installingIds.size > 0 || uninstalling}>
                 <Download aria-hidden="true" className="size-3.5" />
-                迁移资源
+                {t("settings.resources.actions.migrate")}
               </Button>
             )}
             <Button variant="outline" size="sm" className={outlineButton} onClick={() => refresh(true)} disabled={loading}>
               <RefreshCw aria-hidden="true" className={`size-3.5 ${loading ? "motion-safe:animate-spin" : ""}`} />
-              刷新
+              {t("settings.resources.actions.refresh")}
             </Button>
           </div>
         </header>
 
-        <dl className="preference-card resource-summary" data-app-surface="card" aria-label="资源概况">
+        <dl className="preference-card resource-summary" data-app-surface="card" aria-label={t("settings.resources.summary.title")}>
           <div>
-            <dt><PackageCheck size={15} aria-hidden />已安装</dt>
-            <dd>{unverified ? "…" : byFilter.已安装.length} / {families.length}</dd>
+            <dt><PackageCheck size={15} aria-hidden />{t("settings.resources.summary.installed")}</dt>
+            <dd>{unverified ? "…" : byFilter.installed.length} / {families.length}</dd>
           </div>
           <div>
-            <dt><HardDrive size={15} aria-hidden />资源大小</dt>
-            <dd>{unverified ? "…" : formatBytes(installedSize)}</dd>
+            <dt><HardDrive size={15} aria-hidden />{t("settings.resources.summary.size")}</dt>
+            <dd>{unverified ? "…" : formatBytes(installedSize, t("settings.resources.summary.unknownSize"))}</dd>
           </div>
           <div>
-            <dt><Download size={15} aria-hidden />下载中</dt>
-            <dd>{byFilter.下载中.length} 项</dd>
+            <dt><Download size={15} aria-hidden />{t("settings.resources.summary.downloading")}</dt>
+            <dd>{t("settings.resources.summary.itemCount", { count: byFilter.downloading.length })}</dd>
           </div>
           <div className="col-span-full">
-            <dt className="sr-only">已安装比例</dt>
+            <dt className="sr-only">{t("settings.resources.summary.installRatio")}</dt>
             <dd className="h-1.5 overflow-hidden rounded-full bg-hover-bg">
               <div className="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-300"
-                style={{ width: (!unverified && runtimes.length ? byFilter.已安装.length / runtimes.length * 100 : 0) + "%" }} />
+                style={{ width: (!unverified && runtimes.length ? byFilter.installed.length / runtimes.length * 100 : 0) + "%" }} />
             </dd>
           </div>
           {roots?.active_root && (
             <div className="col-span-full flex min-w-0 items-center gap-3">
-              <dt><FolderOpen size={15} aria-hidden /><span className="sr-only">存储位置</span></dt>
+              <dt><FolderOpen size={15} aria-hidden /><span className="sr-only">{t("settings.resources.summary.storageLocation")}</span></dt>
               <dd className="min-w-0">
                 <RuntimePath path={roots.active_root} />
               </dd>
@@ -450,18 +452,18 @@ export function RuntimeResourceSettings() {
         </dl>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="group" aria-label="按安装状态筛选" className="preference-tabs flex flex-wrap gap-0.5 rounded-[14px] bg-hover-bg p-1">
+          <div role="group" aria-label={t("settings.resources.filters.ariaLabel")} className="preference-tabs flex flex-wrap gap-0.5 rounded-[14px] bg-hover-bg p-1">
             {filters.map((entry) => (
               <Button key={entry} aria-pressed={filter === entry} size="sm" variant="ghost"
                 className="h-[30px] gap-1.5 rounded-[10px] px-3.5 text-[13px] text-text-secondary aria-pressed:bg-elevated-bg aria-pressed:text-text-base"
                 onClick={() => setFilter(entry)}>
-                {entry}<span className="tabular-nums opacity-65">{unverified && (entry === "已安装" || entry === "未安装") ? "…" : byFilter[entry].length}</span>
+                {filterLabel(entry)}<span className="tabular-nums opacity-65">{unverified && (entry === "installed" || entry === "notInstalled") ? "…" : byFilter[entry].length}</span>
               </Button>
             ))}
           </div>
           <div className="relative min-w-40 max-w-52 flex-1">
             <Search aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-text-secondary" />
-            <Input type="search" aria-label="搜索资源" placeholder="搜索资源" value={query} onChange={(event) => setQuery(event.target.value)}
+            <Input type="search" aria-label={t("settings.resources.search")} placeholder={t("settings.resources.search")} value={query} onChange={(event) => setQuery(event.target.value)}
               className="h-10 bg-elevated-bg pr-9 text-sm" />
           </div>
         </div>
@@ -469,16 +471,16 @@ export function RuntimeResourceSettings() {
         <div className="preference-card resource-list" data-app-surface="card" aria-busy={loading}>
           {visibleRuntimes.length === 0 && (
             <div role="status" className="py-8 text-center text-[13px] text-text-secondary">
-              {unverified && filter !== "全部" ? (loading ? "检测中…" : "状态待确认") :
-                loading && runtimes.length === 0 ? "正在加载资源…" : needle ? "未找到匹配的资源" : "暂无资源"}
+              {unverified && filter !== "all" ? (loading ? t("settings.resources.empty.checking") : t("settings.resources.empty.unverified")) :
+                loading && runtimes.length === 0 ? t("settings.resources.empty.loading") : needle ? t("settings.resources.empty.noMatch") : t("settings.resources.empty.none")}
             </div>
           )}
           {groups.map((group) => {
             const entries = visibleRuntimes.filter((family) => resourceVisual(family.selected)[0] === group);
             if (!entries.length) return null;
             return (
-              <section key={group} aria-label={group}>
-                <h3 className="sr-only">{group}</h3>
+              <section key={group} aria-label={groupLabel(group)}>
+                <h3 className="sr-only">{groupLabel(group)}</h3>
                 <ItemGroup className="divide-y divide-border-theme">
                   {entries.map((family) => {
                     const runtime = family.selected;
@@ -499,85 +501,85 @@ export function RuntimeResourceSettings() {
                         <ItemContent className="min-w-0 flex-1 basis-32 gap-0.5">
                           <ItemTitle className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[15px] font-medium text-text-base">
                             <span className="min-w-0 break-words">{runtime.name}</span>
-                            {family.system && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">系统可用</span>}
-                            {family.system && !family.managed && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">系统已安装</span>}
-                            {family.managed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{needsMaintenance ? "有新版本" : "托管已安装"}</span>}
-                            {runtime.is_default && <span className="rounded-full bg-blue-500/10 px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400">默认版本</span>}
-                            {failed && <span className="rounded-full bg-red-500/10 px-2 text-[11px] font-medium text-red-600 dark:text-red-400">安装失败</span>}
+                            {family.system && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{t("settings.resources.status.systemAvailable")}</span>}
+                            {family.system && !family.managed && <span className="rounded-full bg-emerald-500/10 px-2 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">{t("settings.resources.status.systemInstalled")}</span>}
+                            {family.managed && <span className={`rounded-full px-2 text-[11px] font-medium ${needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{needsMaintenance ? t("settings.resources.status.newVersion") : t("settings.resources.status.managedInstalled")}</span>}
+                            {runtime.is_default && <span className="rounded-full bg-blue-500/10 px-2 text-[11px] font-medium text-blue-700 dark:text-blue-400">{t("settings.resources.status.defaultVersion")}</span>}
+                            {failed && <span className="rounded-full bg-red-500/10 px-2 text-[11px] font-medium text-red-600 dark:text-red-400">{t("settings.resources.status.installFailed")}</span>}
                           </ItemTitle>
                           <ItemDescription className="flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
-                            {family.system && <span>系统 {family.system.system_version ?? family.system.version}</span>}
-                            {family.managed && <span>托管 {family.managed.version}</span>}
+                            {family.system && <span>{t("settings.resources.version.system", { version: family.system.system_version ?? family.system.version })}</span>}
+                            {family.managed && <span>{t("settings.resources.version.managed", { version: family.managed.version })}</span>}
                             {family.variants.length > 1 ? (
                               <DropdownMenu>
                                 <DropdownMenuTrigger asChild>
                                   <Button variant="ghost" size="sm" className="h-6 gap-1 px-1.5 text-[12px] font-medium hover:bg-hover-bg">
-                                    下载版本 {runtime.version}
+                                    {t("settings.resources.version.download", { version: runtime.version })}
                                   </Button>
                                 </DropdownMenuTrigger>
                                 <DropdownMenuContent align="start" className="min-w-56">
                               {family.variants.map((variant, index) => (
                                     <DropdownMenuItem key={variant.id} onSelect={() => {
-                                      if (filter === "已安装" && !managedInstalled(variant)) setFilter("全部");
+                                      if (filter === "installed" && !managedInstalled(variant)) setFilter("all");
                                       setSelectedIds(current => ({ ...current, [family.key]: variant.id }));
                                     }}>
                                       <span className="w-4">{variant.id === runtime.id && <Check className="size-3.5" />}</span>
                                       <span className="flex-1 tabular-nums">{variant.version}</span>
-                                      {variant.is_default && <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-400">默认</span>}
-                                      {index === 0 && !variant.is_default && <span className="rounded bg-hover-bg px-1.5 py-0.5 text-[10px] text-text-secondary">推荐</span>}
-                                      <span className="text-[11px] text-text-secondary">{formatBytes(variant.size_bytes)}</span>
+                                      {variant.is_default && <span className="rounded bg-blue-500/10 px-1.5 py-0.5 text-[10px] text-blue-700 dark:text-blue-400">{t("settings.resources.status.default")}</span>}
+                                      {index === 0 && !variant.is_default && <span className="rounded bg-hover-bg px-1.5 py-0.5 text-[10px] text-text-secondary">{t("settings.resources.status.recommended")}</span>}
+                                      <span className="text-[11px] text-text-secondary">{formatBytes(variant.size_bytes, t("settings.resources.summary.unknownSize"))}</span>
                                     </DropdownMenuItem>
                                   ))}
                                 </DropdownMenuContent>
                               </DropdownMenu>
                             ) : <span>{runtime.version}</span>}
-                            <span>{formatBytes(runtime.size_bytes)}</span>
+                            <span>{formatBytes(runtime.size_bytes, t("settings.resources.summary.unknownSize"))}</span>
                           </ItemDescription>
                         </ItemContent>
                         <ItemActions className="ml-auto flex-wrap gap-3">
-                            {runtime.installed && <span className={`rounded-full px-2 text-[11px] font-medium ${runtime.maintenance === "update" || runtime.maintenance === "different" ? "bg-blue-500/10 text-blue-700 dark:text-blue-400" : needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{runtime.maintenance === "update" || runtime.maintenance === "different" ? "有新版本" : needsMaintenance ? "需要修复" : "已安装"}</span>}
+                            {runtime.installed && <span className={`rounded-full px-2 text-[11px] font-medium ${runtime.maintenance === "update" || runtime.maintenance === "different" ? "bg-blue-500/10 text-blue-700 dark:text-blue-400" : needsMaintenance ? "bg-amber-500/10 text-amber-700 dark:text-amber-400" : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"}`}>{runtime.maintenance === "update" || runtime.maintenance === "different" ? t("settings.resources.status.newVersion") : needsMaintenance ? t("settings.resources.status.needsRepair") : t("settings.resources.status.installed")}</span>}
 
                           {installing ? (
                             <div className="flex items-center gap-2">
                               <Progress className="h-1 w-[100px] bg-hover-bg [&>div]:bg-[var(--theme-accent)]"
                                 value={percent} aria-label={runtime.name} />
                               <span className="text-[13px] tabular-nums text-text-secondary">
-                                {cancelling ? "取消中…" : committing ? "安装中…" : percent === null ? "…" : `${percent}%`}
+                                {cancelling ? t("settings.resources.progress.cancelling") : committing ? t("settings.resources.progress.installing") : percent === null ? "…" : `${percent}%`}
                               </span>
                               <Tooltip>
                                 <TooltipTrigger render={
                                   <Button size="icon" variant="ghost" className="size-7 text-text-secondary"
-                                    aria-label={cancelling ? `正在取消 ${runtime.name}` : committing ? `正在安装 ${runtime.name}` : `取消下载 ${runtime.name}${percent === null ? "" : `，已下载 ${percent}%`}`}
+                                    aria-label={cancelling ? t("settings.resources.progress.cancelingAria", { name: runtime.name }) : committing ? t("settings.resources.progress.installingAria", { name: runtime.name }) : t("settings.resources.progress.cancelDownloadAria", { name: runtime.name, percent: percent === null ? "" : t("settings.resources.progress.downloaded", { percent }) })}
                                     disabled={cancelling || committing} onClick={() => cancelRuntime(runtime)} />
                                 }><X aria-hidden size={16}/></TooltipTrigger>
-                                <TooltipContent>取消下载</TooltipContent>
+                                <TooltipContent>{t("settings.resources.actions.cancelDownload")}</TooltipContent>
                               </Tooltip>
                             </div>
                           ) : unverified ? (
-                            <span className="text-xs text-text-secondary">{loading ? "检测中…" : "状态待确认"}</span>
+                            <span className="text-xs text-text-secondary">{loading ? t("settings.resources.empty.checking") : t("settings.resources.empty.unverified")}</span>
                           ) : family.managed ? (
                             <>
                               {needsMaintenance && runtime.install_source === "active" && (
                                 <Button size="sm" variant="outline" className={outlineButton} onClick={() => void installRuntime(runtime)}>
-                                  {runtime.maintenance === "repair" ? "修复" : "更新"}
+                                  {runtime.maintenance === "repair" ? t("settings.resources.actions.repair") : t("settings.resources.actions.update")}
                                 </Button>
                               )}
                               {runtime.install_path && (
                                 <Button size="sm" variant="ghost" className="preference-action" onClick={() => revealRuntime(runtime)}>
-                                  <FolderOpen aria-hidden="true" className="size-3.5" />定位文件
+                                  <FolderOpen aria-hidden="true" className="size-3.5" />{t("settings.resources.actions.reveal")}
                                 </Button>
                               )}
                               {(canUninstall || ["node", "python", "java"].includes(runtime.capability)) && (
                                 <DropdownMenu>
                                   <DropdownMenuTrigger asChild>
-                                    <Button size="icon" variant="ghost" className="size-8 hover:bg-hover-bg" aria-label={`${runtime.name} 的更多操作`}>
+                                    <Button size="icon" variant="ghost" className="size-8 hover:bg-hover-bg" aria-label={t("settings.resources.actions.more", { name: runtime.name })}>
                                       <Ellipsis aria-hidden="true" className="size-4" />
                                     </Button>
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
-                                    {canUninstall && <DropdownMenuItem className="text-red-600 data-[highlighted]:bg-hover-bg dark:text-red-400" onSelect={() => setUninstallTarget(runtime)}>卸载…</DropdownMenuItem>}
+                                    {canUninstall && <DropdownMenuItem className="text-red-600 data-[highlighted]:bg-hover-bg dark:text-red-400" onSelect={() => setUninstallTarget(runtime)}>{t("settings.resources.actions.uninstallMore")}</DropdownMenuItem>}
                                     {["node", "python", "java"].includes(runtime.capability) && !runtime.is_default && (
-                                      <DropdownMenuItem onSelect={() => void setDefaultRuntime(runtime)}>设为默认版本</DropdownMenuItem>
+                                      <DropdownMenuItem onSelect={() => void setDefaultRuntime(runtime)}>{t("settings.resources.actions.setDefault")}</DropdownMenuItem>
                                     )}
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -585,13 +587,13 @@ export function RuntimeResourceSettings() {
                             </>
                           ) : unavailable ? (
                             <Tooltip>
-                              <TooltipTrigger render={<span tabIndex={0} aria-label={`不可用：${unavailable}`} />} className="inline-flex">
-                                <Button size="sm" variant="outline" className={outlineButton} disabled>不可用</Button>
+                              <TooltipTrigger render={<span tabIndex={0} aria-label={t("settings.resources.status.unavailableAria", { reason: t("settings.resources.status.unavailable") })} />} className="inline-flex">
+                                <Button size="sm" variant="outline" className={outlineButton} disabled>{t("settings.resources.status.unavailable")}</Button>
                               </TooltipTrigger>
-                              <TooltipContent>{unavailable}</TooltipContent>
+                              <TooltipContent>{t("settings.resources.status.unavailableAria", { reason: t("settings.resources.status.unavailable") })}</TooltipContent>
                             </Tooltip>
                           ) : (
-                            <Button size="sm" variant="outline" className={outlineButton} onClick={() => installRuntime(runtime)}>{failed ? "重试" : "下载"}</Button>
+                            <Button size="sm" variant="outline" className={outlineButton} onClick={() => installRuntime(runtime)}>{failed ? t("settings.resources.actions.retry") : t("settings.resources.actions.download")}</Button>
                           )}
                         </ItemActions>
                       </Item>
@@ -606,12 +608,12 @@ export function RuntimeResourceSettings() {
 
       <Dialog open={uninstallTarget !== null} onOpenChange={(open) => { if (!open && !uninstalling) setUninstallTarget(null); }}>
         <DialogContent className="max-w-sm" aria-labelledby="resource-uninstall-title" aria-describedby="resource-uninstall-description" closeOnBackdrop={!uninstalling} closeOnEscape={!uninstalling}>
-          <DialogHeader><DialogTitle id="resource-uninstall-title">卸载 {uninstallTarget?.name}？</DialogTitle></DialogHeader>
-          <DialogDescription id="resource-uninstall-description" className="px-6">相关功能下次使用前需要重新下载此资源。</DialogDescription>
+          <DialogHeader><DialogTitle id="resource-uninstall-title">{t("settings.resources.dialog.uninstallTitle", { name: uninstallTarget?.name ?? "" })}</DialogTitle></DialogHeader>
+          <DialogDescription id="resource-uninstall-description" className="px-6">{t("settings.resources.dialog.uninstallDescription")}</DialogDescription>
           <DialogFooter>
-            <Button autoFocus variant="outline" className={outlineButton} disabled={uninstalling} onClick={() => setUninstallTarget(null)}>取消</Button>
+            <Button autoFocus variant="outline" className={outlineButton} disabled={uninstalling} onClick={() => setUninstallTarget(null)}>{t("settings.resources.actions.cancel")}</Button>
             <Button variant="destructive" disabled={uninstalling || !uninstallTarget} onClick={() => { if (uninstallTarget) void uninstallRuntime(uninstallTarget); }}>
-              {uninstalling ? "卸载中…" : "卸载"}
+              {uninstalling ? t("settings.resources.progress.uninstalling") : t("settings.resources.actions.uninstall")}
             </Button>
           </DialogFooter>
         </DialogContent>

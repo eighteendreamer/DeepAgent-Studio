@@ -620,7 +620,8 @@
         "auto": "自動審查",
         "autoDesc": "Codex 可以讀取和編輯其工作區中的檔案。額外的存取要求會自動審查。自動審查可能會出錯。了解有關風險的更多資訊。",
         "full": "完全存取",
-        "fullDesc": "在具有完全存取權限的情況下執行時，Codex 可以在未經您批准的情況下編輯電腦上的任何檔案並執行網路指令。這會顯著增加資料遺失、外洩或意外行為的風險。了解有關高風險的更多資訊。"
+        "fullDesc": "在具有完全存取權限的情況下執行時，Codex 可以在未經您批准的情況下編輯電腦上的任何檔案並執行網路指令。這會顯著增加資料遺失、外洩或意外行為的風險。了解有關高風險的更多資訊。",
+        "highRisk": "High risk"
       },
       "generalSection": {
         "title": "一般",
@@ -632,8 +633,8 @@
         "shellDesc": "選擇要在整合終端機中開啟的 Shell。",
         "language": "語言",
         "languageDesc": "應用程式介面語言",
-        "searchLanguage": "搜尋語言",
-        "noLanguageFound": "找不到語言",
+        "searchLanguage": "Search language",
+        "noLanguageFound": "No language found",
         "longText": "需要 ^ - Enter 才能傳送長篇文字提示",
         "longTextDesc": "啟用後，長篇文字提示需要按下 ^ + Enter 才能傳送。",
         "followUp": "後續行為",
@@ -648,7 +649,11 @@
         "suggestionsDesc": "搜尋專案檔案和連接的應用程式，建議後續步驟",
         "import": "從其他 AI 應用程式匯入",
         "importDesc": "匯入您的設定、專案和最近的對話記錄",
-        "importBtn": "匯入"
+        "importBtn": "匯入",
+        "restartRequired": "Available after restarting the app",
+        "loadFailed": "Failed to load",
+        "loading": "Loading…",
+        "retry": "Retry"
       },
       "popup": {
         "title": "彈出視窗",
@@ -703,6 +708,74 @@
         "permissionDesc": "在審查期間於限定時間內顯示警報",
         "issue": "啟用問題通知",
         "issueDesc": "需要輸入或發生錯誤時顯示警報"
+      },
+      "permissionRules": {
+        "title": "Tool permission rules",
+        "help": "One entry per line. Tool names and command prefixes are supported.",
+        "priority": "Deny first, then ask, then allow",
+        "allow": "Allow",
+        "ask": "Ask",
+        "deny": "Deny"
+      },
+      "agentEnvironments": {
+        "windows": "Windows native",
+        "windowsDesc": "Run the agent directly on Windows",
+        "wsl": "Windows Subsystem for Linux",
+        "wslDesc": "Run the agent in WSL"
+      },
+      "languages": {
+        "auto": "Auto-detect",
+        "albanian": "Albanian (Albania)",
+        "icelandic": "Icelandic (Iceland)",
+        "georgian": "Georgian (Georgia)",
+        "macedonian": "Macedonian (North Macedonia)",
+        "mongolian": "Mongolian",
+        "burmese": "Burmese (Myanmar)",
+        "japanese": "Japanese (Japan)",
+        "somali": "Somali (Somalia)",
+        "armenian": "Armenian (Armenia)",
+        "traditionalChinese": "Chinese (Taiwan)",
+        "hongKongChinese": "Chinese (Hong Kong)",
+        "simplifiedChinese": "Chinese (Simplified)",
+        "english": "English (US)"
+      },
+      "execution": {
+        "title": "Advanced execution safeguards",
+        "desc": "Opt-in safety guards are off by default. These fail-open advisory mechanisms do not block runs. When enabled, a lightweight model is called at the relevant point for an additional judgment.",
+        "stall": {
+          "title": "Stall / false completion detection",
+          "desc": "Review final answers for claims of completion without evidence, then inject a reminder for the model to continue."
+        },
+        "command": {
+          "title": "Command injection detection (LLM)",
+          "desc": "Review structurally suspicious shell commands with a model and escalate suspected injection or exfiltration to manual approval."
+        },
+        "trust": {
+          "title": "Project trust gateway",
+          "desc": "In untrusted project directories, even allowlisted bash or shell commands require manual approval."
+        },
+        "adversarial": {
+          "title": "Adversarial goal verification",
+          "desc": "After a task changes files and claims completion, a read-only skeptic panel checks whether the goal was actually met."
+        },
+        "trustedProjects": {
+          "title": "Trusted projects",
+          "desc": "Project directories granted through the trust dialog. Subdirectories inherit trust. Revoking requires confirmation again when the trust gateway is enabled.",
+          "empty": "No trusted projects.",
+          "revoke": "Revoke"
+        }
+      },
+      "outputStyle": {
+        "title": "Output style",
+        "desc": "Built-in system prompt styles take effect from the next session and inject a stable, cacheable style block.",
+        "replyTitle": "Reply style",
+        "replyDesc": "Default: controlled by the base prompt. Explanatory: add why-it-works insights while delivering. Learning: teach concepts and reasoning.",
+        "default": "Default",
+        "explanatory": "Explanatory",
+        "learning": "Learning"
+      },
+      "errors": {
+        "saveComposer": "Could not save send settings: {{error}}"
       }
     },
     "tabs": {
@@ -2082,6 +2155,111 @@
       "currentProject": "当前项目的",
       "restoreDescription": "将用这份备份恢复{{scope}}{{count}} 个 MCP 服务。请确认恢复点。",
       "cancel": "取消"
+    },
+    "resources": {
+      "groups": {
+        "runtime": "Runtime",
+        "languageServer": "Language servers",
+        "computerControl": "Computer control",
+        "speech": "Voice input",
+        "media": "Media and documents",
+        "other": "Other resources"
+      },
+      "filters": {
+        "all": "All",
+        "installed": "Installed",
+        "notInstalled": "Not installed",
+        "downloading": "Downloading",
+        "ariaLabel": "Filter by installation status"
+      },
+      "actions": {
+        "migrate": "Migrate resources",
+        "refresh": "Refresh",
+        "cancelDownload": "Cancel download",
+        "repair": "Repair",
+        "update": "Update",
+        "reveal": "Locate file",
+        "uninstallMore": "Uninstall…",
+        "setDefault": "Set as default version",
+        "retry": "Retry",
+        "download": "Download",
+        "cancel": "Cancel",
+        "uninstall": "Uninstall",
+        "more": "更多操作"
+      },
+      "summary": {
+        "title": "Resource overview",
+        "installed": "Installed",
+        "size": "Resource size",
+        "unknownSize": "Unknown size",
+        "downloading": "Downloading",
+        "itemCount": "{{count}} items",
+        "installRatio": "Installed ratio",
+        "storageLocation": "Storage location"
+      },
+      "search": "Search resources",
+      "empty": {
+        "checking": "Checking…",
+        "unverified": "Status pending",
+        "loading": "Loading resources…",
+        "noMatch": "No matching resources",
+        "none": "No resources"
+      },
+      "status": {
+        "systemAvailable": "System available",
+        "systemInstalled": "System installed",
+        "newVersion": "New version",
+        "managedInstalled": "Managed installation",
+        "defaultVersion": "Default version",
+        "installFailed": "Installation failed",
+        "default": "Default",
+        "recommended": "Recommended",
+        "needsRepair": "Needs repair",
+        "installed": "Installed",
+        "unavailable": "Unavailable",
+        "unavailableAria": "Unavailable: {{reason}}",
+        "repaired": "Repaired",
+        "updated": "Updated",
+        "downloadCancelled": "{{name}} 已取消下载",
+        "nothingToUninstall": "{{name}} 没有可卸载的安装",
+        "migrated": "资源已迁移到当前资源目录",
+        "defaultSet": "{{name}} {{version}} 已设为默认版本",
+        "uninstalled": "已卸载"
+      },
+      "version": {
+        "system": "System {{version}}",
+        "managed": "Managed {{version}}",
+        "download": "Download version {{version}}"
+      },
+      "progress": {
+        "cancelling": "Cancelling…",
+        "installing": "Installing…",
+        "uninstalling": "Uninstalling…",
+        "cancelingAria": "Cancelling {{name}}",
+        "installingAria": "Installing {{name}}",
+        "cancelDownloadAria": "Cancel download for {{name}}{{percent}}",
+        "downloaded": ", {{percent}}% downloaded"
+      },
+      "dialog": {
+        "uninstallTitle": "Uninstall {{name}}?",
+        "uninstallDescription": "This resource must be downloaded again before the related feature is used."
+      },
+      "errors": {
+        "load": "Failed to load resources",
+        "cancel": "Failed to cancel {{name}}",
+        "installVerification": "Installed resource was not detected. Refresh the status or retry.",
+        "install": "Failed to install {{name}}: {{reason}}",
+        "uninstall": "Failed to uninstall {{name}}",
+        "reveal": "Could not locate {{name}}",
+        "migrate": "Resource migration failed. The old directory will remain available as a compatibility path.",
+        "defaultSet": "Failed to set the default version for {{name}}"
+      },
+      "statusExtra": {
+        "downloadCancelled": "Download cancelled for {{name}}",
+        "nothingToUninstall": "No installed copy of {{name}} can be uninstalled",
+        "migrated": "Resources migrated to the current resource directory",
+        "defaultSet": "{{name}} {{version}} set as the default version"
+      }
     }
   },
   "titleBar": {

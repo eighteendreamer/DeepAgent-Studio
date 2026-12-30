@@ -281,7 +281,8 @@
         "auto": "ავტომატური მიმოხილვა",
         "autoDesc": "Codex-ს შეუძლია ფაილების წაკითხვა და რედაქტირება თავის სამუშაო სივრცეში. დამატებითი წვდომის მოთხოვნები ავტომატურად განიხილება. ავტომატურმა მიმოხილვამ შეიძლება შეცდომები დაუშვას. შეიტყვეთ მეტი რისკების შესახებ.",
         "full": "სრული წვდომა",
-        "fullDesc": "სრული წვდომით მუშაობისას, Codex-ს შეუძლია თქვენი კომპიუტერის ნებისმიერი ფაილის რედაქტირება და ქსელის ბრძანებების გაშვება თქვენი თანხმობის გარეშე. ეს მნიშვნელოვნად ზრდის მონაცემთა დაკარგვის, გაჟონვის ან არასასურველი ქცევის რისკს. შეიტყვეთ მეტი მაღალი რისკის შესახებ."
+        "fullDesc": "სრული წვდომით მუშაობისას, Codex-ს შეუძლია თქვენი კომპიუტერის ნებისმიერი ფაილის რედაქტირება და ქსელის ბრძანებების გაშვება თქვენი თანხმობის გარეშე. ეს მნიშვნელოვნად ზრდის მონაცემთა დაკარგვის, გაჟონვის ან არასასურველი ქცევის რისკს. შეიტყვეთ მეტი მაღალი რისკის შესახებ.",
+        "highRisk": "High risk"
       },
       "generalSection": {
         "title": "გენერალი",
@@ -293,8 +294,8 @@
         "shellDesc": "აირჩიეთ ჭურვი ინტეგრირებულ ტერმინალში გასახსნელად.",
         "language": "ენა",
         "languageDesc": "აპლიკაციის ინტერფეისის ენა",
-        "searchLanguage": "ენის ძებნა",
-        "noLanguageFound": "ენა ვერ მოიძებნა",
+        "searchLanguage": "Search language",
+        "noLanguageFound": "No language found",
         "longText": "მოითხოვეთ ^ - შეიყვანეთ გრძელი ტექსტური მოთხოვნის გასაგზავნად",
         "longTextDesc": "როდესაც ჩართულია, გრძელი ტექსტის მოთხოვნა მოითხოვს ^ + Enter გაგზავნას.",
         "followUp": "შემდგომი ქცევა",
@@ -309,7 +310,11 @@
         "suggestionsDesc": "მოძებნეთ პროექტის ფაილები და დაკავშირებული აპები, შემოგვთავაზეთ შემდეგი ნაბიჯები",
         "import": "იმპორტი სხვა AI აპებიდან",
         "importDesc": "შემოიტანეთ თქვენი პარამეტრები, პროექტები და უახლესი ჩეთის ისტორია",
-        "importBtn": "იმპორტი"
+        "importBtn": "იმპორტი",
+        "restartRequired": "Available after restarting the app",
+        "loadFailed": "Failed to load",
+        "loading": "Loading…",
+        "retry": "Retry"
       },
       "popup": {
         "title": "ამომხტარი ფანჯარა",
@@ -364,6 +369,74 @@
         "permissionDesc": "განხილვისას შეზღუდული დროით გაფრთხილების ჩვენება",
         "issue": "ჩართეთ საკითხის შეტყობინებები",
         "issueDesc": "აჩვენეთ გაფრთხილება, როდესაც შეყვანაა საჭირო ან შეცდომა ხდება"
+      },
+      "permissionRules": {
+        "title": "Tool permission rules",
+        "help": "One entry per line. Tool names and command prefixes are supported.",
+        "priority": "Deny first, then ask, then allow",
+        "allow": "Allow",
+        "ask": "Ask",
+        "deny": "Deny"
+      },
+      "agentEnvironments": {
+        "windows": "Windows native",
+        "windowsDesc": "Run the agent directly on Windows",
+        "wsl": "Windows Subsystem for Linux",
+        "wslDesc": "Run the agent in WSL"
+      },
+      "languages": {
+        "auto": "Auto-detect",
+        "albanian": "Albanian (Albania)",
+        "icelandic": "Icelandic (Iceland)",
+        "georgian": "Georgian (Georgia)",
+        "macedonian": "Macedonian (North Macedonia)",
+        "mongolian": "Mongolian",
+        "burmese": "Burmese (Myanmar)",
+        "japanese": "Japanese (Japan)",
+        "somali": "Somali (Somalia)",
+        "armenian": "Armenian (Armenia)",
+        "traditionalChinese": "Chinese (Taiwan)",
+        "hongKongChinese": "Chinese (Hong Kong)",
+        "simplifiedChinese": "Chinese (Simplified)",
+        "english": "English (US)"
+      },
+      "execution": {
+        "title": "Advanced execution safeguards",
+        "desc": "Opt-in safety guards are off by default. These fail-open advisory mechanisms do not block runs. When enabled, a lightweight model is called at the relevant point for an additional judgment.",
+        "stall": {
+          "title": "Stall / false completion detection",
+          "desc": "Review final answers for claims of completion without evidence, then inject a reminder for the model to continue."
+        },
+        "command": {
+          "title": "Command injection detection (LLM)",
+          "desc": "Review structurally suspicious shell commands with a model and escalate suspected injection or exfiltration to manual approval."
+        },
+        "trust": {
+          "title": "Project trust gateway",
+          "desc": "In untrusted project directories, even allowlisted bash or shell commands require manual approval."
+        },
+        "adversarial": {
+          "title": "Adversarial goal verification",
+          "desc": "After a task changes files and claims completion, a read-only skeptic panel checks whether the goal was actually met."
+        },
+        "trustedProjects": {
+          "title": "Trusted projects",
+          "desc": "Project directories granted through the trust dialog. Subdirectories inherit trust. Revoking requires confirmation again when the trust gateway is enabled.",
+          "empty": "No trusted projects.",
+          "revoke": "Revoke"
+        }
+      },
+      "outputStyle": {
+        "title": "Output style",
+        "desc": "Built-in system prompt styles take effect from the next session and inject a stable, cacheable style block.",
+        "replyTitle": "Reply style",
+        "replyDesc": "Default: controlled by the base prompt. Explanatory: add why-it-works insights while delivering. Learning: teach concepts and reasoning.",
+        "default": "Default",
+        "explanatory": "Explanatory",
+        "learning": "Learning"
+      },
+      "errors": {
+        "saveComposer": "Could not save send settings: {{error}}"
       }
     },
     "tabs": {
@@ -1743,6 +1816,111 @@
       "currentProject": "the current project’s",
       "restoreDescription": "This will restore {{scope}}{{count}} MCP servers. Confirm this restore point.",
       "cancel": "Cancel"
+    },
+    "resources": {
+      "groups": {
+        "runtime": "Runtime",
+        "languageServer": "Language servers",
+        "computerControl": "Computer control",
+        "speech": "Voice input",
+        "media": "Media and documents",
+        "other": "Other resources"
+      },
+      "filters": {
+        "all": "All",
+        "installed": "Installed",
+        "notInstalled": "Not installed",
+        "downloading": "Downloading",
+        "ariaLabel": "Filter by installation status"
+      },
+      "actions": {
+        "migrate": "Migrate resources",
+        "refresh": "Refresh",
+        "cancelDownload": "Cancel download",
+        "repair": "Repair",
+        "update": "Update",
+        "reveal": "Locate file",
+        "uninstallMore": "Uninstall…",
+        "setDefault": "Set as default version",
+        "retry": "Retry",
+        "download": "Download",
+        "cancel": "Cancel",
+        "uninstall": "Uninstall",
+        "more": "更多操作"
+      },
+      "summary": {
+        "title": "Resource overview",
+        "installed": "Installed",
+        "size": "Resource size",
+        "unknownSize": "Unknown size",
+        "downloading": "Downloading",
+        "itemCount": "{{count}} items",
+        "installRatio": "Installed ratio",
+        "storageLocation": "Storage location"
+      },
+      "search": "Search resources",
+      "empty": {
+        "checking": "Checking…",
+        "unverified": "Status pending",
+        "loading": "Loading resources…",
+        "noMatch": "No matching resources",
+        "none": "No resources"
+      },
+      "status": {
+        "systemAvailable": "System available",
+        "systemInstalled": "System installed",
+        "newVersion": "New version",
+        "managedInstalled": "Managed installation",
+        "defaultVersion": "Default version",
+        "installFailed": "Installation failed",
+        "default": "Default",
+        "recommended": "Recommended",
+        "needsRepair": "Needs repair",
+        "installed": "Installed",
+        "unavailable": "Unavailable",
+        "unavailableAria": "Unavailable: {{reason}}",
+        "repaired": "Repaired",
+        "updated": "Updated",
+        "downloadCancelled": "{{name}} 已取消下载",
+        "nothingToUninstall": "{{name}} 没有可卸载的安装",
+        "migrated": "资源已迁移到当前资源目录",
+        "defaultSet": "{{name}} {{version}} 已设为默认版本",
+        "uninstalled": "已卸载"
+      },
+      "version": {
+        "system": "System {{version}}",
+        "managed": "Managed {{version}}",
+        "download": "Download version {{version}}"
+      },
+      "progress": {
+        "cancelling": "Cancelling…",
+        "installing": "Installing…",
+        "uninstalling": "Uninstalling…",
+        "cancelingAria": "Cancelling {{name}}",
+        "installingAria": "Installing {{name}}",
+        "cancelDownloadAria": "Cancel download for {{name}}{{percent}}",
+        "downloaded": ", {{percent}}% downloaded"
+      },
+      "dialog": {
+        "uninstallTitle": "Uninstall {{name}}?",
+        "uninstallDescription": "This resource must be downloaded again before the related feature is used."
+      },
+      "errors": {
+        "load": "Failed to load resources",
+        "cancel": "Failed to cancel {{name}}",
+        "installVerification": "Installed resource was not detected. Refresh the status or retry.",
+        "install": "Failed to install {{name}}: {{reason}}",
+        "uninstall": "Failed to uninstall {{name}}",
+        "reveal": "Could not locate {{name}}",
+        "migrate": "Resource migration failed. The old directory will remain available as a compatibility path.",
+        "defaultSet": "Failed to set the default version for {{name}}"
+      },
+      "statusExtra": {
+        "downloadCancelled": "Download cancelled for {{name}}",
+        "nothingToUninstall": "No installed copy of {{name}} can be uninstalled",
+        "migrated": "Resources migrated to the current resource directory",
+        "defaultSet": "{{name}} {{version}} set as the default version"
+      }
     }
   },
   "titleBar": {

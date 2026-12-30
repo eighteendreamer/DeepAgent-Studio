@@ -850,7 +850,8 @@
         "auto": "自动审核",
         "autoDesc": "自动判断额外访问请求，可能误判。",
         "full": "完全访问权限",
-        "fullDesc": "可编辑任意文件并运行联网命令，无需审批。存在数据丢失或泄露风险。"
+        "fullDesc": "可编辑任意文件并运行联网命令，无需审批。存在数据丢失或泄露风险。",
+        "highRisk": "高风险"
       },
       "generalSection": {
         "title": "常规",
@@ -878,7 +879,11 @@
         "suggestionsDesc": "搜索项目文件和已连接应用，建议下一步操作",
         "import": "从其他 AI 应用导入工作内容",
         "importDesc": "导入您的设置、项目和最近聊天记录",
-        "importBtn": "导入"
+        "importBtn": "导入",
+        "restartRequired": "重启应用后可用",
+        "loadFailed": "加载失败",
+        "loading": "加载中…",
+        "retry": "重试"
       },
       "popup": {
         "title": "弹出窗口",
@@ -933,6 +938,74 @@
         "permissionDesc": "在审查通知限时显示提醒",
         "issue": "启用问题通知",
         "issueDesc": "需要输入或发生错误时显示提醒"
+      },
+      "permissionRules": {
+        "title": "工具权限规则",
+        "help": "每行一条，支持工具名或命令前缀。",
+        "priority": "拒绝优先，其次询问，最后允许",
+        "allow": "允许",
+        "ask": "询问",
+        "deny": "拒绝"
+      },
+      "agentEnvironments": {
+        "windows": "Windows 原生",
+        "windowsDesc": "直接在 Windows 中运行智能体",
+        "wsl": "适用于 Linux 的 Windows 子系统",
+        "wslDesc": "在 WSL 中运行智能体"
+      },
+      "languages": {
+        "auto": "自动检测",
+        "albanian": "阿尔巴尼亚语 (阿尔巴尼亚)",
+        "icelandic": "冰岛语 (冰岛)",
+        "georgian": "格鲁吉亚语 (格鲁吉亚)",
+        "macedonian": "马其顿语 (北马其顿)",
+        "mongolian": "蒙古语",
+        "burmese": "缅甸语 (缅甸)",
+        "japanese": "日本语 (日本) · 日语 (日本)",
+        "somali": "索马里语 (索马里)",
+        "armenian": "亚美尼亚语 (亚美尼亚)",
+        "traditionalChinese": "中文 (台湾) · 中文 (台湾)",
+        "hongKongChinese": "中文 (香港)",
+        "simplifiedChinese": "中文 (简体)",
+        "english": "English (US)"
+      },
+      "execution": {
+        "title": "高级执行防护",
+        "desc": "选入式安全岗哨，默认关闭。均为“宁可漏过不可误杀”的建议性机制（fail-open，不会阻断 run）。开启后会在相应时机额外调用一次轻量模型判定。",
+        "stall": {
+          "title": "停滞/假完成检测",
+          "desc": "终答时审查是否“只声称完成但无实际证据”，命中时注入一次建议提醒让模型继续。"
+        },
+        "command": {
+          "title": "命令注入检测（LLM）",
+          "desc": "对结构可疑的 shell 命令做一次模型复审，疑似注入/渗出时升级为人工审批。"
+        },
+        "trust": {
+          "title": "项目信任网关",
+          "desc": "未信任的项目目录下，即使是白名单命令也将 bash/shell 升级为人工审批。"
+        },
+        "adversarial": {
+          "title": "对抗式目标验证",
+          "desc": "任务改动文件并声称完成后，由一个只读“怀疑者面板”审核目标是否真正达成（多数驳回）。"
+        },
+        "trustedProjects": {
+          "title": "已信任的项目",
+          "desc": "你通过信任弹框授予信任的项目目录（子目录自动继承，不单列）。撤销后，开启信任网关时该目录将重新需要确认。",
+          "empty": "暂无已信任的项目。",
+          "revoke": "撤销"
+        }
+      },
+      "outputStyle": {
+        "title": "输出风格",
+        "desc": "内置系统提示风格，切换后自下一次会话生效（注入稳定可缓存的风格块）。",
+        "replyTitle": "回复风格",
+        "replyDesc": "默认：由基座提示词控制；解释型：边交付边补“为何”洞见；学习型：教学式讲解概念与思路。",
+        "default": "默认",
+        "explanatory": "解释型",
+        "learning": "学习型"
+      },
+      "errors": {
+        "saveComposer": "保存发送设置失败：{{error}}"
       }
     },
     "tabs": {
@@ -2253,6 +2326,111 @@
       "currentProject": "当前项目的",
       "restoreDescription": "将用这份备份恢复{{scope}}{{count}} 个 MCP 服务。请确认恢复点。",
       "cancel": "取消"
+    },
+    "resources": {
+      "groups": {
+        "runtime": "运行环境",
+        "languageServer": "语言服务",
+        "computerControl": "电脑控制",
+        "speech": "语音输入",
+        "media": "多媒体与文档",
+        "other": "其他资源"
+      },
+      "filters": {
+        "all": "全部",
+        "installed": "已安装",
+        "notInstalled": "未安装",
+        "downloading": "下载中",
+        "ariaLabel": "按安装状态筛选"
+      },
+      "actions": {
+        "migrate": "迁移资源",
+        "refresh": "刷新",
+        "cancelDownload": "取消下载",
+        "repair": "修复",
+        "update": "更新",
+        "reveal": "定位文件",
+        "uninstallMore": "卸载…",
+        "setDefault": "设为默认版本",
+        "retry": "重试",
+        "download": "下载",
+        "cancel": "取消",
+        "uninstall": "卸载",
+        "more": "更多操作"
+      },
+      "summary": {
+        "title": "资源概况",
+        "installed": "已安装",
+        "size": "资源大小",
+        "unknownSize": "未知大小",
+        "downloading": "下载中",
+        "itemCount": "{{count}} 项",
+        "installRatio": "已安装比例",
+        "storageLocation": "存储位置"
+      },
+      "search": "搜索资源",
+      "empty": {
+        "checking": "检测中…",
+        "unverified": "状态待确认",
+        "loading": "正在加载资源…",
+        "noMatch": "未找到匹配的资源",
+        "none": "暂无资源"
+      },
+      "status": {
+        "systemAvailable": "系统可用",
+        "systemInstalled": "系统已安装",
+        "newVersion": "有新版本",
+        "managedInstalled": "托管已安装",
+        "defaultVersion": "默认版本",
+        "installFailed": "安装失败",
+        "default": "默认",
+        "recommended": "推荐",
+        "needsRepair": "需要修复",
+        "installed": "已安装",
+        "unavailable": "不可用",
+        "unavailableAria": "不可用：{{reason}}",
+        "repaired": "已修复",
+        "updated": "已更新",
+        "downloadCancelled": "{{name}} 已取消下载",
+        "nothingToUninstall": "{{name}} 没有可卸载的安装",
+        "migrated": "资源已迁移到当前资源目录",
+        "defaultSet": "{{name}} {{version}} 已设为默认版本",
+        "uninstalled": "已卸载"
+      },
+      "version": {
+        "system": "系统 {{version}}",
+        "managed": "托管 {{version}}",
+        "download": "下载版本 {{version}}"
+      },
+      "progress": {
+        "cancelling": "取消中…",
+        "installing": "安装中…",
+        "uninstalling": "卸载中…",
+        "cancelingAria": "正在取消 {{name}}",
+        "installingAria": "正在安装 {{name}}",
+        "cancelDownloadAria": "取消下载 {{name}}{{percent}}",
+        "downloaded": "，已下载 {{percent}}%"
+      },
+      "dialog": {
+        "uninstallTitle": "卸载 {{name}}？",
+        "uninstallDescription": "相关功能下次使用前需要重新下载此资源。"
+      },
+      "errors": {
+        "load": "资源列表加载失败",
+        "cancel": "{{name}} 取消失败",
+        "installVerification": "安装后未检测到可用资源，请刷新状态或重试",
+        "install": "{{name}} 安装失败：{{reason}}",
+        "uninstall": "{{name}} 卸载失败",
+        "reveal": "无法定位 {{name}}",
+        "migrate": "资源迁移失败，旧目录仍会继续作为兼容读取目录",
+        "defaultSet": "{{name}} 默认版本设置失败"
+      },
+      "statusExtra": {
+        "downloadCancelled": "{{name}} 已取消下载",
+        "nothingToUninstall": "{{name}} 没有可卸载的安装",
+        "migrated": "资源已迁移到当前资源目录",
+        "defaultSet": "{{name}} {{version}} 已设为默认版本"
+      }
     }
   },
   "titleBar": {
