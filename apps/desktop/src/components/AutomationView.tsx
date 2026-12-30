@@ -43,13 +43,14 @@ export interface AutomationProps {
   onSelect: (id: string) => void;
 }
 
-const filters = ["全部任务","已开启","已暂停","已归档","计划已结束"];
+const filterKeys = ["all", "enabled", "paused", "archived", "exhausted"] as const;
 const group = (task: Task) => task.archived ? 3 : task.exhausted ? 4 : task.paused ? 2 : 1;
 const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
 export function AutomationView({ active, sidebar, projects, selectedId: id, requestedRun, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
   const { t } = useTranslation();
+  const filters = filterKeys.map(key => t(`automationView.filters.${key}`));
   const [tasks,setTasks] = useState<Task[]>([]);
   const [query,setQuery] = useState("");
   const [searching,setSearching] = useState(false);
@@ -187,7 +188,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     const unlisten = import("@tauri-apps/api/event").then(({listen}) =>
       listen<[string,string,string]>("deepagent:scheduled-notice", ({payload:[taskId,,status]}) => {
         const title = titles.current.get(taskId);
-        if (title && !document.hidden && document.hasFocus()) notify(title + (status==="completed" ? " · 已完成" : status==="interrupted" ? " · 已中断" : " · 执行失败"));
+        if (title && !document.hidden && document.hasFocus()) notify(title + (status==="completed" ? " · " + t("automationView.runtime.completed") : status==="interrupted" ? " · " + t("automationView.runtime.interrupted") : " · " + t("automationView.runtime.failed")));
       }));
     return ()=>{ void unlisten.then(stop=>stop()).catch(()=>{}); };
   },[active]);
@@ -197,7 +198,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     Promise.all([listActiveHarnessModels(), getHarnessModelSelection().catch(()=>null)]).then(([rows,selection]) => {
       const current = rows.find(m=>m.providerId===selection?.providerId && m.modelName===selection?.modelName);
       if (!stale) setModels(current ? [current,...rows.filter(m=>m!==current)] : rows);
-    }).catch(() => { if (!stale) { setModels([]); message.error("无法加载已启用模型"); } });
+    }).catch(() => { if (!stale) { setModels([]); message.error(t("automationView.runtime.modelsLoadFailed")); } });
     return () => { stale = true; };
   }, [shouldLoadModels]);
   const recent = useMemo(() => [...tasks.filter(task => task.preview && !task.archived),...recentRows].sort((a,b)=>b.createdAt-a.createdAt)
@@ -246,7 +247,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     if(!task.summary){setEditor(task);return;}
     void getScheduledTask(task.id).then(full=>{
       if(full)setEditor(fromSchedule(full));
-      else message.error("任务已移除");
+      else message.error(t("automationView.runtime.taskRemoved"));
     }).catch(e=>message.error(String(e)));
   }
   async function save(task:Task) {
@@ -258,13 +259,13 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
         if (task.id) patch(task,{...saved,title:saved.title || task.title,lastRun:task.lastRun});
         else add(fromSchedule(saved));
         void refresh();
-        notify((task.id ? "任务已保存" : "自动化任务已开启") + (saved.nextRunAt ? " · 下次 " + new Date(saved.nextRunAt).toLocaleString() : ""));
+        notify(t(task.id ? "automationView.runtime.taskSaved" : "automationView.runtime.taskEnabled", { next: saved.nextRunAt ? new Date(saved.nextRunAt).toLocaleString() : t("automationView.runtime.noNextRun") }));
         setConfirm(null);
       } else {
         const nextRunAt = previewDeadline(task.cron);
         if (task.id) patch(task,{...task,nextRunAt});
         else add({...task,id:newId(),title:task.prompt.split("\n")[0].slice(0,48),createdAt:Date.now(),nextRunAt});
-        notify(task.id ? "已保存预览" : "已创建预览，关闭应用后清除");
+        notify(t(task.id ? "automationView.runtime.previewSaved" : "automationView.runtime.previewCreated"));
       }
       setEditor(null);
     } catch (e) { message.error(String(e)); }
@@ -279,13 +280,13 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       setTasks(old=>old.filter(row=>row.id!==task.id));
       if (task.id === id) onSelect("");
       setConfirm(null);
-      notify("自动化任务已删除");
+      notify(t("automationView.runtime.taskDeleted"));
     } catch (e) { message.error(String(e)); }
     finally { setSaving(false); }
   }
   async function copy(text:string) {
-    try { await writeClipboardText(text); notify("已复制"); }
-    catch { message.error("无法写入剪贴板"); }
+    try { await writeClipboardText(text); notify(t("automationView.runtime.copied")); }
+    catch { message.error(t("automationView.runtime.clipboardFailed")); }
   }
   async function operate(task:Task, action:"toggle"|"run"|"stop") {
     if (saving) return;
@@ -295,16 +296,16 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
         const paused = !task.paused;
         const updated = task.preview ? task : await setScheduledTaskEnabled(task,!paused);
         patch(task,{paused, revision:updated.revision,nextRunAt:updated.nextRunAt});
-        notify(!paused ? "自动化任务已恢复" + (updated.nextRunAt ? " · 下次 " + new Date(updated.nextRunAt).toLocaleString() : "") :
-          task.lastRun && !task.lastRun.finished ? "已暂停后续调度，当前任务仍在运行" : "自动化任务已成功暂停");
+        notify(!paused ? t("automationView.runtime.taskResumed", { next: updated.nextRunAt ? new Date(updated.nextRunAt).toLocaleString() : t("automationView.runtime.noNextRun") }) :
+          task.lastRun && !task.lastRun.finished ? t("automationView.runtime.pausedFutureRuns") : t("automationView.runtime.taskPaused"));
       } else if (action==="run") {
         const lastRun = await runScheduledTaskNow(task.id);
         open(task);
         patch(task,{lastRun});
-        notify("已提交运行");
+        notify(t("automationView.runtime.runSubmitted"));
       } else if (task.lastRun) {
         const ack = await cancelRun(task.lastRun.runId);
-        notify(ack.accepted ? "正在停止任务" : "本次运行已结束或不存在");
+        notify(ack.accepted ? t("automationView.runtime.stoppingTask") : t("automationView.runtime.runEnded"));
       }
     } catch(e) { message.error(String(e)); }
     finally { setSaving(false); if (!task.preview) void refresh(); }
@@ -316,57 +317,57 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       const saved=task.preview ? null : await manageScheduledTask(task,action);
       if(action==="fork") {
         const fork=saved ? fromSchedule(saved) : {...task,id:newId(),draft:"",lastRun:null,
-          exhausted:false,title:task.title+" · 分叉",paused:true,pinned:false,archived:false,createdAt:Date.now()};
+          exhausted:false,title:task.title+" · "+t("automationView.runtime.forkSuffix"),paused:true,pinned:false,archived:false,createdAt:Date.now()};
         add(fork);
-        notify("已创建分叉，默认暂停");
+        notify(t("automationView.runtime.forkCreated"));
       } else if(action==="archive") {
         const archived=!task.archived;
         patch(task,{archived,paused:true,revision:saved?.revision,nextRunAt:null});
         filterBy(archived ? 3 : 0);
-        notify(archived ? (task.lastRun && !task.lastRun.finished ? "已归档，当前运行将继续" : "已归档") : "已取消归档，计划仍暂停");
+        notify(archived ? (task.lastRun && !task.lastRun.finished ? t("automationView.runtime.archivedRunningContinues") : t("automationView.runtime.archived")) : t("automationView.runtime.unarchivedPaused"));
       } else {
         patch(task,{pinned:!task.pinned,revision:saved?.revision});
-        notify(task.pinned ? "已取消置顶" : "已置顶");
+        notify(task.pinned ? t("automationView.runtime.unpinned") : t("automationView.runtime.pinned"));
       }
     } catch(e) { message.error(String(e)); }
     finally { setSaving(false); if(!task.preview) void refresh(); }
   }
   function managementItems(task:Task) {
     return [
-      {label:task.pinned?"取消置顶":"置顶",icon:<Pin/>,disabled:saving,onSelect:()=>void manage(task,"pin")},
-      {label:"分叉",icon:<GitFork/>,disabled:saving,onSelect:()=>void manage(task,"fork")},
-      {label:task.archived?"取消归档":"归档",icon:<Archive/>,disabled:saving,onSelect:()=>void manage(task,"archive")},
+      {label:task.pinned?t("automationView.actions.unpin"):t("automationView.actions.pin"),icon:<Pin/>,disabled:saving,onSelect:()=>void manage(task,"pin")},
+      {label:t("automationView.actions.fork"),icon:<GitFork/>,disabled:saving,onSelect:()=>void manage(task,"fork")},
+      {label:task.archived?t("automationView.actions.unarchive"):t("automationView.actions.archive"),icon:<Archive/>,disabled:saving,onSelect:()=>void manage(task,"archive")},
     ];
   }
   function itemMenu(task:Task) {
     const running = task.lastRun && !task.lastRun.finished;
     return [
-      {label:task.paused?"恢复":"暂停",icon:task.paused?<CirclePlay/>:<CirclePause/>,disabled:saving || task.exhausted || task.archived,
+      {label:task.paused?t("automationView.actions.resume"):t("automationView.actions.pause"),icon:task.paused?<CirclePlay/>:<CirclePause/>,disabled:saving || task.exhausted || task.archived,
         onSelect:()=>void operate(task,"toggle")},
-      !task.preview ? {label:running?"停止本次运行":"立即运行",icon:running?<CirclePause/>:<CirclePlay/>,disabled:saving || (!!task.archived && !running),
-        onSelect:()=>void operate(task,running?"stop":"run")} : {label:"填入聊天框",icon:<RotateCw/>,disabled:task.archived,onSelect:()=>{
+      !task.preview ? {label:running?t("automationView.actions.stopRun"):t("automationView.actions.runNow"),icon:running?<CirclePause/>:<CirclePlay/>,disabled:saving || (!!task.archived && !running),
+        onSelect:()=>void operate(task,running?"stop":"run")} : {label:t("automationView.actions.fillChat"),icon:<RotateCw/>,disabled:task.archived,onSelect:()=>{
         open(task); patch(task,{draft:[task.draft,task.prompt].filter(Boolean).join("\n")});
       }},
-      {label:"编辑",icon:<Pencil/>,onSelect:()=>edit(task)},
-      {label:"复制任务链接",icon:<Link/>,disabled:task.preview,onSelect:()=>copy(automationLink(task.id))},
-      {label:"删除",icon:<Trash2/>,destructive:true,onSelect:()=>setConfirm({task,action:"delete"})},
+      {label:t("automationView.actions.edit"),icon:<Pencil/>,onSelect:()=>edit(task)},
+      {label:t("automationView.actions.copyLink"),icon:<Link/>,disabled:task.preview,onSelect:()=>copy(automationLink(task.id))},
+      {label:t("automationView.actions.delete"),icon:<Trash2/>,destructive:true,onSelect:()=>setConfirm({task,action:"delete"})},
       ...managementItems(task),
     ];
   }
   function titleMenu(task:Task) {
     const move = (project: string | null) => void save({...task, execution:{...task.execution, project}});
     return [
-      {label:"重命名",icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
+      {label:t("automationView.actions.rename"),icon:<Pencil/>,onSelect:()=>setConfirm({task,action:"rename"})},
       ...managementItems(task),
-      {label:"复制",icon:<Copy/>,children:sessionCopyItems(copyActions ?? {
+      {label:t("automationView.actions.copy"),icon:<Copy/>,children:sessionCopyItems(copyActions ?? {
         onCopyDeepLink: task.preview ? undefined : () => copy(automationLink(task.id)),
-        onCopy: () => copy(`# ${task.title}\n\n${task.prompt}\n\n执行时间：${describe(task).schedule}`),
+        onCopy: () => copy(`# ${task.title}\n\n${task.prompt}\n\n${t("automationView.runtime.scheduleLabel")}${describe(task).schedule}`),
       })},
-      {label:"编辑定时任务…",icon:<Clock/>,onSelect:()=>edit(task)},
+      {label:t("automationView.actions.editSchedule"),icon:<Clock/>,onSelect:()=>edit(task)},
       itemMenu(task)[4],
-      {label:"移至项目",icon:<FolderInput/>,children:[{label:"跟随当前项目",onSelect:()=>move(null)},
+      {label:t("automationView.actions.moveProject"),icon:<FolderInput/>,children:[{label:t("automationView.thread.followSystem"),onSelect:()=>move(null)},
         ...projects.map(p=>({label:p.name,onSelect:()=>move(p.path)}))]},
-      {label:"在新窗口中打开",disabled:task.preview,separatorBefore:true,
+      {label:t("automationView.actions.openWindow"),disabled:task.preview,separatorBefore:true,
         onSelect:()=>void openAutomationWindow(task.id).catch(e=>message.error(String(e)))},
     ];
   }
@@ -391,32 +392,32 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
     [active,selected,currentRun?.runId,currentRun?.sessionId,copyActions,projects,saving,messages,renderChat,chatReady,runDrafts]);
 
   const tools = [
-    {label:"每日简报",onSelect:()=>create(t("automationView.prompts.dailyBriefing"))},
-    {label:"每周回顾",onSelect:()=>create(t("automationView.prompts.weeklyReview"),"0 9 * * 1")},
-    {label:"项目监控",onSelect:()=>create(t("automationView.prompts.projectMonitoring"),"0 18 * * 1-5")},
-    {label:"通过聊天创建",separatorBefore:true,onSelect:()=>createAutomationViaChat(t("automationView.chatPrompt"))},
-    {label:"刷新任务",icon:<RefreshCw/>,disabled:loading || !desktop,onSelect:()=>void refresh()},
+    {label:t("automationView.dailyBriefing"),onSelect:()=>create(t("automationView.prompts.dailyBriefing"))},
+    {label:t("automationView.weeklyReview"),onSelect:()=>create(t("automationView.prompts.weeklyReview"),"0 9 * * 1")},
+    {label:t("automationView.projectMonitoring"),onSelect:()=>create(t("automationView.prompts.projectMonitoring"),"0 18 * * 1-5")},
+    {label:t("automationView.createViaChat"),separatorBefore:true,onSelect:()=>createAutomationViaChat(t("automationView.chatPrompt"))},
+    {label:t("automationView.runtime.refreshTasks"),icon:<RefreshCw/>,disabled:loading || !desktop,onSelect:()=>void refresh()},
   ];
   return <div className="au-workspace" data-app-surface="workspace">
     {active && sidebar && createPortal(<aside className="app-conversation-sidebar au-directory">
       <div className="app-conversation-sidebar-header gap-1">
         <h1 className="flex-1 text-lg font-semibold leading-[26px]">{t("automationView.title")}</h1>
-        <Menu label="" ariaLabel="筛选任务" icon={<ListFilter className="sidebar-main-icon"/>} items={filters.map((label,i)=>({
+        <Menu label="" ariaLabel={t("automationView.runtime.filterTasks")} icon={<ListFilter className="sidebar-main-icon"/>} items={filters.map((label,i)=>({
           label, icon:filter===i?<Check/>:null,onSelect:()=>filterBy(i),
         }))}/>
-        <HoverInfo content="搜索任务">
-          <Button variant="ghost" className="ui-icon-button" aria-label="搜索任务" aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search className="sidebar-main-icon"/></Button>
+        <HoverInfo content={t("automationView.runtime.searchTasks")}>
+          <Button variant="ghost" className="ui-icon-button" aria-label={t("automationView.runtime.searchTasks")} aria-pressed={searching} onClick={()=>{setSearching(!searching);search("");}}><Search className="sidebar-main-icon"/></Button>
         </HoverInfo>
       </div>
-      {searching && <input autoFocus className="mx-2 mb-2" type="search" placeholder="搜索任务" value={query} onChange={e=>search(e.target.value)}
+      {searching && <input autoFocus className="mx-2 mb-2" type="search" placeholder={t("automationView.runtime.searchTasks")} value={query} onChange={e=>search(e.target.value)}
         onKeyDown={e=>{ if (e.key==="Escape") { setSearching(false);search(""); }}}/>}
       <div className="au-row au-new sidebar-primary-action px-3">
-        <Button variant="ghost" className="sidebar-create-button hover:bg-sidebar-highlight" onClick={()=>create()}><Plus className="sidebar-main-icon"/>新建任务</Button>
-        <Menu liquid label="" ariaLabel="模板和更多操作" icon={<Ellipsis className="sidebar-main-icon"/>} items={tools}/>
+        <Button variant="ghost" className="sidebar-create-button hover:bg-sidebar-highlight" onClick={()=>create()}><Plus className="sidebar-main-icon"/>{t("automationView.runtime.newTask")}</Button>
+        <Menu liquid label="" ariaLabel={t("automationView.runtime.moreActions")} icon={<Ellipsis className="sidebar-main-icon"/>} items={tools}/>
       </div>
       <div className="au-scroll flex-1 space-y-5 px-2 pb-3">
-        {error && <Button variant="ghost" onClick={()=>void refresh()}>加载失败，点击重试</Button>}
-        {!rows.length && !error && <p>{loading?"加载中…":query || filter?"没有匹配的任务":"暂无自动化任务"}</p>}
+        {error && <Button variant="ghost" onClick={()=>void refresh()}>{t("automationView.thread.loadFailed")}</Button>}
+        {!rows.length && !error && <p>{loading?t("automationView.thread.loading"):query || filter?t("automationView.runtime.noMatchingTasks"):t("automationView.runtime.noTasks")}</p>}
         {[1,2,4,3].map(i=>{
           const groupRows = rows.filter(task=>group(task)===i);
           return groupRows.length ? <section key={i}>
@@ -424,9 +425,9 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
             {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
               <HoverInfo content={task.title} side="right"><button type="button" onClick={()=>open(task)}>
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
-                <small>{subtitle(task)}{task.preview ? " · 预览" : task.lastRun && " · "+runLabel(task)}</small>
+                <small>{subtitle(task)}{task.preview ? " · " + t("automationView.thread.preview") : task.lastRun && " · "+runLabel(task)}</small>
               </button></HoverInfo>
-              <Menu liquid label="" ariaLabel={task.title+" 的操作"} icon={<Ellipsis/>} items={itemMenu(task)}/>
+              <Menu liquid label="" ariaLabel={t("automationView.runtime.taskActions", {title: task.title})} icon={<Ellipsis/>} items={itemMenu(task)}/>
             </div>)}
           </section> : null;
         })}
@@ -434,24 +435,24 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
       </div>
     </aside>,sidebar)}
     {pending || (id && !selected && desktop && detailError?.id!==id) ?
-      <div className="au-thread" aria-busy="true"><div className="au-bar"><span className="truncate">{heading?.title ?? "加载中…"}</span></div></div> :
+      <div className="au-thread" aria-busy="true"><div className="au-bar"><span className="truncate">{heading?.title ?? t("automationView.thread.loading")}</span></div></div> :
     !selected && detailError?.id===id ?
       <div className="au-empty">
-        <h2>{detailError.missing ? "任务不存在或已移除" : "无法加载任务详情"}</h2>
-        <Button variant="secondary" onClick={()=>{setDetailError(undefined);reload(k=>k+1);}}>重试</Button>
+        <h2>{detailError.missing ? t("automationView.runtime.taskMissing") : t("automationView.runtime.taskLoadFailed")}</h2>
+        <Button variant="secondary" onClick={()=>{setDetailError(undefined);reload(k=>k+1);}}>{t("automationView.retry")}</Button>
       </div> :
     selected ? thread :
       <div className="au-empty">
         <CalendarCheck size={38} strokeWidth={1.8}/>
-        <h2>{id && !loading ? "任务不存在或已移除" : "安排任务"}</h2>
-        <p>让 DeepAgent 按计划处理重复工作。</p>
-        <Button onClick={()=>create()}>新建任务</Button>
+        <h2>{id && !loading ? t("automationView.runtime.taskMissing") : t("automationView.runtime.scheduleTask")}</h2>
+        <p>{t("automationView.runtime.scheduleDescription")}</p>
+        <Button onClick={()=>create()}>{t("automationView.runtime.newTask")}</Button>
       </div>}
     {active && editor && <Editor initial={editor} editing={!!editor.id} models={models} projects={projects} desktop={desktop}
       saving={saving} close={()=>setEditor(null)} save={save}/>}
     {active && confirm && <Dialog open onOpenChange={open=>{ if (!open && !saving) setConfirm(null); }}>
       <DialogContent className="max-w-sm">
-        <DialogHeader><DialogTitle>{confirm.action==="delete"?"删除自动化任务？":"重命名"}</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle>{confirm.action==="delete"?t("automationView.runtime.deleteTaskTitle"):t("automationView.actions.rename")}</DialogTitle></DialogHeader>
         <form className="space-y-4 px-6 pb-6" onSubmit={event=>{
           event.preventDefault();
           if (confirm.action==="delete") return void remove(confirm.task);
@@ -459,11 +460,11 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
           if (title && !confirm.task.preview) return void save({...confirm.task,title});
           if (title) {patch(confirm.task,{title});setConfirm(null);}
         }}>
-          {confirm.action==="delete"?<p className="break-words">确定删除「{confirm.task.title}」？{!confirm.task.preview && "此操作会停止实际调度。"}</p>:
+          {confirm.action==="delete"?<p className="break-words">{t("automationView.runtime.confirmDelete", {title: confirm.task.title})}{!confirm.task.preview && " " + t("automationView.runtime.stopScheduledTask")}</p>:
             <input autoFocus required name="title" maxLength={100} className="w-full rounded-lg border p-2" defaultValue={confirm.task.title}/>}
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" disabled={saving} onClick={()=>setConfirm(null)}>取消</Button>
-            <Button loading={saving} type="submit" variant={confirm.action==="delete"?"danger":"primary"}>{confirm.action==="delete"?"删除":"保存"}</Button>
+            <Button variant="secondary" disabled={saving} onClick={()=>setConfirm(null)}>{t("automationView.cancel")}</Button>
+            <Button loading={saving} type="submit" variant={confirm.action==="delete"?"danger":"primary"}>{confirm.action==="delete"?t("automationView.delete"):t("automationView.save")}</Button>
           </div>
         </form>
       </DialogContent>
