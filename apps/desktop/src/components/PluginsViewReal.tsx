@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useListBatch } from "./ui/ListBatch";
 import type { ReactNode } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -92,11 +93,11 @@ type PendingConfirmAction = {
   onConfirm: () => Promise<void>;
 };
 
-const originTabs: Array<{ id: OriginFilter; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "builtin", label: "DeepAgent 提供" },
-  { id: "workspace", label: "工作区" },
-  { id: "personal", label: "个人" },
+const originTabKeys: Array<{ id: OriginFilter; key: string }> = [
+  { id: "all", key: "plugins.originTabs.all" },
+  { id: "builtin", key: "plugins.originTabs.builtin" },
+  { id: "workspace", key: "plugins.originTabs.workspace" },
+  { id: "personal", key: "plugins.originTabs.personal" },
 ];
 
 const categoryOrder = [
@@ -116,6 +117,8 @@ const emptyCreateDraft: CreatePluginDraft = {
 };
 
 export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (pluginId: string, pageId: string) => void } = {}) {
+  const { t } = useTranslation();
+  const originTabs = originTabKeys.map(tab => ({ id: tab.id, label: t(tab.key) }));
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [selectedPlugin, setSelectedPlugin] = useState<Plugin | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
@@ -179,14 +182,14 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
         if (cancelled) return;
         setSelectedPlugin(plugin);
         setDetailLoading(false);
-        if (!plugin) setError(`插件 ${selectedId} 不存在`);
+        if (!plugin) setError(t("plugins.notFoundWithId", {id: selectedId}));
         if (!plugin) return;
         void listPluginOutputStyles()
           .then((styles) => {
             if (!cancelled) setOutputStyles(styles);
           })
           .catch((err) => {
-            if (!cancelled) setError(`加载插件样式失败：${err instanceof Error ? err.message : String(err)}`);
+            if (!cancelled) setError(t("plugins.stylesLoadFailed", {error: err instanceof Error ? err.message : String(err)}));
           });
       })
       .catch((err) => {
@@ -272,9 +275,9 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
   const togglePlugin = async (plugin: PluginSummary | Plugin, enabled: boolean) => {
     if (!enabled && plugin.enabled && plugin.required_by.length > 0) {
       setConfirmDialog({
-        title: `禁用 ${plugin.display_name}`,
-        message: "禁用这个插件后，依赖它的已启用插件会失去对应运行时能力。",
-        submitLabel: "禁用插件",
+        title: t("plugins.confirm.disableTitle", {name: plugin.display_name}),
+        message: t("plugins.confirm.disableMessage"),
+        submitLabel: t("plugins.confirm.disable"),
         tone: "warning",
         dependents: plugin.required_by,
         onConfirm: async () => applyPluginToggle(plugin, false),
@@ -290,12 +293,12 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
       return;
     }
     setConfirmDialog({
-      title: `卸载 ${plugin.display_name}`,
+      title: t("plugins.confirm.uninstallTitle", {name: plugin.display_name}),
       message:
         plugin.required_by.length > 0
-          ? "卸载这个插件会移除依赖插件需要的能力。"
-          : "确认卸载这个插件？",
-      submitLabel: "卸载插件",
+          ? t("plugins.confirm.uninstallMessage")
+          : t("plugins.confirm.uninstallQuestion"),
+      submitLabel: t("plugins.confirm.uninstall"),
       tone: "danger",
       dependents: plugin.required_by,
       onConfirm: async () => {
@@ -318,26 +321,26 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
     if (isTauri()) {
       const dialog = await import("@tauri-apps/plugin-dialog");
       const selected = await dialog.open({
-        title: "选择插件目录",
+        title: t("plugins.chooseDirectory"),
         directory: true,
         multiple: false,
       });
       return typeof selected === "string" ? selected : null;
     }
-    return window.prompt("插件目录路径")?.trim() || null;
+    return window.prompt(t("plugins.directoryPath"))?.trim() || null;
   };
 
   const chooseZip = async (): Promise<string | null> => {
     if (isTauri()) {
       const dialog = await import("@tauri-apps/plugin-dialog");
       const selected = await dialog.open({
-        title: "选择插件 zip",
+        title: t("plugins.chooseZip"),
         multiple: false,
         filters: [{ name: "Zip", extensions: ["zip"] }],
       });
       return typeof selected === "string" ? selected : null;
     }
-    return window.prompt("插件 zip 路径")?.trim() || null;
+    return window.prompt(t("plugins.zipPath"))?.trim() || null;
   };
 
   const openScanDialog = (action: PendingScanAction) => {
@@ -414,8 +417,8 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
     try {
       const report = await scanPlugin(path);
       openScanDialog({
-        title: "安装目录插件",
-        submitLabel: highRiskCount(report) > 0 ? "继续安装" : "安装插件",
+        title: t("plugins.installDirectory"),
+        submitLabel: highRiskCount(report) > 0 ? t("plugins.continueInstall") : t("plugins.install"),
         report,
         onConfirm: async () => {
           const plugin = await installPluginFromDir(path, true);
@@ -437,8 +440,8 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
     try {
       const report = await scanPluginZip(path);
       openScanDialog({
-        title: "安装 Zip 插件",
-        submitLabel: highRiskCount(report) > 0 ? "继续安装" : "安装插件",
+        title: t("plugins.installZip"),
+        submitLabel: highRiskCount(report) > 0 ? t("plugins.continueInstall") : t("plugins.install"),
         report,
         onConfirm: async () => {
           const plugin = await installPluginFromZip(path, true);
@@ -483,31 +486,31 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
           />
         ) : (
           <div className="mx-auto w-full max-w-[984px] px-6 py-[26px]">
-            <Button variant="ghost" onClick={() => setSelectedId(null)}>返回插件列表</Button>
-            <EmptyState text={detailLoading ? "正在加载插件详情..." : error || "插件不存在"} />
+            <Button variant="ghost" onClick={() => setSelectedId(null)}>{t("plugins.backToList")}</Button>
+            <EmptyState text={detailLoading ? t("plugins.loadingDetails") : error || t("plugins.notFound")} />
           </div>
         )
       ) : (
-        <CustomizePage<OriginFilter> title="插件" tabs={originTabs} active={origin} onSelect={setOrigin}
-          search={query} onSearch={setQuery} placeholder="搜索插件、能力或来源"
+        <CustomizePage<OriginFilter> title={t("plugins.title")} tabs={originTabs} active={origin} onSelect={setOrigin}
+          search={query} onSearch={setQuery} placeholder={t("plugins.searchPlaceholder")}
           actions={<>
-            <HoverInfo content="刷新">
-              <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label="刷新" onClick={() => void load()}>
+            <HoverInfo content={t("plugins.refresh")}>
+              <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label={t("plugins.refresh")} onClick={() => void load()}>
                 <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
               </Button>
             </HoverInfo>
             <DropdownMenu>
-              <HoverInfo content="添加插件">
+              <HoverInfo content={t("plugins.addPlugin")}>
                 <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label="添加插件">
+                  <Button variant="ghost" size="icon" className={toolbarIconBtn} aria-label={t("plugins.addPlugin")}>
                     <Plus className="size-4" />
                   </Button>
                 </DropdownMenuTrigger>
               </HoverInfo>
               <DropdownMenuContent align="end" className="w-44 space-y-0.5 rounded-[18px] p-2">
-                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromDirectory()}><FolderOpen className="size-4" />目录安装</DropdownMenuItem>
-                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromArchive()}><FileArchive className="size-4" />Zip 安装</DropdownMenuItem>
-                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => setCreateOpen(true)}><Plus className="size-4" />创建</DropdownMenuItem>
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromDirectory()}><FolderOpen className="size-4" />{t("plugins.directoryInstall")}</DropdownMenuItem>
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => void installFromArchive()}><FileArchive className="size-4" />{t("plugins.zipInstall")}</DropdownMenuItem>
+                <DropdownMenuItem className="h-9 gap-2.5 rounded-xl px-2.5" onSelect={() => setCreateOpen(true)}><Plus className="size-4" />{t("plugins.create")}</DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
           </>}>
@@ -519,9 +522,9 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             )}
 
             <section className="mb-[22px]">
-              <CustomizeHeading>已安装 {installed.length} 个插件</CustomizeHeading>
+              <CustomizeHeading>{t("plugins.installedCount", {count: installed.length})}</CustomizeHeading>
               {installed.length === 0 ? (
-                <EmptyState text="暂无已启用或已安装插件" />
+                <EmptyState text={t("plugins.noInstalled")} />
               ) : (
                 <div className={`plugin-list-grid ${layout.grid}`}>
                   {installedBatch.rows.map((plugin) => (
@@ -540,13 +543,13 @@ export function PluginsView({ onOpenSettingsPage }: { onOpenSettingsPage?: (plug
             </section>
 
             {loading ? (
-              <EmptyState text="正在加载插件..." />
+              <EmptyState text={t("plugins.loading")} />
             ) : grouped.length === 0 ? (
-              <EmptyState text="没有匹配的插件" />
+              <EmptyState text={t("plugins.noMatch")} />
             ) : (
               grouped.map((group) => (
                 <section key={group.category} className="mb-[22px]">
-                  <CustomizeHeading>{categoryLabel(group.category)}</CustomizeHeading>
+                  <CustomizeHeading>{categoryLabel(group.category, t)}</CustomizeHeading>
                   <div className={`plugin-list-grid ${layout.grid}`}>
                     {group.plugins.map((plugin) => (
                       <PluginRow
@@ -610,6 +613,7 @@ function PluginRow({
   onToggle: (enabled: boolean) => void;
   onRemove: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <div className="flex min-h-[71px] min-w-0 items-center gap-2 rounded-[14px] pr-3 transition-colors hover:bg-ui-tint">
       <Button
@@ -620,13 +624,13 @@ function PluginRow({
       >
         <CustomizeItem icon={<PluginIcon plugin={plugin} />} name={plugin.display_name}
           description={plugin.description}
-          badge={<HoverInfo content={plugin.capabilities.join(" · ")}><span>{plugin.available ? originLabel(plugin.origin) : "不可用"}</span></HoverInfo>} />
+          badge={<HoverInfo content={plugin.capabilities.join(" · ")}><span>{plugin.available ? originLabel(plugin.origin, t) : t("plugins.unavailable")}</span></HoverInfo>} />
       </Button>
       <Switch
         checked={plugin.enabled}
         onCheckedChange={onToggle}
         disabled={busy || !plugin.available}
-        aria-label={`${plugin.enabled ? "禁用" : "启用"} ${plugin.display_name}`}
+        aria-label={`${plugin.enabled ? t("plugins.disable") : t("plugins.enable")} ${plugin.display_name}`}
       />
       {plugin.origin === "personal" && (
         <DropdownMenu>
@@ -634,15 +638,15 @@ function PluginRow({
             <Button
               variant="ghost"
               size="icon"
-              aria-label={`${plugin.display_name} 插件选项`}
-              title="插件选项"
+              aria-label={t("plugins.pluginOptions", {name: plugin.display_name})}
+              title={t("plugins.pluginOptionsTitle")}
             >
               <Ellipsis className="h-4 w-4" aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem className="text-red-600" onSelect={onRemove}>
-              卸载插件
+              {t("plugins.uninstall")}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -670,6 +674,7 @@ function PluginDetail({
   onRepair: () => void;
   onOpenSettingsPage?: (pluginId: string, pageId: string) => void;
 }) {
+  const { t } = useTranslation();
   const settingsPages = (plugin.contributions ?? []).filter(
     (contribution): contribution is Extract<PluginContributionEntry, { kind: "page" }> =>
       contribution.kind === "page"
@@ -687,7 +692,7 @@ function PluginDetail({
           className="mb-6 h-5 gap-2 px-0 py-0 text-sm hover:bg-transparent"
         >
           <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          插件列表
+          {t("plugins.pluginList")}
         </Button>
 
         {error && (
@@ -713,7 +718,7 @@ function PluginDetail({
           <div className="flex flex-wrap items-center gap-2">
             {plugin.dependencies_pending && (
               <Button variant="outline" disabled={busy} onClick={onRepair}>
-                {busy ? "正在安装依赖…" : "安装或修复依赖"}
+                {busy ? t("plugins.installingDependencies") : t("plugins.repairDependencies")}
               </Button>
             )}
             {plugin.enabled && onOpenSettingsPage && settingsPages.map(contribution => (
@@ -725,11 +730,11 @@ function PluginDetail({
                 {contribution.title}
               </Button>
             ))}
-            <Switch
+              <Switch
               checked={plugin.enabled}
               onCheckedChange={onToggle}
               disabled={busy || !plugin.available}
-              aria-label={`${plugin.display_name} 插件`}
+              aria-label={t("plugins.pluginToggle", {name: plugin.display_name})}
             />
           </div>
         </div>
@@ -739,12 +744,12 @@ function PluginDetail({
         </p>
 
         <div className="mb-6 grid grid-cols-[repeat(auto-fit,minmax(min(128px,100%),1fr))] gap-2.5">
-          <Metric label="技能" value={plugin.skill_count} />
-          <Metric label="MCP" value={plugin.mcp_server_count} />
-          <Metric label="钩子" value={plugin.hook_count} />
-          <Metric label="命令" value={plugin.command_count} />
-          <Metric label="应用" value={plugin.app_count} />
-          <Metric label="样式" value={plugin.output_style_count ?? 0} />
+          <Metric label={t("plugins.metrics.skills")} value={plugin.skill_count} />
+          <Metric label={t("plugins.metrics.mcp")} value={plugin.mcp_server_count} />
+          <Metric label={t("plugins.metrics.hooks")} value={plugin.hook_count} />
+          <Metric label={t("plugins.metrics.commands")} value={plugin.command_count} />
+          <Metric label={t("plugins.metrics.apps")} value={plugin.app_count} />
+          <Metric label={t("plugins.metrics.styles")} value={plugin.output_style_count ?? 0} />
         </div>
 
         {(plugin.contributions?.length ?? 0) > 0 && <ContributionsSection contributions={plugin.contributions ?? []} />}
@@ -760,9 +765,10 @@ function PluginDetail({
 }
 
 function ContributionsSection({ contributions }: { contributions: PluginContributionEntry[] }) {
+  const { t } = useTranslation();
   return (
     <section className="mb-[22px]">
-      <h2 className="mb-4 text-[16px] font-semibold text-text-base">提供的能力</h2>
+      <h2 className="mb-4 text-[16px] font-semibold text-text-base">{t("plugins.capabilitiesProvided")}</h2>
       <div className="flex flex-wrap gap-2">
         {contributions.map((contribution) => {
           return (
@@ -771,7 +777,7 @@ function ContributionsSection({ contributions }: { contributions: PluginContribu
               className="inline-flex items-center gap-2 rounded-full border border-border-theme px-3 py-1.5 text-[12px] text-text-base"
             >
               <span className="font-medium">{contributionTitle(contribution)}</span>
-              <MiniBadge>{contributionKindLabel(contribution.kind)}</MiniBadge>
+              <MiniBadge>{contributionKindLabel(contribution.kind, t)}</MiniBadge>
             </span>
           );
         })}
@@ -787,41 +793,42 @@ function contributionTitle(contribution: PluginContributionEntry): string {
   return contribution.id;
 }
 
-function contributionKindLabel(kind: PluginContributionEntry["kind"]): string {
+function contributionKindLabel(kind: PluginContributionEntry["kind"], translate: (key: string) => string): string {
   switch (kind) {
-    case "host_tool": return "工具";
-    case "page": return "页面";
-    case "download_resource": return "下载资源";
+    case "host_tool": return translate("plugins.contributionKinds.tool");
+    case "page": return translate("plugins.contributionKinds.page");
+    case "download_resource": return translate("plugins.contributionKinds.download");
   }
 }
 
 function InfoSection({ plugin }: { plugin: Plugin }) {
+  const { t } = useTranslation();
   return (
     <section className="mb-[22px]">
-      <h2 className="mb-6 text-[17px] font-bold leading-6 text-text-base">信息</h2>
+      <h2 className="mb-6 text-[17px] font-bold leading-6 text-text-base">{t("plugins.info")}</h2>
       <div className="grid auto-rows-[minmax(36px,auto)] grid-cols-[min(158px,33%)_1fr] items-center gap-x-3 text-[13px]">
         <Info label="ID" value={plugin.id} mono />
-        <Info label="来源" value={originLabel(plugin.origin)} />
-        <Info label="方言" value={plugin.dialect || "-"} />
-        <Info label="开发者" value={plugin.developer || "-"} />
-        <Info label="版本" value={plugin.version || "-"} />
-        <Info label="分类" value={categoryLabel(plugin.category || "Other")} />
-        <Info label="生命周期" value={pluginStateLabel(plugin.state)} />
-        <Info label="健康状态" value={pluginHealthLabel(plugin.health_status)} />
-        <Info label="执行类型" value={pluginExecutionLabel(plugin.execution_kind)} />
-        <Info label="许可证" value={pluginLicenseLabel(plugin.license_status)} />
-        <Info label="运行时要求" value={plugin.runtime_required ? "需要" : "不需要"} />
-        <Info label="运行时可用" value={plugin.runtime_available ? "可用" : "不可用"} />
-        <Info label="入口" value={plugin.entrypoints.join(", ") || "-"} />
-        <Info label="运行时载荷" value={plugin.has_runtime_payload ? "有" : "无"} />
-        <Info label="最近健康检查" value={plugin.last_health_check || "-"} />
-        <Info label="健康错误" value={plugin.health_error || "-"} />
-        <Info label="能力" value={plugin.capabilities.join(", ") || "-"} />
-        <Info label="权限" value={plugin.permissions.join(", ") || "-"} />
-        <Info label="路径" value={plugin.path || "-"} mono />
-        <Info label="数据目录" value={plugin.data_dir || "-"} mono />
+        <Info label={t("plugins.infoFields.origin")} value={originLabel(plugin.origin, t)} />
+        <Info label={t("plugins.infoFields.dialect")} value={plugin.dialect || "-"} />
+        <Info label={t("plugins.infoFields.developer")} value={plugin.developer || "-"} />
+        <Info label={t("plugins.infoFields.version")} value={plugin.version || "-"} />
+        <Info label={t("plugins.infoFields.category")} value={categoryLabel(plugin.category || "Other", t)} />
+        <Info label={t("plugins.infoFields.state")} value={pluginStateLabel(plugin.state, t)} />
+        <Info label={t("plugins.infoFields.health")} value={pluginHealthLabel(plugin.health_status, t)} />
+        <Info label={t("plugins.infoFields.execution")} value={pluginExecutionLabel(plugin.execution_kind, t)} />
+        <Info label={t("plugins.infoFields.license")} value={pluginLicenseLabel(plugin.license_status, t)} />
+        <Info label={t("plugins.infoFields.runtimeRequired")} value={plugin.runtime_required ? t("plugins.yes") : t("plugins.no")} />
+        <Info label={t("plugins.infoFields.runtimeAvailable")} value={plugin.runtime_available ? t("plugins.available") : t("plugins.unavailable")} />
+        <Info label={t("plugins.infoFields.entrypoints")} value={plugin.entrypoints.join(", ") || "-"} />
+        <Info label={t("plugins.infoFields.runtimePayload")} value={plugin.has_runtime_payload ? t("plugins.yes") : t("plugins.no")} />
+        <Info label={t("plugins.infoFields.lastHealthCheck")} value={plugin.last_health_check || "-"} />
+        <Info label={t("plugins.infoFields.healthError")} value={plugin.health_error || "-"} />
+        <Info label={t("plugins.infoFields.capabilities")} value={plugin.capabilities.join(", ") || "-"} />
+        <Info label={t("plugins.infoFields.permissions")} value={plugin.permissions.join(", ") || "-"} />
+        <Info label={t("plugins.infoFields.path")} value={plugin.path || "-"} mono />
+        <Info label={t("plugins.infoFields.dataDir")} value={plugin.data_dir || "-"} mono />
         <Info label="Manifest" value={plugin.manifest_path || "-"} mono />
-        {plugin.overridden_by && <Info label="被覆盖" value={plugin.overridden_by} mono />}
+        {plugin.overridden_by && <Info label={t("plugins.infoFields.overriddenBy")} value={plugin.overridden_by} mono />}
       </div>
     </section>
   );
@@ -836,15 +843,15 @@ const severityStyles: Record<
 > = {
   error: {
     container: "border-red-200 bg-red-50 text-red-800",
-    label: "错误",
+    label: "plugins.severity.error",
   },
   warning: {
     container: "border-amber-200 bg-amber-50 text-amber-800",
-    label: "已跳过",
+    label: "plugins.severity.skipped",
   },
   info: {
     container: "border-border-theme bg-ui-tint text-text-secondary",
-    label: "提示",
+    label: "plugins.severity.info",
   },
 };
 
@@ -854,6 +861,7 @@ function severityOf(error: Plugin["errors"][number]): PluginDiagnosticSeverity {
 }
 
 function ErrorSection({ plugin }: { plugin: Plugin }) {
+  const { t } = useTranslation();
   const order: PluginDiagnosticSeverity[] = ["error", "warning", "info"];
   const sorted = [...plugin.errors].sort(
     (a, b) => order.indexOf(severityOf(a)) - order.indexOf(severityOf(b)),
@@ -863,7 +871,7 @@ function ErrorSection({ plugin }: { plugin: Plugin }) {
   return (
     <section>
       <h2 className="mb-4 text-[16px] font-semibold text-text-base">
-        {hasError ? "加载错误" : "加载诊断"}
+        {hasError ? t("plugins.loadError") : t("plugins.loadDiagnostics")}
       </h2>
       <div className="space-y-2">
         {sorted.map((error, index) => {
@@ -876,7 +884,7 @@ function ErrorSection({ plugin }: { plugin: Plugin }) {
             >
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-medium">{error.kind}</span>
-                <MiniBadge>{styles.label}</MiniBadge>
+                <MiniBadge>{t(styles.label)}</MiniBadge>
                 {error.component && <MiniBadge>{error.component}</MiniBadge>}
               </div>
               <div className="mt-1">{error.message}</div>
@@ -890,9 +898,10 @@ function ErrorSection({ plugin }: { plugin: Plugin }) {
 }
 
 function DependentsSection({ plugin }: { plugin: Plugin }) {
+  const { t } = useTranslation();
   return (
     <section className="mb-[22px]">
-      <h2 className="mb-4 text-[16px] font-semibold text-text-base">受影响的插件</h2>
+      <h2 className="mb-4 text-[16px] font-semibold text-text-base">{t("plugins.affectedPlugins")}</h2>
       <div className="space-y-2">
         {plugin.required_by.map((dependent) => (
           <div
@@ -903,7 +912,7 @@ function DependentsSection({ plugin }: { plugin: Plugin }) {
               <div className="truncate font-medium text-text-base">{dependent.display_name}</div>
               <div className="truncate text-[12px] text-text-secondary">{dependent.id}</div>
             </div>
-            <MiniBadge tone="warn">依赖此插件</MiniBadge>
+            <MiniBadge tone="warn">{t("plugins.dependsOnThis")}</MiniBadge>
           </div>
         ))}
       </div>
@@ -912,9 +921,10 @@ function DependentsSection({ plugin }: { plugin: Plugin }) {
 }
 
 function OutputStylesSection({ styles }: { styles: PluginOutputStyle[] }) {
+  const { t } = useTranslation();
   return (
     <section className="mb-[22px]">
-      <h2 className="mb-4 text-[16px] font-semibold text-text-base">Output Styles</h2>
+      <h2 className="mb-4 text-[16px] font-semibold text-text-base">{t("plugins.outputStyles")}</h2>
       <div className="space-y-3">
         {styles.map((style) => (
           <div
@@ -929,7 +939,7 @@ function OutputStylesSection({ styles }: { styles: PluginOutputStyle[] }) {
                   </div>
                   {typeof style.force_for_plugin === "boolean" && (
                     <MiniBadge tone={style.force_for_plugin ? "ok" : "neutral"}>
-                      {style.force_for_plugin ? "Forced" : "Optional"}
+                      {style.force_for_plugin ? t("plugins.forced") : t("plugins.optional")}
                     </MiniBadge>
                   )}
                 </div>
@@ -945,7 +955,7 @@ function OutputStylesSection({ styles }: { styles: PluginOutputStyle[] }) {
             </div>
             <details className="mt-3">
               <summary className="cursor-pointer text-[12px] text-primary">
-                Preview prompt
+                {t("plugins.previewPrompt")}
               </summary>
               <pre className="mt-2 whitespace-pre-wrap rounded-md bg-gray-50 px-3 py-2 text-[12px] leading-6 text-text-base">
                 {style.prompt}
@@ -969,6 +979,7 @@ function ConfirmDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useTranslation();
   const blocked = Boolean(action.dependents?.length);
   const toneClass =
     action.tone === "danger"
@@ -988,7 +999,7 @@ function ConfirmDialog({
             <DialogTitle>{action.title}</DialogTitle>
             <DialogDescription>{action.message}</DialogDescription>
           </div>
-          <Button variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label={t("plugins.close")}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
@@ -997,16 +1008,16 @@ function ConfirmDialog({
           <div className={`mb-5 rounded-lg border px-4 py-3 ${toneClass}`}>
             <div className="text-[13px] font-medium">
               {blocked
-                ? "此操作会影响其他已启用插件。"
+                ? t("plugins.confirm.impactEnabled")
                 : action.tone === "danger"
-                  ? "此操作无法撤销。"
-                  : "请确认继续。"}
+                  ? t("plugins.confirm.irreversible")
+                  : t("plugins.confirm.continue")}
             </div>
           </div>
 
           {blocked && action.dependents && action.dependents.length > 0 && (
             <section>
-              <h3 className="mb-3 text-[14px] font-semibold text-text-base">受影响的插件</h3>
+              <h3 className="mb-3 text-[14px] font-semibold text-text-base">{t("plugins.affectedPlugins")}</h3>
               <div className="space-y-2">
                 {action.dependents.map((dependent) => (
                   <div
@@ -1024,14 +1035,14 @@ function ConfirmDialog({
 
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            取消
+            {t("plugins.cancel")}
           </Button>
           <Button
             variant={action.tone === "danger" ? "destructive" : "default"}
             disabled={busy}
             onClick={onConfirm}
           >
-            {busy ? "处理中..." : action.submitLabel}
+            {busy ? t("plugins.processing") : action.submitLabel}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -1050,36 +1061,37 @@ function CreateDialog({
   onClose: () => void;
   onSubmit: () => void;
 }) {
+  const { t } = useTranslation();
   return (
     <Modal
-      title="创建插件"
+      title={t("plugins.createPlugin")}
       onClose={onClose}
       onSubmit={onSubmit}
-      submitLabel="创建"
+      submitLabel={t("plugins.create")}
       disabled={!draft.name?.trim()}
     >
-      <Field label="名称">
+      <Field label={t("plugins.fields.name")}>
         <Input
           value={draft.name || ""}
           onChange={(event) => onChange({ ...draft, name: event.target.value })}
           placeholder="office-helper"
         />
       </Field>
-      <Field label="说明">
+      <Field label={t("plugins.fields.description")}>
         <Textarea
           value={draft.description || ""}
           onChange={(event) => onChange({ ...draft, description: event.target.value })}
-          placeholder="这个插件提供哪些技能、命令、MCP 或 hooks"
+          placeholder={t("plugins.fields.descriptionPlaceholder")}
         />
       </Field>
-      <Field label="目录">
+      <Field label={t("plugins.fields.directory")}>
         <Input
           value={draft.directory || ""}
           onChange={(event) => onChange({ ...draft, directory: event.target.value })}
           placeholder="office-helper"
         />
       </Field>
-      <Field label="分类">
+      <Field label={t("plugins.fields.category")}>
         <Input
           value={draft.category || ""}
           onChange={(event) => onChange({ ...draft, category: event.target.value })}
@@ -1101,6 +1113,7 @@ function PluginScanDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const { t } = useTranslation();
   const { report } = action;
   const blocked = report.errors.length > 0;
   const highCount = highRiskCount(report);
@@ -1117,10 +1130,10 @@ function PluginScanDialog({
           <div>
             <DialogTitle>{action.title}</DialogTitle>
             <DialogDescription>
-                确认安装后，插件可能下载依赖并执行 npm 安装脚本。请仅安装可信来源的插件。
+                {t("plugins.scan.warning")}
             </DialogDescription>
           </div>
-          <Button variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon" disabled={busy} onClick={onClose} aria-label={t("plugins.close")}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
@@ -1144,10 +1157,10 @@ function PluginScanDialog({
                 <CircleCheck className="h-4 w-4" aria-hidden="true" />
               )}
               {blocked
-                ? "扫描发现阻断错误，无法安装。"
+                ? t("plugins.scan.blocked")
                 : highCount > 0
-                  ? `扫描发现 ${highCount} 个高风险项，需要确认后继续。`
-                  : "扫描完成，未发现高风险项。"}
+                  ? t("plugins.scan.highRisk", {count: highCount})
+                  : t("plugins.scan.safe")}
             </div>
           </div>
 
@@ -1155,25 +1168,25 @@ function PluginScanDialog({
             <div className="mb-5 rounded-lg border border-sky-200 bg-sky-50 px-4 py-3 text-[13px] leading-5 text-sky-800">
               <div className="mb-1 flex items-center gap-2 font-medium">
                 <KeyRound className="h-4 w-4" aria-hidden="true" />
-                认证策略
+                {t("plugins.scan.authPolicy")}
               </div>
               <div>{action.authenticationHint}</div>
             </div>
           )}
 
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-4">
-            <ScanMetric label="Manifest" value={report.manifest_ok ? "有效" : "无效"} />
-            <ScanMetric label="插件" value={report.plugin_name || "-"} />
-            <ScanMetric label="文件" value={String(report.file_count)} />
-            <ScanMetric label="体积" value={formatBytes(report.total_bytes)} />
+            <ScanMetric label="Manifest" value={report.manifest_ok ? t("plugins.valid") : t("plugins.invalid")} />
+            <ScanMetric label={t("plugins.plugin")} value={report.plugin_name || "-"} />
+            <ScanMetric label={t("plugins.file")} value={String(report.file_count)} />
+            <ScanMetric label={t("plugins.size")} value={formatBytes(report.total_bytes)} />
           </div>
 
           {report.component_summaries.length > 0 && (
             <section className="mb-5">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-[14px] font-semibold text-text-base">能力摘要</h3>
+                <h3 className="text-[14px] font-semibold text-text-base">{t("plugins.capabilitySummary")}</h3>
                 <span className="text-[12px] text-text-secondary">
-                  {report.component_summaries.length} 项
+                  {t("plugins.itemCount", {count: report.component_summaries.length})}
                 </span>
               </div>
               <div className="space-y-2">
@@ -1183,7 +1196,7 @@ function PluginScanDialog({
                     className="rounded-lg border border-border-theme px-3 py-3 text-[12px]"
                   >
                     <div className="mb-1 flex flex-wrap items-center gap-2">
-                      <MiniBadge tone="neutral">{componentKindLabel(summary.kind)}</MiniBadge>
+                      <MiniBadge tone="neutral">{componentKindLabel(summary.kind, t)}</MiniBadge>
                       <span className="font-medium text-text-base">{summary.name}</span>
                     </div>
                     <div className="leading-5 text-text-secondary">{summary.description}</div>
@@ -1208,16 +1221,16 @@ function PluginScanDialog({
           )}
 
           <div className="mb-5 grid grid-cols-[110px_1fr] gap-x-5 gap-y-3 text-[13px]">
-            <Info label="来源" value={report.source_dir} mono />
+            <Info label={t("plugins.infoFields.origin")} value={report.source_dir} mono />
           </div>
 
           <section className="mb-5">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-[14px] font-semibold text-text-base">风险项</h3>
-              <span className="text-[12px] text-text-secondary">{report.risks.length} 项</span>
+              <h3 className="text-[14px] font-semibold text-text-base">{t("plugins.risks")}</h3>
+              <span className="text-[12px] text-text-secondary">{t("plugins.itemCount", {count: report.risks.length})}</span>
             </div>
             {report.risks.length === 0 ? (
-              <EmptyState text="没有发现风险项" />
+              <EmptyState text={t("plugins.noRisks")} />
             ) : (
               <div className="space-y-2">
                 {sortedRisks(report.risks).map((risk, index) => (
@@ -1244,7 +1257,7 @@ function PluginScanDialog({
 
           {report.errors.length > 0 && (
             <section>
-              <h3 className="mb-3 text-[14px] font-semibold text-text-base">阻断错误</h3>
+              <h3 className="mb-3 text-[14px] font-semibold text-text-base">{t("plugins.blockingErrors")}</h3>
               <div className="space-y-2">
                 {report.errors.map((item, index) => (
                   <div
@@ -1261,11 +1274,11 @@ function PluginScanDialog({
 
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={onClose}>
-            {blocked ? "关闭" : "取消"}
+            {blocked ? t("plugins.close") : t("plugins.cancel")}
           </Button>
           {!blocked && (
             <Button disabled={busy} onClick={onConfirm}>
-              {busy ? "安装中..." : action.submitLabel}
+              {busy ? t("plugins.installing") : action.submitLabel}
             </Button>
           )}
         </DialogFooter>
@@ -1289,6 +1302,7 @@ function Modal({
   submitLabel: string;
   disabled?: boolean;
 }) {
+  const { t } = useTranslation();
   return (
     <Dialog
       open
@@ -1299,14 +1313,14 @@ function Modal({
       <DialogContent className="max-w-[620px] rounded-3xl">
         <DialogHeader className="border-0 px-[22px] pt-[22px] pb-0">
           <DialogTitle>{title}</DialogTitle>
-          <Button variant="ghost" size="icon" onClick={onClose} aria-label="关闭">
+          <Button variant="ghost" size="icon" onClick={onClose} aria-label={t("plugins.close")}>
             <X className="h-4 w-4" aria-hidden="true" />
           </Button>
         </DialogHeader>
         <div className="min-h-0 space-y-5 overflow-y-auto px-[22px] py-5 [&_input]:h-10 [&_input]:rounded-xl [&_textarea]:min-h-24 [&_textarea]:rounded-xl">{children}</div>
         <DialogFooter className="border-0 px-[22px] pt-0 pb-[22px]">
           <Button variant="ghost" onClick={onClose}>
-            取消
+            {t("plugins.cancel")}
           </Button>
           <Button disabled={disabled} onClick={onSubmit}>
             {submitLabel}
@@ -1375,9 +1389,10 @@ function iconForPlugin(plugin: PluginSummary | Plugin): LucideIcon {
 }
 
 function StatusBadge({ plugin }: { plugin: PluginSummary | Plugin }) {
-  if (!plugin.available) return <MiniBadge tone="warn">不可用</MiniBadge>;
-  if (plugin.enabled) return <MiniBadge tone="ok">已启用</MiniBadge>;
-  return <MiniBadge>已禁用</MiniBadge>;
+  const { t } = useTranslation();
+  if (!plugin.available) return <MiniBadge tone="warn">{t("plugins.unavailable")}</MiniBadge>;
+  if (plugin.enabled) return <MiniBadge tone="ok">{t("plugins.enabled")}</MiniBadge>;
+  return <MiniBadge>{t("plugins.disabled")}</MiniBadge>;
 }
 
 function MiniBadge({
@@ -1408,24 +1423,25 @@ function MiniBadge({
 }
 
 function PluginStateBadges({ plugin }: { plugin: Plugin }) {
+  const { t } = useTranslation();
   return (
     <div className="mt-2 flex flex-wrap gap-1.5">
-      <MiniBadge tone={pluginStateTone(plugin.state)}>{pluginStateLabel(plugin.state)}</MiniBadge>
+      <MiniBadge tone={pluginStateTone(plugin.state)}>{pluginStateLabel(plugin.state, t)}</MiniBadge>
       <MiniBadge tone={pluginHealthTone(plugin.health_status)}>
-        {pluginHealthLabel(plugin.health_status)}
+        {pluginHealthLabel(plugin.health_status, t)}
       </MiniBadge>
       <MiniBadge tone={pluginExecutionTone(plugin.execution_kind)}>
-        {pluginExecutionLabel(plugin.execution_kind)}
+        {pluginExecutionLabel(plugin.execution_kind, t)}
       </MiniBadge>
       <MiniBadge tone={pluginLicenseTone(plugin.license_status)}>
-        {pluginLicenseLabel(plugin.license_status)}
+        {pluginLicenseLabel(plugin.license_status, t)}
       </MiniBadge>
       {plugin.runtime_required && (
         <MiniBadge tone={plugin.runtime_available ? "ok" : "warn"}>
-          {plugin.runtime_available ? "运行时就绪" : "需要运行时"}
+          {plugin.runtime_available ? t("plugins.runtimeReady") : t("plugins.runtimeRequired")}
         </MiniBadge>
       )}
-      {plugin.has_runtime_payload && <MiniBadge tone="info">含运行时包</MiniBadge>}
+      {plugin.has_runtime_payload && <MiniBadge tone="info">{t("plugins.runtimePackage")}</MiniBadge>}
     </div>
   );
 }
@@ -1468,6 +1484,7 @@ function EmptyState({ text }: { text: string }) {
 }
 
 function SeverityBadge({ severity }: { severity: string }) {
+  const { t } = useTranslation();
   const normalized = severity.toLowerCase();
   const cls =
     normalized === "critical"
@@ -1479,91 +1496,36 @@ function SeverityBadge({ severity }: { severity: string }) {
           : "bg-gray-100 text-text-secondary";
   return (
     <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${cls}`}>
-      {severityLabel(normalized)}
+      {severityLabel(normalized, t)}
     </span>
   );
 }
 
-function pluginStateLabel(state: Plugin["state"]): string {
-  switch (state) {
-    case "preparing":
-      return "准备中";
-    case "discovered":
-      return "已发现";
-    case "parsed":
-      return "已解析";
-    case "installed":
-      return "已安装";
-    case "runtime_ready":
-      return "运行时就绪";
-    case "executable":
-      return "可执行";
-    case "verified":
-      return "已验证";
-    case "incomplete":
-      return "待补全";
-    case "failed":
-      return "失败";
-    default:
-      return state;
-  }
+function pluginStateLabel(state: Plugin["state"], translate: (key: string) => string): string {
+  const labels: Record<string, string> = {
+    preparing: "plugins.states.preparing", discovered: "plugins.states.discovered", parsed: "plugins.states.parsed",
+    installed: "plugins.states.installed", runtime_ready: "plugins.states.runtimeReady", executable: "plugins.states.executable",
+    verified: "plugins.states.verified", incomplete: "plugins.states.incomplete", failed: "plugins.states.failed",
+  };
+  return labels[state] ? translate(labels[state]) : state;
 }
 
-function pluginHealthLabel(status: Plugin["health_status"]): string {
-  switch (status) {
-    case "ready":
-      return "健康";
-    case "needs_configuration":
-      return "需要配置";
-    case "needs_authorization":
-      return "需要授权";
-    case "connection_unavailable":
-      return "连接不可用";
-    case "runtime_unavailable":
-      return "运行时不可用";
-    case "incomplete":
-      return "待补全";
-    case "failed":
-      return "失败";
-    case "unknown":
-      return "未知";
-    default:
-      return status;
-  }
+function pluginHealthLabel(status: Plugin["health_status"], translate: (key: string) => string): string {
+  const labels: Record<string, string> = {
+    ready: "plugins.health.ready", needs_configuration: "plugins.health.needsConfiguration", needs_authorization: "plugins.health.needsAuthorization",
+    connection_unavailable: "plugins.health.connectionUnavailable", runtime_unavailable: "plugins.health.runtimeUnavailable", incomplete: "plugins.health.incomplete", failed: "plugins.health.failed", unknown: "plugins.health.unknown",
+  };
+  return labels[status] ? translate(labels[status]) : status;
 }
 
-function pluginExecutionLabel(kind: Plugin["execution_kind"]): string {
-  switch (kind) {
-    case "host_backed":
-      return "宿主适配器";
-    case "skill_only":
-      return "仅技能";
-    case "subprocess":
-      return "子进程";
-    case "managed_runtime":
-      return "托管运行时";
-    case "mcp_sidecar":
-      return "MCP Sidecar";
-    default:
-      return kind;
-  }
+function pluginExecutionLabel(kind: Plugin["execution_kind"], translate: (key: string) => string): string {
+  const labels: Record<string, string> = { host_backed: "plugins.execution.hostBacked", skill_only: "plugins.execution.skillOnly", subprocess: "plugins.execution.subprocess", managed_runtime: "plugins.execution.managedRuntime", mcp_sidecar: "plugins.execution.mcpSidecar" };
+  return labels[kind] ? translate(labels[kind]) : kind;
 }
 
-function pluginLicenseLabel(status: Plugin["license_status"]): string {
-  switch (status) {
-    case "first_party":
-      return "第一方";
-    case "bundled_third_party":
-      return "第三方内置";
-    case "marketplace_only":
-      return "仅市场";
-    case "missing":
-      return "缺失";
-    case "unknown":
-      return "未知";
-    default:
-      return status;
-  }
+function pluginLicenseLabel(status: Plugin["license_status"], translate: (key: string) => string): string {
+  const labels: Record<string, string> = { first_party: "plugins.license.firstParty", bundled_third_party: "plugins.license.bundledThirdParty", marketplace_only: "plugins.license.marketplaceOnly", missing: "plugins.license.missing", unknown: "plugins.license.unknown" };
+  return labels[status] ? translate(labels[status]) : status;
 }
 
 function pluginStateTone(state: Plugin["state"]): "neutral" | "ok" | "warn" | "info" | "danger" {
@@ -1639,16 +1601,12 @@ function pluginLicenseTone(
   }
 }
 
-function originLabel(origin: string): string {
+function originLabel(origin: string, translate: (key: string) => string): string {
   switch (origin) {
-    case "builtin":
-      return "DeepAgent 提供";
-    case "workspace":
-      return "工作区";
-    case "personal":
-      return "个人";
-    case "session":
-      return "会话";
+    case "builtin": return translate("plugins.originTabs.builtin");
+    case "workspace": return translate("plugins.originTabs.workspace");
+    case "personal": return translate("plugins.originTabs.personal");
+    case "session": return translate("plugins.origin.session");
     default:
       return origin;
   }
@@ -1674,31 +1632,24 @@ function sortedRisks(risks: PluginScanReport["risks"]): PluginScanReport["risks"
   });
 }
 
-function severityLabel(severity: string): string {
+function severityLabel(severity: string, translate: (key: string) => string): string {
   switch (severity) {
-    case "critical":
-      return "严重";
-    case "high":
-      return "高";
-    case "medium":
-      return "中";
-    case "low":
-      return "低";
+    case "critical": return translate("plugins.severity.critical");
+    case "high": return translate("plugins.severity.high");
+    case "medium": return translate("plugins.severity.medium");
+    case "low": return translate("plugins.severity.low");
     default:
       return severity;
   }
 }
 
-function componentKindLabel(kind: string): string {
+function componentKindLabel(kind: string, translate: (key: string) => string): string {
   switch (kind) {
-    case "skill":
-      return "技能";
-    case "command":
-      return "命令";
+    case "skill": return translate("plugins.metrics.skills");
+    case "command": return translate("plugins.metrics.commands");
     case "agent":
       return "Agent";
-    case "output-style":
-      return "输出风格";
+    case "output-style": return translate("plugins.outputStyle");
     default:
       return kind;
   }
@@ -1716,22 +1667,15 @@ function formatBytes(bytes: number): string {
   return `${value.toFixed(value >= 10 || index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
-function categoryLabel(category: string): string {
+function categoryLabel(category: string, translate: (key: string) => string): string {
   switch (category) {
-    case "Featured":
-      return "精选";
-    case "Productivity":
-      return "效率";
-    case "Developer Tools":
-      return "开发工具";
-    case "Data & Analytics":
-      return "数据与分析";
-    case "Creativity":
-      return "创意";
-    case "Security":
-      return "安全";
-    case "Other":
-      return "其他";
+    case "Featured": return translate("plugins.categories.featured");
+    case "Productivity": return translate("plugins.categories.productivity");
+    case "Developer Tools": return translate("plugins.categories.developerTools");
+    case "Data & Analytics": return translate("plugins.categories.dataAnalytics");
+    case "Creativity": return translate("plugins.categories.creativity");
+    case "Security": return translate("plugins.categories.security");
+    case "Other": return translate("plugins.categories.other");
     default:
       return category;
   }
