@@ -572,6 +572,7 @@ export function UserTurn({
   busy: boolean;
   onResend: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
 }) {
+  const { t } = useTranslation();
   const skills = message.selectedSkills?.length ? message.selectedSkills : parseSkillContexts(message.content);
   const mentions = message.mentions?.length ? message.mentions : parseMentionContexts(message.content);
   const parsedAttachments = parseAttachmentContext(message.content);
@@ -610,10 +611,10 @@ export function UserTurn({
                 setEditing(false);
               }}
             >
-              取消
+              {t("chatView.editCancel")}
             </TintButton>
             <TintButton type="button" className="font-medium" onClick={submitEdit} disabled={busy || !draft.trim()}>
-              重发
+              {t("chatView.editResend")}
             </TintButton>
           </div>
         </div>
@@ -633,17 +634,17 @@ export function UserTurn({
       )}
       {!editing && (
         <div className={`flex text-text-secondary mt-2 gap-1 text-sm group-hover:opacity-100 focus-within:opacity-100 transition-opacity w-full justify-end ${copy.state === "idle" ? "opacity-0" : "opacity-100"}`}>
-          {copyContent && <HoverInfo content={copy.status || "复制"}><button
+          {copyContent && <HoverInfo content={copy.status || t("chatView.copy")}><button
             type="button"
-            aria-label="复制"
+            aria-label={t("chatView.copy")}
             onClick={() => copy.run(() => copyMessageText(copyContent))}
             className="ui-icon-button grid size-7 place-items-center hover:text-text-base"
           >
             <CopyIndicator feedback={copy} />
           </button></HoverInfo>}
-          <HoverInfo content="编辑后重发"><button
+          <HoverInfo content={t("chatView.editResend")}><button
             type="button"
-            aria-label="编辑后重发"
+            aria-label={t("chatView.editResend")}
             onClick={() => setEditing(true)}
             disabled={busy || !visibleContent}
             className="ui-icon-button grid size-7 place-items-center enabled:hover:text-text-base disabled:opacity-40"
@@ -1364,8 +1365,8 @@ export function ChatView({
             />}
             <div data-composer-follow-ups>
             {(inputRuntime.status === "unsupported" || inputRuntime.status === "error") && <div className="flex h-7 items-center justify-end px-3 text-xs text-text-secondary" role="status">
-              <HoverInfo content={inputRuntime.error}><span>{inputRuntime.status === "unsupported" ? "重启应用以启用队列" : "队列暂不可用"}</span></HoverInfo>
-              {inputRuntime.status === "error" && <Button size="sm" variant="ghost" onClick={() => void loadComposerPreferences(true).catch(() => {})}>重试</Button>}
+              <HoverInfo content={inputRuntime.error}><span>{inputRuntime.status === "unsupported" ? t("chatView.queueRestartRequired") : t("chatView.queueUnavailable")}</span></HoverInfo>
+              {inputRuntime.status === "error" && <Button size="sm" variant="ghost" onClick={() => void loadComposerPreferences(true).catch(() => {})}>{t("chatView.retry")}</Button>}
             </div>}
             {goalPreview && (
               <ComposerGoalBar key={goalPreview.revision} goal={goalPreview} onToggle={onToggleGoal} onEdit={onEditGoal} onRemove={onRemoveGoal} />

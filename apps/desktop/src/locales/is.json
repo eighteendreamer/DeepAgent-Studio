@@ -331,7 +331,27 @@
         "dictionary": "Upplestrarorðabók",
         "dictionaryDesc": "Orð eða orðasambönd sem upplestur ætti að þekkja",
         "recent": "Nýlegar upplestrarfærslur",
-        "recentDesc": "Nýlegir upplestrar þínir munu birtast hér, ef texti birtist ekki þar sem búist var við"
+        "recentDesc": "Nýlegir upplestrar þínir munu birtast hér, ef texti birtist ekki þar sem búist var við",
+        "saveFailed": "Could not save dictation settings: {{error}}",
+        "unsupported": "Global cursor dictation is currently available only on Windows.",
+        "dictionaryCount": "{{count}} entries",
+        "collapse": "Collapse",
+        "viewHistory": "View history",
+        "sentInput": "Input sent",
+        "copyInput": "No input, copy it instead",
+        "copied": "Copied",
+        "copy": "Copy",
+        "clearHistory": "Clear history",
+        "holdTitle": "Hold dictation shortcut",
+        "toggleTitle": "Toggle dictation shortcut",
+        "close": "Close",
+        "dictionaryDialogDesc": "Enter one word or phrase per line as local speech-recognition context.",
+        "shortcutDialogDesc": "Record a key combination below. Clearing it disables this shortcut. Dictation results are kept only in recent local history.",
+        "shortcutLabel": "Dictation shortcut",
+        "shortcutPlaceholder": "Click to record shortcut",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "save": "Save"
       },
       "notifications": {
         "title": "Tilkynningar",
@@ -2128,7 +2148,12 @@
     "loading": "Loading...",
     "noOutput": "No output yet",
     "outputCreated": "created",
-    "outputEdited": "edited"
+    "outputEdited": "edited",
+    "editCancel": "Cancel",
+    "editResend": "Edit and resend",
+    "queueRestartRequired": "Restart the app to enable the queue",
+    "queueUnavailable": "Queue is temporarily unavailable",
+    "retry": "Retry"
   },
   "searchModal": {
     "searchChats": "Leita í spjöllum",

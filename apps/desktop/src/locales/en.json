@@ -900,7 +900,27 @@
         "dictionary": "Dictation Dictionary",
         "dictionaryDesc": "Words or phrases dictation should recognize",
         "recent": "Recent Dictation Records",
-        "recentDesc": "Your recent dictations will appear here, in case text doesn't appear where expected"
+        "recentDesc": "Your recent dictations will appear here, in case text doesn't appear where expected",
+        "saveFailed": "Could not save dictation settings: {{error}}",
+        "unsupported": "Global cursor dictation is currently available only on Windows.",
+        "dictionaryCount": "{{count}} entries",
+        "collapse": "Collapse",
+        "viewHistory": "View history",
+        "sentInput": "Input sent",
+        "copyInput": "No input, copy it instead",
+        "copied": "Copied",
+        "copy": "Copy",
+        "clearHistory": "Clear history",
+        "holdTitle": "Hold dictation shortcut",
+        "toggleTitle": "Toggle dictation shortcut",
+        "close": "Close",
+        "dictionaryDialogDesc": "Enter one word or phrase per line as local speech-recognition context.",
+        "shortcutDialogDesc": "Record a key combination below. Clearing it disables this shortcut. Dictation results are kept only in recent local history.",
+        "shortcutLabel": "Dictation shortcut",
+        "shortcutPlaceholder": "Click to record shortcut",
+        "cancel": "Cancel",
+        "saving": "Saving…",
+        "save": "Save"
       },
       "notifications": {
         "title": "Notifications",
@@ -2669,7 +2689,12 @@
     "outputEdited": "edited",
     "sources": "Sources",
     "noSources": "No sources yet",
-    "recommended": "Recommended"
+    "recommended": "Recommended",
+    "editCancel": "Cancel",
+    "editResend": "Edit and resend",
+    "queueRestartRequired": "Restart the app to enable the queue",
+    "queueUnavailable": "Queue is temporarily unavailable",
+    "retry": "Retry"
   },
   "git": {
     "title": "Git",

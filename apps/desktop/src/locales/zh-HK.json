@@ -670,7 +670,27 @@
         "dictionary": "聽寫字典",
         "dictionaryDesc": "聽寫應識別的單字或片語",
         "recent": "最近的聽寫記錄",
-        "recentDesc": "如果文字未出現在預期位置，您最近的聽寫內容會顯示在此處"
+        "recentDesc": "如果文字未出現在預期位置，您最近的聽寫內容會顯示在此處",
+        "saveFailed": "听写设置保存失败：{{error}}",
+        "unsupported": "全局光标听写暂仅支持 Windows。",
+        "dictionaryCount": "{{count}} 个词条",
+        "collapse": "收起",
+        "viewHistory": "查看记录",
+        "sentInput": "已发送输入",
+        "copyInput": "未输入，请复制",
+        "copied": "已复制",
+        "copy": "复制",
+        "clearHistory": "清空记录",
+        "holdTitle": "按住听写快捷键",
+        "toggleTitle": "切换听写快捷键",
+        "close": "关闭",
+        "dictionaryDialogDesc": "每行一个词或短语，作为本地语音识别上下文。",
+        "shortcutDialogDesc": "点击下方录入组合键，清除后将关闭此快捷键。听写结果仅保存在本机最近记录中。",
+        "shortcutLabel": "听写快捷键",
+        "shortcutPlaceholder": "点击录入快捷键",
+        "cancel": "取消",
+        "saving": "保存中…",
+        "save": "保存"
       },
       "notifications": {
         "title": "Notifications",
@@ -2467,7 +2487,12 @@
     "loading": "Loading...",
     "noOutput": "No output yet",
     "outputCreated": "created",
-    "outputEdited": "edited"
+    "outputEdited": "edited",
+    "editCancel": "取消",
+    "editResend": "编辑后重发",
+    "queueRestartRequired": "重启应用以启用队列",
+    "queueUnavailable": "队列暂不可用",
+    "retry": "重试"
   },
   "searchModal": {
     "searchChats": "搜尋對話",

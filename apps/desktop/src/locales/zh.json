@@ -900,7 +900,27 @@
         "dictionary": "听写词典",
         "dictionaryDesc": "听写应能识别的单词或短语",
         "recent": "最近的听写记录",
-        "recentDesc": "你最近的听写记录会显示在这里，便于在文本没有出现在预期位置时找回内容"
+        "recentDesc": "你最近的听写记录会显示在这里，便于在文本没有出现在预期位置时找回内容",
+        "saveFailed": "听写设置保存失败：{{error}}",
+        "unsupported": "全局光标听写暂仅支持 Windows。",
+        "dictionaryCount": "{{count}} 个词条",
+        "collapse": "收起",
+        "viewHistory": "查看记录",
+        "sentInput": "已发送输入",
+        "copyInput": "未输入，请复制",
+        "copied": "已复制",
+        "copy": "复制",
+        "clearHistory": "清空记录",
+        "holdTitle": "按住听写快捷键",
+        "toggleTitle": "切换听写快捷键",
+        "close": "关闭",
+        "dictionaryDialogDesc": "每行一个词或短语，作为本地语音识别上下文。",
+        "shortcutDialogDesc": "点击下方录入组合键，清除后将关闭此快捷键。听写结果仅保存在本机最近记录中。",
+        "shortcutLabel": "听写快捷键",
+        "shortcutPlaceholder": "点击录入快捷键",
+        "cancel": "取消",
+        "saving": "保存中…",
+        "save": "保存"
       },
       "notifications": {
         "title": "通知",
@@ -2669,7 +2689,12 @@
     "outputEdited": "修改",
     "sources": "来源",
     "noSources": "暂无来源",
-    "recommended": "推荐"
+    "recommended": "推荐",
+    "editCancel": "取消",
+    "editResend": "编辑后重发",
+    "queueRestartRequired": "重启应用以启用队列",
+    "queueUnavailable": "队列暂不可用",
+    "retry": "重试"
   },
   "git": {
     "title": "Git",
