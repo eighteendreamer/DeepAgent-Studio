@@ -51,20 +51,20 @@ export function TurnFooter({
         <>
           <span className="turn-footer-metric whitespace-nowrap font-semibold text-text-base">
             <Hash size={12} className="mr-0.5 inline" />
-            {formatTokens(usage.totalTokens)}<span className="turn-footer-label"> tokens</span>
+            {formatTokens(usage.totalTokens)}<span className="turn-footer-label"> {t("chatTimeline.footer.tokens")}</span>
           </span>
           <span className="turn-footer-metric whitespace-nowrap text-text-tertiary" data-metric="input">
             <ArrowUp size={12} className="mr-0.5 inline" />
-            <span className="turn-footer-label">输入 </span>{formatTokens(usage.promptTokens)}
+            <span className="turn-footer-label">{t("chatTimeline.footer.input")} </span>{formatTokens(usage.promptTokens)}
           </span>
           <span className="turn-footer-metric whitespace-nowrap text-text-tertiary" data-metric="output">
             <ArrowDown size={12} className="mr-0.5 inline" />
-            <span className="turn-footer-label">输出 </span>{formatTokens(usage.completionTokens)}
+            <span className="turn-footer-label">{t("chatTimeline.footer.output")} </span>{formatTokens(usage.completionTokens)}
           </span>
           {usage.promptTokens > 0 && (
             <span data-metric="hit" className={`turn-footer-metric whitespace-nowrap ${usage.cacheHitTokens > 0 ? "font-medium text-green-600" : "text-text-tertiary"}`}>
               <Zap size={12} className="mr-0.5 inline" />
-              <span className="turn-footer-label">缓存命中 </span>
+              <span className="turn-footer-label">{t("chatTimeline.footer.cacheHit")} </span>
               <span className="turn-footer-hit-count">{formatTokens(usage.cacheHitTokens)} · </span>
               {(100 * usage.cacheHitTokens / usage.promptTokens).toFixed(1)}%
             </span>
@@ -72,19 +72,19 @@ export function TurnFooter({
           {usage.promptTokens > 0 && (
             <span className="turn-footer-metric whitespace-nowrap text-text-tertiary" data-metric="miss">
               <CircleX size={12} className="mr-0.5 inline" />
-              <span className="turn-footer-label">缓存未命中 </span>{formatTokens(usage.cacheMissTokens)}
+              <span className="turn-footer-label">{t("chatTimeline.footer.cacheMiss")} </span>{formatTokens(usage.cacheMissTokens)}
             </span>
           )}
           <span className="turn-footer-metric whitespace-nowrap" data-metric="cost">
             <Coins size={12} className="mr-0.5 inline" />
-            {typeof usage.costUsd === "number" ? `≈${formatUsd(usage.costUsd)}` : "未定价"}
+            {typeof usage.costUsd === "number" ? `≈${formatUsd(usage.costUsd)}` : t("chatTimeline.footer.unpriced")}
           </span>
         </>
       )}
       {durationMs > 0 && (
         <span className="turn-footer-metric whitespace-nowrap" data-metric="duration">
           <Clock size={12} className="mr-1 inline" />
-          <span className="turn-footer-label">总耗时: </span>{formatMs(durationMs)}
+          <span className="turn-footer-label">{t("chatTimeline.footer.duration")} </span>{formatMs(durationMs)}
         </span>
       )}
     </>
@@ -103,19 +103,19 @@ export function TurnFooter({
           )}
         </div>
         <div className="turn-footer-actions message-actions flex shrink-0 items-center gap-1">
-          {(answer || !readOnly) && <HoverInfo content={copy.status || "复制回答"}><button
+          {(answer || !readOnly) && <HoverInfo content={copy.status || t("chatTimeline.footer.copyAnswer")}><button
             type="button"
             onClick={copyAnswer}
             className="ui-icon-button flex size-[30px] transition-colors hover:text-text-base"
-            aria-label="复制回答"
+            aria-label={t("chatTimeline.footer.copyAnswer")}
           >
             <CopyIndicator feedback={copy} />
           </button></HoverInfo>}
-          {!readOnly && onFork && <HoverInfo content="从这里创建分支"><button
+          {!readOnly && onFork && <HoverInfo content={t("chatTimeline.footer.createBranch")}><button
             type="button"
             className="ui-icon-button flex size-[30px] transition-colors hover:text-text-base"
             onClick={() => onFork()}
-            aria-label="从这里创建分支"
+            aria-label={t("chatTimeline.footer.createBranch")}
           >
             <GitBranch size={16} />
           </button></HoverInfo>}

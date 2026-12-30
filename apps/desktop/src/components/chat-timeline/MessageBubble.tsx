@@ -232,15 +232,15 @@ export function AssistantMessageBubble({
             <ListChecks aria-hidden="true" className="size-4 shrink-0" />
             <span className="min-w-0 flex-1 truncate">{t(parsed.active ? "composer.plan.drafting" : "composer.plan.proposal")}</span>
             <div className="flex shrink-0 items-center gap-0.5">
-              <button type="button" aria-label="下载计划" onClick={downloadPlan}
+              <button type="button" aria-label={t("chatTimeline.plan.download")} onClick={downloadPlan}
                 className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base">
                 <Download aria-hidden="true" className="size-3.5" />
               </button>
-              <button type="button" aria-label={copied ? "已复制计划" : "复制计划"} onClick={() => void copyPlan()}
+              <button type="button" aria-label={copied ? t("chatTimeline.plan.copied") : t("chatTimeline.plan.copy")} onClick={() => void copyPlan()}
                 className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base">
                 <Copy aria-hidden="true" className="size-3.5" />
               </button>
-              <button type="button" aria-label="在侧边面板中打开计划"
+              <button type="button" aria-label={t("chatTimeline.plan.openPreview")}
                 onClick={() => onOpenPlanPreview?.(parsed.plan)}
                 disabled={!onOpenPlanPreview}
                 className="rounded-md p-1.5 hover:bg-hover-bg hover:text-text-base disabled:cursor-not-allowed disabled:opacity-40">

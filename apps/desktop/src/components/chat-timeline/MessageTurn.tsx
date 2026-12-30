@@ -15,6 +15,7 @@ import { CollapseBlurPanel } from "./CollapseBlurPanel";
 import { FileGenerationRow } from "./FileGenerationRow";
 import { ProcessDetailsContext, useTurnDisclosure } from "./ProcessDisclosureContext";
 import { completedEditedFiles } from "./editedFiles";
+import { useTranslation } from "react-i18next";
 
 function totalToolMs(turn: Turn): number {
   return turn.blocks.reduce((sum, block) => {
@@ -52,6 +53,7 @@ function MessageTurnComponent({
   undoing,
   change,
 }: MessageTurnProps) {
+  const { t } = useTranslation();
   const { processBlocks, assistantContentBlocks, markerBlocks, orderedBlocks } = useMemo(
     () => deriveTurnSections(turn, processing),
     [turn, processing],
@@ -155,7 +157,7 @@ function MessageTurnComponent({
       {processing && !hasProcess && !turn.activity?.progress && assistantContentBlocks.length === 0 && (
         <div className="flex w-fit items-center gap-2 py-0.5 text-[14px] font-medium text-text-secondary">
           <WorkingOrb active />
-          深度探索
+          {t("chatTimeline.deepExplore")}
         </div>
       )}
     </div>

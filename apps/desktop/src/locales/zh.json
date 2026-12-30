@@ -4147,7 +4147,24 @@
       "history": "历史记录 · 仅保留替换片段",
       "noBefore": "修改已完成，此记录没有保存修改前内容"
     },
-    "matchCount": "{{count}} 个匹配"
+    "matchCount": "{{count}} 个匹配",
+    "footer": {
+      "tokens": "tokens",
+      "input": "输入",
+      "output": "输出",
+      "cacheHit": "缓存命中",
+      "cacheMiss": "缓存未命中",
+      "unpriced": "未定价",
+      "duration": "总耗时:",
+      "copyAnswer": "复制回答",
+      "createBranch": "从这里创建分支"
+    },
+    "plan": {
+      "download": "下载计划",
+      "copied": "已复制计划",
+      "copy": "复制计划",
+      "openPreview": "在侧边面板中打开计划"
+    }
   },
   "chatSession": {
     "copyDeepLink": "复制深度链接",

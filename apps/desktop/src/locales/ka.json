@@ -4156,7 +4156,24 @@
       "history": "History · replacement snippets only",
       "noBefore": "Change completed, previous content was not saved"
     },
-    "matchCount": "{{count}} matches"
+    "matchCount": "{{count}} matches",
+    "footer": {
+      "tokens": "tokens",
+      "input": "input",
+      "output": "output",
+      "cacheHit": "cache hit",
+      "cacheMiss": "cache miss",
+      "unpriced": "Unpriced",
+      "duration": "Total time:",
+      "copyAnswer": "Copy answer",
+      "createBranch": "Create branch from here"
+    },
+    "plan": {
+      "download": "Download plan",
+      "copied": "Plan copied",
+      "copy": "Copy plan",
+      "openPreview": "Open plan in side panel"
+    }
   },
   "chatSession": {
     "copyDeepLink": "Copy deep link",
