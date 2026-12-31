@@ -4,6 +4,8 @@ import { ChevronDown, ChevronUp, FileCode, Undo2, LoaderCircle } from "lucide-re
 import type { EditedFile } from "../../types";
 import { Button } from "../shadcn/button";
 
+const COLLAPSED_FILE_COUNT = 3;
+
 function basename(path: string): string {
   const parts = path.replace(/\\/g, "/").split("/");
   return parts[parts.length - 1] || path;
@@ -36,7 +38,7 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
   undone?: boolean;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(files.length <= COLLAPSED_FILE_COUNT);
   if (!files || files.length === 0) return null;
 
   const totalAdded = files.reduce((s, f) => s + f.lines_added, 0);
@@ -66,8 +68,8 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
         </div>
       </div>
 
-      <ul hidden={!expanded} className="m-0 list-none border-t border-[var(--theme-border)] px-0 pt-0 pb-[5px]">
-        {files.map((file) => (
+      <ul className="m-0 list-none border-t border-[var(--theme-border)] px-0 pt-0 pb-[5px]">
+        {(expanded ? files : files.slice(0, COLLAPSED_FILE_COUNT)).map((file) => (
           <li key={file.path}>
             <div role={onOpenChanges ? "button" : undefined} tabIndex={onOpenChanges ? 0 : undefined}
               onClick={() => onOpenChanges?.(file.path)}
@@ -88,11 +90,11 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
           </li>
         ))}
       </ul>
-      <Button variant="ghost" size="sm" className="h-9 justify-start gap-1.5 rounded-none border-t border-[var(--theme-border)] px-3.5 text-xs text-text-secondary"
+      {files.length > COLLAPSED_FILE_COUNT && <Button variant="ghost" size="sm" className="h-9 justify-start gap-1.5 rounded-none border-t border-[var(--theme-border)] px-3.5 text-xs text-text-secondary"
         aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-        <span>{expanded ? t("changes.collapse") : t("changes.expandFiles", { count: files.length })}</span>
+        <span>{expanded ? t("changes.collapse") : t("chatTimeline.showMoreFiles", { count: files.length - COLLAPSED_FILE_COUNT })}</span>
         {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-      </Button>
+      </Button>}
     </div>
   );
 }

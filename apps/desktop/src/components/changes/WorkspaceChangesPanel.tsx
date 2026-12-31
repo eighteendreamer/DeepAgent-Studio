@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ChevronDown, ChevronRight, ChevronsDownUp, Copy, Ellipsis, ExternalLink, FileCode2, History, RefreshCw } from "lucide-react";
 import { gitDiff, workspaceChangeDiff } from "../../api";
@@ -45,6 +45,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
+  const fileListRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (target) setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: target.path ? [target.path] : [] }));
   }, [target]);
@@ -82,6 +83,15 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
     })) : selected?.files ?? [];
     return [...list].sort((a, b) => a.path.localeCompare(b.path));
   }, [isWorkspace, selected, git.changes, git.cachedAt]);
+  useEffect(() => {
+    if (!target?.path) return;
+    const frame = window.requestAnimationFrame(() => {
+      const file = Array.from(fileListRef.current?.querySelectorAll<HTMLElement>("[data-change-path]") ?? [])
+        .find(element => element.dataset.changePath === target.path);
+      file?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [target, files]);
   const scopeLabel = liveCurrent ? t("changes.currentTurn") : isWorkspace ? t("changes.workspace") : view.scope === "latest" ? selected?.running ? t("changes.currentTurn") : t("changes.previousTurn") : selected ? scopeDate(selected) : t("changes.history");
   const expanded = new Set(view.expanded);
   const changeScope = (scope: string) => setView(v => ({ ...v, scope, expanded: [] }));
@@ -119,7 +129,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
           <DropdownMenuItem onSelect={() => { void copy(files.map(f => `${f.path} ${f.additions === null ? t("changes.untrackedStats") : `+${f.additions} -${f.deletions}`}`).join("\n")); }}>{t("changes.copySummary")}</DropdownMenuItem>
         </DropdownMenuContent></DropdownMenu>
     </div>
-    <div className="changes-file-list" tabIndex={0} role="region" aria-label={t("changes.fileList")} aria-busy={busy}>
+    <div ref={fileListRef} className="changes-file-list" tabIndex={0} role="region" aria-label={t("changes.fileList")} aria-busy={busy}>
       {visibleError && <div className="px-4 py-3 text-xs text-red-600" role="alert">{visibleError}<Button variant="ghost" size="sm" onClick={refreshAll}>{t("changes.retry")}</Button></div>}
       {!isWorkspace && selected && !selected.available && <div className="p-4 text-xs text-text-secondary">{t("changes.noSnapshot")}</div>}
       {!visibleError && !busy && !files.length && (!selected || selected.available || isWorkspace) && <div className="p-4 text-xs text-text-secondary">{isWorkspace ? git.changes?.is_repo ? (liveCurrent ? t("changes.noCurrentChanges") : t("changes.noChanges")) : t("changes.notGitRepo") : t("changes.noRecordedChanges")}</div>}
@@ -145,7 +155,7 @@ function ChangeFile({ file, open, onToggle, onOpen, onCopy, wrap, sessionId, che
     return { version: 1, text: diff.text, truncated: diff.truncated, unavailable_reason: null };
   }, [sessionId, checkpointId, projectPath, file.path]);
   const cacheKey = JSON.stringify([sessionId, checkpointId, projectPath, file.path, refreshRevision]);
-  return <section className="changes-file" data-expanded={open}>
+  return <section className="changes-file" data-expanded={open} data-change-path={file.path}>
     <div className="changes-file-header">
       <HoverInfo content={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}><Button variant="ghost" className="changes-file-toggle" onClick={onToggle} aria-expanded={open}>
         {open ? <ChevronDown size={16} className="shrink-0 text-text-secondary" /> : <ChevronRight size={16} className="shrink-0 text-text-secondary" />}
