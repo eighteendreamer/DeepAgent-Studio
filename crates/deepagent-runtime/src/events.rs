@@ -583,7 +583,16 @@ pub fn tool_ui_metadata(
     output: Option<&serde_json::Value>,
 ) -> ToolUiMetadata {
     let lower = name.to_ascii_lowercase();
-    let tool_kind = classify_tool(&lower).to_string();
+    let tool_kind = if lower == "artifact_task" {
+        if arguments["output_root"].is_string() {
+            "file_change"
+        } else {
+            "file_read"
+        }
+    } else {
+        classify_tool(&lower)
+    }
+    .to_string();
     let path = first_string(
         arguments,
         &[
@@ -599,6 +608,13 @@ pub fn tool_ui_metadata(
             "url",
         ],
     )
+    .or_else(|| {
+        if lower == "artifact_task" {
+            first_string(arguments, &["output_root", "input_root"])
+        } else {
+            None
+        }
+    })
     .or_else(|| output.and_then(|o| first_string(o, &["path", "file_path", "url"])));
     let pattern = first_string(arguments, &["pattern", "glob", "regex"]);
     let query = first_string(arguments, &["query", "text", "q"]);
@@ -861,6 +877,18 @@ impl RuntimeEventSink for ChannelSink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn artifact_task_metadata_distinguishes_reports_from_writes() {
+        let mut args = serde_json::json!({"input_root":"input","operation":"inventory"});
+        let read = tool_ui_metadata("artifact_task", &args, None);
+        assert_eq!(read.tool_kind.as_deref(), Some("file_read"));
+        assert_eq!(read.file_path.as_deref(), Some("input"));
+        args["output_root"] = "output".into();
+        let write = tool_ui_metadata("artifact_task", &args, None);
+        assert_eq!(write.tool_kind.as_deref(), Some("file_change"));
+        assert_eq!(write.file_path.as_deref(), Some("output"));
+    }
 
     #[test]
     fn labels_and_terminality() {

@@ -1038,6 +1038,7 @@ pub fn file_tools(root: WorkspaceRoot) -> Vec<Arc<dyn Tool>> {
         Arc::new(DeletePathTool::with_cache(root.clone(), cache.clone())),
         Arc::new(MovePathTool::with_cache(root.clone(), cache.clone())),
         Arc::new(ListDirTool::new(root.clone())),
+        Arc::new(crate::artifact_task::ArtifactTask::new(root.clone())),
         Arc::new(GlobTool::new(root.clone())),
         Arc::new(GrepTool::new(root)),
     ]
@@ -1812,7 +1813,8 @@ mod tests {
             .into_iter()
             .map(|tool| tool.descriptor().name)
             .collect::<Vec<_>>();
-        assert_eq!(names.len(), 10);
+        assert_eq!(names.len(), 11);
+        assert!(names.contains(&"artifact_task".to_string()));
         assert!(names.contains(&"delete_path".to_string()));
         assert!(names.contains(&"move_path".to_string()));
     }

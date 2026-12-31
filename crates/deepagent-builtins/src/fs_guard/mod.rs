@@ -257,6 +257,10 @@ impl WorkspaceRoot {
             self.access,
             FsAccess::ReadOnly | FsAccess::Workspace
         ))?;
+        open_physical_read(&self.exact_read_identity(path)?)
+    }
+
+    pub(crate) fn exact_read_identity(&self, path: &Path) -> io::Result<PathBuf> {
         let physical = self.read_identity(path)?;
         #[cfg(windows)]
         let matches = physical
@@ -276,7 +280,7 @@ impl WorkspaceRoot {
                 "approved import cannot follow a link",
             ));
         }
-        open_physical_read(&physical)
+        Ok(physical)
     }
 
     fn open_write_observation(&self, path: &Path) -> io::Result<Option<std::fs::File>> {
@@ -347,11 +351,23 @@ impl WorkspaceRoot {
     /// Enumerate the same authorized directory handle that was opened, rather
     /// than re-opening its mutable pathname after authorization on Windows.
     pub(crate) fn read_directory(&self, path: &Path) -> io::Result<DirectorySnapshot> {
+        self.read_directory_checked(path, false)
+    }
+
+    pub(crate) fn read_directory_checked(
+        &self,
+        path: &Path,
+        exact: bool,
+    ) -> io::Result<DirectorySnapshot> {
         let _root_pin = self.pin_root(matches!(
             self.access,
             FsAccess::ReadOnly | FsAccess::Workspace
         ))?;
-        let identity = self.read_identity(path)?;
+        let identity = if exact {
+            self.exact_read_identity(path)?
+        } else {
+            self.read_identity(path)?
+        };
         #[cfg(windows)]
         let entries = windows::read_directory(&identity)?;
         #[cfg(not(windows))]

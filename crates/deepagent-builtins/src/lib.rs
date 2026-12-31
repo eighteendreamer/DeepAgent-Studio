@@ -15,6 +15,7 @@
 //! | `edit_file`  | Edit                 | Low     | WorkspaceWrite    |
 //! | `multi_edit` | MultiEdit            | Low     | WorkspaceWrite    |
 //! | `list_dir`   | LS                   | Safe    | read-only         |
+//! | `artifact_task` | Batch files      | Low     | ReadOnly / WorkspaceWrite |
 //! | `glob`       | Glob                 | Safe    | read-only         |
 //! | `grep`       | Grep                 | Safe    | read-only         |
 //! | `bash`       | Bash                 | Medium+ | ShellSafe         |
@@ -42,6 +43,7 @@
 
 #![warn(missing_docs)]
 
+mod artifact_task;
 pub mod ask_user_tool;
 pub mod bash_analysis;
 pub mod bash_tool;
@@ -423,6 +425,7 @@ mod tests {
             "multi_edit",
             "delete_path",
             "move_path",
+            "artifact_task",
             "list_dir",
             "glob",
             "grep",
@@ -438,7 +441,7 @@ mod tests {
         ] {
             assert!(names.contains(&expected.to_string()), "missing {expected}");
         }
-        assert_eq!(tools.len(), 19);
+        assert_eq!(tools.len(), 20);
     }
 
     #[test]

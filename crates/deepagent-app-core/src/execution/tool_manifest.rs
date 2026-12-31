@@ -409,6 +409,82 @@ mod tests {
     use deepagent_builtins::ToolSearchMode;
     use deepagent_tools::{RiskLevel, Tool, ToolDescriptor, ToolOutput};
 
+    #[tokio::test]
+    async fn artifact_task_is_visible_and_requires_explicit_external_read_consent() {
+        use deepagent_core::id::SessionId;
+        use deepagent_runtime::{
+            ApprovalDecision, ApprovalGate, ApprovalRequest, AutoApproveGate, ToolExecutionPipeline,
+        };
+        use deepagent_tools::ToolInvocation;
+        struct Confirm;
+        #[async_trait::async_trait]
+        impl ApprovalGate for Confirm {
+            async fn request(&self, _: ApprovalRequest) -> ApprovalDecision {
+                panic!("external directory requires the explicit approval route")
+            }
+            async fn request_explicit(&self, request: ApprovalRequest) -> ApprovalDecision {
+                assert_eq!(request.tool, "artifact_task");
+                assert!(request.reason.contains("*.json"));
+                ApprovalDecision::Allow
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let source = tempfile::tempdir().unwrap();
+        std::fs::write(source.path().join("demo.json"), "[1,2]").unwrap();
+        let root = deepagent_builtins::WorkspaceRoot::new(project.path());
+        let mut registry = ToolRegistry::new();
+        deepagent_builtins::register_builtins(
+            &mut registry,
+            deepagent_builtins::BuiltinConfig::new(root.clone(), []),
+        )
+        .unwrap();
+        let mut hooks = deepagent_hooks::HookRegistry::new();
+        deepagent_builtins::register_guard_hooks(&mut hooks, root, []);
+        let manifest = prepare_tool_manifest(
+            &mut registry,
+            ToolSearchMode::Enabled,
+            Arc::default(),
+            0,
+            &PermissionSet::developer(),
+        )
+        .unwrap();
+        let schema = manifest
+            .tools
+            .iter()
+            .find(|t| t.function.name == "artifact_task")
+            .unwrap();
+        let call = || {
+            ToolInvocation::new(
+                &schema.function.name,
+                serde_json::json!({
+                    "input_root":source.path(), "file_pattern":"*.json", "operation":"json_to_jsonl", "output_root":"output"
+                }),
+            )
+        };
+        let pipeline =
+            ToolExecutionPipeline::new(&registry, SessionId::new(), PermissionSet::developer())
+                .with_hooks(Some(&hooks))
+                .with_auto_approve(true)
+                .with_approvals(Arc::new(AutoApproveGate));
+        let denied = pipeline.execute(call()).await.unwrap();
+        assert!(!denied.output.ok);
+        assert!(!project.path().join("output").exists());
+        let result = pipeline
+            .with_approvals(Arc::new(Confirm))
+            .execute(call())
+            .await
+            .unwrap();
+        assert!(result.output.ok, "{:?}", result.output);
+        assert_eq!(
+            serde_json::json!(result.execution.phases),
+            serde_json::json!(["plan", "execute", "verify"])
+        );
+        assert_eq!(
+            std::fs::read(project.path().join("output/demo.jsonl")).unwrap(),
+            b"1\n2\n"
+        );
+    }
+
     #[test]
     fn auto_keeps_a_small_optional_catalog_visible_without_discovery_overhead() {
         let mut registry = ToolRegistry::new();

@@ -91,6 +91,11 @@ impl PermissionRules {
         };
         let restricted = |p: &String| {
             matches_pattern(p, tool, arguments)
+                || (tool == "artifact_task"
+                    && (matches_pattern(p, "read_file", arguments)
+                        || matches_pattern(p, "list_dir", arguments)
+                        || (arguments.get("output_root").is_some()
+                            && matches_pattern(p, "write_file", arguments))))
                 || process
                     .as_ref()
                     .is_some_and(|args| matches_pattern(p, "bash", args))
@@ -278,6 +283,28 @@ mod tests {
         }
         let r = PermissionRules::new([], ["Bash(node -e:*)".into()], []);
         assert_eq!(r.evaluate("run_process", &args), Some(RuleDecision::Ask));
+    }
+
+    #[test]
+    fn artifact_task_inherits_read_and_conditional_write_restrictions_only() {
+        let read = serde_json::json!({"input_root":".","operation":"inventory"});
+        let write = serde_json::json!({"input_root":".","operation":"copy","output_root":"out"});
+        let restrictions = PermissionRules::new(["artifact_task".into()], ["Write".into()], []);
+        assert_eq!(
+            restrictions.evaluate("artifact_task", &read),
+            Some(RuleDecision::Allow)
+        );
+        assert_eq!(
+            restrictions.evaluate("artifact_task", &write),
+            Some(RuleDecision::Ask)
+        );
+        let restrictions = PermissionRules::new([], [], ["Read".into()]);
+        assert_eq!(
+            restrictions.evaluate("artifact_task", &write),
+            Some(RuleDecision::Deny)
+        );
+        let grants = PermissionRules::new(["Read".into(), "Write".into()], [], []);
+        assert_eq!(grants.evaluate("artifact_task", &write), None);
     }
 
     #[test]

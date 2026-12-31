@@ -299,6 +299,10 @@ pub(crate) fn build_base_tool_registry(
     }
 
     let todo_store = register_builtins(&mut registry, config)?;
+    if request.env_mode == Some("remote") {
+        // A local batch must never interpret remote paths on the host.
+        registry.unregister("artifact_task");
+    }
     register_web_tools(&mut registry, request.settings.clone())?;
     registry.register(Arc::new(SessionSearchTool::new(
         request.db,

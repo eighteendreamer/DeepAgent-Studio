@@ -1450,6 +1450,7 @@ const REINJECTION_WRITE_TOOLS: &[&str] = &[
     "multi_edit",
     "delete_path",
     "move_path",
+    "artifact_task",
 ];
 
 /// Build the post-compaction re-injection block from the zone being
@@ -1472,6 +1473,7 @@ fn compaction_reinjection_block(compacted_zone: &[Message]) -> Option<String> {
                     .get("path")
                     .or_else(|| call.arguments.get("file_path"))
                     .or_else(|| call.arguments.get("destination"))
+                    .or_else(|| call.arguments.get("output_root"))
                     .and_then(|value| value.as_str())
                 {
                     let rendered = path.to_string();
@@ -1544,6 +1546,7 @@ fn compaction_reinjection_block_from_items(compacted_zone: &[ResponseInputItem])
                         .get("path")
                         .or_else(|| parsed.get("file_path"))
                         .or_else(|| parsed.get("destination"))
+                        .or_else(|| parsed.get("output_root"))
                         .and_then(|value| value.as_str())
                     {
                         let rendered = path.to_string();

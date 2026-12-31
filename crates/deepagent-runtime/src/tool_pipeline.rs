@@ -965,7 +965,15 @@ impl<'a> ToolExecutionPipeline<'a> {
         let mut mutation_targets = Vec::new();
         if let Some(checkpoint) = self.checkpoint.as_ref() {
             for path in mutation_paths(&prepared.name, &prepared.arguments) {
-                mutation_targets.push(checkpoint.normalize_target(&path)?);
+                let target = checkpoint.normalize_target(&path)?;
+                // A batch can only create a new directory. Never back up an
+                // existing tree (or follow its links) on a rejected collision.
+                if prepared.name == "artifact_task"
+                    && !matches!(std::fs::symlink_metadata(&target), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+                {
+                    continue;
+                }
+                mutation_targets.push(target);
                 checkpoint.capture_before(path)?;
             }
         }
@@ -1267,6 +1275,12 @@ fn mutation_paths(name: &str, arguments: &serde_json::Value) -> Vec<std::path::P
             .map(std::path::PathBuf::from)
             .into_iter()
             .collect(),
+        "artifact_task" => arguments
+            .get("output_root")
+            .and_then(serde_json::Value::as_str)
+            .map(std::path::PathBuf::from)
+            .into_iter()
+            .collect(),
         "move_path" => ["source", "destination"]
             .into_iter()
             .filter_map(|key| arguments.get(key).and_then(serde_json::Value::as_str))
@@ -1309,6 +1323,17 @@ mod tests {
     use deepagent_persistence::run_store::RunStore;
     use deepagent_tools::{PermissionSet, RiskLevel, Tool, ToolDescriptor};
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn artifact_task_checkpoints_only_its_new_project_output() {
+        let mut args = serde_json::json!({"input_root":"external","operation":"inventory"});
+        assert!(mutation_paths("artifact_task", &args).is_empty());
+        args["output_root"] = "reports".into();
+        assert_eq!(
+            mutation_paths("artifact_task", &args),
+            [std::path::PathBuf::from("reports")]
+        );
+    }
 
     struct CountingTool {
         calls: Arc<AtomicUsize>,
