@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use base64::Engine as _;
+
 mod chat_update;
 mod computer_control;
 mod cron_lifecycle;
@@ -7956,6 +7958,37 @@ fn attachment_ingest(
     state.attachments.ingest(input).map_err(|e| e.to_string())
 }
 
+/// Capture the primary display with the host-native screen API and persist it
+/// through the shared attachment store. DAS-Skydive uses this command instead
+/// of opening the browser's `getDisplayMedia` picker.
+#[tauri::command]
+fn skydive_capture_screen(
+    window: tauri::Webview,
+    state: State<'_, AppState>,
+) -> Result<AttachmentDto, String> {
+    crate::desktop_preferences::require_desktop(&window)?;
+    let (png, _width, _height) =
+        deepagent_app_core::capture_primary_monitor_png().map_err(|error| error.to_string())?;
+    let data_url = format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    );
+    state
+        .attachments
+        .ingest(AttachmentIngestDto {
+            id: None,
+            session_id: Some("skydive-mvp".into()),
+            kind: "image".into(),
+            name: "skydive-frame.png".into(),
+            mime: "image/png".into(),
+            source: "picker".into(),
+            local_path: None,
+            data_url: Some(data_url),
+            text: None,
+        })
+        .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 fn attachment_remove(
     state: State<'_, AppState>,
@@ -10188,6 +10221,7 @@ pub fn run() {
             preview_read_data_url,
             preview_render_pages,
             attachment_ingest,
+            skydive_capture_screen,
             attachment_remove,
             audio_list_input_devices,
             audio_start_recording,

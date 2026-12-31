@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Mic, MicOff, MonitorUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { attachmentIngest } from "../api";
+import { skydiveCaptureScreen } from "../api";
 import type { ComposerAttachment, PersistedAttachment } from "../types";
 import { Button } from "./shadcn/button";
 
@@ -32,7 +32,7 @@ type SpeechWindow = Window & {
   webkitSpeechRecognition?: new () => SpeechRecognitionLike;
 };
 
-function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl: string): ComposerAttachment {
+function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl?: string): ComposerAttachment {
   return {
     id: attachment.id,
     kind: "image",
@@ -54,8 +54,6 @@ function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl: strin
  */
 export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
   const taskRef = useRef("");
   const [task, setTask] = useState("");
@@ -78,42 +76,21 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   }, []);
 
   const stopCapture = useCallback(() => {
-    streamRef.current?.getTracks().forEach(track => track.stop());
-    streamRef.current = null;
-    if (videoRef.current) videoRef.current.srcObject = null;
     setCapturing(false);
   }, []);
 
   const startCapture = useCallback(async () => {
-    if (!navigator.mediaDevices?.getDisplayMedia) {
-      const message = t("skydive.unsupported");
-      setError(message);
-      setPermissionError(message);
-      return false;
-    }
     try {
-      stopCapture();
-      const stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { frameRate: { ideal: 15, max: 30 }, displaySurface: "monitor" } as MediaTrackConstraints,
-        audio: false,
-      });
-      streamRef.current = stream;
-      const track = stream.getVideoTracks()[0];
-      track?.addEventListener("ended", stopCapture, { once: true });
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
+      await skydiveCaptureScreen();
       setCapturing(true);
       return true;
     } catch (cause) {
-      const message = t("skydive.startFailed", { error: String(cause) });
+      const message = t("skydive.nativeCaptureFailed", { error: String(cause) });
       setError(message);
       setPermissionError(message);
-      stopCapture();
       return false;
     }
-  }, [stopCapture, t]);
+  }, [t]);
 
   const requestVoicePermission = useCallback(async () => {
     if (!navigator.mediaDevices?.getUserMedia) {
@@ -131,8 +108,7 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   }, [t]);
 
   const submitTask = useCallback(async (prompt: string) => {
-    const video = videoRef.current;
-    if (!prompt || !video || !capturing || video.videoWidth < 1 || video.videoHeight < 1) {
+    if (!prompt || !capturing) {
       setError(t("skydive.captureRequired"));
       return;
     }
@@ -141,20 +117,8 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const canvas = document.createElement("canvas");
-      canvas.width = video.videoWidth;
-      canvas.height = video.videoHeight;
-      canvas.getContext("2d")?.drawImage(video, 0, 0, canvas.width, canvas.height);
-      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-      const persisted = await attachmentIngest({
-        session_id: "skydive-mvp",
-        kind: "image",
-        name: "skydive-frame.jpg",
-        mime: "image/jpeg",
-        source: "picker",
-        data_url: dataUrl,
-      });
-      const attachment = attachmentFromPersisted(persisted, dataUrl);
+      const persisted = await skydiveCaptureScreen();
+      const attachment = attachmentFromPersisted(persisted);
       if (attachment.status !== "ready" || !attachment.originalPath) {
         throw new Error(attachment.error || t("skydive.saveFrameFailed"));
       }
@@ -312,7 +276,6 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
 
   return (
     <>
-      <video ref={videoRef} className="pointer-events-none fixed h-px w-px opacity-0" muted playsInline aria-hidden="true" />
       <div className="pointer-events-none fixed inset-x-0 top-4 z-[90] flex justify-center px-4" data-skydive-panel>
         <div className="pointer-events-auto flex w-full max-w-[390px] items-center gap-3 rounded-full border border-black/10 bg-white/95 px-4 py-2.5 text-slate-700 shadow-[0_8px_30px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/10 dark:bg-[#f7f7f5]/95 dark:text-slate-700">
           <span className={"h-2.5 w-2.5 shrink-0 rounded-full transition-colors " + indicatorClass} aria-hidden="true" />

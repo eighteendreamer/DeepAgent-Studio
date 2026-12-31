@@ -32,6 +32,35 @@ pub(crate) struct ScreenCaptureTool {
     attachments: PathBuf,
 }
 
+/// Capture the primary monitor through the host-native screen API.
+///
+/// The desktop shell uses this for DAS-Skydive so the webview never opens a
+/// browser `getDisplayMedia` picker. The returned PNG is intentionally kept in
+/// memory until the caller admits it through the shared attachment service.
+#[cfg(all(
+    feature = "desktop-screen",
+    any(windows, target_os = "macos", target_os = "linux")
+))]
+pub fn capture_primary_monitor_png() -> Result<(Vec<u8>, u32, u32)> {
+    let monitors =
+        xcap::Monitor::all().map_err(|error| capture_error("enumerate monitors", error))?;
+    let monitor = monitors
+        .iter()
+        .find(|monitor| monitor.is_primary().is_ok_and(|primary| primary))
+        .or_else(|| monitors.first())
+        .ok_or_else(|| CoreError::not_found("no display monitor is available"))?;
+    let image = monitor
+        .capture_image()
+        .map_err(|error| capture_error("capture primary monitor", error))?;
+    let (width, height) = image.dimensions();
+    check_dimensions(width, height)?;
+    let mut png = Vec::new();
+    PngEncoder::new(&mut png)
+        .write_image(image.as_raw(), width, height, ExtendedColorType::Rgba8)
+        .map_err(|error| capture_error("encode primary monitor screenshot", error))?;
+    Ok((png, width, height))
+}
+
 impl ScreenCaptureTool {
     pub(crate) fn new(attachments: PathBuf) -> Self {
         Self { attachments }

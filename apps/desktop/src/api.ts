@@ -3720,6 +3720,13 @@ export async function attachmentIngest(input: AttachmentIngestInput): Promise<Pe
   };
 }
 
+/** Capture the primary display through the native desktop shell. */
+export async function skydiveCaptureScreen(): Promise<PersistedAttachment> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<PersistedAttachment>("skydive_capture_screen");
+  throw new Error("native Skydive screen capture requires the desktop app");
+}
+
 export async function attachmentRemove(id: string, sessionId?: string | null): Promise<boolean> {
   const invoke = getInvoke();
   if (invoke) return invoke<boolean>("attachment_remove", { id, sessionId: sessionId ?? null });

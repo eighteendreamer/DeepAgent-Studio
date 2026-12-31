@@ -225,6 +225,11 @@ pub mod sandbox_backend;
 ))]
 #[path = "platform/screen_capture/mod.rs"]
 mod screen_capture;
+#[cfg(all(
+    feature = "desktop-screen",
+    any(windows, target_os = "macos", target_os = "linux")
+))]
+pub use screen_capture::capture_primary_monitor_png;
 #[path = "platform/secret_store/mod.rs"]
 pub mod secret_store;
 #[path = "service/mod.rs"]

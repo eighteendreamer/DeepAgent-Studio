@@ -4897,6 +4897,7 @@
     "voiceUnsupported": "当前运行环境不支持语音识别",
     "voiceFailed": "语音识别失败，请重试",
     "captureRequired": "屏幕采集尚未就绪",
+    "nativeCaptureFailed": "无法通过桌面端采集屏幕：{{error}}",
     "voicePermissionFailed": "无法获取麦克风权限，请检查系统设置",
     "permissionTitle": "开启 DAS-Skydive",
     "permissionDescription": "首次使用需要允许屏幕采集和语音听写",
