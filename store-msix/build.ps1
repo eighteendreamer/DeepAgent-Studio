@@ -53,7 +53,7 @@ Write-Host "Building $sha in an isolated checkout. Uncommitted edits are EXCLUDE
 # Keep the disposable checkout close to the drive root. NSIS still evaluates
 # every bundled resource path while generating installer.nsi, and deeply nested
 # skill references can exceed the Windows legacy path limit under %TEMP%.
-$workRoot=Join-Path ([IO.Path]::GetPathRoot($repoPath)) '.deepagent-msix'
+$workRoot=Join-Path ([IO.Path]::GetPathRoot($repoPath)) 'd'
 [void][IO.Directory]::CreateDirectory($workRoot)
 $work=Join-Path $workRoot ('da-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 $source=Join-Path $work 'checkout'
