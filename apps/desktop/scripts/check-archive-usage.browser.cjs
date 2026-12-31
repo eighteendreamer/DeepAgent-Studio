@@ -12,7 +12,8 @@ async function main() {
   fs.mkdirSync(output, {recursive:true});
   fs.writeFileSync(path.join(output, 'index.html'), '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="./fixture.tsx"></script></body></html>');
   fs.writeFileSync(path.join(output, 'fixture.tsx'), `
-    import React from 'react';import {createRoot} from 'react-dom/client';import '/src/styles.css';import '/src/i18n';import '/src/icons';
+    import React from 'react';import {createRoot} from 'react-dom/client';import '/src/styles.css';import i18n from '/src/i18n';import '/src/icons';
+    window.__changeLanguage=async language=>{await i18n.changeLanguage(language)};
     import {ArchiveSettings} from '/src/components/settings/ArchiveSettings';import {UsageSettings} from '/src/components/settings/UsageSettings';
     import {SurfaceVisibility} from '/src/components/ui/SurfaceVisibility';
     import {paletteToTokens} from '/src/theme/themeTokens';import {getPresetById} from '/src/theme/themePresets';
@@ -68,6 +69,16 @@ async function main() {
         await page.evaluate(()=>window.__visible(true));
       }
       if(!baseline && mode==='usage') {
+        if(sample===0 && count===1000) {
+          const {browserLanguages,testI18n}=require('./test-i18n.cjs');
+          for(const language of browserLanguages) {
+            const {t}=testI18n(language);
+            await page.evaluate(lng=>window.__changeLanguage(lng),language);
+            await page.getByRole('heading',{name:t('settings.usage.title'),exact:true}).waitFor();
+            await page.getByText(t('settings.usage.lastDays',{count:30}),{exact:true}).first().waitFor();
+            await page.getByRole('button',{name:t('settings.usage.nextPage'),exact:true}).waitFor();
+          }
+        }
         assert.equal(row.mounted,100);await page.getByRole('button',{name:'下一页',exact:true}).click();await page.getByRole('rowheader',{name:'model-00100',exact:true}).waitFor();
         assert.equal(await page.locator(selector).count(),100);
       }

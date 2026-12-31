@@ -134,6 +134,13 @@ async function run() {
     };
     const saved = expected => page.waitForFunction(expected => window.__searchFixture.writes.length === expected, expected);
     const toggle = row("deepseek").getByRole("switch");
+    for (const language of require("./test-i18n.cjs").browserLanguages) {
+      const messages = require(`../src/locales/${language}.json`).advancedConfig;
+      await page.evaluate(async lng => (await import('/src/i18n.ts')).default.changeLanguage(lng).then(() => null), language);
+      await row("deepseek").getByText(messages.test, { exact: true }).waitFor();
+      await page.getByText(messages.catalog, { exact: true }).first().waitFor();
+      await page.getByText(messages.catalogHint.replace("{{tag}}", "<available-skills>"), { exact: true }).first().waitFor();
+    }
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
     await equalRows();
     assert.equal(await toggle.innerText(), "", "switch must not display a misleading action label");
@@ -238,11 +245,14 @@ async function run() {
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "error-states.png") });
     await page.evaluate(() => { window.__searchFixture.failNextTest = false; });
     await row("anysearch").getByRole("switch").click(); await saved(3);
-    const popup = page.locator('[data-slot="popover-content"]:visible');
+    // Closing panels remain mounted during their exit animation.
+    const popup = page.locator('[data-slot="popover-content"][data-open]:visible');
     const configure = async (id, name) => {
       const trigger = row(id).getByRole("button", {name:`配置 ${name}`,exact:true});
       await trigger.click();
       await popup.locator("input").waitFor();
+      // The liquid reveal transforms the panel from the trigger until it settles.
+      await page.locator('[data-slot="popover-content"][data-open]:not([data-liquid-motion])').waitFor();
       await equalRows();
       const anchor = await trigger.boundingBox();
       const box = await popup.boundingBox();
@@ -310,7 +320,8 @@ async function run() {
     await page.getByText("最近测试通过", {exact:true}).waitFor();
     await page.getByText(/^测试时间：/).waitFor();
     await row("searxng").getByRole("button", {name:"测试",exact:true}).focus();
-    await page.locator('[data-slot="hover-card-content"]').waitFor({state:"hidden"});
+    // The newly focused Test button can show its own hint.
+    await page.getByText("最近测试通过", {exact:true}).waitFor({state:"hidden"});
     await equalRows();
     await page.locator("[data-web-search-engines]").screenshot({ path: path.join(output, "settings.png") });
     await page.emulateMedia({colorScheme:"light",reducedMotion:"reduce"});

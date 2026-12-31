@@ -97,6 +97,36 @@ test("workspace, recording and model controls have translations in every shipped
   }
 });
 
+test("localized desktop settings do not copy English UI strings", () => {
+  const { en, ...locales } = loadLocales();
+  const keys = Object.keys(en).filter(key =>
+    /^(advancedConfig|desktopPet|settings\.(appearance|usage|mcp|systemManagement|resources|general|models|modelEditor|config\.workspaceTools))\./.test(key) &&
+    key !== "settings.appearance.presets.codex" && key !== "settings.appearance.sourceHanSans" &&
+    key !== "settings.general.languages.english" &&
+    !/^desktopPet\.names\.(claude|gemini|glm|kimi|grok)$/.test(key));
+  for (const [language, messages] of Object.entries(locales)) {
+    const untranslated = keys.filter(key => !messages[key]?.trim() || messages[key] === en[key]);
+    assert.deepEqual(untranslated, [], language);
+    assert.match(messages["desktopPet.creation.draft"], /^\/pet\s/);
+    assert.match(messages["settings.modelEditor.extractHint"], /<thinking>.*<\/thinking>/);
+    assert.ok(messages["advancedConfig.catalogHint"].includes("SkillTool"), language);
+    assert.ok(messages["advancedConfig.searchTools"].includes("tool_search"), language);
+  }
+});
+
+test("backup confirmation separates the scope from the server count", () => {
+  const { testI18n } = require("./test-i18n.cjs");
+  for (const language of Object.keys(loadLocales())) {
+    const { t } = testI18n(language);
+    for (const scopeKey of ["globalSettings", "currentProject"]) {
+      const scope = t(`settings.systemManagement.${scopeKey}`);
+      const description = t("settings.systemManagement.restoreDescription", { scope, count: 17 });
+      assert.ok(description.includes(scope) && description.includes("17"), language);
+      assert.doesNotMatch(description, /[\p{Script=Latin}\p{Script=Cyrillic}]17/u, language);
+    }
+  }
+});
+
 test("Git integration status keys resolve to translated text in every language", () => {
   const { testI18n } = require("./test-i18n.cjs");
   const { gitIntegration } = require("../src/locales/en.json");

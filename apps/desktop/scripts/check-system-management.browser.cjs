@@ -48,7 +48,7 @@ mockIPC((command,args) => {
     case 'system_integration_status': return structuredClone(integration);
     case 'system_integration_set_startup': integration.startup_enabled=args.enabled; return structuredClone(integration);
     case 'system_integration_set_path': integration.path_enabled=args.enabled; return structuredClone(integration);
-    case 'runtime_roots': return {active_root:'C:/fixture',fallback_roots:[]};
+    case 'runtime_roots': return {active_root:'C:/fixture',fallback_roots:['C:/fixture-old']};
     case 'runtime_catalog': case 'runtime_list': return resources;
     case 'get_usage_statistics': case 'harness_active_models': case 'harness_models_list': return [];
     default: return /^(list_|kb_|ssh_list_)/.test(command) ? [] : null;
@@ -93,6 +93,17 @@ async function run() {
       await page.locator('[data-menu-item="settings"]').click();
       await select('system');
       for(const name of ['系统管理','系统集成','环境诊断','资源维护','软件更新','备份与迁移']) await area.getByRole('heading',{name,exact:true}).waitFor();
+      const checkLanguages=async check=>{
+        for(const language of require('./test-i18n.cjs').browserLanguages) {
+          await page.evaluate(async lng=>(await import('/src/i18n.ts')).default.changeLanguage(lng).then(()=>null),language);
+          await check(require(`../src/locales/${language}.json`).settings);
+        }
+      };
+      await checkLanguages(async settings=>{
+        await area.getByRole('heading',{name:settings.systemManagement.integration,exact:true}).waitFor();
+        await button(settings.systemManagement.selectBackup,area).waitFor();
+        await button(settings.config.workspaceTools.reinstall,area).waitFor();
+      });
       for(const name of ['登录后启动','命令行工具 PATH']) {
         const switchControl = area.getByRole('switch',{name});
         assert.ok(await switchControl.isEnabled());
@@ -134,7 +145,12 @@ async function run() {
       await dialog.getByText('Node.js >=20',{exact:true}).waitFor();
       await button('管理更多运行环境',dialog).click();await dialog.waitFor({state:'hidden'});
       const resources=page.locator('[data-settings-category="resources"]');
-      await resources.getByText('Node.js',{exact:true}).waitFor();await select('system');
+      await resources.getByText('Node.js',{exact:true}).waitFor();
+      await checkLanguages(async settings=>{
+        await resources.getByRole('searchbox',{name:settings.resources.search,exact:true}).waitFor();
+        await button(settings.resources.actions.migrate,resources).waitFor();
+      });
+      await select('system');
       await button('打开资源',area).click();await resources.waitFor();
       await resources.getByRole('searchbox').fill('absent');await resources.getByText('未找到匹配的资源').waitFor();
       await resources.getByRole('searchbox').fill('node');await resources.getByText('Node.js',{exact:true}).waitFor();await shot('resources');
@@ -164,7 +180,7 @@ async function run() {
     }
     fs.writeFileSync(path.join(output,'browser.json'),JSON.stringify(results,null,2));
   } catch(e) {
-    console.log(await page?.evaluate(()=>window.calls));
+    console.log(await page?.evaluate(()=>window.calls).catch(()=>[]));
     await page?.screenshot({path:path.join(output,'failed.png')}).catch(()=>{});throw e;
   } finally { await browser?.close();await server.close(); }
 }

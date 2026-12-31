@@ -1555,6 +1555,7 @@
       "background": "Background",
       "foreground": "Foreground",
       "uiFont": "Interface font",
+      "sourceHanSans": "Source Han Sans CN",
       "codeFont": "Code Font",
       "translucentSidebar": "Translucent Sidebar",
       "contrast": "Contrast",
@@ -2467,7 +2468,7 @@
       "validationPassedShort": "Validated",
       "globalSettings": "global settings and",
       "currentProject": "the current project’s",
-      "restoreDescription": "This will restore {{scope}}{{count}} MCP servers. Confirm this restore point.",
+      "restoreDescription": "This will restore {{scope}} {{count}} MCP servers. Confirm this restore point.",
       "cancel": "Cancel"
     },
     "resources": {

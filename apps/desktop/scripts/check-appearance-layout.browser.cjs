@@ -115,7 +115,8 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     for (const mode of ['浅色', '深色', '系统']) {
       assert.equal(await button(mode, page.locator('[data-appearance-part="frame"]')).count(), 1, 'only one theme selector for ' + mode);
     }
-    const titles = ['界面字号','代码字体大小','减少动态效果','分别设置浅色和深色模式','界面字体样式','内容字体','代码字体','半透明侧边栏','对比度','Streamer Mode','差异标记','使用指针光标','拼写检查'];
+    const { streamerMode } = require('../src/locales/zh.json').settings.appearance;
+    const titles = ['界面字号','代码字体大小','减少动态效果','分别设置浅色和深色模式','界面字体样式','内容字体','代码字体','半透明侧边栏','对比度',streamerMode,'差异标记','使用指针光标','拼写检查'];
     assert.deepEqual(await advanced.locator('[data-appearance-row] > span:first-child').allTextContents(), titles);
     for (const name of titles) assert.equal(await page.getByText(name, { exact:true }).count(), 1, name);
     const strengthHint = require('../src/locales/zh.json').settings.appearance.wallpaper.strengthHint;
@@ -147,7 +148,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       await page.screenshot({path:path.join(out,'advanced-' + width + '.png')});
     }
     await page.setViewportSize({width:1200,height:1100});
-    for (const name of ['分别设置浅色和深色模式','半透明侧边栏','Streamer Mode','使用指针光标','拼写检查']) {
+    for (const name of ['分别设置浅色和深色模式','半透明侧边栏',streamerMode,'使用指针光标','拼写检查']) {
       const control = toggle(name);
       const before = await control.isChecked();
       await control.click();
@@ -200,7 +201,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     assert.equal(reset.preferences.codeFontSize,12);
     assert.deepEqual(reset.preferences.backgroundImage, previous.preferences.backgroundImage);
     assert.equal(await toggle('拼写检查').isChecked(),true);
-    assert.equal(await toggle('Streamer Mode').isChecked(),false);
+    assert.equal(await toggle(streamerMode).isChecked(),false);
     assert.equal(await button('颜色',advanced).getAttribute('aria-pressed'),'true');
     assert.match(await messages.textContent(), /test@example.org/);
     assert.equal(await messages.locator('.diff-sign').evaluate(el => getComputedStyle(el).visibility),'hidden');
@@ -208,6 +209,15 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.setViewportSize({width: 1100, height: 1330});
     await page.locator('[data-appearance-heading]').first().evaluate(el => el.scrollIntoView());
     await page.screenshot({path:path.join(out,'appearance.png')});
+    await page.getByRole('button', { name: '界面字体', exact: true }).click();
+    await page.getByRole('menuitem', { name: '思源黑体 CN', exact: true }).click();
+    for (const language of require('./test-i18n.cjs').browserLanguages) {
+      const labels = require(`../src/locales/${language}.json`).settings.appearance;
+      await page.evaluate(async lng => (await import('/src/i18n.ts')).default.changeLanguage(lng).then(() => null), language);
+      const font = page.getByRole('button', { name: labels.uiFont, exact: true });
+      await font.getByText(labels.sourceHanSans, { exact: true }).waitFor();
+      await page.getByRole('heading', { name: labels.fontAndDisplay, exact: true }).waitFor();
+    }
     assert.deepEqual(errors, []);
     fs.writeFileSync(path.join(out, 'evidence.json'), JSON.stringify({ samples, errors }, null, 2));
     console.log(JSON.stringify({ passed: samples.length, errors }));

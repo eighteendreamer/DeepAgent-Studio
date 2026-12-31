@@ -38,18 +38,19 @@ function FontSelect<K extends FontKind>({
   inherit?: { active: boolean; select: () => void };
 }) {
   const { t } = useTranslation();
-  const systemLabel = t("settings.appearance.system");
+  const fontLabel = (option: { id: string; label: string }) =>
+    option.id === "source-han-sans" ? t("settings.appearance.sourceHanSans") : option.label || t("settings.appearance.system");
   const same = t("settings.appearance.contentFontSameAsUi");
   return (
     <Select value={inherit?.active ? "inherit" : value} onValueChange={id =>
       id === "inherit" ? inherit?.select() : onChange(resolveFont(kind, id).id)}>
       <SelectTrigger aria-label={label} className="h-8 w-auto rounded-full border border-border-theme bg-transparent text-[13px]">
-        <SelectValue placeholder={inherit?.active ? same : resolveFont(kind, value).label || systemLabel} />
+        <SelectValue placeholder={inherit?.active ? same : fontLabel(resolveFont(kind, value))} />
       </SelectTrigger>
       <SelectContent align="end">
         {inherit && <SelectItem value="inherit">{same}</SelectItem>}
         {FONT_OPTIONS[kind].map(option => (
-          <SelectItem key={option.id} value={option.id}>{option.label || systemLabel}</SelectItem>
+          <SelectItem key={option.id} value={option.id}>{fontLabel(option)}</SelectItem>
         ))}
       </SelectContent>
     </Select>
