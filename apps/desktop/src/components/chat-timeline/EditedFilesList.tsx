@@ -1,7 +1,7 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { FileCode, Undo2, LoaderCircle } from "lucide-react";
+import { ChevronDown, ChevronUp, FileCode, Undo2, LoaderCircle } from "lucide-react";
 import type { EditedFile } from "../../types";
-import { HoverInfo } from "../ui/HoverInfo";
 import { Button } from "../shadcn/button";
 
 function basename(path: string): string {
@@ -30,17 +30,17 @@ function Counts({
 
 export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing = false, undone = false }: {
   files: EditedFile[];
-  onOpenChanges?: () => void;
+  onOpenChanges?: (path?: string) => void;
   onUndoChanges?: () => void;
   undoing?: boolean;
   undone?: boolean;
 }) {
   const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(true);
   if (!files || files.length === 0) return null;
 
   const totalAdded = files.reduce((s, f) => s + f.lines_added, 0);
   const totalDeleted = files.reduce((s, f) => s + f.lines_removed, 0);
-  const rows = files;
 
   return (
     <div className="mt-2 flex flex-col overflow-hidden rounded-2xl border border-[var(--theme-border)]">
@@ -62,16 +62,21 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
             disabled={undoing || undone} onClick={onUndoChanges}>
             {undone ? t("chatTimeline.undone") : t("chatTimeline.undo")}{undoing ? <LoaderCircle size={14} className="animate-spin" /> : <Undo2 size={14} />}
           </Button>}
-          {onOpenChanges && <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-sm shadow-none" onClick={onOpenChanges}>{t("changes.viewChanges")}</Button>}
+          {onOpenChanges && <Button variant="outline" size="sm" className="h-8 rounded-full px-3 text-sm shadow-none" onClick={() => onOpenChanges()}>{t("changes.viewChanges")}</Button>}
         </div>
       </div>
 
-      {/* One file follows the same summary/list structure as many files. */}
-      <ul className="m-0 list-none border-t border-[var(--theme-border)] px-0 pt-0 pb-[5px]">
-        {rows.map((file) => (
+      <ul hidden={!expanded} className="m-0 list-none border-t border-[var(--theme-border)] px-0 pt-0 pb-[5px]">
+        {files.map((file) => (
           <li key={file.path}>
-            <HoverInfo content={file.path}>
-              <div className="flex w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs leading-4 text-text-secondary hover:bg-hover-bg">
+            <div role={onOpenChanges ? "button" : undefined} tabIndex={onOpenChanges ? 0 : undefined}
+              onClick={() => onOpenChanges?.(file.path)}
+              onKeyDown={event => {
+                if (onOpenChanges && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault(); onOpenChanges(file.path);
+                }
+              }}
+              className="flex w-full items-center justify-between gap-2.5 px-3.5 py-2 text-left text-xs leading-4 text-text-secondary hover:bg-hover-bg">
                 <span className="flex min-w-0 flex-1">
                   <span className="truncate">{file.path.slice(0, -basename(file.path).length)}</span>
                   <span className="max-w-full shrink-0 truncate text-text-base">{basename(file.path)}</span>
@@ -79,12 +84,15 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
                 <span className="flex flex-none">
                   <Counts added={file.lines_added} deleted={file.lines_removed} available={file.statsAvailable !== false} />
                 </span>
-              </div>
-            </HoverInfo>
+            </div>
           </li>
         ))}
       </ul>
-
+      <Button variant="ghost" size="sm" className="h-9 justify-start gap-1.5 rounded-none border-t border-[var(--theme-border)] px-3.5 text-xs text-text-secondary"
+        aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
+        <span>{expanded ? t("changes.collapse") : t("changes.expandFiles", { count: files.length })}</span>
+        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </Button>
     </div>
   );
 }

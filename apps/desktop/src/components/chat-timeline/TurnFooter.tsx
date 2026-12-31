@@ -26,7 +26,7 @@ export function TurnFooter({
   answer: string;
   onFork?: () => void;
   editedFiles?: EditedFile[];
-  onOpenChanges?: () => void;
+  onOpenChanges?: (path?: string) => void;
   onUndoChanges?: () => void;
   undoing?: boolean;
   undone?: boolean;

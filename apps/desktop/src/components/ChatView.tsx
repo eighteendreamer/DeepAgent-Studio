@@ -1104,9 +1104,9 @@ export function ChatView({
     setIsRenameDialogOpen(true);
   };
 
-  const openChanges = useCallback((runId?: string) => {
+  const openChanges = useCallback((runId?: string, path?: string) => {
     const id = "workspace-changes";
-    const changeTarget = { runId: runId ?? "", request: Date.now() };
+    const changeTarget = { runId: runId ?? "", request: Date.now(), path };
     setSidebarTabs(tabs => tabs.some(tab => tab.id === id) ? tabs.map(tab => tab.id === id ? { ...tab, changeTarget } : tab) : [
       ...tabs, { ...createPluginTab("changes", {}, { id }), changeTarget },
     ]);

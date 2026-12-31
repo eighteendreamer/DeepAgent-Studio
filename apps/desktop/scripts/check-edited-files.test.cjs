@@ -127,6 +127,7 @@ test('multi-file summary renders every edited file without a collapsed remainder
   assert.equal((html.match(/<li>/g) ?? []).length, 5);
   assert.match(html, /查看更改/);
   assert.match(html, /file-3\.rs|file-4\.rs/);
+  assert.match(html, /收起/);
   assert.doesNotMatch(html, /再显示/);
 });
 

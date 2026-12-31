@@ -40,6 +40,7 @@ time.workspace = true
 futures.workspace = true
 ignore.workspace = true
 regex = "1"
+encoding_rs = "0.8"
 # Unified-diff parser/application; filesystem publication remains host-owned.
 diffy = "=0.5.2"
 tempfile.workspace = true

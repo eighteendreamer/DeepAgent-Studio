@@ -59,7 +59,7 @@ export function ChatTimeline({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
-  onOpenChanges?: (runId: string) => void;
+  onOpenChanges?: (runId: string, path?: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
   changeTurns?: WorkspaceChangeTurn[];
@@ -125,7 +125,7 @@ function MeasuredChatTimeline({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
-  onOpenChanges?: (runId: string) => void;
+  onOpenChanges?: (runId: string, path?: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoingRunId?: string | null;
   changeTurns?: WorkspaceChangeTurn[];
@@ -412,7 +412,7 @@ const MeasuredTurn = memo(function MeasuredTurn({
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
-  onOpenChanges?: (runId: string) => void;
+  onOpenChanges?: (runId: string, path?: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
   change?: WorkspaceChangeTurn;

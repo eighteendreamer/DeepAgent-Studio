@@ -33,7 +33,7 @@ interface MessageTurnProps {
   onResend?: (text: string, skills?: ComposerSkillSelection[], mentions?: ComposerMention[]) => void;
   onOpenUrl?: (url: string) => void;
   onOpenPlanPreview?: (markdown: string) => void;
-  onOpenChanges?: (runId: string) => void;
+  onOpenChanges?: (runId: string, path?: string) => void;
   onUndoChanges?: (runId: string) => void;
   undoing?: boolean;
   change?: WorkspaceChangeTurn;
@@ -144,7 +144,7 @@ function MessageTurnComponent({
           readOnly={!onResend}
           answer={assistantContentBlocks.map((block) => block === reviewing ? "" : proposedPlan(block.text) ?? block.text).join("\n").trim()}
           editedFiles={editedFiles}
-          onOpenChanges={onOpenChanges && turn.activity?.id ? () => onOpenChanges(turn.activity!.id) : undefined}
+          onOpenChanges={onOpenChanges && turn.activity?.id ? (path) => onOpenChanges(turn.activity!.id, path) : undefined}
           onUndoChanges={!processing && onUndoChanges && change?.available && !change.running
             ? () => onUndoChanges(change.run_id) : undefined}
           undoing={undoing}

@@ -23,7 +23,7 @@ export type PluginTab = {
   filePath?: string;
   fileLine?: number;
   content?: string;
-  changeTarget?: { runId: string; request: number };
+  changeTarget?: { runId: string; request: number; path?: string };
   subagent?: { agent: SubagentSummary; returnTabId: string };
 };
 

@@ -22,7 +22,7 @@ type Props = {
   active?: boolean;
   remote?: boolean;
   onOpenFile?: (path: string) => void;
-  target?: { runId: string; request: number };
+  target?: { runId: string; request: number; path?: string };
 };
 function readView(key: string): ViewState {
   try {
@@ -46,7 +46,7 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    if (target) setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: [] }));
+    if (target) setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: target.path ? [target.path] : [] }));
   }, [target]);
   const git = useGitStatus(remote ? null : projectPath, undefined, { automatic: false, cacheScope: sessionId ? `chat:${sessionId}` : null });
 

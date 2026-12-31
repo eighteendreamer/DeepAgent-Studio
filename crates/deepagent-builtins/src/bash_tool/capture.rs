@@ -50,16 +50,16 @@ impl CapturedStream {
                 .chain(self.tail.iter())
                 .copied()
                 .collect::<Vec<_>>();
-            return String::from_utf8_lossy(&bytes).into_owned();
+            return decode_output(&bytes);
         }
-        let mut text = String::from_utf8_lossy(&self.head).into_owned();
+        let mut text = decode_output(&self.head);
         let omitted = self
             .bytes
             .saturating_sub((self.head.len() + self.tail.len()) as u64);
         if omitted > 0 {
             text.push_str(&format!("\n... [{omitted} bytes omitted] ...\n"));
         }
-        text.push_str(&String::from_utf8_lossy(
+        text.push_str(&decode_output(
             &self.tail.iter().copied().collect::<Vec<_>>(),
         ));
         text
@@ -122,6 +122,26 @@ impl CapturedStream {
         }
         writer.write_all(b"\"")
     }
+}
+
+/// Most Windows programs launched through a `.cmd` shim inherit the active
+/// system code page even when the parent process is UTF-8 aware. Preserve valid
+/// UTF-8 exactly, then use GBK for the common Simplified Chinese Windows code
+/// page when UTF-8 decoding would produce replacement characters. Unix output
+/// keeps the existing lossy UTF-8 behavior for arbitrary bytes.
+fn decode_output(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    #[cfg(windows)]
+    {
+        let utf8_lossy = String::from_utf8_lossy(bytes);
+        let (gbk, _, _) = encoding_rs::GBK.decode(bytes);
+        if gbk.matches('\u{fffd}').count() < utf8_lossy.matches('\u{fffd}').count() {
+            return gbk.into_owned();
+        }
+    }
+    String::from_utf8_lossy(bytes).into_owned()
 }
 
 fn write_escaped(writer: &mut impl Write, text: &str) -> std::io::Result<()> {
@@ -196,5 +216,14 @@ mod tests {
         let text = format!("{}你好", "x".repeat(CAPTURE_BYTES / 2 - 1));
         stream.push(text.as_bytes());
         assert_eq!(stream.preview(), text);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_preview_decodes_gbk_when_child_uses_the_system_code_page() {
+        let mut stream = CapturedStream::new().unwrap();
+        let (encoded, _, _) = encoding_rs::GBK.encode("安装完成");
+        stream.push(&encoded);
+        assert_eq!(stream.preview(), "安装完成");
     }
 }

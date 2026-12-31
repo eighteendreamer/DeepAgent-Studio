@@ -2257,6 +2257,7 @@ dependencies = [
  "deepagent-tools",
  "deepagent-workspace",
  "diffy",
+ "encoding_rs",
  "futures",
  "ignore",
  "libc",
