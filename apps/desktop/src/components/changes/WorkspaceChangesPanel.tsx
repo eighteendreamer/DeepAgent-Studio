@@ -88,7 +88,11 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
     const frame = window.requestAnimationFrame(() => {
       const file = Array.from(fileListRef.current?.querySelectorAll<HTMLElement>("[data-change-path]") ?? [])
         .find(element => element.dataset.changePath === target.path);
-      file?.scrollIntoView({ block: "center", behavior: "smooth" });
+      const container = fileListRef.current;
+      if (file && container) {
+        const top = container.scrollTop + file.getBoundingClientRect().top - container.getBoundingClientRect().top - 8;
+        container.scrollTo({ top: Math.max(0, top), behavior: "smooth" });
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [target, files]);
