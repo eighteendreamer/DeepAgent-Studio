@@ -189,7 +189,7 @@ export function FilePreviewPlugin({
       setLoading(false);
       setPreview(null);
       setFileBlob(null);
-      setFileName("plan.md");
+      setFileName("");
       return () => { requestRef.current += 1; };
     }
     if (initialPath) void open(initialPath);
@@ -205,21 +205,22 @@ export function FilePreviewPlugin({
     if (path && request === requestRef.current) void open(path);
   };
 
+  if (initialContent !== undefined) {
+    return (
+      <div data-plan-preview-content className="h-full w-full overflow-y-auto bg-bg-base px-6 py-5">
+        <MarkdownText text={initialContent} forceMarkdown />
+      </div>
+    );
+  }
+
   const FileIcon = preview && kindIcon(preview.metadata.kind);
   return (
     <div className="flex h-full w-full flex-col bg-bg-base">
       <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
-        {initialContent !== undefined ? (
-          <div className="flex min-w-0 items-center text-[13px] font-medium text-text-base">
-            <FileText className="mr-2 size-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{t("composer.plan.preview")}</span>
-          </div>
-        ) : (
-          <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
-            <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-            {t("plugins.filePreview.choose")}
-          </Button>
-        )}
+        <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
+          <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+          {t("plugins.filePreview.choose")}
+        </Button>
         <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
         {preview && (
           <div className="ml-auto flex items-center min-w-0">
@@ -247,13 +248,7 @@ export function FilePreviewPlugin({
           <div className="h-full p-4 text-[13px] text-red-500 whitespace-pre-wrap">{error}</div>
         )}
 
-        {!loading && !error && initialContent !== undefined && (
-          <div data-plan-preview-content className="h-full overflow-y-auto bg-bg-base px-6 py-5">
-            <MarkdownText text={initialContent} forceMarkdown />
-          </div>
-        )}
-
-        {!loading && !error && initialContent === undefined && !preview && (
+        {!loading && !error && !preview && (
           <div className="h-full flex flex-col items-center justify-center text-text-secondary">
             <FileText className="mb-4 size-8" strokeWidth={1.8} aria-hidden="true" />
             <div className="text-[13px]">{t("plugins.filePreview.empty")}</div>

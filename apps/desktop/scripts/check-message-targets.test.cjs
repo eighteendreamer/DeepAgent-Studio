@@ -77,7 +77,7 @@ test('the Markdown parser retains custom labels and Windows paths with line numb
   }
 });
 
-test('a late file read cannot replace the newer clicked file or update a closed preview', async () => {
+test('plan previews omit the file toolbar and late reads cannot replace newer or closed previews', async () => {
   const cells = [], effects = [], pending = []; let cursor = 0, tree;
   const hooks = {
     memo: fn => fn,
@@ -103,8 +103,18 @@ test('a late file read cannot replace the newer clicked file or update a closed 
     if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     return {};
   });
-  function render(path) { cursor = 0; tree = FilePreviewPlugin({ initialPath: path }); effects.splice(0).forEach(fn => fn()); return tree; }
+  function render(path, initialContent) {
+    cursor = 0;
+    tree = FilePreviewPlugin({ initialPath: path, initialContent });
+    effects.splice(0).forEach(fn => fn());
+    return tree;
+  }
   const result = name => ({ metadata: { name, path: name, size_bytes: 20, ext: 'html', kind: 'text' } });
+  const plan = JSON.stringify(render(undefined, '# 计划正文'));
+  assert.match(plan, /data-plan-preview-content/);
+  assert.match(plan, /计划正文/);
+  assert.doesNotMatch(plan, /data-file-preview-toolbar/);
+  assert.match(JSON.stringify(render(undefined)), /data-file-preview-toolbar/);
   render('A.html'); render('B.html');
   pending[1].resolve(result('B.html')); await new Promise(setImmediate);
   render('B.html'); assert.match(JSON.stringify(tree), /B.html/);
