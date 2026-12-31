@@ -61,6 +61,16 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
       assert.deepEqual(icons, [{...style, name:'pin', filled:pinned}, {...style, name:'archive', filled:false}], id);
     }
     await rows('Alpha').first().waitFor({timeout:30000});
+    const { browserLanguages, testI18n } = require('./test-i18n.cjs');
+    for (const language of browserLanguages) {
+      const { t } = testI18n(language);
+      await page.evaluate(async lng => {
+        const { default: i18n } = await import('/src/i18n.ts');
+        await i18n.changeLanguage(lng);
+      }, language);
+      await page.getByRole('button', { name: t('sidebar.collapseSidebar'), exact: true }).waitFor();
+      await group('Alpha').getByRole('button', { name: t('sidebar.showAllChats'), exact: true }).waitFor();
+    }
     assert.equal(await rows('Alpha').count(),5,'project must initially show only five chats');
     assert.equal(await rows('Beta').count(),5,'pinned projects also start collapsed to five chats');
     assert.equal(await rows('Five').count(),5);

@@ -3862,7 +3862,7 @@
     "errorDetail": "錯誤"
   },
   "askUserDialog": {
-    "of": "{{current}} of {{total}}",
+    "of": "{{current}} / {{total}}",
     "previous": "上一題",
     "next": "下一題",
     "multiHint": "（可多選）",

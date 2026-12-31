@@ -29,6 +29,46 @@ function placeholders(value) {
     .sort();
 }
 
+test("chat UI uses local labels and preserves user data", () => {
+  const { en, ...locales } = loadLocales();
+  const { testI18n } = require("./test-i18n.cjs");
+  // Shared units, provider names, punctuation-only templates and outgoing prompts.
+  const shared = new Set([
+    "titleBar.downloadingUpdateMB", "chatTimeline.footer.tokens", "contextCapacity.tokens",
+    "composer.attachments.statusLabel", "composer.models.lingsiAPI", "composer.models.lingsiAPI_5_5_zh",
+    "composer.plan.executionRequest", "composer.addMenu.webPrompt",
+  ]);
+  const sections = new Set([
+    "conversationRail", "sidebar", "titleBar", "searchModal", "chatView", "askUserDialog", "balanceChip",
+    "chat", "chatTimeline", "composer", "chatSession", "contextCapacity", "renameSession", "usage", "followUp",
+  ]);
+  const keys = Object.keys(en).filter(key => sections.has(key.split(".")[0]) && !shared.has(key));
+  for (const [language, messages] of Object.entries(locales)) {
+    for (const key of keys) {
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+    const { t } = testI18n(language);
+    for (const label of [
+      t("conversationRail.turn", { count: 23, prompt: "alpha.ts" }),
+      t("sidebar.section.archiveDescription", { count: 23, section: "alpha.ts" }),
+    ]) {
+      assert.ok(label.includes("23") && label.includes("alpha.ts"), `${language}: ${label}`);
+    }
+    const partial = t("composer.activity.partialUnknown");
+    const changes = t("composer.activity.changeAria", { count: 23, additions: 57, deletions: 11, unknown: ` · ${partial}` });
+    assert.ok(["23", "57", "11", partial].every(value => changes.includes(value)), `${language}: ${changes}`);
+  }
+});
+
+test("non-CJK language packs do not duplicate Chinese UI messages", () => {
+  const { zh, ...locales } = loadLocales();
+  for (const [language, messages] of Object.entries(locales)) {
+    if (language.startsWith("zh") || language === "ja") continue;
+    const copied = Object.keys(zh).filter(key => /\p{Script=Han}/u.test(zh[key]) && messages[key] === zh[key]);
+    assert.deepEqual(copied, [], `${language} contains Chinese fallback text`);
+  }
+});
+
 test("every shipped locale covers the Chinese and English key schema", () => {
   const locales = loadLocales();
   const canonicalKeys = new Set([

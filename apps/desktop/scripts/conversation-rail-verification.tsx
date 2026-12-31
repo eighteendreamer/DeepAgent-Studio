@@ -30,6 +30,11 @@ function Fixture() {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const [store] = useState(() => new ProcessDisclosureStore());
   const container = useRef<HTMLDivElement>(null);
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const attachScroller = React.useCallback((element: HTMLDivElement | null) => {
+    container.current = element;
+    setScroller(element);
+  }, []);
   const content = useRef<HTMLDivElement>(null);
   const history = useMemo(() => {
     const result: ChatMessage[] = [];
@@ -73,10 +78,10 @@ function Fixture() {
       </div>
       <div data-conversation-panel className="relative flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border-theme"
         style={{ width: narrow ? 500 : "100%" }}>
-        <div ref={container} data-chat-scroll className="stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto px-6 py-4"
+        <div ref={attachScroller} data-chat-scroll className="stable-scrollbar-gutter min-h-0 flex-1 overflow-y-auto px-6 py-4"
           style={{ paddingBottom: 200, overflowAnchor: "none" }}>
           <div ref={content}><ChatTimeline key={session} messages={messages} busy={false} onResend={() => {}}
-            scrollContainerRef={container} navigateTo={navigate} railHost={host} /></div>
+            scrollContainer={scroller} navigateTo={navigate} railHost={host} /></div>
         </div>
         <div ref={setHost} className="pointer-events-none absolute left-1 top-4 z-20 flex w-10 items-center" style={{ bottom: 200 }} />
         <div className="pointer-events-none absolute bottom-6 rounded-xl border border-border-theme bg-elevated-bg p-5 text-text-secondary" style={{ left: 56, right: 56 }}>

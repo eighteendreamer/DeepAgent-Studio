@@ -89,7 +89,8 @@ async function main() {
       const { session } = await state();
       const key = `s${session}-t${index}`;
       const wasMounted = await page.locator(`[data-timeline-turn="${key}"]`).count() > 0;
-      await page.locator("[data-rail-scroll]").evaluate((rail, index) => { rail.scrollTop = index * 14 - rail.clientHeight / 2; }, index);
+      // The rail already pads both ends to center the first and last ticks.
+      await page.locator("[data-rail-scroll]").evaluate((rail, index) => { rail.scrollTop = index * 14; }, index);
       const tick = page.locator(`[data-rail-index="${index}"]`);
       await tick.waitFor();
       await tick.click();
@@ -114,6 +115,22 @@ async function main() {
       results.push(result);
       return key;
     };
+
+    const { browserLanguages, testI18n } = require("./test-i18n.cjs");
+    await page.locator('[data-fixture-count="2"]').click();
+    for (const language of browserLanguages) {
+      const { t } = testI18n(language);
+      await page.evaluate(async lng => {
+        const { default: i18n } = await import("/src/i18n.ts");
+        await i18n.changeLanguage(lng);
+      }, language);
+      const nav = page.getByRole("navigation", { name: t("conversationRail.label"), exact: true });
+      await nav.waitFor();
+      await page.locator("[data-process-toggle]").first().getByText(t("chatTimeline.deepExplore"), { exact: true }).waitFor();
+      assert.equal(await nav.locator('[data-rail-index="0"]').getAttribute("aria-label"),
+        t("conversationRail.turn", { count: 1, prompt: "问题 1：如何精确跳转到对应轮次？" }), language);
+    }
+    process.stdout.write(`${browserLanguages.length} locales verified\n`);
 
     for (const count of [2, 48, 49, 200, 1000]) {
       process.stdout.write(`Checking ${count} turns\n`);
@@ -175,15 +192,18 @@ async function main() {
     assert.equal(hover.transcriptMutations, 0, JSON.stringify(hover));
     results.push({ hover });
     const tick = page.locator(`[data-rail-index="500"]`);
-    await page.locator("[data-rail-scroll]").evaluate(rail => { rail.scrollTop = 500 * 14 - rail.clientHeight / 2; });
+    await page.mouse.move(700, 200);
+    await page.locator("[data-rail-scroll]").evaluate(rail => { rail.scrollTop = 500 * 14; });
+    await settle();
     await tick.hover();
     await page.locator('[data-slot="hover-card-content"]').waitFor();
     await checkTick(tick, "light hover");
     await checkPreview();
     await page.screenshot({ path: path.join(output, "rail-compact-light.png") });
     await page.locator("[data-fixture-theme]").click();
-    await tick.hover();
+    await page.locator('[data-slot="hover-card-content"]').waitFor({ state: "detached" });
     await page.waitForFunction(() => !document.documentElement.classList.contains("theme-color-transition"));
+    await tick.hover();
     await page.locator('[data-slot="hover-card-content"]').waitFor();
     await checkTick(tick, "dark hover");
     await checkPreview();
@@ -209,6 +229,11 @@ async function main() {
     await page.mouse.move(700, 200);
     await tick.focus();
     await page.keyboard.press("Home");
+    await page.locator('[data-rail-index="0"]:focus-visible').waitFor();
+    await settle();
+    await page.locator('[data-rail-index="0"]').evaluate(async node => {
+      await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished));
+    });
     await checkTick(page.locator('[data-rail-index="0"]'), "keyboard");
     await page.keyboard.press("Enter");
     await page.waitForFunction(() => document.querySelector('[data-rail-index="0"]')?.getAttribute("aria-current") === "location");
