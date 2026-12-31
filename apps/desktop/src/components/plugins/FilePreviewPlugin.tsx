@@ -1,13 +1,12 @@
 import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useState, useEffect, useCallback, useRef } from "react";
-import { File, FileImage, FileSpreadsheet, FileText, FileType, FolderOpen, LoaderCircle, Presentation, type LucideIcon } from "lucide-react";
+import { File, FileImage, FileSpreadsheet, FileText, FileType, LoaderCircle, Presentation, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PreviewResult } from "../../types";
 import { pickPreviewFile, previewOpenFile, previewReadDataUrl } from "../../api";
 import type { PluginDefinition } from "./pluginTypes";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HtmlFilePreview } from "./HtmlFilePreview";
-import { Button } from "../shadcn/button";
 import { MarkdownText } from "../MarkdownText";
 
 /** Human-readable size. */
@@ -133,7 +132,6 @@ export function FilePreviewPlugin({
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewResult | null>(null);
   const [fileBlob, setFileBlob] = useState<Blob | null>(null);
-  const [fileName, setFileName] = useState<string>("");
   const requestRef = useRef(0);
   const openedPath = useRef<string>("");
   const [htmlControlsTarget, setHtmlControlsTarget] = useState<HTMLDivElement | null>(null);
@@ -145,13 +143,11 @@ export function FilePreviewPlugin({
     setLoading(true);
     setPreview(null);
     setFileBlob(null);
-    setFileName("");
     try {
       // 1. 获取文件元数据和文本提取。
       const result = await previewOpenFile(path);
       if (request !== requestRef.current) return;
       setPreview(result);
-      setFileName(result.metadata.name);
 
       // 2. 读取文件二进制数据
       let blob: Blob;
@@ -189,7 +185,6 @@ export function FilePreviewPlugin({
       setLoading(false);
       setPreview(null);
       setFileBlob(null);
-      setFileName("");
       return () => { requestRef.current += 1; };
     }
     if (initialPath) void open(initialPath);
@@ -213,55 +208,55 @@ export function FilePreviewPlugin({
     );
   }
 
-  const FileIcon = preview && kindIcon(preview.metadata.kind);
+  if (loading) {
+    return (
+      <div role="status" className="flex h-full items-center justify-center bg-bg-base text-[14px] text-text-secondary">
+        <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin motion-reduce:animate-none" />
+        {t("plugins.filePreview.loading")}
+      </div>
+    );
+  }
+
+  if (error || !preview || !fileBlob) {
+    return (
+      <button
+        type="button"
+        onClick={choose}
+        aria-label={t("plugins.filePreview.choose")}
+        className="flex h-full w-full cursor-pointer flex-col items-center justify-center bg-bg-base p-4 text-[13px] text-text-secondary hover:text-text-base focus-visible:-outline-offset-2"
+      >
+        <FileText className="mb-4 size-8" strokeWidth={1.8} aria-hidden="true" />
+        <span>{t("plugins.filePreview.empty")}</span>
+        {error && <span role="alert" className="mt-2 max-w-full overflow-auto whitespace-pre-wrap break-words text-red-500">{error}</span>}
+      </button>
+    );
+  }
+
+  const { metadata } = preview;
+  const FileIcon = kindIcon(metadata.kind);
+  const body = <PreviewBody fileBlob={fileBlob} fileName={metadata.name} htmlControlsTarget={htmlControlsTarget} />;
   return (
     <div className="flex h-full w-full flex-col bg-bg-base">
-      <div className="flex min-w-0 items-center gap-3 border-b border-border-theme px-4 py-2 flex-shrink-0" data-file-preview-toolbar>
-        <Button variant="secondary" size="sm" className="whitespace-nowrap" onClick={choose}>
-          <FolderOpen className="size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-          {t("plugins.filePreview.choose")}
-        </Button>
+      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-border-theme px-4 py-2" data-file-preview-toolbar>
         <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
-        {preview && (
-          <div className="ml-auto flex items-center min-w-0">
-            <div className="flex items-center min-w-0 text-[12px] text-text-secondary">
-              {FileIcon && <FileIcon className="mr-2 size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />}
-              <HoverInfo content={preview.metadata.path}><span className="truncate" >
-                {preview.metadata.name}
-              </span></HoverInfo>
-              <span className="ml-2 flex-shrink-0">· {formatSize(preview.metadata.size_bytes)}</span>
-              <span className="ml-2 flex-shrink-0 uppercase">{preview.metadata.ext || "?"}</span>
-            </div>
-          </div>
-        )}
+        <HoverInfo content={`${t("plugins.filePreview.choose")} · ${metadata.path}`}>
+          <button
+            type="button"
+            onClick={choose}
+            className="ml-auto flex min-w-0 cursor-pointer items-center rounded-md px-2 py-1 text-[12px] text-text-secondary hover:bg-ui-tint hover:text-text-base"
+          >
+            <FileIcon className="mr-2 size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+            <span className="truncate">{metadata.name}</span>
+            <span className="ml-2 shrink-0">· {formatSize(metadata.size_bytes)}</span>
+            <span className="ml-2 shrink-0 uppercase">{metadata.ext || "?"}</span>
+          </button>
+        </HoverInfo>
       </div>
-
-      <div className="flex-1 min-h-0 overflow-hidden bg-bg-base">
-        {loading && (
-          <div className="flex h-full items-center justify-center text-text-secondary text-[14px]">
-            <LoaderCircle aria-hidden="true" className="mr-2 size-4 animate-spin motion-reduce:animate-none" />
-            {t("plugins.filePreview.loading")}
-          </div>
-        )}
-
-        {!loading && error && (
-          <div className="h-full p-4 text-[13px] text-red-500 whitespace-pre-wrap">{error}</div>
-        )}
-
-        {!loading && !error && !preview && (
-          <div className="h-full flex flex-col items-center justify-center text-text-secondary">
-            <FileText className="mb-4 size-8" strokeWidth={1.8} aria-hidden="true" />
-            <div className="text-[13px]">{t("plugins.filePreview.empty")}</div>
-          </div>
-        )}
-
-        {!loading && !error && preview && fileBlob && (
-          initialLine && openedPath.current === initialPath && fileBlob.size <= 5 * 1024 * 1024 &&
-          ["text", "unknown", "csv"].includes(preview.metadata.kind)
-            ? <SourceLocation blob={fileBlob} line={initialLine}
-                fallback={<PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />} />
-            : <PreviewBody fileBlob={fileBlob} fileName={fileName} htmlControlsTarget={htmlControlsTarget} />
-        )}
+      <div className="min-h-0 flex-1 overflow-hidden bg-bg-base">
+        {initialLine && openedPath.current === initialPath && fileBlob.size <= 5 * 1024 * 1024 &&
+        ["text", "unknown", "csv"].includes(metadata.kind)
+          ? <SourceLocation blob={fileBlob} line={initialLine} fallback={body} />
+          : body}
       </div>
     </div>
   );

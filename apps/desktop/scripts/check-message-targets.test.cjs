@@ -77,8 +77,9 @@ test('the Markdown parser retains custom labels and Windows paths with line numb
   }
 });
 
-test('plan previews omit the file toolbar and late reads cannot replace newer or closed previews', async () => {
+test('the empty preview opens the picker, plans stay read-only and stale file reads are ignored', async () => {
   const cells = [], effects = [], pending = []; let cursor = 0, tree;
+  const selections = [null, 'A.html'];
   const hooks = {
     memo: fn => fn,
     useState(value) {
@@ -98,7 +99,10 @@ test('plan previews omit the file toolbar and late reads cannot replace newer or
   const { FilePreviewPlugin } = load('src/components/plugins/FilePreviewPlugin.tsx', id => {
     if (id === 'react') return hooks;
     if (id === 'react-i18next') return { useTranslation: () => ({ t: text => text }) };
-    if (id === '../../api') return { previewOpenFile: path => new Promise(resolve => pending.push({ path, resolve })) };
+    if (id === '../../api') return {
+      pickPreviewFile: async () => selections.shift(),
+      previewOpenFile: path => new Promise(resolve => pending.push({ path, resolve })),
+    };
     if (id === '@tauri-apps/api/core') return { convertFileSrc: value => value };
     if (id === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
     return {};
@@ -114,10 +118,17 @@ test('plan previews omit the file toolbar and late reads cannot replace newer or
   assert.match(plan, /data-plan-preview-content/);
   assert.match(plan, /计划正文/);
   assert.doesNotMatch(plan, /data-file-preview-toolbar/);
-  assert.match(JSON.stringify(render(undefined)), /data-file-preview-toolbar/);
-  render('A.html'); render('B.html');
+  const empty = render(undefined);
+  assert.equal(empty.type, 'button');
+  assert.doesNotMatch(JSON.stringify(empty), /data-file-preview-toolbar/);
+  await empty.props.onClick();
+  assert.equal(pending.length, 0);
+  await render(undefined).props.onClick();
+  assert.equal(pending[0].path, 'A.html');
+  render('B.html');
   pending[1].resolve(result('B.html')); await new Promise(setImmediate);
   render('B.html'); assert.match(JSON.stringify(tree), /B.html/);
+  assert.match(JSON.stringify(tree), /data-file-preview-controls-slot/);
   pending[0].resolve(result('A.html')); await new Promise(setImmediate);
   render('B.html'); assert.doesNotMatch(JSON.stringify(tree), /A.html/);
   render('C.html'); cells.filter(cell => cell?.cleanup).forEach(cell => cell.cleanup());
