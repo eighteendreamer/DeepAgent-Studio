@@ -1,0 +1,48 @@
+name: DeepAgent Store MSIX
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Trial is for testing only. Store produces an MSIX for Partner Center.'
+        type: choice
+        options: [Trial, Store, Check]
+        default: Trial
+        required: true
+      version:
+        description: 'Store package version X.Y.Z.0'
+        type: string
+        default: '1.0.0.0'
+        required: true
+permissions:
+  contents: read
+jobs:
+  msix:
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      PACKAGE_VERSION: ${{ inputs.version }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.21.0'
+          cache: pnpm
+          cache-dependency-path: apps/desktop/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build in clean copy
+        shell: pwsh
+        run: ./store-msix/build.ps1 -Mode $env:MODE -Version $env:PACKAGE_VERSION
+      - uses: actions/upload-artifact@v4
+        if: inputs.mode != 'Check'
+        with:
+          name: DeepAgent-${{ inputs.mode }}-MSIX-x64
+          path: target/store-msix/${{ inputs.mode }}/*.msix
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
