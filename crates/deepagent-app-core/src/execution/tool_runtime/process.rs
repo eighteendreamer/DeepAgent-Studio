@@ -5,8 +5,10 @@ use deepagent_builtins::{CommandExecutor, FsAccess, WorkspaceRoot};
 use deepagent_tools::Permission;
 use serde_json::{json, Value};
 
+mod strategy;
 #[cfg(test)]
 mod tests;
+use strategy::Strategy;
 mod wedecode;
 
 #[derive(Clone)]
@@ -14,6 +16,11 @@ struct Processes {
     root: WorkspaceRoot,
     broker: Arc<crate::RuntimeBroker>,
     executor: Arc<dyn CommandExecutor>,
+}
+
+enum Probe {
+    Ready(String),
+    Unavailable(String),
 }
 
 pub(crate) fn tools(
@@ -56,10 +63,20 @@ fn permissions() -> PermissionSet {
     ])
 }
 
+#[derive(Default, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Intent {
+    #[default]
+    Run,
+    CheckRuntime,
+}
+
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
     program: String,
+    #[serde(default)]
+    intent: Intent,
     #[serde(default)]
     args: Vec<String>,
     #[serde(default)]
@@ -89,16 +106,32 @@ fn parse(args: Value) -> Result<Input> {
             "invalid program, argument or unsupported environment key",
         ));
     }
+    if input.intent == Intent::CheckRuntime
+        && (!matches!(input.program.as_str(), "node" | "npm" | "python" | "java")
+            || !input.args.is_empty()
+            || !input.output_paths.is_empty())
+    {
+        return Err(CoreError::invalid(
+            "check_runtime requires a supported runtime name, empty args and no outputs",
+        ));
+    }
     Ok(input)
 }
 
 impl Processes {
-    async fn resolve(&self, name: String, plugin: bool) -> Result<ResolvedProgram> {
+    async fn resolve(
+        &self,
+        name: String,
+        plugin: bool,
+        managed_only: bool,
+    ) -> Result<ResolvedProgram> {
         let broker = self.broker.clone();
         let root = self.root.clone();
-        tokio::task::spawn_blocking(move || broker.resolve_program(&name, &root, plugin))
-            .await
-            .map_err(|e| CoreError::other(e.to_string()))?
+        tokio::task::spawn_blocking(move || {
+            broker.resolve_program(&name, &root, plugin, managed_only)
+        })
+        .await
+        .map_err(|e| CoreError::other(e.to_string()))?
     }
 
     async fn launch(
@@ -122,7 +155,7 @@ impl Processes {
         resolved: &ResolvedProgram,
         cwd: &Path,
         context: &ToolExecutionContext,
-    ) -> Result<String> {
+    ) -> Result<Probe> {
         let mut probe = resolved.clone();
         probe.program.args.push("--version".into());
         let timeout = context.timeout().min(std::time::Duration::from_secs(20));
@@ -137,12 +170,19 @@ impl Processes {
             return Err(CoreError::other("runtime probe timed out"));
         }
         if out.exit_code != Some(0) {
-            return Err(CoreError::other(format!(
+            let detail = format!(
                 "runtime is not executable on selected backend: {}",
                 out.stderr.chars().take(500).collect::<String>()
-            )));
+            );
+            if deepagent_tools::recovery::access_denied(&out.stderr)
+                || deepagent_tools::recovery::access_denied(&out.stdout)
+                || out.stderr.contains("unsupported_policy")
+            {
+                return Err(CoreError::other(format!("access_denied: {detail}")));
+            }
+            return Ok(Probe::Unavailable(detail));
         }
-        Self::parse_version(&out.stdout, &out.stderr)
+        Self::parse_version(&out.stdout, &out.stderr).map(Probe::Ready)
     }
 
     fn parse_version(stdout: &str, stderr: &str) -> Result<String> {
@@ -154,7 +194,8 @@ impl Processes {
         Ok(version.trim_matches('"').to_owned())
     }
 
-    async fn execute(&self, input: Input, context: ToolExecutionContext) -> Result<ToolOutput> {
+    async fn execute(&self, input: Input, strategy: &mut Strategy) -> Result<ToolOutput> {
+        strategy.remaining()?;
         let cwd = self.root.resolve(input.cwd.as_deref().unwrap_or("."))?;
         if !cwd.is_dir() {
             return Err(CoreError::invalid(
@@ -175,30 +216,68 @@ impl Processes {
             .iter()
             .map(|p| self.root.resolve_write(p))
             .collect::<Result<Vec<_>>>()?;
-        if context.is_cancelled() {
-            return Ok(failure("cancelled", "cancelled"));
-        }
-        let mut resolved = match self.resolve(input.program, false).await {
-            Ok(program) => program,
-            Err(error) => return Ok(failure("resolution_failed", error)),
-        };
-        resolved.environment.extend(input.environment);
         let version_query = input.args == ["--version"];
-        let mut version = if resolved.version.is_some() && !version_query {
-            match self.probe(&resolved, &cwd, &context).await {
-                Ok(version) => Some(version),
-                Err(error) => return Ok(failure("preflight_failed", error)),
-            }
+        let mut resolved = if version_query {
+            let mut program = match self.resolve(input.program, false, false).await {
+                Ok(program) => program,
+                Err(error) => return Ok(failure("resolution_failed", error)),
+            };
+            program.environment.extend(input.environment);
+            program.version = None;
+            program
         } else {
-            None
+            match self
+                .plan_runtime(strategy, &input.program, false, &cwd, &input.environment)
+                .await
+            {
+                Ok(program) => program,
+                Err(output) => return Ok(output),
+            }
         };
+        let context = strategy.execute()?;
+        let mut version = resolved.version.take();
+        if input.intent == Intent::CheckRuntime {
+            strategy.verify();
+            if version.is_none() {
+                return Ok(failure("preflight_failed", "no verified runtime version"));
+            }
+            return Ok(ToolOutput::success(json!({
+                "executable":resolved.program.executable, "source":resolved.source,
+                "version":version,"cwd":cwd,"available":true
+            })));
+        }
         resolved.program.args.extend(input.args);
         let captured = self.launch(&resolved, &cwd, context.clone()).await?;
         let out = captured.outcome;
+        strategy.verify();
         if version_query && out.exit_code == Some(0) {
             version = Self::parse_version(&out.stdout, &out.stderr).ok();
         }
-        let missing = targets.iter().filter(|p| !p.exists()).collect::<Vec<_>>();
+        let check_outputs = || -> Result<Vec<&PathBuf>> {
+            let mut missing = vec![];
+            for (path, target) in input.output_paths.iter().zip(&targets) {
+                let current = self.root.resolve_write(path)?;
+                if !current
+                    .try_exists()
+                    .map_err(|e| CoreError::invalid(e.to_string()))?
+                {
+                    missing.push(target);
+                }
+            }
+            Ok(missing)
+        };
+        let mut missing = vec![];
+        if !captured.cancelled
+            && !context.is_cancelled()
+            && !captured.timed_out
+            && out.exit_code == Some(0)
+        {
+            missing = check_outputs()?;
+            if !missing.is_empty() {
+                strategy.recheck().await?;
+                missing = check_outputs()?;
+            }
+        }
         let mut result = ToolOutput::success(json!({
             "executable":resolved.program.executable,"source":resolved.source,"version":version,
             "cwd":cwd,"exit_code":out.exit_code,"stdout":out.stdout,"stderr":out.stderr,
@@ -229,9 +308,10 @@ impl Tool for Processes {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "run_process".into(),
-            description: "Run a local executable with literal argv, no shell. Prefer this for node, npm, python and java, especially if PATH lookup fails. Resolves the SDK and probes it on the selected backend. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks relative to workspace, not grants. No shell operators.".into(),
+            description: "Run a local executable with literal argv. Prefer for node, npm, python and java after shell lookup failures. For availability only, use intent=check_runtime with a runtime name and args=[]. Host plans and probes the runtime, runs the requested command once, and verifies outputs. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks, not grants. Follow execution.next_action on failure.".into(),
             parameters: json!({"type":"object","additionalProperties":false,"required":["program","args"],"properties":{
                 "program":{"type":"string","description":"node, npm, python, java or an authorized absolute native executable"},
+                "intent":{"type":"string","enum":["run","check_runtime"],"default":"run"},
                 "args":{"type":"array","items":{"type":"string"}},
                 "cwd":{"type":"string"},
                 "environment":{"type":"object","additionalProperties":false,"properties":{
@@ -256,9 +336,14 @@ impl Tool for Processes {
         args: Value,
         context: ToolExecutionContext,
     ) -> Result<ToolOutput> {
-        match self.execute(parse(args)?, context).await {
-            Ok(out) => Ok(out),
-            Err(error) => Ok(failure("launch_or_path_failed", error)),
-        }
+        let input = parse(args)?;
+        let intent = if input.intent == Intent::CheckRuntime {
+            "check_runtime"
+        } else {
+            "run_process"
+        };
+        let mut strategy = Strategy::new(intent, context);
+        let result = self.execute(input, &mut strategy).await;
+        Ok(strategy.finish(result, "launch_or_path_failed"))
     }
 }

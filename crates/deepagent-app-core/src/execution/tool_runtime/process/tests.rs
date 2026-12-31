@@ -154,12 +154,14 @@ async fn plugin_checks_identity_enablement_and_output_boundaries() {
     assert!(!wedecode::declared(&snapshot));
     std::fs::write(dir.path().join("test.wxapkg"), b"fixture").unwrap();
     std::fs::create_dir(dir.path().join("already")).unwrap();
-    assert!(
-        !registry
-            .invoke(name, args.clone(), &PermissionSet::developer(), true)
-            .await
-            .unwrap()
-            .ok
+    let conflict = registry
+        .invoke(name, args.clone(), &PermissionSet::developer(), true)
+        .await
+        .unwrap();
+    assert!(!conflict.ok);
+    assert_eq!(
+        conflict.value["execution"]["next_action"],
+        "choose_new_output"
     );
     let outside = tempfile::tempdir().unwrap();
     let outside_args =
@@ -172,6 +174,11 @@ async fn plugin_checks_identity_enablement_and_output_boundaries() {
         .await
         .unwrap();
     assert!(!denied.ok && denied.value.to_string().contains("explicit approval"));
+    assert_eq!(denied.value["execution"]["next_action"], "respect_boundary");
+    assert_eq!(
+        denied.value["execution"]["phases"],
+        json!(["plan", "recover"])
+    );
     plugins.set_enabled("wedecode@builtin", false).unwrap();
     assert!(registry
         .invoke(name, args, &PermissionSet::developer(), true)
@@ -247,6 +254,20 @@ async fn live_mxc_process_and_wedecode() {
     let state = tempfile::tempdir().unwrap();
     let plugins = plugins(state.path());
     let registry = registry(root.path(), Arc::new(executor), &plugins);
+    let probe = registry
+        .invoke(
+            "run_process",
+            json!({"intent":"check_runtime","program":"node","args":[]}),
+            &PermissionSet::developer(),
+            true,
+        )
+        .await
+        .unwrap();
+    assert!(probe.ok && probe.value["available"] == true, "{probe:?}");
+    assert_eq!(
+        probe.value["execution"]["phases"],
+        json!(["plan", "execute", "verify"])
+    );
     let literal = "x\"; $env:PATH & '中文' \\";
     let args = json!({"program":"node","args":["-e","process.stdout.write(JSON.stringify(process.argv.slice(1)))",literal,""]});
     let result = registry
@@ -310,6 +331,10 @@ async fn live_mxc_process_and_wedecode() {
     assert!(result.ok, "{result:?}");
     assert_eq!(std::fs::read(input).unwrap(), fixture);
     assert_eq!(result.value["files"], 6);
+    assert_eq!(
+        result.value["execution"]["phases"],
+        json!(["plan", "execute", "verify"])
+    );
     let mut offset = 18;
     for _ in 0..6 {
         let number = |i: usize| u32::from_be_bytes(fixture[i..i + 4].try_into().unwrap()) as usize;
@@ -323,5 +348,170 @@ async fn live_mxc_process_and_wedecode() {
             .resolve(name)
             .unwrap();
         assert_eq!(std::fs::read(path).unwrap(), fixture[start..start + size]);
+    }
+}
+
+// The executor can publish a late output, but it must see exactly one action.
+#[derive(Default)]
+struct RecordingExecutor {
+    calls: std::sync::Mutex<Vec<PathBuf>>,
+    reject_first: Option<&'static str>,
+}
+
+#[async_trait]
+impl CommandExecutor for RecordingExecutor {
+    async fn run(&self, _: &str, _: &str) -> Result<CommandOutcome> {
+        panic!("strategy cannot fall back to shell")
+    }
+
+    async fn run_program(
+        &self,
+        program: &deepagent_builtins::bash_tool::NativeProgram,
+        cwd: &str,
+        _: ToolExecutionContext,
+        _: &[(String, String)],
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        let mut calls = self.calls.lock().unwrap();
+        calls.push(program.executable.clone());
+        let error = self.reject_first.filter(|_| calls.len() == 1);
+        if program.args == ["late"] {
+            let file = Path::new(cwd).join("result");
+            tokio::spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+                std::fs::write(file, b"done").unwrap();
+            });
+        }
+        Ok(deepagent_builtins::bash_tool::CapturedCommand::plain(
+            CommandOutcome {
+                exit_code: Some(if error.is_some() { 1 } else { 0 }),
+                stdout: if program.args == ["--version"] {
+                    "v24.21.0".into()
+                } else {
+                    String::new()
+                },
+                stderr: error.unwrap_or_default().into(),
+            },
+        ))
+    }
+}
+
+#[tokio::test]
+async fn verification_rechecks_late_outputs_without_replaying_processes() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join("fixture.exe");
+    std::fs::write(&program, b"fixture").unwrap();
+    let executor = Arc::new(RecordingExecutor::default());
+    let tool = Processes {
+        root: WorkspaceRoot::new(dir.path()),
+        broker: broker(dir.path()),
+        executor: executor.clone(),
+    };
+    let args = |mode: &str| json!({"program":program,"args":[mode],"output_paths":["result"]});
+    let missing = tool.invoke(args("missing")).await.unwrap();
+    assert!(!missing.ok);
+    assert_eq!(missing.value["execution"]["next_action"], "check_outputs");
+    assert_eq!(missing.value["execution"]["failed_phase"], "verify");
+    assert_eq!(
+        missing.value["execution"]["repairs"],
+        json!(["recheck_outputs"])
+    );
+    assert_eq!(executor.calls.lock().unwrap().len(), 1);
+    let late = tool.invoke(args("late")).await.unwrap();
+    assert!(late.ok, "{late:?}");
+    assert_eq!(
+        late.value["execution"]["phases"],
+        json!(["plan", "execute", "verify", "recover", "verify"])
+    );
+    assert_eq!(executor.calls.lock().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn cancelled_or_expired_tasks_never_launch_or_repair() {
+    let dir = tempfile::tempdir().unwrap();
+    let executor = Arc::new(RecordingExecutor::default());
+    let tool = Processes {
+        root: WorkspaceRoot::new(dir.path()),
+        broker: broker(dir.path()),
+        executor: executor.clone(),
+    };
+    let cancelled = ToolExecutionContext::new(Arc::new(std::sync::atomic::AtomicBool::new(true)));
+    let expired = ToolExecutionContext::default().with_timeout(std::time::Duration::ZERO);
+    for (ctx, cause) in [(cancelled, "cancelled"), (expired, "timeout")] {
+        let out = tool
+            .invoke_with_context(json!({"program":"node","args":[]}), ctx)
+            .await
+            .unwrap();
+        assert!(!out.ok);
+        assert_eq!(out.value["execution"]["cause"], cause);
+        assert_eq!(out.value["execution"]["next_action"], "stop");
+        assert_eq!(out.value["execution"]["repairs"], json!([]));
+    }
+    assert!(executor.calls.lock().unwrap().is_empty());
+    assert!(parse(json!({"intent":"check_runtime","program":"node","args":["-e","0"]})).is_err());
+}
+
+#[tokio::test]
+#[ignore = "requires a local Node installation"]
+async fn installed_managed_runtime_is_only_used_for_recoverable_probe_failure() {
+    use crate::runtime_service::{default_registry, Platform};
+    let dir = tempfile::tempdir().unwrap();
+    let root = WorkspaceRoot::new(dir.path());
+    let broker = broker(dir.path());
+    let local = broker.resolve_program("node", &root, false, false).unwrap();
+    assert_eq!(local.source, "local");
+    let node = default_registry()
+        .into_iter()
+        .find(|entry| entry.id == "node-24")
+        .unwrap();
+    let artifact = &node.artifacts[&Platform::current()];
+    let managed = dir
+        .path()
+        .join("runtimes")
+        .join(&artifact.dest_subdir)
+        .join(artifact.probe.as_ref().unwrap_or(&node.probe));
+    std::fs::create_dir_all(managed.parent().unwrap()).unwrap();
+    std::fs::copy(&local.program.executable, &managed).unwrap();
+    for (error, program, recover) in [
+        ("runtime unavailable", "node", true),
+        ("UnauthorizedAccessException", "node", false),
+        (
+            "runtime unavailable",
+            local.program.executable.to_str().unwrap(),
+            false,
+        ),
+    ] {
+        let executor = Arc::new(RecordingExecutor {
+            reject_first: Some(error),
+            ..Default::default()
+        });
+        let tool = Processes {
+            root: root.clone(),
+            broker: broker.clone(),
+            executor: executor.clone(),
+        };
+        let out = tool
+            .invoke(json!({"program":program,"args":["fixture.js"]}))
+            .await
+            .unwrap();
+        assert_eq!(out.ok, recover, "{out:?}");
+        let calls = executor.calls.lock().unwrap();
+        if recover {
+            assert_eq!(out.value["source"], "managed");
+            assert_eq!(
+                out.value["execution"]["repairs"],
+                json!(["probe_managed_runtime"])
+            );
+            assert_eq!(
+                *calls,
+                vec![
+                    local.program.executable.clone(),
+                    physical(&managed).unwrap(),
+                    physical(&managed).unwrap()
+                ]
+            );
+        } else {
+            assert_eq!(calls.len(), 1);
+            assert_eq!(out.value["execution"]["repairs"], json!([]));
+        }
     }
 }

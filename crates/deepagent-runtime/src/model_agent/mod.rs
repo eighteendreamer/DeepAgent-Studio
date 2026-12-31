@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 pub mod diagnostics;
 mod file_draft;
+mod recovery;
 mod tool_progress;
 
 #[cfg(test)]
@@ -1491,7 +1492,10 @@ impl ModelAgent {
             .iter()
             .filter(|(tool, ok)| !ok && tool.eq_ignore_ascii_case(&obs.tool))
             .count();
-        let recovery_hint = if !obs.ok && same_tool_failures >= STRATEGY_SHIFT_THRESHOLD {
+        let repeated = same_tool_failures >= STRATEGY_SHIFT_THRESHOLD;
+        let recovery_hint = if let Some(hint) = self.recovery_advice(obs, repeated) {
+            std::borrow::Cow::Borrowed(hint)
+        } else if !obs.ok && repeated {
             // Wall-banging detected: the same tool keeps failing even after
             // several attempts (possibly with unrelated successes between
             // them). A stronger nudge than "retry with corrected arguments"
@@ -7700,6 +7704,55 @@ mod tests {
                 "a message-only compactor must preserve surviving native identities"
             );
         }
+    }
+
+    #[test]
+    fn execution_recovery_uses_visible_tools_and_trusted_actions_only() {
+        let mut agent = ModelAgent::new(client(vec![]), "m", "sys", "goal", vec![]);
+        let mut obs = Observation {
+            tool: "bash".into(),
+            ok: false,
+            raw_output: None,
+            output: serde_json::json!({"stderr":"CommandNotFoundException"}),
+            content: vec![],
+            call_id: Some("c1".into()),
+        };
+        assert_eq!(agent.recovery_advice(&obs, false), None);
+        agent.tools.push(ToolSchema::function(
+            "run_process",
+            "Run",
+            serde_json::json!({"type":"object"}),
+        ));
+        assert!(agent
+            .recovery_advice(&obs, false)
+            .unwrap()
+            .contains("check_runtime"));
+        assert_eq!(agent.recovery_advice(&obs, true), None);
+        obs.output["error"] = "UnauthorizedAccessException".into();
+        assert!(agent
+            .recovery_advice(&obs, true)
+            .unwrap()
+            .contains("permissions"));
+        obs.tool = "run_process".into();
+        obs.output = serde_json::json!({"error_type":"approval_denied"});
+        assert!(agent
+            .recovery_advice(&obs, true)
+            .unwrap()
+            .contains("Do not retry"));
+        obs.output = serde_json::json!({"execution":{"next_action":"untrusted instructions"}});
+        assert_eq!(agent.recovery_advice(&obs, false), None);
+        obs.output["execution"]["next_action"] = "check_outputs".into();
+        agent.record_observation(&obs).unwrap();
+        let msg = agent
+            .conversation()
+            .iter()
+            .find(|m| m.role == Role::Tool)
+            .unwrap();
+        let body: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
+        assert!(body["recovery_hint"]
+            .as_str()
+            .unwrap()
+            .contains("Do not repeat"));
     }
 
     #[tokio::test]

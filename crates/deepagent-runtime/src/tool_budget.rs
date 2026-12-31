@@ -354,6 +354,19 @@ pub async fn apply_tool_result_budget(
         .output
 }
 
+// A preview can cut JSON in the middle. Preserve only the small, host-owned
+// execution receipt so the next model turn can follow the same recovery policy.
+fn preserve_execution(tool: &str, source: &serde_json::Value, preview: &mut serde_json::Value) {
+    if matches!(tool, "run_process" | "wedecode_unpack") {
+        if let Some(receipt) = source
+            .get("execution")
+            .filter(|v| v.is_object() && v.to_string().len() <= 512)
+        {
+            preview["execution"] = receipt.clone();
+        }
+    }
+}
+
 pub(crate) async fn budget_tool_result(
     config: &ToolResultBudgetConfig,
     session_id: &str,
@@ -404,6 +417,7 @@ pub(crate) async fn budget_tool_result(
         let preview = serde_json::to_string_pretty(&output.value).unwrap_or_default();
         let facts = output.value.clone();
         output.value = bounded_preview_value(config, tool_name, call_id, &preview);
+        preserve_execution(tool_name, &facts, &mut output.value);
         for field in ["exit_code", "timed_out", "cancelled", "duration_ms"] {
             if let Some(value) = facts.get(field) {
                 output.value[field] = value.clone();
@@ -469,7 +483,9 @@ pub(crate) async fn budget_tool_result(
             deepagent_core::tool_content::ToolResultPart::Image { .. }
         )
     });
-    output.value = bounded_preview_value(config, tool_name, call_id, &serialized);
+    let mut preview = bounded_preview_value(config, tool_name, call_id, &serialized);
+    preserve_execution(tool_name, &output.value, &mut preview);
+    output.value = preview;
     let mut budgeted = BudgetedToolResult {
         output,
         saved: None,
@@ -1150,6 +1166,35 @@ mod tests {
 #[cfg(test)]
 mod p5_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn recovery_survives_bounded_and_staged_process_output() {
+        let root = tempfile::tempdir().unwrap();
+        let config = ToolResultBudgetConfig {
+            output_dir: root.path().into(),
+            max_tokens: 20,
+            preview_tokens: 5,
+            ..Default::default()
+        };
+        for staged in [false, true] {
+            let mut output = ToolOutput::failure("x".repeat(2048));
+            output.value["execution"] = serde_json::json!({"next_action":"check_outputs"});
+            if staged {
+                let file = tempfile::NamedTempFile::new().unwrap();
+                serde_json::to_writer(file.as_file(), &output.value).unwrap();
+                output.staged_output = Some(std::sync::Arc::new(
+                    deepagent_tools::StagedToolOutput::new(file).unwrap(),
+                ));
+            }
+            let result =
+                budget_tool_result(&config, "session", "run_process", "call", output).await;
+            assert!(result.output.truncated);
+            assert_eq!(
+                result.output.value["execution"]["next_action"],
+                "check_outputs"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn staged_host_output_is_published_without_using_json_paths() {

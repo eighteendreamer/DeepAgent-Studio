@@ -47,6 +47,7 @@ impl RuntimeBroker {
         name: &str,
         root: &deepagent_builtins::WorkspaceRoot,
         plugin: bool,
+        managed_only: bool,
     ) -> Result<ResolvedProgram> {
         let path = Path::new(name);
         let absolute = path.is_absolute();
@@ -74,7 +75,7 @@ impl RuntimeBroker {
         // Never use model paths or a project's binaries as host version probes.
         let selected = kind
             .map(|kind| {
-                let req = if plugin {
+                let mut req = if plugin {
                     workspace_tools::node_requirement()
                 } else {
                     RuntimeRequirement {
@@ -83,6 +84,9 @@ impl RuntimeBroker {
                         preference: RuntimePreference::PreferLocal,
                     }
                 };
+                if managed_only {
+                    req.preference = RuntimePreference::ManagedOnly;
+                }
                 self.resolve(&req, None, None)
             })
             .transpose();

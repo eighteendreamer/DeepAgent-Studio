@@ -24,6 +24,7 @@ mod observation;
 mod staged_output;
 pub use staged_output::StagedToolOutput;
 pub mod permission;
+pub mod recovery;
 pub mod registry;
 pub mod sandbox;
 pub mod sandboxed_tool;

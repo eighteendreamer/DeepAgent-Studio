@@ -4591,10 +4591,12 @@ fn main() {{
 
         assert!(service.list().is_empty());
         assert!(service.catalog().is_empty());
-        assert!(!service
-            .status("unsupported-platform-model")
-            .unwrap()
-            .available_for_platform);
+        assert!(
+            !service
+                .status("unsupported-platform-model")
+                .unwrap()
+                .available_for_platform
+        );
     }
 
     #[test]

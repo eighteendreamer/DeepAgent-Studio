@@ -148,9 +148,10 @@ impl Unpack {
         }))
     }
 
-    async fn execute(&self, args: Value, ctx: ToolExecutionContext) -> Result<ToolOutput> {
-        if !self.1.is_plugin_enabled(ID)? || ctx.is_cancelled() {
-            return Err(CoreError::invalid("plugin disabled or cancelled"));
+    async fn execute(&self, args: Value, strategy: &mut Strategy) -> Result<ToolOutput> {
+        let ctx = strategy.remaining()?;
+        if !self.1.is_plugin_enabled(ID)? {
+            return Err(CoreError::invalid("plugin disabled"));
         }
         let input = args["input_path"]
             .as_str()
@@ -179,17 +180,31 @@ impl Unpack {
             return Err(CoreError::invalid("expected an accessible .wxapkg file"));
         }
         let dest = root.resolve(output)?;
-        if root.access() == FsAccess::ReadOnly || dest.try_exists().map_err(io)? {
-            return Err(CoreError::invalid(
-                "use a new output directory in a writable workspace",
+        if root.access() == FsAccess::ReadOnly {
+            return Ok(failure("access_denied", "read-only workspace"));
+        }
+        if dest.try_exists().map_err(io)? {
+            return Ok(failure(
+                "output_exists",
+                "use a new output directory in the workspace",
             ));
         }
         let parent = dest
             .parent()
             .ok_or_else(|| CoreError::invalid("missing output parent"))?
             .to_owned();
-        let mut node = self.0.resolve("node".into(), true).await?;
-        let version = self.0.probe(&node, root.path(), &ctx).await?;
+        let mut node = match self
+            .0
+            .plan_runtime(strategy, "node", true, root.path(), &BTreeMap::new())
+            .await
+        {
+            Ok(node) => node,
+            Err(output) => return Ok(output),
+        };
+        let version = node
+            .version
+            .take()
+            .ok_or_else(|| CoreError::invalid("unverified Node runtime"))?;
         let major = version
             .trim_start_matches('v')
             .split('.')
@@ -218,8 +233,8 @@ impl Unpack {
         })
         .await
         .map_err(|e| CoreError::other(e.to_string()))??;
-        if !self.1.is_plugin_enabled(ID)? || ctx.is_cancelled() {
-            return Err(CoreError::invalid("plugin disabled or cancelled"));
+        if !self.1.is_plugin_enabled(ID)? {
+            return Err(CoreError::invalid("plugin disabled"));
         }
         let restored = task.work.join("restored");
         for key in ["TEMP", "TMP", "TMPDIR"] {
@@ -249,7 +264,11 @@ impl Unpack {
             String::new(),
             "--unpack-only".into(),
         ];
-        let captured = self.0.launch(&node, &task.work, ctx.clone()).await?;
+        let captured = self
+            .0
+            .launch(&node, &task.work, strategy.execute()?)
+            .await?;
+        strategy.verify();
         if captured.cancelled || ctx.is_cancelled() {
             return Ok(failure("cancelled", "cancelled"));
         }
@@ -267,21 +286,31 @@ impl Unpack {
                     .collect::<String>(),
             ));
         }
-        let count = count_files(&restored)?;
+        let mut count = if restored.try_exists().map_err(io)? {
+            count_files(&restored)?
+        } else {
+            0
+        };
+        if count < task.expected {
+            strategy.recheck().await?;
+            count = if restored.try_exists().map_err(io)? {
+                count_files(&restored)?
+            } else {
+                0
+            };
+        }
         if count != task.expected {
             return Ok(failure(
                 "output_mismatch",
                 format!("expected {} files, found {count}", task.expected),
             ));
         }
-        if ctx.is_cancelled()
-            || !self.1.is_plugin_enabled(ID)?
-            || root.resolve(output)? != dest
-            || dest.try_exists().map_err(io)?
-        {
-            return Err(CoreError::invalid(
-                "cancelled or output no longer available",
-            ));
+        strategy.remaining()?;
+        if !self.1.is_plugin_enabled(ID)? {
+            return Err(CoreError::invalid("plugin disabled"));
+        }
+        if root.resolve(output)? != dest || dest.try_exists().map_err(io)? {
+            return Ok(failure("output_exists", "output no longer available"));
         }
         std::fs::rename(restored, &dest).map_err(io)?;
         Ok(ToolOutput::success(
@@ -325,9 +354,8 @@ impl Tool for Unpack {
         args: Value,
         ctx: ToolExecutionContext,
     ) -> Result<ToolOutput> {
-        match self.execute(args, ctx).await {
-            Ok(out) => Ok(out),
-            Err(e) => Ok(failure("wedecode_failed", e)),
-        }
+        let mut strategy = Strategy::new("wedecode_unpack", ctx);
+        let result = self.execute(args, &mut strategy).await;
+        Ok(strategy.finish(result, "wedecode_failed"))
     }
 }
