@@ -590,9 +590,63 @@ body:has(.app-titlebar) div[data-tauri-decorum-tb] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .sidebar-custom-section { --section-duration: 0ms; }
   .sidebar-section-content,
-  .sidebar-section-chevron { transition: none; }
+  .sidebar-section-chevron,
+  .sidebar-project-chevron { transition: none; }
 }
 .sidebar-project-row { min-height: 36px; border-radius: var(--ui-interactive-radius); font-size: 14px; font-weight: 500; line-height: 20px; }
+.sidebar-project-chevron {
+  width: 13px;
+  height: 13px;
+  color: var(--theme-text-secondary);
+  stroke-width: 1.8;
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), color 150ms ease;
+}
+.sidebar-project-row:hover .sidebar-project-chevron,
+.sidebar-project-row[data-tree-expanded="true"] .sidebar-project-chevron { color: var(--theme-text-base); }
+.sidebar-project-tree-children {
+  position: relative;
+  margin-left: 12px;
+  padding-left: 12px;
+  overflow: hidden;
+}
+.sidebar-project-tree-children::before {
+  content: "";
+  position: absolute;
+  left: 5px;
+  top: 0;
+  bottom: 10px;
+  width: 1px;
+  background: var(--theme-border);
+  opacity: .9;
+}
+.sidebar-project-tree-children .sidebar-session-row { position: relative; }
+.sidebar-project-tree-children .sidebar-session-row::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 50%;
+  width: 7px;
+  height: 1px;
+  background: var(--theme-border);
+  pointer-events: none;
+}
+.sidebar-project-tree-children .sidebar-session-row[data-tree-active="true"]::after {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--theme-accent);
+  pointer-events: none;
+}
+.sidebar-project-tree-children .sidebar-session-row[data-tree-active="true"] {
+  background: var(--sidebar-highlight, var(--theme-hover));
+}
+.sidebar-project-tree-children .sidebar-session-row[data-tree-active="true"] .sidebar-session-content {
+  color: var(--theme-text-base);
+}
 .sidebar-project-row:hover .sidebar-project-title,
 .sidebar-project-row:focus-within .sidebar-project-title,
 .sidebar-project-row[data-actions-visible="true"] .sidebar-project-title { padding-right: 92px; }

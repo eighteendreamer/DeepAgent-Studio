@@ -4,6 +4,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderOpen, FolderPlus, ListOrdered, LoaderCircle, PanelLeftClose, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { motion } from "framer-motion";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
 import { EditProjectDialog, type EditingProject } from "./EditProjectDialog";
@@ -409,6 +410,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
         key={s.id}
         data-session-id={s.id}
         data-running={isRunning}
+        data-tree-active={active || undefined}
         data-custom-contextmenu={sessionActions ? "1" : undefined}
         onContextMenu={(event) => {
           if (!sessionActions) return;
@@ -502,6 +504,8 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       <div key={proj} className="flex flex-col">
         <div
           data-custom-contextmenu="1"
+          data-tree-parent="true"
+          data-tree-expanded={isExpanded}
           className={`sidebar-project-row relative flex items-center px-2.5 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj ? 'bg-sidebar-highlight text-text-base' : 'text-text-secondary hover:text-text-base'}`}
           data-current-project={nameToPath[proj] === activeProjectPath || undefined}
           data-actions-visible={activeProjectMenu?.project === proj || isProjectPinned}
@@ -519,6 +523,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             toggleProject(proj);
           }}
         >
+          <ChevronDown className={cn("sidebar-project-chevron mr-1.5 shrink-0", !isExpanded && "-rotate-90")} aria-hidden="true" />
           {isExpanded && projSessions.length > 0 ? <FolderOpen className="mr-2 shrink-0" /> : <Folder className="mr-2 shrink-0" />}
           <span className="sidebar-project-title truncate flex-1">{proj}</span>
 
@@ -591,7 +596,12 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
           </div>
         </div>
         {isExpanded && (
-          <div className="flex flex-col mt-1.5 space-y-1.5">
+          <motion.div
+            initial={{ opacity: 0, height: 0, y: -4 }}
+            animate={{ opacity: 1, height: "auto", y: 0 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            className="sidebar-project-tree-children flex flex-col mt-1.5 space-y-1.5"
+          >
             {projSessions.length === 0 ? (
               <div className="flex h-8 items-center pl-[26px] text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
             ) : (
@@ -605,7 +615,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
                 {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
               </Button>
             )}
-          </div>
+          </motion.div>
         )}
       </div>
     );
