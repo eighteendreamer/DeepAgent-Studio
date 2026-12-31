@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import {
@@ -55,7 +56,7 @@ export function useWorkflowPersistence() {
         } catch (cause) {
           allowClose = false;
           console.error("[canvas] 关闭前保存失败:", cause);
-          message.error("画布尚未保存，窗口已保留；请先处理保存错误或版本冲突");
+          message.error(i18n.t("canvas.creativeNodes.keepOpen"));
         } finally {
           closing = false;
         }

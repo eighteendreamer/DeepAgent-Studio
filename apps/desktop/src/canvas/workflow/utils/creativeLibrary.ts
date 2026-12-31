@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import {
   hasCanvasPreference,
   onCanvasPreferenceChanged,
@@ -38,7 +39,7 @@ export function writeCreativeLibrary(items: CreativeItem[]): void {
 export function prependCreativeItem(item: CreativeItem): void {
   const items = readCreativeLibrary();
   if (items === null) {
-    throw new Error("创意库正在从内核数据库载入，请稍后重试。");
+    throw new Error(i18n.t("canvas.workflowErrors.library"));
   }
   writeCreativeLibrary([item, ...items]);
 }

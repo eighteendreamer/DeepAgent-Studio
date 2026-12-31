@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { create } from "zustand";
 import {
   addEdge,
@@ -134,18 +135,18 @@ export const useProfessionalStore = create<ProfessionalState>((set, get) => ({
   insertFragment: (fragment) => {
     // Clone before committing so neither snippet edits nor callers can mutate history.
     const inserted = structuredClone(fragment);
-    if (!inserted.nodes.length) throw new Error("片段没有可插入的节点。");
+    if (!inserted.nodes.length) throw new Error(i18n.t("canvas.snippetErrors.empty"));
     const nodes = inserted.nodes.map(normalizeProfessionalNode);
     set((s) => {
       const taken = new Set([...s.nodes, ...s.edges].map((item) => item.id));
       const nodeIds = new Set(nodes.map((node) => node.id));
       for (const item of [...nodes, ...inserted.edges]) {
-        if (!item.id || taken.has(item.id)) throw new Error("片段 ID 冲突，请重新插入。");
+        if (!item.id || taken.has(item.id)) throw new Error(i18n.t("canvas.snippetErrors.collision"));
         taken.add(item.id);
       }
       if (inserted.edges.some((edge) => !nodeIds.has(edge.source) || !nodeIds.has(edge.target))
         || nodes.some((node) => node.parentId !== undefined && !nodeIds.has(node.parentId))) {
-        throw new Error("片段包含外部连线或父节点，请完整选择关联节点。");
+        throw new Error(i18n.t("canvas.snippetErrors.external"));
       }
       return {
         nodes: [...s.nodes.map((node) => node.selected ? { ...node, selected: false } : node), ...nodes],

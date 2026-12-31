@@ -1,3 +1,4 @@
+import i18n from "../../i18n";
 import type { Node, Edge } from "@xyflow/react";
 import type { ModelScenario } from "./store/canvasSettingsStore";
 
@@ -269,23 +270,50 @@ export interface ProfessionalNodeCategory {
   items: Array<{ kind: ProfessionalNodeKind; label: string; icon: string }>;
 }
 
+export function creativeNodeLabel(kind: CreativeNodeKind, lng?: string): string {
+  switch (kind) {
+    case "category-picker": return i18n.t("canvas.creativeNodes.choose", { lng });
+    case "text-gen": return i18n.t("canvas.creativeNodes.text-gen", { lng });
+    case "image-input": return i18n.t("canvas.creativeNodes.image-input", { lng });
+    case "image-gen": return i18n.t("canvas.modelSettings.generateImage", { lng });
+    case "image-compare": return i18n.t("canvas.creativeNodes.image-compare", { lng });
+    case "image-edit": return i18n.t("canvas.creativeNodes.image-edit", { lng });
+    case "script-gen": return i18n.t("canvas.creativeNodes.script-gen", { lng });
+    case "video-gen": return i18n.t("canvas.modelSettings.generateVideo", { lng });
+    case "video-edit": return i18n.t("canvas.videoEdit.title", { lng });
+    case "video-stitch": return i18n.t("canvas.creativeNodes.video-stitch", { lng });
+    case "camera": return i18n.t("canvas.picker.categories.camera", { lng });
+    case "lens": return i18n.t("canvas.picker.options.lens", { lng });
+    case "focal-length": return i18n.t("canvas.picker.options.focal-length", { lng });
+    case "aperture": return i18n.t("canvas.picker.options.aperture", { lng });
+    case "director": return i18n.t("canvas.picker.categories.director", { lng });
+    case "creative-template": return i18n.t("canvas.creativeNodes.creative-template", { lng });
+    case "audio": return i18n.t("canvas.picker.categories.audio", { lng });
+    case "storyboard-grid": return i18n.t("canvas.picker.categories.storyboard", { lng });
+    case "character-face":
+    case "character-body":
+    case "character-style":
+      return [i18n.t("canvas.picker.categories.character", { lng }), i18n.t("canvas.picker.options." + kind.slice(10), { lng })].join(" · ");
+  }
+}
+
 export const CREATIVE_NODE_CATEGORIES: CreativeNodeCategory[] = [
   {
-    group: "图文创作",
+    get group() { return i18n.t("canvas.creativeNodes.textImage"); },
     items: [
-      { kind: "text-gen", label: "文本生成", icon: "pen" },
-      { kind: "image-gen", label: "图片生成", icon: "image" },
-      { kind: "image-compare", label: "图片对比", icon: "left-right" },
-      { kind: "image-edit", label: "图片编辑", icon: "wand-magic-sparkles" },
+      { kind: "text-gen", get label() { return creativeNodeLabel("text-gen"); }, icon: "pen" },
+      { kind: "image-gen", get label() { return creativeNodeLabel("image-gen"); }, icon: "image" },
+      { kind: "image-compare", get label() { return creativeNodeLabel("image-compare"); }, icon: "left-right" },
+      { kind: "image-edit", get label() { return creativeNodeLabel("image-edit"); }, icon: "wand-magic-sparkles" },
     ],
   },
   {
-    group: "视频创作",
+    get group() { return i18n.t("canvas.creativeNodes.video"); },
     items: [
-      { kind: "script-gen", label: "脚本生成", icon: "file-lines" },
-      { kind: "video-gen", label: "视频生成", icon: "video" },
-      { kind: "video-edit", label: "视频编辑", icon: "film" },
-      { kind: "video-stitch", label: "视频拼接", icon: "film" },
+      { kind: "script-gen", get label() { return creativeNodeLabel("script-gen"); }, icon: "file-lines" },
+      { kind: "video-gen", get label() { return creativeNodeLabel("video-gen"); }, icon: "video" },
+      { kind: "video-edit", get label() { return creativeNodeLabel("video-edit"); }, icon: "film" },
+      { kind: "video-stitch", get label() { return creativeNodeLabel("video-stitch"); }, icon: "film" },
     ],
   },
 ];
@@ -494,18 +522,18 @@ export const PROFESSIONAL_NODE_PICKER_TABS: ProfessionalNodePickerTab[] = [
 
 export const PROFESSIONAL_NODE_CATEGORIES: ProfessionalNodeCategory[] = [
   {
-    group: "流程控制",
+    get group() { return i18n.t("canvas.nodeSchema.flowControl"); },
     color: "#3B82F6",
     items: [
-      { kind: "start", label: "开始", icon: "play" },
-      { kind: "end", label: "结束", icon: "stop" },
-      { kind: "answer", label: "直接回答", icon: "message-square" },
-      { kind: "if-else", label: "条件分支", icon: "code-branch" },
-      { kind: "iteration", label: "迭代", icon: "rotate" },
-      { kind: "iteration-start", label: "迭代开始", icon: "log-in" },
-      { kind: "loop", label: "循环", icon: "repeat" },
-      { kind: "loop-start", label: "循环开始", icon: "log-in" },
-      { kind: "loop-end", label: "循环结束", icon: "log-out" },
+      { kind: "start", get label() { return i18n.t("canvas.picker.professional.startTab"); }, icon: "play" },
+      { kind: "end", get label() { return i18n.t("canvas.nodeSchema.end"); }, icon: "stop" },
+      { kind: "answer", get label() { return i18n.t("canvas.nodeSchema.directAnswer"); }, icon: "message-square" },
+      { kind: "if-else", get label() { return i18n.t("canvas.picker.professional.if-else"); }, icon: "code-branch" },
+      { kind: "iteration", get label() { return i18n.t("canvas.picker.professional.iteration"); }, icon: "rotate" },
+      { kind: "iteration-start", get label() { return i18n.t("canvas.nodeSchema.iterationStart"); }, icon: "log-in" },
+      { kind: "loop", get label() { return i18n.t("canvas.picker.professional.loop"); }, icon: "repeat" },
+      { kind: "loop-start", get label() { return i18n.t("canvas.nodeSchema.loopStart"); }, icon: "log-in" },
+      { kind: "loop-end", get label() { return i18n.t("canvas.nodeSchema.loopEnd"); }, icon: "log-out" },
     ],
   },
   {
@@ -515,47 +543,47 @@ export const PROFESSIONAL_NODE_CATEGORIES: ProfessionalNodeCategory[] = [
       { kind: "llm", label: "LLM", icon: "wand-magic-sparkles" },
       { kind: "agent", label: "Agent", icon: "robot" },
       { kind: "agent-v2", label: "Agent V2", icon: "bot" },
-      { kind: "question-classifier", label: "问题分类", icon: "tags" },
-      { kind: "parameter-extractor", label: "参数提取", icon: "table-columns" },
-      { kind: "embeddings", label: "文本嵌入", icon: "layer-group" },
+      { kind: "question-classifier", get label() { return i18n.t("canvas.nodeSchema.questionClassifier"); }, icon: "tags" },
+      { kind: "parameter-extractor", get label() { return i18n.t("canvas.nodeSchema.parameterExtractor"); }, icon: "table-columns" },
+      { kind: "embeddings", get label() { return i18n.t("canvas.picker.professional.embeddings"); }, icon: "layer-group" },
     ],
   },
   {
-    group: "知识",
+    get group() { return i18n.t("canvas.nodeSchema.knowledge"); },
     color: "#06B6D4",
     items: [
-      { kind: "knowledge-retrieval", label: "知识检索", icon: "book" },
-      { kind: "knowledge-index", label: "知识库索引", icon: "database" },
+      { kind: "knowledge-retrieval", get label() { return i18n.t("canvas.picker.professional.knowledge-retrieval"); }, icon: "book" },
+      { kind: "knowledge-index", get label() { return i18n.t("canvas.nodeSchema.knowledgeIndex"); }, icon: "database" },
     ],
   },
   {
-    group: "数据",
+    get group() { return i18n.t("canvas.nodeSchema.data"); },
     color: "#10B981",
     items: [
-      { kind: "datasource", label: "数据源", icon: "cylinder" },
-      { kind: "code", label: "代码执行", icon: "code" },
-      { kind: "http-request", label: "HTTP 请求", icon: "globe" },
-      { kind: "template-transform", label: "模板转换", icon: "file-code" },
-      { kind: "variable-aggregator", label: "变量聚合", icon: "layer-group" },
-      { kind: "variable-assigner", label: "变量赋值", icon: "equal" },
-      { kind: "list-operator", label: "列表操作", icon: "list" },
+      { kind: "datasource", get label() { return i18n.t("canvas.nodeSchema.dataSource"); }, icon: "cylinder" },
+      { kind: "code", get label() { return i18n.t("canvas.picker.professional.code"); }, icon: "code" },
+      { kind: "http-request", get label() { return i18n.t("canvas.picker.professional.http-request"); }, icon: "globe" },
+      { kind: "template-transform", get label() { return i18n.t("canvas.picker.professional.template-transform"); }, icon: "file-code" },
+      { kind: "variable-aggregator", get label() { return i18n.t("canvas.nodeSchema.variableAggregator"); }, icon: "layer-group" },
+      { kind: "variable-assigner", get label() { return i18n.t("canvas.picker.professional.variable-assigner"); }, icon: "equal" },
+      { kind: "list-operator", get label() { return i18n.t("canvas.picker.professional.list-operator"); }, icon: "list" },
     ],
   },
   {
-    group: "触发器",
+    get group() { return i18n.t("canvas.nodeSchema.triggers"); },
     color: "#EC4899",
     items: [
-      { kind: "trigger-schedule", label: "定时触发", icon: "clock" },
+      { kind: "trigger-schedule", get label() { return i18n.t("canvas.nodeSchema.scheduledTrigger"); }, icon: "clock" },
       { kind: "trigger-webhook", label: "Webhook", icon: "webhook" },
-      { kind: "trigger-plugin", label: "插件触发", icon: "puzzle" },
+      { kind: "trigger-plugin", get label() { return i18n.t("canvas.nodeSchema.pluginTrigger"); }, icon: "puzzle" },
     ],
   },
   {
-    group: "工具",
+    get group() { return i18n.t("canvas.picker.professional.tools"); },
     color: "#F59E0B",
     items: [
-      { kind: "tool", label: "工具调用", icon: "wrench" },
-      { kind: "human-input", label: "人工审批", icon: "user-check" },
+      { kind: "tool", get label() { return i18n.t("canvas.nodeSchema.toolCall"); }, icon: "wrench" },
+      { kind: "human-input", get label() { return i18n.t("canvas.nodeSchema.humanApproval"); }, icon: "user-check" },
     ],
   },
 ];

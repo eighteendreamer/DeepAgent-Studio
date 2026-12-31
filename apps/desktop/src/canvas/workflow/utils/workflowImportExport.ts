@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import type { WorkflowNode, WorkflowEdge } from "../types";
 
 export interface WorkflowData {
@@ -52,25 +53,25 @@ export function parseWorkflowImport(json: string): ImportResult {
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { ok: false, error: "JSON 格式错误" };
+    return { ok: false, error: i18n.t("canvas.workspaceSettings.invalidJson") };
   }
 
   if (!parsed || typeof parsed !== "object") {
-    return { ok: false, error: "无效的工作流文件" };
+    return { ok: false, error: i18n.t("canvas.workspaceSettings.invalidFile") };
   }
 
   const data = parsed as Partial<WorkflowData>;
 
   if (data.version !== CURRENT_VERSION) {
-    return { ok: false, error: `不支持的版本（当前 ${CURRENT_VERSION}，文件 ${data.version ?? "未知"}）` };
+    return { ok: false, error: i18n.t("canvas.workspaceSettings.unsupportedVersion", { current: CURRENT_VERSION, version: data.version ?? i18n.t("remote.properties.kind.unknown") }) };
   }
 
   if (data.mode !== "creative" && data.mode !== "professional") {
-    return { ok: false, error: "无效的模式" };
+    return { ok: false, error: i18n.t("canvas.workspaceSettings.invalidMode") };
   }
 
   if (!Array.isArray(data.nodes) || !Array.isArray(data.edges)) {
-    return { ok: false, error: "缺少节点或边数据" };
+    return { ok: false, error: i18n.t("canvas.workspaceSettings.missingGraph") };
   }
 
   return { ok: true, data: data as WorkflowData };

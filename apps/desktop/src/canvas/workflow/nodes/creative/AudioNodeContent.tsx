@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { Music } from "lucide-react";
 import type { CreativeNodeData } from "../../types";
 import { useCanvasMediaSrc } from "../../utils/canvasMedia";
@@ -5,6 +6,7 @@ import { NodeTextOutput } from "../../components/NodeTextOutput";
 
 /** 转写展示文本输出，合成展示音频输出；待转写文件留在配置面板。 */
 export function AudioContent({ data }: { data: CreativeNodeData }) {
+  const { t } = useTranslation();
   const transcribed = data.audioOperation !== "speech_synthesize";
   const playable = useCanvasMediaSrc(transcribed ? undefined : data.audioUrl);
   if (transcribed) return <NodeTextOutput output={data.output} status={data.status} />;
@@ -15,7 +17,7 @@ export function AudioContent({ data }: { data: CreativeNodeData }) {
     </div>
   ) : (
     <div className="flex h-14 items-center justify-center rounded-lg border border-dashed border-white/[0.08] bg-white/[0.03] text-[11px] text-white/30">
-      {data.status === "running" ? "正在生成音频…" : "运行后显示音频"}
+      {data.status === "running" ? t("canvas.creativeNodes.audioBusy") : t("canvas.creativeNodes.audioHint")}
     </div>
   );
 }

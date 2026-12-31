@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { CanvasPromptDialog, promptKeyHandler } from "./CanvasPromptDialog";
 import { HoverInfo } from "../../../components/ui/HoverInfo";
 import { useMemo, useRef, useState } from "react";
@@ -27,13 +28,14 @@ function stopPanelGesture(event: React.SyntheticEvent) {
 }
 
 export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const isImageToPrompt = data.creativeActionKey === "image-to-prompt";
   const models = useScenarioModelOptions("text", data.model);
   const selectedModel = data.model ?? models[0]?.value ?? "";
   const selectedModelLabel =
-    models.find((model) => model.value === selectedModel)?.label ?? "未配置模型";
+    models.find((model) => model.value === selectedModel)?.label ?? t("canvas.modelSettings.noModel");
   const upstreamImage = useCreativeStore((state) => {
     if (!isImageToPrompt) return "";
     const edge = state.edges.find((item) => item.target === nodeId);
@@ -42,8 +44,8 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
   });
   const upstreamSrc = useCanvasMediaSrc(upstreamImage);
   const placeholder = useMemo(
-    () => (isImageToPrompt ? "描述要从图片中反推出的提示词，也可以手动补充..." : "描述你想要生成的内容，并在下方调整生成参数..."),
-    [isImageToPrompt],
+    () => (isImageToPrompt ? t("canvas.textEditor.imagePrompt") : t("canvas.prompt.placeholder")),
+    [isImageToPrompt, t],
   );
 
   const resizeTextarea = (target: HTMLTextAreaElement) => {
@@ -74,7 +76,7 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
           {upstreamSrc ? (
             <img
               src={upstreamSrc}
-              alt="上游图片"
+              alt={t("canvas.textEditor.upstreamImage")}
               draggable={false}
               onDragStart={(event) => event.preventDefault()}
               className="pointer-events-none h-10 w-10 select-none rounded-lg object-cover ring-1 ring-white/10"
@@ -84,14 +86,14 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
               <Sparkles className="h-4 w-4" />
             </div>
           )}
-          <span className="text-[10px] text-white/40">{upstreamImage ? "已连接图片输入" : "等待图片输入"}</span>
+          <span className="text-[10px] text-white/40">{upstreamImage ? t("canvas.textEditor.connected") : t("canvas.textEditor.waiting")}</span>
         </div>
       )}
 
       <div className="relative px-4 pb-2 pt-3">
-        <HoverInfo content="放大编辑"><button
+        <HoverInfo content={t("canvas.configForms.enlargeEdit")}><button
           type="button"
-          aria-label="放大编辑"
+          aria-label={t("canvas.configForms.enlargeEdit")}
           onClick={() => setExpanded(true)}
           className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
         >
@@ -113,12 +115,12 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
 
       <div className="flex items-center justify-between gap-2 px-3.5 pb-3.5 pt-1">
         <DropdownMenu>
-          <HoverInfo content="选择模型">
+          <HoverInfo content={t("composer.selectModel")}>
             <DropdownMenuTrigger asChild>
               <Button
                 variant="ghost"
                 size="sm"
-                aria-label="选择模型"
+                aria-label={t("composer.selectModel")}
                 className="h-8 min-w-0 max-w-[260px] shrink gap-2 rounded-[10px] bg-[var(--wf-control)] px-3 text-[13px] font-medium text-white hover:bg-white/[0.12] hover:text-white/75 focus-visible:ring-1 focus-visible:ring-white/20 data-[state=open]:bg-white/[0.12]"
               >
                 <span className="truncate">{selectedModelLabel}</span>
@@ -146,11 +148,11 @@ export function TextGenEditorPanel({ nodeId, data, onUpdate }: Props) {
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        <HoverInfo content="执行节点"><button
+        <HoverInfo content={t("canvas.prompt.run")}><button
           type="button"
           disabled={!data.prompt?.trim()}
           onClick={() => void runWorkflow(nodeId)}
-          aria-label="执行节点" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--wf-accent)] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          aria-label={t("canvas.prompt.run")} className="flex size-8 shrink-0 items-center justify-center rounded-[10px] bg-[var(--wf-accent)] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
         >
           <ArrowUp className="h-4 w-4" />
         </button></HoverInfo>

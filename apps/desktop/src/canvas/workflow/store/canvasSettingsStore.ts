@@ -1,3 +1,5 @@
+import i18n from "../../../i18n";
+import { useTranslation } from "react-i18next";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { invoke } from "@tauri-apps/api/core";
@@ -175,8 +177,8 @@ export function scenarioModelOptions(
   const trimmedCurrent = current?.trim() ?? "";
   if (trimmedCurrent && !options.some((option) => option.value === trimmedCurrent)) {
     const label = decodeModelRef(trimmedCurrent)
-      ? `无效模型引用：${trimmedCurrent}`
-      : `无效模型引用（需 providerId::modelId）：${trimmedCurrent}`;
+      ? i18n.t("canvas.modelSettings.invalidRef", { ref: trimmedCurrent })
+      : i18n.t("canvas.modelSettings.invalidFormat", { ref: trimmedCurrent });
     options.unshift({ value: trimmedCurrent, label });
   }
   return options;
@@ -693,9 +695,10 @@ export function useScenarioModelOptions(
   scenario: ModelScenario,
   current?: string,
 ): Array<{ value: string; label: string }> {
+  const { t } = useTranslation();
   const providers = useCanvasSettingsStore((state) => state.providers);
   return useMemo(() => {
     const options = scenarioModelOptions(providers, scenario, current);
-    return options.length > 0 ? options : [{ value: "", label: "未配置模型" }];
-  }, [providers, scenario, current]);
+    return options.length > 0 ? options : [{ value: "", label: t("canvas.modelSettings.noModel") }];
+  }, [providers, scenario, current, t]);
 }

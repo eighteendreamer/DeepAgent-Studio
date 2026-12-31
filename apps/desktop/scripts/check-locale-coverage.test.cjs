@@ -165,7 +165,7 @@ test("built-in slash descriptions match the native registry and are translated a
 test("app notices, canvas controls, queue errors and Office metadata are translated without fallback", () => {
   const { en, ...locales } = loadLocales();
   const keys = Object.keys(en).filter(key => /^(appNotice|desktopHost|splash|canvas|composer\.preferences|chatView\.office)\./.test(key));
-  for (const source of ["components/NodeFloatingToolbar.tsx", "utils/categoryTree.ts"]) {
+  for (const source of ["components/NodeFloatingToolbar.tsx", "utils/categoryTree.ts", "components/settings/ModelSettingsTab.tsx"]) {
     const text = fs.readFileSync(path.resolve(__dirname, "../src/canvas/workflow", source), "utf8");
     for (const [, key] of text.matchAll(/(?:labelKey|tooltipKey):\s*"(canvas\.[^"]+)"/g)) {
       assert.ok(en[key], `Unknown ${key} in ${source}`);

@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { useCreativeStore } from "../store/creativeStore";
 import { useProfessionalStore } from "../store/professionalStore";
@@ -98,7 +99,7 @@ function readLegacyGraph(mode: CanvasMode): CanvasGraph | null {
   const raw = localStorage.getItem(LEGACY_STORAGE_KEYS[mode]);
   if (!raw) return null;
   const graph = normalizeGraph(JSON.parse(raw));
-  if (!graph) throw new Error(`${mode} 旧画布数据无效`);
+  if (!graph) throw new Error(i18n.t("canvas.workflowErrors.legacy", { mode: i18n.t(mode === "creative" ? "canvas.mode.creative" : "canvas.mode.professional") }));
   return graph;
 }
 
@@ -121,12 +122,13 @@ interface PersistenceSlot {
 }
 
 class PersistenceError extends Error {
-  constructor(message: string, readonly conflict = false) { super(message); }
+  constructor(message: string, readonly conflict = false, readonly messageKey?: string) { super(message); }
 }
 
 export interface WorkflowPersistenceProblem {
   mode: CanvasMode;
   message: string;
+  messageKey?: string;
   conflict: boolean;
   recovering: boolean;
 }
@@ -135,25 +137,24 @@ function failure(cause: unknown): PersistenceError {
   if (cause instanceof PersistenceError) return cause;
   const wire = cause as { schemaVersion?: number; code?: string; message?: string } | null;
   const conflict = wire?.schemaVersion === 1 && wire.code === "revision_conflict";
-  return new PersistenceError(
-    conflict ? "画布已被其他窗口更新，本地编辑尚未保存。" : (wire?.message ?? String(cause)),
-    conflict,
-  );
+  if (!conflict) return new PersistenceError(wire?.message ?? String(cause));
+  const key = "canvas.creativeNodes.changed";
+  return new PersistenceError(i18n.t(key), true, key);
 }
 
 function snapshot(value: unknown): { graph: CanvasGraph | null; revision: string | null } {
   const state = value as { schemaVersion?: number; revision?: unknown; graph?: unknown } | null;
-  if (state?.schemaVersion !== 1) throw new Error("画布存储协议版本不兼容");
+  if (state?.schemaVersion !== 1) throw new Error(i18n.t("canvas.workflowErrors.protocol"));
   const graph = normalizeGraph(state.graph);
   if (state.graph === null && state.revision === null) return { graph: null, revision: null };
-  if (!graph || typeof state.revision !== "string" || !state.revision) throw new Error("画布数据无效");
+  if (!graph || typeof state.revision !== "string" || !state.revision) throw new Error(i18n.t("canvas.workflowErrors.invalid"));
   return { graph, revision: state.revision };
 }
 
 function receipt(value: unknown): string {
   const saved = value as { schemaVersion?: number; revision?: unknown } | null;
   if (saved?.schemaVersion !== 1 || typeof saved.revision !== "string" || !saved.revision) {
-    throw new Error("画布保存回执无效；本地编辑仍保留，请核对后重试");
+    throw new Error(i18n.t("canvas.workflowErrors.receipt"));
   }
   return saved.revision;
 }
@@ -168,7 +169,7 @@ const notify = () => listeners.forEach((listener) => listener());
 
 export function workflowPersistenceProblems(): WorkflowPersistenceProblem[] {
   return [...slots].flatMap(([mode, slot]) => slot.error ? [{
-    mode, message: slot.error.message, conflict: slot.error.conflict, recovering: !!slot.recovering,
+    mode, message: slot.error.message, messageKey: slot.error.messageKey, conflict: slot.error.conflict, recovering: !!slot.recovering,
   }] : []);
 }
 
@@ -277,7 +278,7 @@ export function whenWorkflowPersistenceReady(): Promise<void> {
  * before adopting a fresh snapshot; never turn a conflict token into a blind retry. */
 export function preserveAndReloadWorkflow(mode: CanvasMode): Promise<void> {
   const slot = slots.get(mode);
-  if (!slot?.error?.conflict) return Promise.reject(new Error("画布当前没有待处理的版本冲突"));
+  if (!slot?.error?.conflict) return Promise.reject(new Error(i18n.t("canvas.workflowErrors.noConflict")));
   if (slot.recovering) return slot.recovering;
   const writing = slot.writing;
   slot.recovering = (async () => {
@@ -291,15 +292,15 @@ export function preserveAndReloadWorkflow(mode: CanvasMode): Promise<void> {
     }
     if (slot.backedUp?.graph !== local) {
       const copy = await invoke<{ id?: unknown } | null>("canvas_workflow_save", {
-        id: null, name: `${mode === "creative" ? "创意" : "专业"}画布冲突副本 ${new Date().toISOString()}`,
+        id: null, name: i18n.t("canvas.workflowErrors.copyName", { mode: i18n.t(mode === "creative" ? "canvas.mode.creative" : "canvas.mode.professional"), date: new Date().toISOString() }),
         mode, workspaceId: null, graph: JSON.parse(local),
       });
-      if (typeof copy?.id !== "string" || !copy.id) throw new Error("本地副本保存回执无效，尚未载入其他版本");
+      if (typeof copy?.id !== "string" || !copy.id) throw new Error(i18n.t("canvas.workflowErrors.copyReceipt"));
       slot.backedUp = { graph: local, id: copy.id };
     }
     const latest = snapshot(await invoke("canvas_workflow_state_read", { mode, workspaceId: null }));
     if (JSON.stringify(graphOf(mode)) !== local) {
-      throw new Error("保留副本期间画布仍在变化；本地编辑未丢弃，请停止编辑或运行后重试");
+      throw new Error(i18n.t("canvas.workflowErrors.changing"));
     }
     applyGraph(mode, latest.graph ?? { nodes: [], edges: [] });
     slot.saved = JSON.stringify(graphOf(mode));
@@ -307,7 +308,7 @@ export function preserveAndReloadWorkflow(mode: CanvasMode): Promise<void> {
     slot.error = undefined;
     slot.backedUp = undefined;
   })().catch((cause) => {
-    slot.error = new PersistenceError(`冲突恢复失败：${failure(cause).message}`, true);
+    slot.error = new PersistenceError(i18n.t("canvas.workflowErrors.recovery", { error: failure(cause).message }), true);
     throw slot.error;
   }).finally(() => { slot.recovering = undefined; notify(); });
   notify();

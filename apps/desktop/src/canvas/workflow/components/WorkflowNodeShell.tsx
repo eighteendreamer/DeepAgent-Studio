@@ -1,3 +1,5 @@
+import i18n from "../../../i18n";
+import { creativeDisplayLabel, creativeActionLabel, creativeCategoryLabel } from "../utils/creativeLabels";
 import { useTranslation } from "react-i18next";
 import { memo, useEffect, useRef, useState } from "react";
 import { continuousCornerStyle } from "../../../theme/continuousCorners";
@@ -83,11 +85,11 @@ const STATUS_SHADOW: Record<NodeStatus, string> = {
   error: "0 0 12px rgba(239,68,68,0.25)",
 };
 
-const STATUS_LABEL: Record<NodeStatus, string> = {
-  idle: "",
-  running: "运行中...",
-  completed: "已完成",
-  error: "失败",
+const STATUS_LABEL_KEY: Record<NodeStatus, string> = {
+  idle: "canvas.creativeNodes.ready",
+  running: "remote.forwarding.running",
+  completed: "feedback.completed",
+  error: "feedback.labels.failed",
 };
 
 const STATUS_DOT_COLOR: Record<NodeStatus, string> = {
@@ -115,8 +117,8 @@ function getNodeSourceHandles(kind: string, data: Record<string, unknown>): Sour
     }
     case "question-classifier": {
       const classes = (data.classifierClasses as Array<{ name: string }>) ?? [];
-      if (!classes.length) return [{ id: "output", label: "输出" }];
-      return classes.map((c, i) => ({ id: `class-${i}`, label: c.name || `分类${i + 1}` }));
+      if (!classes.length) return [{ id: "output", label: i18n.t("chatView.output") }];
+      return classes.map((c, i) => ({ id: `class-${i}`, label: c.name || i18n.t("canvas.creativeNodes.category", { index: i + 1 }) }));
     }
     case "iteration":
       return [{ id: "item", label: "ITEM" }, { id: "done", label: "DONE" }];
@@ -224,10 +226,10 @@ function renderContent(nodeData: WorkflowNodeData, nodeId?: string) {
         return (
           <div className="flex flex-col gap-1.5">
             <div className="rounded-lg px-2.5 py-2 text-xs" style={{ background: "var(--wf-accent-soft)", color: "rgba(248,248,248,0.72)" }}>
-              {creativeData.creativeAction}
+              {creativeActionLabel(creativeData)}
             </div>
             <div className="text-[10px]" style={{ color: "rgba(248,248,248,0.35)" }}>
-              {creativeData.creativeCategory ?? "创作节点"}
+              {creativeCategoryLabel(creativeData)}
             </div>
           </div>
         );
@@ -290,7 +292,7 @@ const triggerFileDownload = async (url: string, filename: string) => {
   a.click();
   document.body.removeChild(a);
   if (converted) setTimeout(() => URL.revokeObjectURL(href), 1000);
-  message.success(`已下载 ${filename}`, 2000);
+  message.success(i18n.t("canvas.creativeNodes.downloaded", { file: filename }), 2000);
 };
 
 function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
@@ -298,7 +300,9 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   const nodeStatus = nodeData.status ?? "idle";
   const mediaFirst = MEDIA_FIRST_KINDS.includes(nodeData.kind as CreativeNodeKind);
   const { t } = useTranslation();
-  const nodeLabel = nodeDisplayLabel(nodeData);
+  const nodeLabel = PROFESSIONAL_KINDS.has(nodeData.kind as ProfessionalNodeKind)
+    ? nodeDisplayLabel(nodeData)
+    : creativeDisplayLabel(nodeData as CreativeNodeData);
   const mode = useCanvasStore((s) => s.mode);
   const sourceHandles = getNodeSourceHandles(nodeData.kind ?? "", nodeData as Record<string, unknown>);
   const sourceHandleKey = JSON.stringify(sourceHandles.map((handle) => handle.id));
@@ -406,7 +410,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(blobUrl);
-    message.success(`已下载 ${nodeLabel}-${Date.now()}.md`, 2000);
+    message.success(t("canvas.creativeNodes.downloaded", { file: a.download }), 2000);
   };
 
   const handleAnnotate = () => {
@@ -436,21 +440,9 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   };
 
   const handleStoryboardPreset = (key: string) => {
-    const storyboardLabels: Record<string, string> = {
-      "plot-4": "4宫格剧情推演",
-      "multi-cam-9": "9宫格多机位",
-      "continuous-25": "25宫格连贯分镜",
-      "char-3view": "角色3视图",
-      "char-4view": "角色4视图",
-      "char-design-sheet": "角色设定图",
-      "emoji-grid-9": "9宫格表情包",
-      "scene-after-3": "画面推演·3秒后",
-      "scene-before-5": "画面回推·5秒前",
-      "depth-parallax": "深度视差",
-    };
-    const label = storyboardLabels[key] ?? key;
+    const label = t("canvas.nodeToolbar.items." + key, { defaultValue: key });
     useCreativeStore.getState().updateNodeData(id, {
-      imagePrompt: `[${label}] 请基于当前图片生成分镜变体`,
+      imagePrompt: t("canvas.creativeNodes.storyboardPrompt", { label }),
       _storyboardLabel: label,
       _storyboardKey: key,
       status: "idle",
@@ -475,9 +467,9 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
         category: categoryKey,
         createdAt: new Date().toISOString(),
       });
-      message.success(`已把「${nodeLabel}」存入创意库`);
+      message.success(t("canvas.creativeNodes.saved", { name: nodeLabel }));
     } catch (error) {
-      message.error(error instanceof Error ? error.message : "存入创意库失败");
+      message.error(error instanceof Error ? error.message : t("canvas.creativeNodes.saveFailed"));
     }
   };
 
@@ -585,7 +577,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
               }}
             />
             <span className="text-[10px]" style={{ color: "rgba(248,248,248,0.45)" }}>
-              {STATUS_LABEL[nodeStatus] || "就绪"}
+              {t(STATUS_LABEL_KEY[nodeStatus])}
             </span>
           </div>
         )}

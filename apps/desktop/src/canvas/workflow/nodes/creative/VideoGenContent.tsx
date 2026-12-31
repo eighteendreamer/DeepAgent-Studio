@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { CreativeNodeData } from "../../types";
 import { useCanvasMediaSrc } from "../../utils/canvasMedia";
 import { GeneratingOverlay } from "./GeneratingOverlay";
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export function VideoGenContent({ id, data }: Props) {
+  const { t } = useTranslation();
   const videoSrc = useCanvasMediaSrc(data.videoUrl);
   return (
     <div className="relative overflow-hidden rounded-2xl">
@@ -23,11 +25,11 @@ export function VideoGenContent({ id, data }: Props) {
           }}
         >
           <span className="text-xs" style={{ color: "rgba(248,248,248,0.25)" }}>
-            输入提示词生成视频
+            {t("canvas.creativeNodes.videoPrompt")}
           </span>
         </div>
       )}
-      {data.status === "running" && <GeneratingOverlay nodeId={id} label="视频生成中…" />}
+      {data.status === "running" && <GeneratingOverlay nodeId={id} label={t("canvas.creativeNodes.videoBusy")} />}
       {data.status === "running" && data.videoProgress != null && (
         <div className="absolute bottom-0 left-0 right-0 h-1 overflow-hidden">
           <div

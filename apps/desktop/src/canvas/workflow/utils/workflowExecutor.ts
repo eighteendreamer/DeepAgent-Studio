@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import type { WorkflowNode, WorkflowEdge, NodeStatus } from "../types";
 import { useCreativeStore } from "../store/creativeStore";
 import { useProfessionalStore } from "../store/professionalStore";
@@ -215,7 +216,7 @@ function serializeDefinition(nodes: WorkflowNode[], edges: WorkflowEdge[], mode:
     const contract = conditionBranchContract(node.config.conditions);
     const handles = new Set([...contract.cases, contract.fallback].map(port => port.id));
     if (definition.edges.some(edge => edge.source === node.id && (!edge.source_handle || !handles.has(edge.source_handle)))) {
-      throw new Error("ConditionConfigInvalid: 条件分支连线端口已失效，请重新连接");
+      throw new Error("ConditionConfigInvalid: " + i18n.t("canvas.workflowErrors.reconnect"));
     }
   }
   // Creative canvas roots/leaves have no visible boundary nodes. Project that
@@ -355,7 +356,7 @@ async function runBackendWorkflow(
   const { signal } = owner.controller;
   const w = window as unknown as { __TAURI_INTERNALS__?: unknown };
   if (!w.__TAURI_INTERNALS__) {
-    throw new Error("当前窗口不是 Tauri 运行时，无法调用内核执行链");
+    throw new Error(i18n.t("canvas.workflowErrors.runtime"));
   }
 
   const core = await import("@tauri-apps/api/core");
@@ -462,7 +463,7 @@ async function runBackendWorkflow(
     if (payload.run_id !== owner.runId) return;
     cleanup();
     if (payload.status === "failed") {
-      rejectCompletion(new Error(typeof payload.error === "string" ? payload.error : "工作流执行失败"));
+      rejectCompletion(new Error(typeof payload.error === "string" ? payload.error : i18n.t("canvas.workflowErrors.failed")));
     } else {
       resolveCompletion();
     }
@@ -620,9 +621,9 @@ export async function respondWorkflowApproval(
     // Dynamic import may yield while the run is cancelled or replaced.
     if (_activeRun !== owner || !owner.active || owner.closed) return false;
     accepted = await api.resolveApproval(request.call_id, approved, scope);
-    if (!accepted) error = "审批已失效，内核未受理。请核对运行状态或取消工作流。";
+    if (!accepted) error = i18n.t("canvas.workflowErrors.expired");
   } catch (cause) {
-    error = `审批回答失败：${cause instanceof Error ? cause.message : String(cause)}`;
+    error = i18n.t("canvas.workflowErrors.approvalFailed", { error: cause instanceof Error ? cause.message : String(cause) });
   }
   if (_activeRun === owner && owner.active && !owner.closed) {
     const current = useCanvasStore.getState().workflowApproval;

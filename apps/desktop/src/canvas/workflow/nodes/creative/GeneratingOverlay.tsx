@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { cancelWorkflow } from "../../utils/workflowExecutor";
 import { Ferrofluid } from "./Ferrofluid";
 
@@ -13,6 +14,7 @@ interface Props {
  * 免得在这么小的盒子里跟节点抢指针。
  */
 export function GeneratingOverlay({ nodeId, label }: Props) {
+  const { t } = useTranslation();
   const stopGesture = (event: React.SyntheticEvent) => event.stopPropagation();
   return (
     <div
@@ -35,7 +37,7 @@ export function GeneratingOverlay({ nodeId, label }: Props) {
             boxShadow: "0 0 0 1px rgba(255,255,255,0.2)",
           }}
         >
-          取消
+          {t("canvas.common.cancel")}
         </button>
       </div>
     </div>

@@ -97,6 +97,7 @@ test("canvas viewport survives workflow graph save and reload", {
       throw new Error(`unexpected Tauri command: ${command}`);
     };
     const makePersistence = (canvasStoreModule) => loadTypeScript("../src/canvas/workflow/utils/workflowPersistence.ts", {
+      "../../../i18n": require("./test-i18n.cjs"),
       "@tauri-apps/api/core": { invoke },
       "../store/creativeStore": { useCreativeStore: creative },
       "../store/professionalStore": { useProfessionalStore: professional },

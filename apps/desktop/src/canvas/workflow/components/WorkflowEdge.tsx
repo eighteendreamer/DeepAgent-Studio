@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { memo, useState } from "react";
 import {
   getBezierPath,
@@ -25,6 +26,7 @@ function WorkflowEdgeInner({
 }: EdgeProps) {
   const [hovered, setHovered] = useState(false);
   const { deleteElements } = useReactFlow();
+  const { t } = useTranslation();
   const mode = useCanvasStore((s) => s.mode);
 
   const creativeNodes = useCreativeStore((s) => s.nodes);
@@ -123,7 +125,7 @@ function WorkflowEdgeInner({
       )}
       {/* 剪切按钮 */}
       {hovered && !isRunning && (
-        <HoverInfo content="断开连线" side="top"><g
+        <HoverInfo content={t("canvas.creativeNodes.disconnect")} side="top"><g
           transform={`translate(${labelX} ${labelY})`}
           style={{ cursor: "pointer", pointerEvents: "auto" }}
           onClick={(e) => {

@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { importCanvasMedia } from "./canvasMedia";
 
@@ -64,14 +65,14 @@ function readLegacy(key: CanvasPreferenceKey): { raw: string; value: unknown } |
   try {
     raw = localStorage.getItem(legacyKey);
   } catch {
-    throw new Error(`无法读取旧画布偏好 ${key}，源数据未修改`);
+    throw new Error(i18n.t("canvas.workflowErrors.legacyPref", { key }));
   }
   if (raw === null) return null;
   try {
     return { raw, value: JSON.parse(raw) };
   } catch {
     // JSON.parse messages can contain fragments of user data; do not log them.
-    throw new Error(`旧画布偏好 ${key} JSON 无效，源数据已保留`);
+    throw new Error(i18n.t("canvas.workflowErrors.prefJson", { key }));
   }
 }
 
@@ -179,7 +180,7 @@ function publish(key: CanvasPreferenceKey) {
 /** 只有成功读取（含明确空值）的文档才能被替换，fallback 不是写入基线。 */
 export function writeCanvasPreference(key: CanvasPreferenceKey, value: unknown): void {
   if (isTauriRuntime() && !cache.has(key)) {
-    throw new Error(`画布偏好 ${key} 尚未成功读取，请重新加载`);
+    throw new Error(i18n.t("canvas.workflowErrors.prefPending", { key }));
   }
   cache.set(key, value);
   revisions.set(key, (revisions.get(key) ?? 0) + 1);
@@ -259,7 +260,7 @@ export function whenCanvasPreferencesReady(): Promise<void> {
         failures.push(`${key}: ${String(error)}`);
       }
     }
-    if (failures.length) throw new Error(`读取画布偏好失败：${failures.join("；")}`);
+    if (failures.length) throw new Error(i18n.t("canvas.workflowErrors.prefRead", { errors: failures.join("\n") }));
   })().catch((error) => {
     hydration = null;
     throw error;
@@ -271,7 +272,7 @@ export function whenCanvasPreferencesReady(): Promise<void> {
 export async function flushCanvasPreferences(): Promise<void> {
   await hydration;
   if (isTauriRuntime() && CANVAS_PREFERENCE_KEYS.some((key) => !cache.has(key))) {
-    throw new Error("画布偏好尚未成功读取，请重新加载后保存");
+    throw new Error(i18n.t("canvas.workflowErrors.reloadPrefs"));
   }
   for (const key of [...dirty]) {
     const pending = timers.get(key);
@@ -281,7 +282,7 @@ export async function flushCanvasPreferences(): Promise<void> {
     }
     await flushKey(key);
   }
-  if (dirty.size) throw new Error("画布偏好尚未保存");
+  if (dirty.size) throw new Error(i18n.t("canvas.workflowErrors.prefsUnsaved"));
 }
 
 // 画布窗口一挂载就把偏好拉进内存，调用方仍按同步方式读取。

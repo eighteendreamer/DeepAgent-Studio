@@ -17,7 +17,7 @@ function load(relative, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = loaded.require.bind(loaded);
-  loaded.require = (name) => name === "../../../i18n" ? require("./test-i18n.cjs")
+  loaded.require = (name) => ["../../i18n", "../../../i18n"].includes(name) ? require("./test-i18n.cjs")
     : Object.hasOwn(imports, name) ? imports[name] : original(name);
   loaded._compile(compiled.outputText, filename);
   return loaded.exports;
@@ -53,7 +53,7 @@ function fixture(database = {}, override = async () => {}) {
   const legacy = new Map();
   global.window = { __TAURI_INTERNALS__: {} };
   global.localStorage = { getItem: (key) => legacy.get(key) ?? null, removeItem: (key) => legacy.delete(key) };
-  const creative = load(`${base}store/creativeStore.ts`, { "../utils/canvasPromptProfile": { canvasPromptProfilePatch: async () => null } }).useCreativeStore;
+  const creative = load(`${base}store/creativeStore.ts`, { "../types": load(base + "types.ts"), "../utils/canvasPromptProfile": { canvasPromptProfilePatch: async () => null } }).useCreativeStore;
   const professional = load(`${base}store/professionalStore.ts`, { "../utils/nodeRegistry": registry }).useProfessionalStore;
   const canvas = load(`${base}store/canvasStore.ts`).useCanvasStore;
   const calls = [];

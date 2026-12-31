@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { invoke } from "@tauri-apps/api/core";
 import {
   readCanvasPreference,
@@ -71,7 +72,7 @@ export async function uploadRecordedVideo(
         offset += chunk.length;
       }
     }
-    if (offset === 0) throw new Error("编码结果为空");
+    if (offset === 0) throw new Error(i18n.t("canvas.workflowErrors.emptyVideo"));
     const artifact = await invoke<CanvasArtifactDto>("canvas_artifact_upload", {
       workspaceId: scope,
       action: { action: "finish", id },

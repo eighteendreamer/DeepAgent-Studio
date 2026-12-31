@@ -14,7 +14,8 @@ function fixture(invoke) {
     useState(initial) { if (state === undefined) state = typeof initial === 'function' ? initial() : initial; return [state, value => { state = value; }]; },
     useEffect(effect, deps) { if (!previousDeps || deps.some((value, i) => value !== previousDeps[i])) { scheduled = effect; previousDeps = deps; } },
   };
-  loaded.require = name => name === '@tauri-apps/api/core' ? { invoke, convertFileSrc: value => `asset:${value}` } : name === 'react' ? hooks : original(name);
+  loaded.require = name => name === "../../../i18n" ? require("./test-i18n.cjs")
+    : name === '@tauri-apps/api/core' ? { invoke, convertFileSrc: value => `asset:${value}` } : name === 'react' ? hooks : original(name);
   loaded._compile(source, filename);
   return { ...loaded.exports, effect() { cleanup?.(); cleanup = scheduled?.(); scheduled = undefined; } };
 }

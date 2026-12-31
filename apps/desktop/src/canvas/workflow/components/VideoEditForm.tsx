@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -21,6 +22,7 @@ export function VideoEditForm({ data, onUpdate }: {
   data: CreativeNodeData;
   onUpdate: (patch: Record<string, unknown>) => void;
 }) {
+  const { t, i18n } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const editorVideoRef = useRef<HTMLVideoElement>(null);
   const src = useCanvasMediaSrc(data.videoEditInputRefs?.[0]);
@@ -94,7 +96,7 @@ export function VideoEditForm({ data, onUpdate }: {
       trimStart,
       trimEnd: trimEnd || duration,
       updatedAt: Date.now(),
-    }).catch((error) => message.error(`保存编辑工程失败：${String(error)}`));
+    }).catch((error) => message.error(i18n.t("canvas.videoEdit.saveFailed", { error: String(error) })));
   }, [projectReady, data.videoEditProjectId, data.videoEditInputRefs, duration, trimStart, trimEnd]);
 
   useEffect(() => {
@@ -117,8 +119,8 @@ export function VideoEditForm({ data, onUpdate }: {
     try {
       const path = await open({
         multiple: false,
-        title: "导入视频素材",
-        filters: [{ name: "视频", extensions: ["mp4", "webm", "mov", "mkv"] }],
+        title: t("canvas.videoEdit.import"),
+        filters: [{ name: t("canvas.picker.categories.video"), extensions: ["mp4", "webm", "mov", "mkv"] }],
       });
       if (!path) return;
       const reference = await importCanvasMedia("video", { localPath: path });
@@ -140,7 +142,7 @@ export function VideoEditForm({ data, onUpdate }: {
         status: "idle",
       });
     } catch (error) {
-      message.error(`导入视频失败：${String(error)}`);
+      message.error(i18n.t("canvas.videoEdit.importFailed", { error: String(error) }));
     } finally {
       setBusy(false);
     }
@@ -193,11 +195,11 @@ export function VideoEditForm({ data, onUpdate }: {
         result: artifact.uri,
         status: "completed",
       });
-      message.success("已导出为新视频素材");
+      message.success(i18n.t("canvas.videoEdit.exported"));
     } catch (error) {
       const detail = String(error);
-      if (detail.includes("已取消视频导出")) message.info("已取消视频导出");
-      else message.error(`导出失败：${detail}`);
+      if (detail.includes("已取消视频导出")) message.info(i18n.t("canvas.videoEdit.cancelled"));
+      else message.error(i18n.t("canvas.videoEdit.exportFailed", { error: detail }));
     } finally {
       unlisten?.();
       setTrimOperationId(undefined);
@@ -210,7 +212,7 @@ export function VideoEditForm({ data, onUpdate }: {
     try {
       await invoke("canvas_video_trim_cancel", { operationId: trimOperationId });
     } catch (error) {
-      message.error(`取消视频导出失败：${String(error)}`);
+      message.error(i18n.t("canvas.videoEdit.cancelFailed", { error: String(error) }));
     }
   }
 
@@ -218,24 +220,24 @@ export function VideoEditForm({ data, onUpdate }: {
   return (
     <div className="space-y-2.5 text-[13px] text-[var(--wf-ink)]">
       <div className="flex items-center justify-between">
-        <span className="flex items-center gap-2 text-sm font-medium"><FileVideo className="h-4 w-4" />视频素材</span>
+        <span className="flex items-center gap-2 text-sm font-medium"><FileVideo className="h-4 w-4" />{t("canvas.videoEdit.asset")}</span>
         <div className="flex gap-1.5">
-          {src && <Button size="sm" variant="secondary" onClick={() => setEditorOpen(true)}><Scissors className="h-4 w-4" />打开编辑器</Button>}
-          <Button size="sm" className="h-8 rounded-[10px] bg-[var(--wf-control)] text-white hover:bg-white/10" disabled={busy} onClick={() => void importVideo()}><Upload className="h-4 w-4" />{busy ? "处理中…" : "导入"}</Button>
+          {src && <Button size="sm" variant="secondary" onClick={() => setEditorOpen(true)}><Scissors className="h-4 w-4" />{t("canvas.videoEdit.open")}</Button>}
+          <Button size="sm" className="h-8 rounded-[10px] bg-[var(--wf-control)] text-white hover:bg-white/10" disabled={busy} onClick={() => void importVideo()}><Upload className="h-4 w-4" />{busy ? t("settings.connections.trustManager.busy") : t("settings.general.generalSection.importBtn")}</Button>
         </div>
       </div>
       {src ? (
         <div className="overflow-hidden rounded-lg bg-black/30">
           <video ref={videoRef} src={src} controls className="max-h-36 w-full object-contain" />
           <div className="px-2.5 py-2 text-[10px] text-white/50">
-            {data.videoEditOutputRef && data.videoEditStatus === "exported" ? "已有导出版本" : "素材已载入 · 编辑草稿自动保存"}
+            {data.videoEditOutputRef && data.videoEditStatus === "exported" ? t("canvas.videoEdit.hasVersion") : t("canvas.videoEdit.loaded")}
           </div>
         </div>
-      ) : <p role="status" className="leading-[18px] text-[var(--wf-muted)]">导入视频后可设置裁剪范围并导出为新素材。</p>}
+      ) : <p role="status" className="leading-[18px] text-[var(--wf-muted)]">{t("canvas.videoEdit.hint")}</p>}
 
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent backdropClassName="bg-black/60" className="w-[min(1080px,calc(100vw-48px))] max-w-none overflow-auto rounded-[24px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl">
-          <CanvasDialogHeader title="视频编辑" />
+          <CanvasDialogHeader title={t("canvas.videoEdit.title")} />
           <div className="grid min-h-[560px] grid-cols-[minmax(0,1fr)_280px]">
             <div className="flex min-w-0 flex-col bg-black/25 p-5">
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black">
@@ -246,41 +248,41 @@ export function VideoEditForm({ data, onUpdate }: {
                 <Slider min={0} max={Math.max(duration, 0.1)} step={0.05} value={[playhead]} onValueChange={([value]) => {
                   setPlayhead(value);
                   if (editorVideoRef.current) editorVideoRef.current.currentTime = value;
-                }} aria-label="播放位置" />
+                }} aria-label={t("canvas.videoEdit.playhead")} />
                 <span className="w-14 tabular-nums">{formatTime(duration)}</span>
               </div>
               <div className="mt-5 rounded-lg border border-white/10 bg-white/[0.025] p-4">
-                <div className="mb-3 flex items-center justify-between text-xs"><span className="font-medium text-white/80">视频轨道</span><span className="tabular-nums text-white/45">{formatTime(trimEnd - trimStart)} 时长</span></div>
+                <div className="mb-3 flex items-center justify-between text-xs"><span className="font-medium text-white/80">{t("canvas.videoEdit.track")}</span><span className="tabular-nums text-white/45">{formatTime(trimEnd - trimStart)} {t("canvas.videoEdit.duration")}</span></div>
                 <div className="h-9 rounded-md border border-sky-300/15 bg-gradient-to-r from-sky-400/10 via-sky-300/20 to-sky-400/10" />
                 <div className="mt-3 flex items-center gap-3 text-[10px] text-white/45">
                   <span>{formatTime(trimStart)}</span>
-                  <Slider min={0} max={Math.max(duration, 0.1)} step={0.05} value={[trimStart, trimEnd]} onValueChange={changeRange} aria-label="裁剪范围" />
+                  <Slider min={0} max={Math.max(duration, 0.1)} step={0.05} value={[trimStart, trimEnd]} onValueChange={changeRange} aria-label={t("canvas.videoEdit.range")} />
                   <span>{formatTime(trimEnd)}</span>
                 </div>
               </div>
             </div>
             <aside className="border-l border-white/10 p-5">
-              <h3 className="text-xs font-medium text-white/80">片段设置</h3>
-              <p className="mt-1 text-[11px] leading-5 text-white/45">设置导出片段的起止时间。导出保留 MP4、MOV、WebM 或 MKV 容器，新素材会保存到素材库，源视频保持不变。</p>
+              <h3 className="text-xs font-medium text-white/80">{t("canvas.videoEdit.settings")}</h3>
+              <p className="mt-1 text-[11px] leading-5 text-white/45">{t("canvas.videoEdit.trimHint")}</p>
               <div className="mt-5 space-y-4">
-                <label className="block text-[11px] text-white/55">开始时间
+                <label className="block text-[11px] text-white/55">{t("canvas.videoEdit.start")}
                   <input className="mt-1.5 h-8 w-full rounded-md border border-white/10 bg-black/20 px-2 text-xs text-white" type="number" min={0} max={trimEnd} step={0.1} value={trimStart.toFixed(1)} onChange={(event) => changeRange([clamp(Number(event.target.value), 0, Math.max(0, trimEnd - 0.1)), trimEnd])} />
                 </label>
-                <label className="block text-[11px] text-white/55">结束时间
+                <label className="block text-[11px] text-white/55">{t("canvas.videoEdit.end")}
                   <input className="mt-1.5 h-8 w-full rounded-md border border-white/10 bg-black/20 px-2 text-xs text-white" type="number" min={trimStart} max={duration} step={0.1} value={trimEnd.toFixed(1)} onChange={(event) => changeRange([trimStart, clamp(Number(event.target.value), trimStart + 0.1, duration)])} />
                 </label>
               </div>
               <div className="mt-6 rounded-md bg-white/[0.04] p-3 text-[10px] leading-5 text-white/45">
-                {busy ? `正在处理视频 ${Math.round(trimProgress * 100)}%` : "使用应用管理的 FFmpeg，按原视频容器导出选中片段"}
+                {busy ? t("canvas.videoEdit.progress", { percent: Math.round(trimProgress * 100) }) : t("canvas.videoEdit.engine")}
               </div>
               {busy && <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(trimProgress * 100)}><div className="h-full bg-sky-300 transition-[width] duration-150" style={{ width: `${Math.round(trimProgress * 100)}%` }} /></div>}
               <div className="mt-5 flex gap-2">
                 <Button className="flex-1 rounded-full bg-[var(--wf-accent)] text-white" disabled={busy || !validRange} onClick={() => void exportSelection()}>
-                  {busy ? <><Play className="h-4 w-4 animate-pulse" />处理中…</> : <><Scissors className="h-4 w-4" />导出选中片段</>}
+                  {busy ? <><Play className="h-4 w-4 animate-pulse" />{t("settings.connections.trustManager.busy")}</> : <><Scissors className="h-4 w-4" />{t("canvas.videoEdit.export")}</>}
                 </Button>
-                {busy && <Button variant="secondary" aria-label="取消导出" title="取消导出" onClick={() => void cancelExport()}><X className="h-4 w-4" />取消</Button>}
+                {busy && <Button variant="secondary" aria-label={t("canvas.videoEdit.cancel")} title={t("canvas.videoEdit.cancel")} onClick={() => void cancelExport()}><X className="h-4 w-4" />{t("canvas.common.cancel")}</Button>}
               </div>
-              <p className="mt-2 text-center text-[10px] text-white/35">需要先在设置的按需下载资源中安装 FFmpeg 与 FFprobe。</p>
+              <p className="mt-2 text-center text-[10px] text-white/35">{t("canvas.videoEdit.install")}</p>
             </aside>
           </div>
         </DialogContent>

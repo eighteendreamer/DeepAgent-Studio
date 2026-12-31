@@ -25,6 +25,17 @@ test('canvas switches languages without rewriting saved categories or draft inpu
     import { createDefaultNodeData, getAllNodeDefinitions, nodeDisplayLabel } from '/src/canvas/workflow/utils/nodeRegistry';
     import { CategoryPickerContent } from '/src/canvas/workflow/nodes/creative/CategoryPickerContent';
     import { useCanvasStore } from '/src/canvas/workflow/store/canvasStore';
+    import { useCanvasSettingsStore, useScenarioModelOptions } from '/src/canvas/workflow/store/canvasSettingsStore';
+    import { ModelSettingsTab } from '/src/canvas/workflow/components/settings/ModelSettingsTab';
+    import { WorkspaceSettingsTab } from '/src/canvas/workflow/components/settings/WorkspaceSettingsTab';
+    import { ShortcutsSettingsTab } from '/src/canvas/workflow/components/settings/ShortcutsSettingsTab';
+    import { VideoEditForm } from '/src/canvas/workflow/components/VideoEditForm';
+    import { WorkflowPersistenceNotice } from '/src/canvas/workflow/components/WorkflowPersistenceNotice';
+    import { creativeDisplayLabel } from '/src/canvas/workflow/utils/creativeLabels';
+    import { creativeNodeLabel, CREATIVE_NODE_KINDS, PROFESSIONAL_NODE_CATEGORIES } from '/src/canvas/workflow/types';
+    import { parseWorkflowImport } from '/src/canvas/workflow/utils/workflowImportExport';
+    import { parseSnippetLibrary, validateSnippetName, SNIPPET_LIMITS } from '/src/canvas/workflow/utils/workflowSnippets';
+    import { conditionBranchView } from '/src/canvas/workflow/utils/conditionBranches';
     import { writeCanvasPreference } from '/src/canvas/workflow/utils/canvasPreferences';
     import { readCreativeLibrary, writeCreativeLibrary } from '/src/canvas/workflow/utils/creativeLibrary';
     writeCreativeLibrary(['其他', 'other', 'my-category'].map((category, i) => ({
@@ -78,7 +89,54 @@ test('canvas switches languages without rewriting saved categories or draft inpu
         {open && <CreativeLibraryPanel onClose={() => show(false)} />}
       </>;
     }
-    createRoot(document.getElementById('root')).render(<Fixture />);
+    function SettingsFixture() {
+      const options = useScenarioModelOptions('text', 'demo::missing');
+      return <>
+        <section id="models"><ModelSettingsTab /></section>
+        <section id="workspace"><WorkspaceSettingsTab /></section>
+        <section id="shortcuts"><ShortcutsSettingsTab /></section>
+        <section id="video"><VideoEditForm data={{}} onUpdate={() => {}} /></section>
+        <section id="conflict"><WorkflowPersistenceNotice problems={[{
+          mode: 'creative', conflict: true, recovering: false,
+          message: 'stale message', messageKey: 'canvas.creativeNodes.changed',
+        }]} /></section>
+        <output id="invalid-ref">{options[0].label}</output>
+      </>;
+    }
+    const root = createRoot(document.getElementById('root'));
+    root.render(<Fixture />);
+    window.showSettings = () => {
+      useCanvasSettingsStore.setState({ loaded: true, providers: [{
+        id: 'demo', name: 'Demo', enabled: true, protocol: 'openai',
+        baseUrl: 'https://example.invalid', apiKeySet: false, models: [],
+      }] });
+      root.render(<SettingsFixture />);
+    };
+    window.invalidWorkflow = () => parseWorkflowImport('{').error;
+    window.validationMessages = () => {
+      const errorOf = fn => {
+        try { fn(); } catch (error) { return error.message; }
+        throw new Error('Invalid input was accepted');
+      };
+      return [
+        errorOf(() => parseSnippetLibrary('{')),
+        errorOf(() => validateSnippetName('x'.repeat(SNIPPET_LIMITS.name + 1))),
+        conditionBranchView([]).error,
+      ];
+    };
+    window.creativeLabels = () => {
+      const image = { kind: 'image-gen', label: '图片生成' };
+      const option = { kind: 'video-gen', creativeCategoryKey: 'video', creativeActionKey: 'image-to-video',
+        label: '单图参考生视频', creativeAction: '单图参考生视频' };
+      return [
+        creativeDisplayLabel(image),
+        creativeDisplayLabel({ ...image, sourceFileName: '图片生成.png' }),
+        creativeDisplayLabel(option),
+        creativeDisplayLabel({ ...option, label: 'My title {{name}}' }),
+        PROFESSIONAL_NODE_CATEGORIES[0].items[1].label,
+        CREATIVE_NODE_KINDS.map(kind => creativeNodeLabel(kind, 'zh')),
+      ];
+    };
   `);
   const { createServer } = await import('vite');
   const { default: react } = await import('@vitejs/plugin-react');
@@ -193,5 +251,33 @@ test('canvas switches languages without rewriting saved categories or draft inpu
     await dialog.waitFor({ state: 'detached' });
   }
   assert.deepEqual(await page.evaluate(() => window.readLibrary()), original);
+  await page.evaluate(() => window.showSettings());
+  const models = page.locator('#models');
+  const zh = require('../src/locales/zh.json').canvas.modelSettings;
+  const originalLabels = (await page.evaluate(() => window.creativeLabels())).at(-1);
+  assert.ok(originalLabels.every(text => text && !text.includes('canvas.')));
+  await models.getByRole('button', { name: zh.test, exact: true }).click();
+  await models.getByText(zh.needsModel, { exact: true }).waitFor();
+  for (const lang of browserLanguages) {
+    const { canvas } = require(`../src/locales/${lang}.json`);
+    await page.evaluate(lang => window.switchLanguage(lang), lang);
+    await models.getByText(canvas.modelSettings.needsModel, { exact: true }).waitFor();
+    await models.getByPlaceholder(canvas.modelSettings.searchProviders, { exact: true }).waitFor();
+    await page.locator('#workspace').getByText(canvas.workspaceSettings.transfer, { exact: true }).waitFor();
+    await page.locator('#shortcuts').getByText(canvas.shortcutSettings.panHint, { exact: true }).waitFor();
+    await page.locator('#video').getByText(canvas.videoEdit.hint, { exact: true }).waitFor();
+    await page.locator('#conflict').getByText(canvas.creativeNodes.changed, { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.creativeLabels()), [
+      canvas.modelSettings.generateImage, '图片生成', canvas.picker.options['single-image-to-video'],
+      'My title {{name}}', canvas.nodeSchema.end, originalLabels,
+    ], lang);
+    assert.equal(await page.locator('#invalid-ref').innerText(), canvas.modelSettings.invalidRef.replace('{{ref}}', 'demo::missing'));
+    assert.equal(await page.evaluate(() => window.invalidWorkflow()), canvas.workspaceSettings.invalidJson);
+    assert.deepEqual(await page.evaluate(() => window.validationMessages()), [
+      canvas.snippetErrors.libraryJson,
+      canvas.snippetErrors.length.replace('{{limit}}', '80'),
+      'ConditionConfigInvalid: ' + canvas.workflowErrors.branchRequired,
+    ], lang);
+  }
   assert.deepEqual(errors, []);
 });

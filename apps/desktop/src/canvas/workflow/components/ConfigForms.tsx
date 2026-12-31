@@ -493,7 +493,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               style={{ background: "rgba(59,130,246,0.15)", color: "#3b82f6" }}
             >
               <span style={{ fontSize: 12 }}>🎬</span>
-              {t("canvas.configForms.storyboardPrefix")}·{data._storyboardLabel}
+              {t("canvas.configForms.storyboardPrefix")}·{data._storyboardKey ? t("canvas.nodeToolbar.items." + data._storyboardKey, { defaultValue: data._storyboardLabel }) : data._storyboardLabel}
               <HoverInfo content={t("canvas.configForms.removeStoryboard")}><button aria-label={t("canvas.configForms.removeStoryboard")}
                 type="button"
                 className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"

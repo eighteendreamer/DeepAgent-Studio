@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import {
   MousePointer2,
   Square,
@@ -20,30 +21,6 @@ interface CanvasShortcut {
   Icon: LucideIcon;
   group: "navigation" | "edit";
 }
-
-const CANVAS_SHORTCUTS: CanvasShortcut[] = [
-  { name: "取消选择", desc: "清除所有选中节点", keys: ["Esc"], Icon: MousePointer2, group: "navigation" },
-  { name: "全选", desc: "选中画布上所有节点", keys: ["Ctrl", "A"], Icon: Square, group: "navigation" },
-  { name: "适应屏幕", desc: "自动缩放以显示全部节点", keys: ["F"], Icon: Maximize2, group: "navigation" },
-  { name: "平移画布", desc: "按住空格拖拽平移", keys: ["Space", "+ 拖拽"], Icon: Hand, group: "navigation" },
-  { name: "复制节点", desc: "复制选中节点", keys: ["Ctrl", "C"], Icon: Copy, group: "edit" },
-  { name: "粘贴节点", desc: "粘贴节点（偏移 40px）", keys: ["Ctrl", "V"], Icon: Clipboard, group: "edit" },
-  { name: "撤销", desc: "撤销上一步操作", keys: ["Ctrl", "Z"], Icon: Undo2, group: "edit" },
-  {
-    name: "重做",
-    desc: "恢复已撤销的操作（也可使用 Ctrl + Y）",
-    keys: ["Ctrl", "Shift", "Z"],
-    Icon: Redo2,
-    group: "edit",
-  },
-  {
-    name: "删除节点",
-    desc: "删除选中节点",
-    keys: ["Delete / Backspace"],
-    Icon: Trash2,
-    group: "edit",
-  },
-];
 
 function KeyCap({ children }: { children: string }) {
   return (
@@ -90,22 +67,46 @@ function ShortcutCard({ shortcut }: { shortcut: CanvasShortcut }) {
 }
 
 export function ShortcutsSettingsTab() {
-  const navShortcuts = CANVAS_SHORTCUTS.filter((s) => s.group === "navigation");
-  const editShortcuts = CANVAS_SHORTCUTS.filter((s) => s.group === "edit");
+  const { t } = useTranslation();
+  const shortcuts: CanvasShortcut[] = [
+    { name: t("canvas.shortcutSettings.deselect"), desc: t("canvas.shortcutSettings.deselectHint"), keys: ["Esc"], Icon: MousePointer2, group: "navigation" },
+    { name: t("canvas.creativeLibrary.selectAll"), desc: t("canvas.shortcutSettings.selectHint"), keys: ["Ctrl", "A"], Icon: Square, group: "navigation" },
+    { name: t("canvas.fit"), desc: t("canvas.shortcutSettings.fitHint"), keys: ["F"], Icon: Maximize2, group: "navigation" },
+    { name: t("canvas.shortcutSettings.pan"), desc: t("canvas.shortcutSettings.panHint"), keys: ["Space", t("canvas.shortcutSettings.drag")], Icon: Hand, group: "navigation" },
+    { name: t("canvas.nodeToolbar.tooltips.duplicate"), desc: t("canvas.shortcutSettings.copyHint"), keys: ["Ctrl", "C"], Icon: Copy, group: "edit" },
+    { name: t("canvas.shortcutSettings.paste"), desc: t("canvas.shortcutSettings.pasteHint"), keys: ["Ctrl", "V"], Icon: Clipboard, group: "edit" },
+    { name: t("chatTimeline.undo"), desc: t("canvas.shortcutSettings.undoHint"), keys: ["Ctrl", "Z"], Icon: Undo2, group: "edit" },
+    {
+      name: t("canvas.redo"),
+      desc: t("canvas.shortcutSettings.redoHint"),
+      keys: ["Ctrl", "Shift", "Z"],
+      Icon: Redo2,
+      group: "edit",
+    },
+    {
+      name: t("canvas.shortcutSettings.delete"),
+      desc: t("canvas.shortcutSettings.deleteHint"),
+      keys: ["Delete / Backspace"],
+      Icon: Trash2,
+      group: "edit",
+    },
+  ];
+  const navShortcuts = shortcuts.filter((s) => s.group === "navigation");
+  const editShortcuts = shortcuts.filter((s) => s.group === "edit");
 
   return (
     <>
       <h2 className="text-xl font-semibold mb-1.5" style={{ color: TEXT_PRIMARY }}>
-        快捷键
+        {t("canvas.shortcuts")}
       </h2>
       <p className="text-xs mb-[18px]" style={{ color: TEXT_MUTED }}>
-        画布专属快捷键，系统快捷键请在主窗口设置中查看。
+        {t("canvas.shortcutSettings.hint")}
       </p>
 
       <div className="space-y-4">
         <div>
           <div className="text-xs font-medium mb-2.5" style={{ color: TEXT_MUTED }}>
-            画布导航
+            {t("canvas.shortcutSettings.navigation")}
           </div>
           <div className="grid gap-x-3 gap-y-2.5 min-[990px]:grid-cols-2">
             {navShortcuts.map((s) => (
@@ -116,7 +117,7 @@ export function ShortcutsSettingsTab() {
 
         <div>
           <div className="text-xs font-medium mb-2.5" style={{ color: TEXT_MUTED }}>
-            节点编辑
+            {t("canvas.shortcutSettings.editing")}
           </div>
           <div className="grid gap-x-3 gap-y-2.5 min-[990px]:grid-cols-2">
             {editShortcuts.map((s) => (

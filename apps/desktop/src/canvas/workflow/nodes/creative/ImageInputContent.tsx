@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { HoverInfo } from "../../../../components/ui/HoverInfo";
 import { useRef } from "react";
 import { ImagePlus, RefreshCw, Upload } from "lucide-react";
@@ -14,16 +15,17 @@ function stopNodeGesture(event: React.SyntheticEvent) {
   event.stopPropagation();
 }
 
-function readFileAsDataUrl(file: File): Promise<string> {
+function readFileAsDataUrl(file: File, readError: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result ?? ""));
-    reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
+    reader.onerror = () => reject(reader.error ?? new Error(readError));
     reader.readAsDataURL(file);
   });
 }
 
 export function ImageInputContent({ id, data }: Props) {
+  const { t } = useTranslation();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageUrl = data.imageUrl ?? "";
   const src = useCanvasMediaSrc(imageUrl);
@@ -41,7 +43,7 @@ export function ImageInputContent({ id, data }: Props) {
           event.currentTarget.value = "";
           if (!file) return;
           const url = await importCanvasMedia("image", {
-            dataUrl: await readFileAsDataUrl(file),
+            dataUrl: await readFileAsDataUrl(file, t("canvas.creativeNodes.readFailed")),
             fileName: file.name,
           });
           useCreativeStore.getState().updateNodeData(id, {
@@ -49,7 +51,6 @@ export function ImageInputContent({ id, data }: Props) {
             mediaUrl: url,
             mediaType: "image",
             sourceFileName: file.name,
-            label: "图片输入",
           });
         }}
       />
@@ -58,12 +59,12 @@ export function ImageInputContent({ id, data }: Props) {
         <div className="relative overflow-hidden rounded-lg" style={{ height: 124, background: "rgba(255,255,255,0.035)" }}>
           <img
             src={src}
-            alt={sourceFileName || "输入图片"}
+            alt={sourceFileName || t("canvas.creativeNodes.image-input")}
             draggable={false}
             onDragStart={(event) => event.preventDefault()}
             className="pointer-events-none h-full w-full select-none object-cover"
           />
-          <HoverInfo content="替换图片"><button
+          <HoverInfo content={t("canvas.creativeNodes.replace")}><button
             type="button"
 
             onPointerDown={stopNodeGesture}
@@ -89,7 +90,7 @@ export function ImageInputContent({ id, data }: Props) {
           className="flex h-[124px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-white/10 bg-white/[0.025] text-white/45 transition hover:border-white/20 hover:bg-white/[0.05] hover:text-white/75"
         >
           <ImagePlus className="h-5 w-5" />
-          <span className="text-[11px]">上传图片</span>
+          <span className="text-[11px]">{t("canvas.picker.options.upload-image")}</span>
         </button>
       )}
 

@@ -15,7 +15,7 @@ function loadTypeScript(relativePath, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const requireModule = loaded.require.bind(loaded);
-  loaded.require = (specifier) => specifier === "../../../i18n" ? require("./test-i18n.cjs")
+  loaded.require = (specifier) => ["../../i18n", "../../../i18n"].includes(specifier) ? require("./test-i18n.cjs")
     : Object.hasOwn(imports, specifier) ? imports[specifier]
     : specifier === "./conditionBranches" ? loadTypeScript("../src/canvas/workflow/utils/conditionBranches.ts") : requireModule(specifier);
   loaded._compile(compiled.outputText, filename);
@@ -1010,6 +1010,7 @@ test("H-181 scoped items never promote one item's media identity or outputs into
 /** 框选批量接入：一次操作建多条连线，撤销一步回到接入前。 */
 function loadCreativeStore() {
   return loadTypeScript("../src/canvas/workflow/store/creativeStore.ts", {
+    "../types": canvasTypes,
     react: {
       useEffect: () => {},
       useMemo: (factory) => factory(),

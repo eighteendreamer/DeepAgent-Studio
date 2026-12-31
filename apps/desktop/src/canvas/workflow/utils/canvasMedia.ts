@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -55,7 +56,7 @@ export function resolveCanvasMediaSrc(reference: string, workspaceId: string | n
       reference: trimmed,
       workspaceId: scope,
     });
-    if (!dto) throw new Error("artifact 制品在当前工作区不可用");
+    if (!dto) throw new Error(i18n.t("canvas.workflowErrors.artifact"));
     const { convertFileSrc } = await import("@tauri-apps/api/core");
     const src = convertFileSrc(dto.path);
     displaySrcs.set(key, src);
@@ -102,7 +103,7 @@ export async function importCanvasMediaFile(
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(reader.error ?? new Error(`读取 ${file.name} 失败`));
+    reader.onerror = () => reject(reader.error ?? new Error(i18n.t("canvas.workflowErrors.read", { file: file.name })));
     reader.readAsDataURL(file);
   });
   return importCanvasMedia(kind, {
@@ -122,7 +123,7 @@ export async function loadCanvasMediaPixels(reference: string, workspaceId: stri
     reference: reference.trim(),
     workspaceId: workspaceId?.trim() ?? null,
   });
-  if (!resolved && isArtifactReference(reference)) throw new Error("artifact 制品在当前工作区不可用");
+  if (!resolved && isArtifactReference(reference)) throw new Error(i18n.t("canvas.workflowErrors.artifact"));
   // 旧图里的 asset:/http:/data: 引用后端不接管，原样交给浏览器解码，行为与迁移前一致。
   return resolved ?? reference;
 }

@@ -15,7 +15,8 @@ function load(relative, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const original = loaded.require.bind(loaded);
-  loaded.require = (name) => Object.hasOwn(imports, name) ? imports[name] : original(name);
+  loaded.require = (name) => name === "../../../i18n" ? require("./test-i18n.cjs")
+    : Object.hasOwn(imports, name) ? imports[name] : original(name);
   loaded._compile(compiled.outputText, filename);
   return loaded.exports;
 }

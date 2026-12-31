@@ -8,6 +8,7 @@ const tick = () => new Promise(setImmediate);
 
 async function inspectResume(event, initialData = {}, edit = {}) {
   const creative = loadTypeScript("../src/canvas/workflow/store/creativeStore.ts", {
+    "../types": loadTypeScript("../src/canvas/workflow/types.ts", { "../../i18n": require("./test-i18n.cjs") }),
     "../utils/canvasPromptProfile": { canvasPromptProfilePatch: async () => null },
   }).useCreativeStore;
   creative.setState({

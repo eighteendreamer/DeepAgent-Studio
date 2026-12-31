@@ -1,3 +1,5 @@
+import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import { HoverInfo } from "../../../../components/ui/HoverInfo";
 import { memo, useCallback, useState, useMemo, useEffect, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "../../../../components/ui/VirtualList";
@@ -134,6 +136,7 @@ export function ProviderLogo({
   size?: "xs" | "sm" | "md" | "lg" | "xl";
   className?: string;
 }) {
+  const { t } = useTranslation();
   const effective = getEffectiveLogo({ logo, name });
 
   const sizeClasses = {
@@ -256,7 +259,7 @@ export function ProviderLogo({
       );
     case "siliconflow":
       return (
-        <HoverInfo content="SiliconFlow 硅基流动"><div
+        <HoverInfo content="SiliconFlow"><div
           className={`flex shrink-0 items-center justify-center border border-[#8B5CF6]/30 bg-[#8B5CF6]/15 text-[#8B5CF6] shadow-[0_0_12px_rgba(139,92,246,0.15)] ${sizeClasses} ${className}`}
 
         >
@@ -265,7 +268,7 @@ export function ProviderLogo({
       );
     case "ollama":
       return (
-        <HoverInfo content="Ollama (本地)"><div
+        <HoverInfo content={t("canvas.modelSettings.localOllama")}><div
           className={`flex shrink-0 items-center justify-center border border-white/25 bg-white/10 text-white shadow-[0_0_12px_rgba(255,255,255,0.1)] ${sizeClasses} ${className}`}
 
         >
@@ -298,7 +301,7 @@ export function ProviderLogo({
       );
     case "zhipu":
       return (
-        <HoverInfo content="智谱 GLM"><div
+        <HoverInfo content="Zhipu GLM"><div
           className={`flex shrink-0 items-center justify-center border border-[#2563EB]/30 bg-[#2563EB]/15 text-[#2563EB] shadow-[0_0_12px_rgba(37,99,235,0.15)] ${sizeClasses} ${className}`}
 
         >
@@ -309,7 +312,7 @@ export function ProviderLogo({
       );
     case "qwen":
       return (
-        <HoverInfo content="通义千问"><div
+        <HoverInfo content="Qwen"><div
           className={`flex shrink-0 items-center justify-center border border-[#F97316]/30 bg-[#F97316]/15 text-[#F97316] shadow-[0_0_12px_rgba(249,115,22,0.15)] ${sizeClasses} ${className}`}
 
         >
@@ -403,19 +406,19 @@ const PROTOCOLS: { value: ModelProtocol; label: string }[] = [
   { value: "gemini", label: "Gemini" },
 ];
 
-const MODEL_SCENARIO_OPTIONS: { value: ModelScenario; label: string }[] = [
-  { value: "text", label: "文本" },
-  { value: "image_generation", label: "生图" },
-  { value: "video_generation", label: "视频生成" },
-  { value: "speech_to_text", label: "语音转文字" },
-  { value: "text_to_speech", label: "文字转语音" },
-  { value: "embedding", label: "向量" },
+const MODEL_SCENARIO_OPTIONS: { value: ModelScenario; labelKey: string }[] = [
+  { value: "text", labelKey: "canvas.picker.categories.text" },
+  { value: "image_generation", labelKey: "canvas.modelSettings.generateImage" },
+  { value: "video_generation", labelKey: "canvas.modelSettings.generateVideo" },
+  { value: "speech_to_text", labelKey: "canvas.configForms.transcribe" },
+  { value: "text_to_speech", labelKey: "canvas.configForms.synthesize" },
+  { value: "embedding", labelKey: "canvas.modelSettings.embedding" },
 ];
 
-function scenarioLabels(scenarios?: ModelScenario[]): string[] {
+function scenarioLabels(t: TFunction, scenarios?: ModelScenario[]): string[] {
   const values = scenarios ?? [];
   return MODEL_SCENARIO_OPTIONS.filter((option) => values.includes(option.value)).map(
-    (option) => option.label,
+    (option) => t(option.labelKey),
   );
 }
 
@@ -424,6 +427,7 @@ type ModelSettingsMode = "providers" | "models";
 interface PingStatus {
   testing: boolean;
   ok?: boolean;
+  noModel?: boolean;
   message?: string;
   latency?: number;
 }
@@ -447,12 +451,13 @@ const ModelListRow = memo(function ModelListRow({ model, providerId, providerNam
   onToggle: (providerId: string, modelId: string) => void;
   onRemove?: (providerId: string, modelId: string) => void;
 }) {
-  const labels = scenarioLabels(model.scenarios);
+  const { t } = useTranslation();
+  const labels = scenarioLabels(t, model.scenarios);
   const scenarios = (
     <div className={global ? "flex min-w-0 flex-wrap gap-1 pr-2" : "mt-1 flex min-w-0 items-center gap-1 overflow-hidden"}>
       {labels.length ? labels.map(label => (
         <span key={label} className="shrink-0 rounded-full bg-[var(--wf-accent-soft)] px-2.5 py-1 text-xs text-[var(--wf-accent-text)]">{label}</span>
-      )) : <span className="text-xs text-[var(--wf-muted)]">未设置场景</span>}
+      )) : <span className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.noScenario")}</span>}
     </div>
   );
   return (
@@ -467,7 +472,7 @@ const ModelListRow = memo(function ModelListRow({ model, providerId, providerNam
             {!global && <span data-duplicate={model.name === model.id || undefined} className="wf-model-id truncate text-xs text-[var(--wf-muted)]">{model.id}</span>}
           </div>
           {global ? <div className="truncate text-[10px] text-white/40 font-mono">{model.id}</div> : <>
-            <div className="mt-1 truncate text-xs text-[var(--wf-muted)]">{model.description || "通用模型服务"}</div>
+            <div className="mt-1 truncate text-xs text-[var(--wf-muted)]">{model.description || t("canvas.modelSettings.generic")}</div>
             {scenarios}
           </>}
         </div>
@@ -476,29 +481,30 @@ const ModelListRow = memo(function ModelListRow({ model, providerId, providerNam
         <div className="min-w-0 pr-2"><span className="inline-flex items-center gap-1.5 rounded-md bg-white/[0.05] px-2 py-0.5 text-[10px] text-white/70">
           <ProviderLogo logo={providerLogo} name={providerName} size="xs" /><span className="truncate">{providerName}</span>
         </span></div>
-        <div className="truncate text-[11px] text-white/40 pr-2">{model.description || "通用大模型服务"}</div>
+        <div className="truncate text-[11px] text-white/40 pr-2">{model.description || t("canvas.modelSettings.generic")}</div>
         {scenarios}
       </>}
       <div className={global ? "flex items-center justify-end gap-2" : "flex shrink-0 items-center gap-2.5"}>
-        <HoverInfo content="设置模型使用场景">
-          <Button variant="ghost" size="sm" aria-label="设置模型使用场景" onClick={() => onConfigure(providerId, model.id, model.name, model.scenarios)}
+        <HoverInfo content={t("canvas.modelSettings.configureScenarios")}>
+          <Button variant="ghost" size="sm" aria-label={t("canvas.modelSettings.configureScenarios")} onClick={() => onConfigure(providerId, model.id, model.name, model.scenarios)}
             className={global
               ? "size-8 rounded-[10px] p-0 text-[var(--wf-muted)] hover:bg-white/10 hover:text-white"
               : "h-8 gap-1 rounded-full border border-white/[0.08] bg-transparent px-3 text-[13px] font-normal text-white hover:bg-white/[0.07]"}>
-            <Settings2 size={16} strokeWidth={1.8} />{!global && "设置"}
+            <Settings2 size={16} strokeWidth={1.8} />{!global && t("sidebar.settings")}
           </Button>
         </HoverInfo>
-        {!global && onRemove && <HoverInfo content="删除模型">
-          <Button variant="ghost" size="sm" aria-label="删除模型" onClick={() => onRemove(providerId, model.id)}
+        {!global && onRemove && <HoverInfo content={t("canvas.modelSettings.deleteModel")}>
+          <Button variant="ghost" size="sm" aria-label={t("canvas.modelSettings.deleteModel")} onClick={() => onRemove(providerId, model.id)}
             className="order-first size-8 rounded-[10px] p-0 text-[var(--wf-muted)] opacity-0 hover:bg-red-500/10 hover:text-red-400 group-hover:opacity-100 focus-visible:opacity-100"><Trash2 size={16} /></Button>
         </HoverInfo>}
-        <ToggleSwitch checked={model.enabled} onChange={() => onToggle(providerId, model.id)} size="sm" aria-label={`启用模型 ${model.name}`} />
+        <ToggleSwitch checked={model.enabled} onChange={() => onToggle(providerId, model.id)} size="sm" aria-label={t("canvas.modelSettings.enableModel", { name: model.name })} />
       </div>
     </div>
   );
 });
 
 export function ModelSettingsTab() {
+  const { t } = useTranslation();
   const providers = useCanvasSettingsStore((s) => s.providers);
   const addProvider = useCanvasSettingsStore((s) => s.addProvider);
   const updateProvider = useCanvasSettingsStore((s) => s.updateProvider);
@@ -591,6 +597,8 @@ export function ModelSettingsTab() {
     () => providers.find((p) => p.id === selectedProviderId),
     [providers, selectedProviderId],
   );
+
+  const ping = selectedProvider && pingStatus[selectedProvider.id];
 
   // 过滤供应商
   const filteredProviders = useMemo(() => {
@@ -728,14 +736,14 @@ export function ModelSettingsTab() {
         [provider.id]: {
           testing: false,
           ok: false,
-          message: "该供应商还没有模型，请先添加模型",
+          noModel: true,
         },
       }));
       return;
     }
     setPingStatus((state) => ({
       ...state,
-      [provider.id]: { testing: true, message: "正在通过内核测试连接..." },
+      [provider.id]: { testing: true },
     }));
     const scenario = (target.scenarios ?? [])[0] ?? "text";
     const result = await testConnection(provider.id, target.id, scenario);
@@ -745,7 +753,7 @@ export function ModelSettingsTab() {
         testing: false,
         ok: result.ok,
         message: result.ok
-          ? `连接正常 (${result.latencyMs}ms)`
+          ? undefined
           : `${result.code}: ${result.message}`,
         latency: result.latencyMs,
       },
@@ -813,12 +821,12 @@ export function ModelSettingsTab() {
           </div>
           <div>
             <div className="text-[15px] font-semibold">
-              {mode === "providers" ? "AI 服务商配置" : "全量模型资产管理"}
+              {mode === "providers" ? t("canvas.modelSettings.providerSettings") : t("canvas.modelSettings.allModels")}
             </div>
             <div className="text-xs text-[var(--wf-muted)]">
               {mode === "providers"
-                ? "配置服务商连接凭据与可用模型列表"
-                : "全景查看并统一控制所有已启用的模型服务"}
+                ? t("canvas.modelSettings.providerHint")
+                : t("canvas.modelSettings.modelsHint")}
             </div>
           </div>
         </div>
@@ -835,7 +843,7 @@ export function ModelSettingsTab() {
             }`}
           >
             <Server size={16} />
-            AI 服务商
+            {t("canvas.modelSettings.providers")}
           </button>
           <button
             type="button"
@@ -847,7 +855,7 @@ export function ModelSettingsTab() {
             }`}
           >
             <Cpu size={16} />
-            模型管理
+            {t("canvas.modelSettings.manage")}
           </button>
         </div>
       </div>
@@ -871,15 +879,15 @@ export function ModelSettingsTab() {
                     <Input
                       value={providerSearch}
                       onChange={(e) => setProviderSearch(e.target.value)}
-                      placeholder="搜索供应商..."
+                      placeholder={t("canvas.modelSettings.searchProviders")}
                       className="h-[34px] rounded-xl pl-8 text-xs bg-[var(--wf-panel)] border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
                     />
                   </div>
-                  <HoverInfo content="添加 AI 服务商"><button
+                  <HoverInfo content={t("canvas.modelSettings.addAi")}><button
                     type="button"
                     onClick={() => handleOpenAddProviderDialog()}
 
-                    aria-label="添加 AI 服务商"
+                    aria-label={t("canvas.modelSettings.addAi")}
                     className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0485f7] text-white hover:bg-[#2563EB] transition-colors shadow-sm"
                   >
                     <Plus size={16} strokeWidth={1.8} />
@@ -893,13 +901,13 @@ export function ModelSettingsTab() {
                 {filteredProviders.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-12 text-center text-[var(--wf-muted)] max-[640px]:py-2">
                     <Server size={20} className="mb-2 opacity-30" />
-                    <div className="text-xs">未找到匹配供应商</div>
+                    <div className="text-xs">{t("canvas.modelSettings.noProviders")}</div>
                     <button
                       type="button"
                       onClick={() => handleOpenAddProviderDialog()}
                       className="text-xs text-[var(--wf-muted)] hover:text-[#61a8fb] mt-1 cursor-pointer transition-colors"
                     >
-                      点击右上角 [+] 开始配置
+                      {t("canvas.modelSettings.start")}
                     </button>
                   </div>
                 ) : (
@@ -942,7 +950,7 @@ export function ModelSettingsTab() {
                           <div className="flex items-center gap-1 text-xs text-[var(--wf-muted)] mt-0.5">
                             <span className="truncate uppercase">{p.protocol}</span>
                             <span>·</span>
-                            <span>{enabledCount} 启用</span>
+                            <span>{enabledCount} {t("settings.models.enabled")}</span>
                           </div>
                         </div>
                       </button>
@@ -961,9 +969,9 @@ export function ModelSettingsTab() {
                   {/* 1. 顶部 Header (轻量化无卡片包裹，透明底+底部分割线) */}
                   <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] pb-3.5">
                     <div className="flex items-center gap-3 min-w-0 flex-auto">
-                      <HoverInfo content="点击更换服务商 Logo"><button
+                      <HoverInfo content={t("canvas.modelSettings.changeLogo")}><button
                         type="button"
-                        aria-label="更换服务商 Logo"
+                        aria-label={t("canvas.modelSettings.changeLogo")}
                         onClick={() => setChangeLogoDialogOpen(true)}
 
                         className="group relative shrink-0 rounded-xl"
@@ -985,8 +993,8 @@ export function ModelSettingsTab() {
                             onChange={(e) =>
                               updateProvider(selectedProvider.id, { name: e.target.value })
                             }
-                            aria-label="供应商名称"
-                            placeholder="供应商名称"
+                            aria-label={t("canvas.modelSettings.providerName")}
+                            placeholder={t("canvas.modelSettings.providerName")}
                             className="h-[26px] min-w-0 w-auto max-w-[260px] rounded-md border-transparent hover:border-white/[0.12] focus:border-[var(--wf-accent)] bg-transparent text-base font-semibold text-white px-1.5 -ml-1.5 [field-sizing:content] shadow-none"
                           />
                           <span className="shrink-0 rounded-full bg-white/[0.04] px-2.5 py-1 text-xs uppercase">
@@ -994,9 +1002,9 @@ export function ModelSettingsTab() {
                           </span>
                         </div>
                         <div className="text-xs text-[var(--wf-muted)] flex flex-wrap items-center gap-2 mt-0.5">
-                          <span>{(selectedProvider.models ?? []).length} 个模型资产</span>
+                          <span>{t("canvas.modelSettings.modelCount", { count: selectedProvider.models?.length ?? 0 })}</span>
                           <span>·</span>
-                          <span>{selectedProvider.enabled !== false ? "服务商启用中" : "已停用"}</span>
+                          <span>{selectedProvider.enabled !== false ? t("canvas.modelSettings.enabled") : t("settings.models.disabled")}</span>
                         </div>
                       </div>
                     </div>
@@ -1004,24 +1012,27 @@ export function ModelSettingsTab() {
                     {/* 右侧动作 */}
                     <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
                       {/* 连通性测试状态展示 */}
-                      {pingStatus[selectedProvider.id] && (
+                      {ping && (
                         <div
                           className={`flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] border ${
-                            pingStatus[selectedProvider.id].testing
+                            ping.testing
                               ? "bg-blue-500/10 border-blue-500/30 text-blue-300"
-                              : pingStatus[selectedProvider.id].ok
+                              : ping.ok
                               ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-300"
                               : "bg-red-500/10 border-red-500/30 text-red-300"
                           }`}
                         >
-                          {pingStatus[selectedProvider.id].testing ? (
+                          {ping.testing ? (
                             <RefreshCw size={11} className="animate-spin text-blue-400" />
-                          ) : pingStatus[selectedProvider.id].ok ? (
+                          ) : ping.ok ? (
                             <CheckCircle2 size={11} className="text-emerald-400" />
                           ) : (
                             <XCircle size={11} className="text-red-400" />
                           )}
-                          <span>{pingStatus[selectedProvider.id].message}</span>
+                          <span>{ping.testing ? t("canvas.modelSettings.testing")
+                            : ping.noModel ? t("canvas.modelSettings.needsModel")
+                            : ping.ok ? t("canvas.modelSettings.connected", { ms: ping.latency })
+                            : ping.message}</span>
                         </div>
                       )}
 
@@ -1031,17 +1042,17 @@ export function ModelSettingsTab() {
                         size="sm"
                         disabled={
                           !selectedProvider.baseUrl ||
-                          pingStatus[selectedProvider.id]?.testing
+                          ping?.testing
                         }
                         onClick={() => handleTestConnection(selectedProvider)}
                         className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                       >
                         <Activity size={16} className="text-[var(--wf-muted)]" />
-                        测试连通性
+                        {t("canvas.modelSettings.test")}
                       </Button>
 
-                      <HoverInfo content="删除该供应商"><button
-                        type="button" aria-label="删除该供应商"
+                      <HoverInfo content={t("canvas.modelSettings.removeProvider")}><button
+                        type="button" aria-label={t("canvas.modelSettings.removeProvider")}
                         onClick={() => setDeleteConfirmProvider(selectedProvider)}
 
                         className="grid size-8 place-items-center rounded-[10px] bg-red-500/10 text-red-400 hover:bg-red-500/20"
@@ -1053,7 +1064,7 @@ export function ModelSettingsTab() {
                         <ToggleSwitch
                           checked={selectedProvider.enabled !== false}
                           onChange={() => toggleProviderEnabled(selectedProvider.id)}
-                          size="sm" aria-label="启用服务商"
+                          size="sm" aria-label={t("canvas.modelSettings.enableProvider")}
                         />
                       </div>
                     </div>
@@ -1068,8 +1079,8 @@ export function ModelSettingsTab() {
                           <Label className="block text-[13px] leading-5 text-white">APIKey</Label>
                           <span className="text-xs text-[var(--wf-muted)]">
                             {selectedProvider.apiKeySet
-                              ? `已保存 ${selectedProvider.apiKeyMasked ?? ""}`
-                              : "未配置"}
+                              ? t("canvas.modelSettings.saved", { key: selectedProvider.apiKeyMasked ?? "" })
+                              : t("git.pushPanel.notConfigured")}
                           </span>
                         </div>
                         <div className="relative flex items-center">
@@ -1082,13 +1093,13 @@ export function ModelSettingsTab() {
                             onBlur={() => void handleApiKeyBlur(selectedProvider.id)}
                             placeholder={
                               selectedProvider.apiKeySet
-                                ? "输入新密钥以覆盖"
-                                : "请输入 APIKey (sk-...)"
+                                ? t("canvas.modelSettings.replaceKey")
+                                : t("canvas.modelSettings.enterKey")
                             }
                             className="h-10 rounded-xl pr-8 text-sm bg-transparent border-white/[0.08] text-white focus:border-white/30"
                           />
                           <div className="absolute right-1 flex items-center gap-0.5">
-                            <HoverInfo content={showApiKey[selectedProvider.id] ? "隐藏输入内容" : "显示输入内容"}><button
+                            <HoverInfo content={showApiKey[selectedProvider.id] ? t("canvas.modelSettings.hideInput") : t("canvas.modelSettings.showInput")}><button
                               type="button"
                               onClick={() =>
                                 setShowApiKey((state) => ({
@@ -1111,20 +1122,20 @@ export function ModelSettingsTab() {
 
                       {/* API 代理地址 */}
                       <div className="min-w-0 space-y-1">
-                        <Label className="block text-[13px] leading-5 text-white">API 代理地址 (Base URL)</Label>
+                        <Label className="block text-[13px] leading-5 text-white">{t("canvas.modelSettings.baseUrl")}</Label>
                         <Input
                           value={selectedProvider.baseUrl}
                           onChange={(e) =>
                             updateProvider(selectedProvider.id, { baseUrl: e.target.value })
                           }
-                          placeholder="如 https://api.deepseek.com/v1"
+                          placeholder="https://api.deepseek.com/v1"
                           className="h-10 rounded-xl text-sm bg-transparent border-white/[0.08] text-white focus:border-white/30"
                         />
                       </div>
 
                       {/* 协议类型 */}
                       <div className="min-w-0 space-y-1">
-                        <Label className="block text-[13px] leading-5 text-white">协议</Label>
+                        <Label className="block text-[13px] leading-5 text-white">{t("canvas.modelSettings.protocol")}</Label>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <button
@@ -1178,7 +1189,7 @@ export function ModelSettingsTab() {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-sm font-semibold text-white/90 flex items-center gap-2">
                           <ListChecks size={16} className="text-[#61a8fb]" />
-                          模型列表
+                          {t("settings.models.modelList")}
                           <span className="rounded-full bg-white/[0.08] px-2 py-1 text-xs text-white/60">
                             {currentModels.length}
                           </span>
@@ -1193,7 +1204,7 @@ export function ModelSettingsTab() {
                             onClick={() => handleBatchToggleModels(selectedProvider.id, true)}
                             className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                           >
-                            全部启用
+                            {t("canvas.modelSettings.enableAll")}
                           </Button>
                           <Button
                             type="button"
@@ -1203,7 +1214,7 @@ export function ModelSettingsTab() {
                             onClick={() => handleBatchToggleModels(selectedProvider.id, false)}
                             className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                           >
-                            全部禁用
+                            {t("canvas.modelSettings.disableAll")}
                           </Button>
                           <Button
                             type="button"
@@ -1220,7 +1231,7 @@ export function ModelSettingsTab() {
                                 discoveringProviderId === selectedProvider.id && "animate-spin",
                               )}
                             />
-                            获取模型
+                            {t("settings.models.fetchModels")}
                           </Button>
                           <Button
                             type="button"
@@ -1232,7 +1243,7 @@ export function ModelSettingsTab() {
                             className="h-8 rounded-full bg-[var(--wf-accent)] gap-1 px-3 text-[13px] font-medium text-white hover:opacity-90"
                           >
                             <Plus size={16} />
-                            添加模型
+                            {t("canvas.modelSettings.addModel")}
                           </Button>
                         </div>
                       </div>
@@ -1246,7 +1257,7 @@ export function ModelSettingsTab() {
                         <Input
                           value={modelSearch}
                           onChange={(e) => setModelSearch(e.target.value)}
-                          placeholder="搜索该供应商下的模型名称或 ID..."
+                          placeholder={t("canvas.modelSettings.searchModel")}
                           className="h-[34px] rounded-xl pl-9 text-xs bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
                         />
                       </div>
@@ -1254,18 +1265,18 @@ export function ModelSettingsTab() {
 
                     <VirtualList
                       key={`${listScope}:${listFilter}`}
-                      label="供应商模型列表"
+                      label={t("canvas.modelSettings.providerModels")}
                       items={currentModels} itemKey={modelKey} renderItem={renderProviderModel}
                       estimatedHeight={88} position={listPosition}
                       className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-2xl border border-white/[0.06] bg-white/[0.01]"
                       empty={
                         <div className="flex flex-col items-center justify-center py-12 px-4 text-center">
                           <Cpu size={22} className="mb-2 text-white/20" />
-                          <div className="text-[12px] font-medium text-white/70">暂无模型配置</div>
-                          <div className="text-[10px] text-[var(--wf-muted)] mt-1">还没有模型，点击上方按钮从服务商拉取真实模型清单</div>
+                          <div className="text-[12px] font-medium text-white/70">{t("settings.models.noModels")}</div>
+                          <div className="text-[10px] text-[var(--wf-muted)] mt-1">{t("canvas.modelSettings.fetchHint")}</div>
                           <Button type="button" size="sm" onClick={() => handleDiscoverModels(selectedProvider)}
                             className="mt-3 h-8 rounded-full bg-white/[0.08] text-xs text-white hover:bg-white/[0.14]">
-                            <RefreshCw size={11} className="mr-1.5 text-[#61a8fb]" />拉取该服务商的模型清单
+                            <RefreshCw size={11} className="mr-1.5 text-[#61a8fb]" />{t("settings.models.fetchModels")}
                           </Button>
                         </div>
                       }
@@ -1276,7 +1287,7 @@ export function ModelSettingsTab() {
                 <div className="flex min-h-full flex-col items-center justify-center py-6 text-center">
                   <Server size={30} className="mb-3 text-white/20" />
                   <div className="text-[13px] font-medium text-white/70">
-                    请<span className="max-[640px]:hidden">在左侧</span>选择或添加一个供应商
+                    {t("canvas.modelSettings.chooseOrAdd")}
                   </div>
                   <Button
                     type="button"
@@ -1284,7 +1295,7 @@ export function ModelSettingsTab() {
                     className="mt-3.5 h-8 rounded-full bg-[#0485f7] px-3.5 text-xs text-white hover:bg-[#2563EB]"
                   >
                     <Plus size={16} />
-                    添加服务商
+                    {t("settings.models.addProvider")}
                   </Button>
                 </div>
               )}
@@ -1300,10 +1311,10 @@ export function ModelSettingsTab() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-[15px] font-semibold text-white/95">
-                    模型资产全景管理
+                    {t("canvas.modelSettings.allModels")}
                   </h2>
                   <div className="text-xs text-[var(--wf-muted)]">
-                    集中查看所有供应商提供的模型，统一控制启用状态与节点可用性。
+                    {t("canvas.modelSettings.overview")}
                   </div>
                 </div>
 
@@ -1321,7 +1332,7 @@ export function ModelSettingsTab() {
                     className="h-8 gap-1.5 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white shadow-none hover:bg-white/[0.07] px-3"
                   >
                     <RotateCcw size={16} />
-                    全部恢复启用
+                    {t("canvas.modelSettings.enableAll")}
                   </Button>
                   <Button
                     type="button"
@@ -1336,7 +1347,7 @@ export function ModelSettingsTab() {
                     className="h-8 rounded-full bg-[var(--wf-accent)] gap-1 px-3 text-[13px] font-medium text-white hover:opacity-90"
                   >
                     <Plus size={16} />
-                    添加模型
+                    {t("canvas.modelSettings.addModel")}
                   </Button>
                 </div>
               </div>
@@ -1344,35 +1355,35 @@ export function ModelSettingsTab() {
               {/* 4 个轻量化指标卡片 */}
               <div className="wf-model-metrics grid grid-cols-2 md:grid-cols-4 gap-2.5">
                 <div className="rounded-2xl bg-[var(--wf-card)] p-3">
-                  <div className="text-xs text-[var(--wf-muted)]">模型总数</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.total")}</div>
                   <div className="my-1 text-xl font-semibold text-[#61a8fb]">
                     {allModelsWithProvider.length}
                   </div>
-                  <div className="text-xs text-[var(--wf-muted)]">跨所有服务商</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.acrossProviders")}</div>
                 </div>
 
                 <div className="rounded-2xl bg-[var(--wf-card)] p-3">
-                  <div className="text-xs text-[var(--wf-muted)]">当前已启用</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("settings.systemManagement.enabled")}</div>
                   <div className="my-1 text-xl font-semibold text-emerald-400">
                     {totalEnabledModels}
                   </div>
-                  <div className="text-xs text-[var(--wf-muted)]">可直接在节点选用</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.availableInNodes")}</div>
                 </div>
 
                 <div className="rounded-2xl bg-[var(--wf-card)] p-3">
-                  <div className="text-xs text-[var(--wf-muted)]">来源服务商</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("settings.models.providers")}</div>
                   <div className="my-1 text-xl font-semibold text-purple-400">
                     {providers.length}
                   </div>
-                  <div className="text-xs text-[var(--wf-muted)]">已配置服务通道</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.configured")}</div>
                 </div>
 
                 <div className="rounded-2xl bg-[var(--wf-card)] p-3">
-                  <div className="text-xs text-[var(--wf-muted)]">过滤结果</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.results")}</div>
                   <div className="my-1 text-xl font-semibold text-amber-400">
                     {filteredGlobalModels.length}
                   </div>
-                  <div className="text-xs text-[var(--wf-muted)]">当前筛选匹配数</div>
+                  <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.matches")}</div>
                 </div>
               </div>
 
@@ -1387,7 +1398,7 @@ export function ModelSettingsTab() {
                     <Input
                       value={modelSearch}
                       onChange={(e) => setModelSearch(e.target.value)}
-                      placeholder="按模型名称、ID 或服务商筛选..."
+                      placeholder={t("canvas.modelSettings.filter")}
                       className="h-[34px] rounded-xl pl-9 text-xs bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
                     />
                   </div>
@@ -1397,11 +1408,11 @@ export function ModelSettingsTab() {
                     onValueChange={(v) => setGlobalProviderFilter(v)}
                   >
                     <SelectTrigger className="h-[34px] w-[140px] rounded-xl border-white/[0.08] bg-white/[0.03] text-xs text-white/80 shrink-0">
-                      <SelectValue placeholder="全部服务商" />
+                      <SelectValue placeholder={t("canvas.modelSettings.allProviders")} />
                     </SelectTrigger>
                     <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
                       <SelectItem value="all" className="text-xs">
-                        全部服务商 ({providers.length})
+                        {t("canvas.modelSettings.allProviders")} ({providers.length})
                       </SelectItem>
                       {providers.map((p) => (
                         <SelectItem key={p.id} value={p.id} className="text-xs">
@@ -1419,15 +1430,15 @@ export function ModelSettingsTab() {
                     onValueChange={(v) => setGlobalScenarioFilter(v as ModelScenario | "all")}
                   >
                     <SelectTrigger className="h-[34px] w-[132px] rounded-lg border-white/[0.08] bg-white/[0.03] text-xs text-white/80 shrink-0">
-                      <SelectValue placeholder="全部场景" />
+                      <SelectValue placeholder={t("canvas.modelSettings.allScenarios")} />
                     </SelectTrigger>
                     <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
                       <SelectItem value="all" className="text-xs">
-                        全部使用场景
+                        {t("canvas.modelSettings.allScenarios")}
                       </SelectItem>
                       {MODEL_SCENARIO_OPTIONS.map((option) => (
                         <SelectItem key={option.value} value={option.value} className="text-xs">
-                          {option.label}
+                          {t(option.labelKey)}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -1447,7 +1458,7 @@ export function ModelSettingsTab() {
                     }}
                     className="h-8 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white hover:bg-white/[0.07] px-3 shadow-none"
                   >
-                    全部启用
+                    {t("canvas.modelSettings.enableAll")}
                   </Button>
                   <Button
                     type="button"
@@ -1461,7 +1472,7 @@ export function ModelSettingsTab() {
                     }}
                     className="h-8 rounded-full border-white/[0.08] bg-transparent text-[13px] text-white hover:bg-white/[0.07] px-3 shadow-none"
                   >
-                    全部禁用
+                    {t("canvas.modelSettings.disableAll")}
                   </Button>
                 </div>
               </div>
@@ -1471,23 +1482,23 @@ export function ModelSettingsTab() {
             <div className="flex min-h-[180px] min-w-0 flex-1 flex-col pt-2.5">
               {/* 表头 */}
               <div className="wf-model-heading shrink-0 wf-model-columns items-center border-b border-white/[0.06] px-3 py-2 text-xs font-medium text-[var(--wf-muted)]">
-                <span>模型名称</span>
-                <span>来源服务商</span>
-                <span>模型描述 / 能力</span>
-                <span>使用场景</span>
-                <span className="text-right">操作</span>
+                <span>{t("canvas.modelSettings.modelName")}</span>
+                <span>{t("settings.models.providers")}</span>
+                <span>{t("canvas.modelSettings.capabilities")}</span>
+                <span>{t("canvas.modelSettings.useCases")}</span>
+                <span className="text-right">{t("canvas.nodeSchema.operation")}</span>
               </div>
 
               <VirtualList
                 key={`${listScope}:${listFilter}`}
-                label="全局模型列表"
+                label={t("canvas.modelSettings.allModels")}
                 items={filteredGlobalModels} itemKey={globalModelKey} renderItem={renderGlobalModel}
                 estimatedHeight={60} position={listPosition}
                 className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1"
                 empty={
                   <div className="py-16 text-center text-[var(--wf-muted)]">
                     <CircleAlert size={22} className="mx-auto mb-2 opacity-30" />
-                    <div className="text-[12px]">暂无匹配的模型资产</div>
+                    <div className="text-[12px]">{t("settings.models.noMatches")}</div>
                   </div>
                 }
               />
@@ -1505,16 +1516,16 @@ export function ModelSettingsTab() {
           zIndexClass="z-[11000]"
           className="wf-model-dialog w-[min(460px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
-          <CanvasDialogHeader title="添加模型资产" description="为所选服务商注册一个可用的大模型 ID。" />
+          <CanvasDialogHeader title={t("canvas.modelSettings.addModel")} description={t("canvas.modelSettings.register")} />
           <div className="min-h-0 overflow-y-auto space-y-3.5 p-5">
             <div className="space-y-1.5">
-              <Label className="block text-[13px] leading-[18px] text-white">目标服务商</Label>
+              <Label className="block text-[13px] leading-[18px] text-white">{t("canvas.modelSettings.providerName")}</Label>
               <Select
                 value={addModelTargetProviderId ?? ""}
                 onValueChange={(v) => setAddModelTargetProviderId(v)}
               >
                 <SelectTrigger className="border border-white/[0.08] bg-transparent text-sm text-white">
-                  <SelectValue placeholder="选择服务商" />
+                  <SelectValue placeholder={t("onboarding.selectProvider")} />
                 </SelectTrigger>
                 <SelectContent className="!z-[20000] !bg-[var(--wf-control)] border-white/10 text-white">
                   {providers.map((p) => (
@@ -1527,37 +1538,37 @@ export function ModelSettingsTab() {
             </div>
 
             <div className="space-y-1.5">
-              <Label className="block text-[13px] leading-[18px] text-white">模型 ID (API 调用名) *</Label>
+              <Label className="block text-[13px] leading-[18px] text-white">{t("canvas.modelSettings.apiModel")}</Label>
               <Input
                 value={newModelForm.id}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, id: e.target.value })
                 }
-                placeholder="如 deepseek-chat, gpt-4o"
+                placeholder="deepseek-chat, gpt-4o"
                 className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="block text-[13px] leading-[18px] text-white">显示名称 (别名)</Label>
+              <Label className="block text-[13px] leading-[18px] text-white">{t("settings.modelEditor.name")}</Label>
               <Input
                 value={newModelForm.name}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, name: e.target.value })
                 }
-                placeholder="如 DeepSeek V3 官方版 (选填)"
+                placeholder="DeepSeek V3"
                 className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
 
             <div className="space-y-1.5">
-              <Label className="block text-[13px] leading-[18px] text-white">能力或特性描述</Label>
+              <Label className="block text-[13px] leading-[18px] text-white">{t("canvas.modelSettings.capabilities")}</Label>
               <Input
                 value={newModelForm.description}
                 onChange={(e) =>
                   setNewModelForm({ ...newModelForm, description: e.target.value })
                 }
-                placeholder="如 128K 上下文、支持代码生成"
+                placeholder={t("canvas.modelSettings.capabilitiesHint")}
                 className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)]"
               />
             </div>
@@ -1571,7 +1582,7 @@ export function ModelSettingsTab() {
               onClick={() => setAddModelDialogOpen(false)}
               className="rounded-full text-white hover:bg-white/[0.05]"
             >
-              取消
+              {t("canvas.common.cancel")}
             </Button>
             <Button
               type="button"
@@ -1580,7 +1591,7 @@ export function ModelSettingsTab() {
               onClick={handleConfirmAddModel}
               className="rounded-full bg-[var(--wf-accent)] text-white"
             >
-              确定添加
+              {t("common.confirm")}
             </Button>
           </div>
         </DialogContent>
@@ -1600,10 +1611,10 @@ export function ModelSettingsTab() {
           zIndexClass="z-[11000]"
           className="wf-model-dialog w-[min(440px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
-          <CanvasDialogHeader title="设置模型使用场景" description={scenarioDialogTarget?.modelName ?? "选择模型"} />
+          <CanvasDialogHeader title={t("canvas.modelSettings.configureScenarios")} description={scenarioDialogTarget?.modelName ?? t("composer.selectModel")} />
           <div className="min-h-0 overflow-y-auto space-y-[9px] p-5">
             <div className="text-xs text-white/50">
-              选择该模型可被画布节点调用的能力，可同时选择多个场景。
+              {t("canvas.modelSettings.chooseScenarios")}
             </div>
             <div className="grid grid-cols-1 gap-[9px]">
               {MODEL_SCENARIO_OPTIONS.map((option) => {
@@ -1619,7 +1630,7 @@ export function ModelSettingsTab() {
                         : "border-white/[0.08] bg-transparent text-white hover:border-white/[0.16] hover:bg-white/[0.05]",
                     )}
                   >
-                    <span>{option.label}</span>
+                    <span>{t(option.labelKey)}</span>
                     <Checkbox className="rounded-[5px] border-white/20 bg-[var(--wf-panel)] text-white data-[state=checked]:border-[var(--wf-accent)] data-[state=checked]:bg-[var(--wf-accent)]"
                       id={`model-scenario-${option.value}`}
                       checked={checked}
@@ -1639,7 +1650,7 @@ export function ModelSettingsTab() {
               onClick={() => setScenarioDialogTarget(null)}
               className="rounded-full text-white hover:bg-white/[0.05]"
             >
-              取消
+              {t("canvas.common.cancel")}
             </Button>
             <Button
               type="button"
@@ -1647,7 +1658,7 @@ export function ModelSettingsTab() {
               onClick={handleSaveScenarios}
               className="rounded-full bg-[var(--wf-accent)] text-white"
             >
-              保存
+              {t("canvas.creativeLibrary.addDialog.save")}
             </Button>
           </div>
         </DialogContent>
@@ -1667,16 +1678,16 @@ export function ModelSettingsTab() {
           zIndexClass="z-[11000]"
           className="wf-model-dialog w-[min(400px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl"
         >
-          <DialogTitle className="sr-only">确认删除服务商</DialogTitle>
+          <DialogTitle className="sr-only">{t("settings.models.deleteProvider")}</DialogTitle>
           <div className="min-h-0 overflow-y-auto p-5 text-center space-y-3.5">
             <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
               <Trash2 size={18} />
             </div>
             <div className="text-[14px] leading-[22px] font-semibold text-white">
-              确认删除服务商「{deleteConfirmProvider?.name}」？
+              {t("settings.models.removeTitle", { provider: deleteConfirmProvider?.name ?? "" })}
             </div>
             <div className="text-xs text-[var(--wf-muted)] max-w-xs mx-auto">
-              删除后，该服务商下的所有模型配置将被移除。
+              {t("canvas.modelSettings.removeHint")}
             </div>
           </div>
 
@@ -1688,7 +1699,7 @@ export function ModelSettingsTab() {
               onClick={() => setDeleteConfirmProvider(null)}
               className="rounded-full text-white hover:bg-white/[0.05]"
             >
-              取消
+              {t("canvas.common.cancel")}
             </Button>
             <Button
               type="button"
@@ -1701,7 +1712,7 @@ export function ModelSettingsTab() {
               }}
               className="rounded-full bg-[#db3b3e] text-white"
             >
-              确认删除
+              {t("canvas.snippets.confirmRemove")}
             </Button>
           </div>
         </DialogContent>
@@ -1716,12 +1727,12 @@ export function ModelSettingsTab() {
           zIndexClass="z-[11000]"
           className="wf-model-dialog w-[min(450px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl overflow-hidden flex flex-col"
         >
-          <CanvasDialogHeader title="添加供应商" />
+          <CanvasDialogHeader title={t("settings.models.addProvider")} />
           <div className="min-h-0 overflow-y-auto p-5 space-y-3.5">
             {/* 1. 居中 Logo 预览与上传 */}
             <div className="flex flex-col items-center justify-center">
               <div className="relative group">
-                <HoverInfo content={providerForm.logo ? "点击更换 Logo" : "点击上传 Logo (可选)"}><button type="button" aria-label="上传服务商图标"
+                <HoverInfo content={providerForm.logo ? t("canvas.modelSettings.changeLogo") : t("canvas.modelSettings.uploadLogo")}><button type="button" aria-label={t("canvas.modelSettings.providerLogo")}
                   onClick={() => fileInputRef.current?.click()}
 
                   className={`flex h-20 w-20 cursor-pointer items-center justify-center rounded-2xl border border-dashed transition-colors overflow-hidden ${
@@ -1733,7 +1744,7 @@ export function ModelSettingsTab() {
                   {providerForm.logo ? (
                     <img
                       src={providerForm.logo}
-                      alt="Logo 预览"
+                      alt={t("canvas.modelSettings.logoPreview")}
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -1745,14 +1756,14 @@ export function ModelSettingsTab() {
                 </button></HoverInfo>
 
                 {providerForm.logo && (
-                  <HoverInfo content="清除 Logo"><button
+                  <HoverInfo content={t("canvas.modelSettings.clearLogo")}><button
                     type="button"
                     onClick={(e) => {
                       e.stopPropagation();
                       setProviderForm((prev) => ({ ...prev, logo: "" }));
                     }}
 
-                    aria-label="清除 Logo"
+                    aria-label={t("canvas.modelSettings.clearLogo")}
                     className="absolute -right-2 -top-2 flex size-7 items-center justify-center rounded-lg bg-red-500 text-white shadow hover:bg-red-600 transition-colors"
                   >
                     <X size={16} strokeWidth={1.8} />
@@ -1781,21 +1792,21 @@ export function ModelSettingsTab() {
             <div className="grid grid-cols-2 gap-3 max-[430px]:grid-cols-1">
               <div className="space-y-1.5">
                 <Label className="block text-[13px] leading-[18px] text-white">
-                  供应商名称 <span className="text-red-400">*</span>
+                  {t("canvas.modelSettings.providerName")} <span className="text-red-400">*</span>
                 </Label>
                 <Input
                   value={providerForm.name}
                   onChange={(e) =>
                     setProviderForm({ ...providerForm, name: e.target.value })
                   }
-                  placeholder="如：DeepSeek 官方"
+                  placeholder="DeepSeek"
                   className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
                 />
               </div>
 
               <div className="space-y-1.5">
                 <Label className="block text-[13px] leading-[18px] text-white">
-                  协议下拉框 <span className="text-red-400">*</span>
+                  {t("canvas.modelSettings.protocol")} <span className="text-red-400">*</span>
                 </Label>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
@@ -1843,14 +1854,14 @@ export function ModelSettingsTab() {
             {/* 3. API 代理地址 (整行) */}
             <div className="space-y-1.5">
               <Label className="block text-[13px] leading-[18px] text-white">
-                API 代理地址 <span className="text-red-400">*</span>
+                {t("canvas.modelSettings.baseUrl")} <span className="text-red-400">*</span>
               </Label>
               <Input
                 value={providerForm.baseUrl}
                 onChange={(e) =>
                   setProviderForm({ ...providerForm, baseUrl: e.target.value })
                 }
-                placeholder="如：https://api.deepseek.com/v1"
+                placeholder="https://api.deepseek.com/v1"
                 className="text-sm bg-transparent border-white/[0.08] text-white placeholder:text-[var(--wf-muted)] focus:border-white/30"
               />
             </div>
@@ -1865,7 +1876,7 @@ export function ModelSettingsTab() {
               onClick={() => setAddProviderDialogOpen(false)}
               className="rounded-full text-white hover:bg-white/[0.05]"
             >
-              取消
+              {t("canvas.common.cancel")}
             </Button>
             <Button
               type="button"
@@ -1874,7 +1885,7 @@ export function ModelSettingsTab() {
               onClick={handleConfirmAddProvider}
               className="rounded-full bg-[var(--wf-accent)] text-white disabled:opacity-40"
             >
-              确定添加
+              {t("common.confirm")}
             </Button>
           </div>
         </DialogContent>
@@ -1889,9 +1900,9 @@ export function ModelSettingsTab() {
           zIndexClass="z-[11000]"
           className="wf-model-dialog w-[min(380px,calc(100vw-32px))] !rounded-[22px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl overflow-hidden"
         >
-          <CanvasDialogHeader title={"更换「" + (selectedProvider?.name ?? "") + "」Logo"} />
+          <CanvasDialogHeader title={t("canvas.modelSettings.changeNamedLogo", { name: selectedProvider?.name ?? "" })} />
           <div className="min-h-0 overflow-y-auto p-5 flex items-center gap-3">
-            <HoverInfo content="点击上传本地图片"><button type="button" aria-label="上传本地图片"
+            <HoverInfo content={t("canvas.modelSettings.uploadImage")}><button type="button" aria-label={t("canvas.modelSettings.uploadImage")}
               onClick={() => changeLogoFileInputRef.current?.click()}
 
               className="flex h-11 w-11 cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/20 bg-white/[0.03] transition-all hover:border-[#0485f7]/60 hover:bg-[#0485f7]/10 overflow-hidden shrink-0"
@@ -1904,8 +1915,8 @@ export function ModelSettingsTab() {
             </button></HoverInfo>
 
             <div className="min-w-0 flex-1 min-h-[60px] space-y-1">
-              <div className="text-xs text-white/80">点击左侧图标上传本地图片</div>
-              <div className="text-xs text-[var(--wf-muted)]">支持 PNG, JPG, SVG, WebP 格式</div>
+              <div className="text-xs text-white/80">{t("canvas.modelSettings.uploadHint")}</div>
+              <div className="text-xs text-[var(--wf-muted)]">{t("canvas.modelSettings.formats")}</div>
               {selectedProvider?.logo && (
                 <button
                   type="button"
@@ -1917,7 +1928,7 @@ export function ModelSettingsTab() {
                   }}
                   className="text-xs text-red-400 hover:underline transition-colors block pt-0.5"
                 >
-                  恢复系统默认 Logo
+                  {t("canvas.modelSettings.restoreLogo")}
                 </button>
               )}
             </div>
@@ -1948,7 +1959,7 @@ export function ModelSettingsTab() {
               onClick={() => setChangeLogoDialogOpen(false)}
               className="min-w-[54px] rounded-full text-white hover:bg-white/[0.05]"
             >
-              完成
+              {t("feedback.done")}
             </Button>
           </div>
         </DialogContent>

@@ -1,3 +1,5 @@
+import i18n from "../../../i18n";
+import { creativeNodeLabel } from "../types";
 import { create } from "zustand";
 import {
   addEdge,
@@ -34,62 +36,37 @@ async function bindPromptProfile(
 }
 
 function createDefaultCreativeData(kind: CreativeNodeKind): CreativeNodeData {
-  const base: CreativeNodeData = { label: "", kind, status: "idle" };
+  // Preserve the historical default in saved graphs. Translate it only for display.
+  const base: CreativeNodeData = { label: creativeNodeLabel(kind, "zh"), kind, status: "idle" };
   switch (kind) {
-    case "category-picker":
-      return { ...base, label: "选择节点类型" };
     case "text-gen":
-      return { ...base, label: "文本生成", prompt: "" };
+      return { ...base, prompt: "" };
     case "image-input":
-      return { ...base, label: "图片输入", imageUrl: "" };
+      return { ...base, imageUrl: "" };
     case "image-gen":
-      return { ...base, label: "图片生成", imageModel: "", imagePrompt: "", aspectRatio: "1:1", size: "1024x1024" };
-    case "image-compare":
-      return { ...base, label: "图片对比" };
+      return { ...base, imageModel: "", imagePrompt: "", aspectRatio: "1:1", size: "1024x1024" };
     case "image-edit":
-      return { ...base, label: "图片编辑", editMode: "crop" };
+      return { ...base, editMode: "crop" };
     case "script-gen":
-      return { ...base, label: "脚本生成", prompt: "" };
+      return { ...base, prompt: "" };
     case "video-gen":
-      return { ...base, label: "视频生成", videoModel: "", videoPrompt: "" };
+      return { ...base, videoModel: "", videoPrompt: "" };
     case "video-edit":
       return {
         ...base,
-        label: "视频编辑",
         videoEditProjectId: crypto.randomUUID(),
         videoEditInputRefs: [],
         videoEditStatus: "empty",
       };
-    case "video-stitch":
-      return { ...base, label: "视频拼接" };
-    case "camera":
-      return { ...base, label: "摄像机" };
-    case "lens":
-      return { ...base, label: "镜头" };
-    case "focal-length":
-      return { ...base, label: "焦距" };
-    case "aperture":
-      return { ...base, label: "光圈" };
-    case "director":
-      return { ...base, label: "微表情导演" };
-    case "creative-template":
-      return { ...base, label: "创意模板" };
-    case "character-face":
-      return { ...base, label: "角色工作室 · 面部" };
-    case "character-body":
-      return { ...base, label: "角色工作室 · 身体" };
-    case "character-style":
-      return { ...base, label: "角色工作室 · 风格" };
     case "audio":
       // 契约要求显式方向，创建时就写死默认值，界面选中态与配置保持一致。
       return {
         ...base,
-        label: "音频",
         audioOperation: "speech_transcribe",
         audioFormat: "mp3",
       };
-    case "storyboard-grid":
-      return { ...base, label: "分镜格子" };
+    default:
+      return base;
   }
 }
 
@@ -235,16 +212,17 @@ export const useCreativeStore = create<CreativeState>((set, get) => ({
     const inputId = nextNodeId(state.nodes.map((node) => node.id));
     const outputBase = createDefaultCreativeData("text-gen");
     const inputBase = createDefaultCreativeData("image-input");
+    const category = i18n.t("canvas.picker.categories.text", { lng: "zh" });
+    const action = i18n.t("canvas.picker.options.image-to-prompt", { lng: "zh" });
     const inputNode: WorkflowNode = {
       id: inputId,
       type: "creative-image-input",
       position: { x: outputNode.position.x - 288, y: outputNode.position.y },
       data: {
         ...inputBase,
-        label: "图片输入",
-        creativeCategory: "文本",
+        creativeCategory: category,
         creativeCategoryKey: "text",
-        creativeAction: "图片反推提示词",
+        creativeAction: action,
         creativeActionKey: "image-to-prompt-input",
         status: "idle",
       },
@@ -255,10 +233,10 @@ export const useCreativeStore = create<CreativeState>((set, get) => ({
       data: {
         ...outputBase,
         ...extraData,
-        label: "图片反推提示词",
-        creativeCategory: "文本",
+        label: action,
+        creativeCategory: category,
         creativeCategoryKey: "text",
-        creativeAction: "图片反推提示词",
+        creativeAction: action,
         creativeActionKey: "image-to-prompt",
         status: "idle",
       } as CreativeNodeData,

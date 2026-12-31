@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { HoverInfo } from "../../../../components/ui/HoverInfo";
 import { FolderOpen, Download, Upload } from "lucide-react";
 import { Button } from "../../../../components/shadcn/button";
@@ -16,10 +17,10 @@ import {
 import { useRef } from "react";
 import { TEXT_PRIMARY, TEXT_SECONDARY, TEXT_MUTED, BORDER_COLOR, CARD_BG, INPUT_BG } from "../CanvasSettingsDialog";
 
-async function pickDirectory(): Promise<string | null> {
+async function pickDirectory(title: string): Promise<string | null> {
   if (!isTauri()) return null;
   const mod = await import("@tauri-apps/plugin-dialog");
-  const selected = await mod.open({ directory: true, multiple: false, title: "选择缓存目录" });
+  const selected = await mod.open({ directory: true, multiple: false, title });
   if (typeof selected === "string") return selected;
   return null;
 }
@@ -35,6 +36,7 @@ interface DirRowProps {
 }
 
 function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint }: DirRowProps) {
+  const { t } = useTranslation();
   return (
     <div
       className="rounded-2xl border px-3 py-3 space-y-2"
@@ -52,11 +54,11 @@ function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint 
         <Input
           readOnly
           value={value}
-          placeholder={disabled ? disabledHint : "未设置"}
+          placeholder={disabled ? disabledHint : t("gitIdentity.notSet")}
           className="h-8 flex-1 text-[12px]"
           style={{ background: INPUT_BG, borderColor: BORDER_COLOR, color: TEXT_PRIMARY }}
         />
-        <HoverInfo content={disabled ? disabledHint : "浏览"}><Button
+        <HoverInfo content={disabled ? disabledHint : t("settings.browser.browse")}><Button
           variant="outline"
           size="sm"
           className="h-8 text-[12px]"
@@ -66,7 +68,7 @@ function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint 
           style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
         >
           <FolderOpen size={16} className="mr-1" />
-          浏览
+          {t("settings.browser.browse")}
         </Button></HoverInfo>
         {value && (
           <Button
@@ -76,7 +78,7 @@ function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint 
             onClick={onClear}
             style={{ color: TEXT_SECONDARY }}
           >
-            清除
+            {t("advancedConfig.clear")}
           </Button>
         )}
       </div>
@@ -85,6 +87,7 @@ function DirRow({ label, desc, value, onBrowse, onClear, disabled, disabledHint 
 }
 
 export function WorkspaceSettingsTab() {
+  const { t } = useTranslation();
   const workspace = useCanvasSettingsStore((s) => s.workspace);
   const setWorkspaceDir = useCanvasSettingsStore((s) => s.setWorkspaceDir);
   const mode = useCanvasStore((s) => s.mode);
@@ -92,7 +95,7 @@ export function WorkspaceSettingsTab() {
   const tauri = isTauri();
 
   const handleBrowse = async (kind: "imageDir" | "videoDir") => {
-    const dir = await pickDirectory();
+    const dir = await pickDirectory(t("canvas.workspaceSettings.chooseCache"));
     if (dir) setWorkspaceDir(kind, dir);
   };
 
@@ -114,13 +117,13 @@ export function WorkspaceSettingsTab() {
     const result = parseWorkflowImport(text);
 
     if (!result.ok || !result.data) {
-      window.alert(`导入失败：${result.error}`);
+      window.alert(t("canvas.workspaceSettings.importFailed", { error: result.error }));
       return;
     }
 
     if (result.data.mode !== mode) {
       const confirmed = window.confirm(
-        `该工作流属于${result.data.mode === "creative" ? "创作" : "专业"}模式，当前为${mode === "creative" ? "创作" : "专业"}模式。是否切换模式并导入？`,
+        t("canvas.workspaceSettings.switchMode", { source: t(result.data.mode === "creative" ? "canvas.mode.creative" : "canvas.mode.professional"), current: t(mode === "creative" ? "canvas.mode.creative" : "canvas.mode.professional") }),
       );
       if (!confirmed) return;
       useCanvasStore.getState().setMode(result.data.mode);
@@ -131,23 +134,23 @@ export function WorkspaceSettingsTab() {
     store.setNodes(result.data.nodes);
     store.setEdges(result.data.edges);
 
-    window.alert("导入成功");
+    window.alert(t("canvas.workspaceSettings.imported"));
     e.target.value = "";
   };
 
   return (
     <>
       <h2 className="text-xl font-semibold mb-1.5" style={{ color: TEXT_PRIMARY }}>
-        工作区
+        {t("chatView.bottomPanel.workspace")}
       </h2>
       <p className="text-xs mb-[18px]" style={{ color: TEXT_MUTED }}>
-        指定图片与视频生成结果的本地缓存目录，或导入/导出工作流。
+        {t("canvas.workspaceSettings.hint")}
       </p>
 
       {/* Import/Export */}
       <div className="mb-6 p-4 rounded-2xl border" style={{ borderColor: BORDER_COLOR, background: CARD_BG }}>
         <Label className="text-sm font-medium mb-3 block" style={{ color: TEXT_PRIMARY }}>
-          工作流导入导出
+          {t("canvas.workspaceSettings.transfer")}
         </Label>
         <div className="flex items-center gap-2">
           <Button
@@ -158,7 +161,7 @@ export function WorkspaceSettingsTab() {
             style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
           >
             <Download size={16} className="mr-1" />
-            导出
+            {t("plugins.recording.export")}
           </Button>
           <Button
             variant="outline"
@@ -168,7 +171,7 @@ export function WorkspaceSettingsTab() {
             style={{ borderColor: BORDER_COLOR, color: TEXT_SECONDARY, background: "transparent" }}
           >
             <Upload size={16} className="mr-1" />
-            导入
+            {t("settings.general.generalSection.importBtn")}
           </Button>
           <input
             ref={fileInputRef}
@@ -179,28 +182,28 @@ export function WorkspaceSettingsTab() {
           />
         </div>
         <div className="text-xs mt-2" style={{ color: TEXT_MUTED }}>
-          导出当前画布为 JSON 文件，或从 JSON 文件导入工作流
+          {t("canvas.workspaceSettings.transferHint")}
         </div>
       </div>
 
       <div className="space-y-4">
         <DirRow
-          label="图片输出目录"
-          desc="生图节点生成的图片保存到此目录"
+          label={t("canvas.workspaceSettings.imageDir")}
+          desc={t("canvas.workspaceSettings.imageHint")}
           value={workspace.imageDir}
           onBrowse={() => handleBrowse("imageDir")}
           onClear={() => setWorkspaceDir("imageDir", "")}
           disabled={!tauri}
-          disabledHint="仅桌面应用可用"
+          disabledHint={t("canvas.workspaceSettings.desktopOnly")}
         />
         <DirRow
-          label="视频输出目录"
-          desc="视频节点生成的视频保存到此目录"
+          label={t("canvas.workspaceSettings.videoDir")}
+          desc={t("canvas.workspaceSettings.videoHint")}
           value={workspace.videoDir}
           onBrowse={() => handleBrowse("videoDir")}
           onClear={() => setWorkspaceDir("videoDir", "")}
           disabled={!tauri}
-          disabledHint="仅桌面应用可用"
+          disabledHint={t("canvas.workspaceSettings.desktopOnly")}
         />
       </div>
     </>

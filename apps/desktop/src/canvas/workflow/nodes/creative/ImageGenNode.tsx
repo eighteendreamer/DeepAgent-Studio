@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import type { CreativeNodeData } from "../../types";
 import { useCanvasMediaSrc } from "../../utils/canvasMedia";
 import { GeneratingOverlay } from "./GeneratingOverlay";
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export function ImageGenContent({ id, data }: Props) {
+  const { t } = useTranslation();
   const src = useCanvasMediaSrc(data.imageUrl);
 
   return (
@@ -29,11 +31,11 @@ export function ImageGenContent({ id, data }: Props) {
           }}
         >
           <span className="text-xs" style={{ color: "var(--wf-muted)" }}>
-            输入提示词生成图片
+            {t("canvas.creativeNodes.imagePrompt")}
           </span>
         </div>
       )}
-      {data.status === "running" && <GeneratingOverlay nodeId={id} label="图片生成中…" />}
+      {data.status === "running" && <GeneratingOverlay nodeId={id} label={t("canvas.creativeNodes.imageBusy")} />}
     </div>
   );
 }
