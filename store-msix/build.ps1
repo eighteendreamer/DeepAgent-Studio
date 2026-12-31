@@ -50,7 +50,12 @@ if (Test-Path -LiteralPath $output) {throw "Already exists, move the old package
 $sha=(& git -C $repoPath rev-parse --verify HEAD)
 if ($LASTEXITCODE -or !$sha) {throw 'Repo must be a local Git checkout.'}
 Write-Host "Building $sha in an isolated checkout. Uncommitted edits are EXCLUDED."
-$work=Join-Path ([IO.Path]::GetTempPath()) ('da-'+[guid]::NewGuid().ToString('N').Substring(0,10))
+# Keep the disposable checkout close to the drive root. NSIS still evaluates
+# every bundled resource path while generating installer.nsi, and deeply nested
+# skill references can exceed the Windows legacy path limit under %TEMP%.
+$workRoot=Join-Path ([IO.Path]::GetPathRoot($repoPath)) '.deepagent-msix'
+[void][IO.Directory]::CreateDirectory($workRoot)
+$work=Join-Path $workRoot ('da-'+[guid]::NewGuid().ToString('N').Substring(0,10))
 $source=Join-Path $work 'checkout'
 $stage=Join-Path $work 'layout'
 $names=@('WINDOWS_CERTIFICATE','WINDOWS_CERTIFICATE_PASSWORD','WINDOWS_TIMESTAMP_URL','TAURI_SIGNING_PRIVATE_KEY','TAURI_SIGNING_PRIVATE_KEY_PASSWORD','CARGO_TARGET_DIR','CARGO_BUILD_TARGET','TAURI_ENV_DEBUG','TAURI_ENV_TARGET_TRIPLE','VITE_MSIX_STORE','DEEPAGENT_SANDBOX_PUBLIC_KEY')
