@@ -478,6 +478,8 @@ struct AppState {
     attachments: Arc<AttachmentService>,
     /// Microphone recording for the desktop recording panel (office-agent).
     recording: Arc<RecordingService>,
+    /// Transient native recording owned by the DAS-Skydive island.
+    skydive_voice_session: Arc<Mutex<Option<String>>>,
     /// Managed-runtime download/install manager (office-agent).
     runtime: Arc<RuntimeService>,
     agent_cli: Arc<deepagent_app_core::agent_cli::AgentCliService>,
@@ -8055,6 +8057,119 @@ fn audio_stop_recording(
         .map_err(|e| e.to_string())
 }
 
+fn cleanup_skydive_recording(recording: &RecordingService, session_id: &str, audio_path: &str) {
+    let audio = Path::new(audio_path);
+    let transcript = audio.with_file_name(format!(
+        "{}_转写.json",
+        audio.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    for file in [audio, transcript.as_path()] {
+        if let Err(error) = std::fs::remove_file(file) {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                eprintln!("[skydive] transient audio cleanup failed: {error}");
+            }
+        }
+    }
+    if let Err(error) = recording.forget_finished(session_id) {
+        eprintln!("[skydive] transient recording cleanup failed: {error}");
+    }
+}
+
+#[tauri::command]
+fn skydive_voice_start(window: tauri::Webview, state: State<'_, AppState>) -> Result<(), String> {
+    crate::desktop_preferences::require_desktop(&window)?;
+    let mut active = state
+        .skydive_voice_session
+        .lock()
+        .map_err(|error| error.to_string())?;
+    if active.is_some() {
+        return Ok(());
+    }
+    let session = state
+        .recording
+        .start_recording("skydive-voice")
+        .map_err(|error| error.to_string())?;
+    *active = Some(session.id);
+    Ok(())
+}
+
+#[tauri::command]
+async fn skydive_voice_stop(
+    window: tauri::Webview,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    crate::desktop_preferences::require_desktop(&window)?;
+    let session_id = state
+        .skydive_voice_session
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone()
+        .ok_or_else(|| "DAS-Skydive 当前没有正在录音的会话".to_string())?;
+    let session = state
+        .recording
+        .stop_recording(&session_id)
+        .map_err(|error| error.to_string())?;
+    let audio_path = session
+        .audio_path
+        .clone()
+        .ok_or_else(|| "DAS-Skydive 录音文件不存在".to_string())?;
+    let speech = state.speech.clone();
+    let transcription = tauri::async_runtime::spawn_blocking(move || {
+        speech
+            .transcribe_file_with_prompt(&audio_path, "")
+            .map(|segments| {
+                segments
+                    .into_iter()
+                    .map(|segment| segment.text)
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .trim()
+                    .to_string()
+            })
+            .map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())
+    .and_then(|result| result);
+    cleanup_skydive_recording(
+        &state.recording,
+        &session_id,
+        session.audio_path.as_deref().unwrap_or_default(),
+    );
+    *state
+        .skydive_voice_session
+        .lock()
+        .map_err(|error| error.to_string())? = None;
+    transcription
+}
+
+#[tauri::command]
+fn skydive_voice_cancel(window: tauri::Webview, state: State<'_, AppState>) -> Result<(), String> {
+    crate::desktop_preferences::require_desktop(&window)?;
+    let session_id = state
+        .skydive_voice_session
+        .lock()
+        .map_err(|error| error.to_string())?
+        .clone();
+    let Some(session_id) = session_id else {
+        return Ok(());
+    };
+    let session = state
+        .recording
+        .stop_recording(&session_id)
+        .map_err(|error| error.to_string())?;
+    if let Some(audio_path) = session.audio_path.as_deref() {
+        cleanup_skydive_recording(&state.recording, &session_id, audio_path);
+    } else {
+        let _ = state.recording.forget_finished(&session_id);
+    }
+    *state
+        .skydive_voice_session
+        .lock()
+        .map_err(|error| error.to_string())? = None;
+    Ok(())
+}
+
 // ---- managed runtimes (office-agent: on-demand download into app data) ----
 
 #[tauri::command]
@@ -9754,6 +9869,7 @@ pub fn run() {
                 preview,
                 attachments,
                 recording,
+                skydive_voice_session: Arc::new(Mutex::new(None)),
                 runtime,
                 agent_cli,
                 video_trim_operations: Arc::new(Mutex::new(HashMap::new())),
@@ -10228,6 +10344,9 @@ pub fn run() {
             audio_pause_recording,
             audio_resume_recording,
             audio_stop_recording,
+            skydive_voice_start,
+            skydive_voice_stop,
+            skydive_voice_cancel,
             runtime_prepare_for_update,
             runtime_list,
             workspace_tools::workspace_tools_status,

@@ -3727,6 +3727,24 @@ export async function skydiveCaptureScreen(): Promise<PersistedAttachment> {
   throw new Error("native Skydive screen capture requires the desktop app");
 }
 
+export async function skydiveVoiceStart(): Promise<void> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<void>("skydive_voice_start");
+  throw new Error("native Skydive voice capture requires the desktop app");
+}
+
+export async function skydiveVoiceStop(): Promise<string> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<string>("skydive_voice_stop");
+  throw new Error("native Skydive voice capture requires the desktop app");
+}
+
+export async function skydiveVoiceCancel(): Promise<void> {
+  const invoke = getInvoke();
+  if (invoke) return invoke<void>("skydive_voice_cancel");
+  throw new Error("native Skydive voice capture requires the desktop app");
+}
+
 export async function attachmentRemove(id: string, sessionId?: string | null): Promise<boolean> {
   const invoke = getInvoke();
   if (invoke) return invoke<boolean>("attachment_remove", { id, sessionId: sessionId ?? null });

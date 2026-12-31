@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Mic, MicOff, MonitorUp } from "lucide-react";
+import { Check, Mic, MicOff, MonitorUp, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { skydiveCaptureScreen } from "../api";
+import { skydiveCaptureScreen, skydiveVoiceCancel, skydiveVoiceStart, skydiveVoiceStop } from "../api";
 import type { ComposerAttachment, PersistedAttachment } from "../types";
 import { Button } from "./shadcn/button";
 
@@ -10,27 +10,6 @@ interface Props {
   onClose: () => void;
   onSubmit: (prompt: string, attachments: ComposerAttachment[]) => Promise<boolean | void>;
 }
-
-interface SpeechResultEvent extends Event {
-  resultIndex: number;
-  results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }>;
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  continuous: boolean;
-  interimResults: boolean;
-  onresult: ((event: SpeechResultEvent) => void) | null;
-  onerror: ((event: Event) => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechWindow = Window & {
-  SpeechRecognition?: new () => SpeechRecognitionLike;
-  webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-};
 
 function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl?: string): ComposerAttachment {
   return {
@@ -54,7 +33,7 @@ function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl?: stri
  */
 export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
-  const speechRef = useRef<SpeechRecognitionLike | null>(null);
+  const voiceActiveRef = useRef(false);
   const taskRef = useRef("");
   const [task, setTask] = useState("");
   const [interim, setInterim] = useState("");
@@ -67,13 +46,6 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const [voicePermission, setVoicePermission] = useState(true);
   const [permissionBusy, setPermissionBusy] = useState(false);
   const [permissionError, setPermissionError] = useState<string | null>(null);
-
-  const stopVoice = useCallback(() => {
-    speechRef.current?.stop();
-    speechRef.current = null;
-    setListening(false);
-    setInterim("");
-  }, []);
 
   const stopCapture = useCallback(() => {
     setCapturing(false);
@@ -88,21 +60,6 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
       const message = t("skydive.nativeCaptureFailed", { error: String(cause) });
       setError(message);
       setPermissionError(message);
-      return false;
-    }
-  }, [t]);
-
-  const requestVoicePermission = useCallback(async () => {
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setPermissionError(t("skydive.voicePermissionFailed"));
-      return false;
-    }
-    try {
-      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      audioStream.getTracks().forEach(track => track.stop());
-      return true;
-    } catch (cause) {
-      setPermissionError(t("skydive.voicePermissionFailed") + " " + String(cause));
       return false;
     }
   }, [t]);
@@ -130,77 +87,86 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
     }
   }, [capturing, busy, onSubmit, t]);
 
-  const startVoice = useCallback(() => {
-    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setError(t("skydive.voiceUnsupported"));
+  const startVoice = useCallback(async () => {
+    if (voiceActiveRef.current) return true;
+    try {
+      await skydiveVoiceStart();
+      voiceActiveRef.current = true;
+      setListening(true);
+      setInterim("正在录音…");
+      setError(null);
+      return true;
+    } catch (cause) {
+      const message = t("skydive.voiceStartFailed", { error: String(cause) });
+      setError(message);
+      setPermissionError(message);
+      return false;
+    }
+  }, [t]);
+
+  const stopVoice = useCallback(async () => {
+    if (!voiceActiveRef.current) {
+      setListening(false);
       return;
     }
-
-    setError(null);
-    const recognition = new SpeechRecognition();
-    recognition.lang = "zh-CN";
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.onresult = event => {
-      let finalText = "";
-      let interimText = "";
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        if (result.isFinal) finalText += result[0]?.transcript ?? "";
-        else interimText += result[0]?.transcript ?? "";
-      }
-      setInterim(interimText);
-      if (!finalText.trim()) return;
-
-      const nextTask = taskRef.current + (taskRef.current ? " " : "") + finalText.trim();
+    voiceActiveRef.current = false;
+    setListening(false);
+    setInterim("");
+    try {
+      const text = (await skydiveVoiceStop()).trim();
+      if (!text) return;
+      const nextTask = taskRef.current + (taskRef.current ? " " : "") + text;
       taskRef.current = nextTask;
       setTask(nextTask);
-      stopVoice();
       void submitTask(nextTask);
-    };
-    recognition.onerror = () => {
-      if (!speechRef.current) return;
-      setError(t("skydive.voiceFailed"));
-      stopVoice();
-    };
-    recognition.onend = () => {
-      if (speechRef.current === recognition) {
-        speechRef.current = null;
-        setListening(false);
-        setInterim("");
-      }
-    };
-    speechRef.current = recognition;
-    setListening(true);
-    recognition.start();
-  }, [stopVoice, submitTask, t]);
+    } catch (cause) {
+      setError(t("skydive.voiceStopFailed", { error: String(cause) }));
+    }
+  }, [submitTask, t]);
+
+  const cancelVoice = useCallback(async () => {
+    if (!voiceActiveRef.current) return;
+    voiceActiveRef.current = false;
+    setListening(false);
+    setInterim("");
+    await skydiveVoiceCancel().catch(() => undefined);
+  }, []);
 
   const toggleVoice = useCallback(() => {
-    if (listening) stopVoice();
-    else if (!capturing) {
+    if (listening) {
+      void stopVoice();
+      return;
+    }
+    if (!capturing) {
       void startCapture().then(captureStarted => {
-        if (captureStarted) startVoice();
+        if (captureStarted) void startVoice();
       });
-    } else startVoice();
+      return;
+    }
+    void startVoice();
   }, [capturing, listening, startCapture, startVoice, stopVoice]);
 
   const authorizeSession = useCallback(async () => {
     setPermissionBusy(true);
     setPermissionError(null);
     const captureStarted = screenPermission ? await startCapture() : true;
-    const voiceGranted = voicePermission ? await requestVoicePermission() : true;
-    const allowed = captureStarted && voiceGranted;
+    const voiceStarted = voicePermission ? await startVoice() : true;
+    const allowed = captureStarted && voiceStarted;
     if (allowed) {
       setPermissionPrompt(false);
-      if (voicePermission) startVoice();
     }
     setPermissionBusy(false);
-  }, [requestVoicePermission, screenPermission, startCapture, startVoice, voicePermission]);
+  }, [screenPermission, startCapture, startVoice, voicePermission]);
+
+  const finishSession = useCallback(async () => {
+    await cancelVoice();
+    stopCapture();
+    onClose();
+  }, [cancelVoice, onClose, stopCapture]);
 
   useEffect(() => {
     if (!open) {
-      stopVoice();
+      void cancelVoice();
       stopCapture();
       return;
     }
@@ -214,15 +180,15 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
     setScreenPermission(true);
     setVoicePermission(true);
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") void finishSession();
     };
     window.addEventListener("keydown", handleEscape);
     return () => {
       window.removeEventListener("keydown", handleEscape);
-      stopVoice();
+      void cancelVoice();
       stopCapture();
     };
-  }, [open, onClose, stopCapture, stopVoice]);
+  }, [cancelVoice, finishSession, open, stopCapture]);
 
   if (!open) return null;
 
@@ -289,6 +255,15 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
             aria-label={listening ? t("skydive.stopVoice") : t("skydive.startVoice")}
           >
             {listening ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-8 w-8 shrink-0 rounded-full text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+            onClick={() => void finishSession()}
+            aria-label={t("skydive.close")}
+          >
+            <X className="h-4 w-4" />
           </Button>
         </div>
       </div>
