@@ -311,7 +311,7 @@ impl RunAssembler<'_> {
             env_mode: None,
             connection_id: None,
             local_exec_mode: Some(environment.local_execution_mode),
-            force_sandbox_backend: environment.sandbox_backend.is_some(),
+            sandbox_backend: environment.sandbox_backend,
             local_command_executor: executor.clone(),
             bash_external_safety_gate: matches!(
                 environment.policy,
@@ -327,7 +327,7 @@ impl RunAssembler<'_> {
             env_mode: effective_env_mode,
             connection_id,
             local_exec_mode: Some(environment.local_execution_mode),
-            force_sandbox_backend: environment.sandbox_backend.is_some(),
+            sandbox_backend: environment.sandbox_backend,
             local_command_executor: executor.clone(),
             bash_external_safety_gate: true,
             session_id,

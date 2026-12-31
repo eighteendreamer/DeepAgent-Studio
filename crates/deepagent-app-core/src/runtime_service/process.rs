@@ -42,6 +42,38 @@ pub(crate) struct ResolvedProgram {
 }
 
 impl RuntimeBroker {
+    /// Passive counterpart to named program resolution. No project launchers,
+    /// version commands or writes. A candidate is not backend execution proof.
+    pub(crate) fn program_hint(
+        &self,
+        kind: RuntimeKind,
+    ) -> Option<(PathBuf, RuntimeSource, Option<String>)> {
+        let service = self.service();
+        let disabled = kind != RuntimeKind::Java && !service.workspace_tools_enabled();
+        let local = service
+            .local_runtime_candidates(kind, disabled)
+            .map(|path| (path, RuntimeSource::Local));
+        let managed = (!disabled)
+            .then(|| service.managed_runtime_candidates(kind))
+            .into_iter()
+            .flatten()
+            .map(|path| (path, RuntimeSource::Managed));
+        local.chain(managed).find_map(|(path, source)| {
+            if !path.is_absolute() {
+                return None;
+            }
+            let executable = physical(&path).ok()?;
+            let version = match service
+                .probes
+                .known_version(&executable, source == RuntimeSource::Managed)
+            {
+                Some(None) => return None,
+                known => known.flatten(),
+            };
+            Some((executable, source, version))
+        })
+    }
+
     pub(crate) fn resolve_program(
         &self,
         name: &str,

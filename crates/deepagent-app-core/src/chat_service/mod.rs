@@ -1886,12 +1886,13 @@ impl ChatService {
             env_mode,
             connection_id,
             local_exec_mode,
-            force_sandbox_backend: false,
+            sandbox_backend: None,
             bash_external_safety_gate,
             bash_allow: self.bash_allow.clone(),
             settings: self.settings.clone(),
             executor_factory: self.executor_factory.clone(),
             local_command_executor,
+            runtime_broker: self.runtime_broker.clone(),
             knowledge: self
                 .knowledge
                 .as_ref()

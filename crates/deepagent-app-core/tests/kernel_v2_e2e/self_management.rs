@@ -18,6 +18,30 @@ const QUERIES: [&str; 7] = [
 
 type CacheSnapshot = Vec<(PathBuf, Vec<u8>)>;
 
+struct NoCommands;
+
+#[async_trait]
+impl deepagent_app_core::SandboxBackend for NoCommands {
+    fn capabilities(&self) -> deepagent_app_core::SandboxCapabilities {
+        deepagent_app_core::SandboxCapabilities {
+            kind: deepagent_app_core::SandboxBackendKind::WindowsRestrictedToken,
+            available: true,
+            supports_one_shot: true,
+            supports_interactive_pty: false,
+            supports_network_toggle: false,
+            supports_readonly_mapping: false,
+            message: "inspection fixture".into(),
+        }
+    }
+
+    async fn execute(
+        &self,
+        _: deepagent_app_core::SandboxExecutionRequest,
+    ) -> Result<deepagent_app_core::SandboxExecutionResult> {
+        panic!("inspection must not launch commands")
+    }
+}
+
 struct InspectionScript {
     inner: ReplayTransport,
     runtime_dir: PathBuf,
@@ -60,7 +84,7 @@ fn cache_snapshot(root: &std::path::Path) -> CacheSnapshot {
 }
 
 #[tokio::test]
-async fn discovers_all_seven_and_persists_redacted_tool_roundtrips() {
+async fn discovers_self_and_host_capabilities_and_persists_redacted_tool_roundtrips() {
     let root = tempfile::tempdir().unwrap();
     let db = Arc::new(Database::open_in_memory().unwrap());
     let settings = Arc::new(SettingsService::new(
@@ -103,6 +127,7 @@ async fn discovers_all_seven_and_persists_redacted_tool_roundtrips() {
             response_function_calls(
                 QUERIES
                     .iter()
+                    .chain(["host_capabilities"].iter())
                     .map(|&name| (name, name, json!({})))
                     .collect(),
             ),
@@ -111,6 +136,10 @@ async fn discovers_all_seven_and_persists_redacted_tool_roundtrips() {
         requests: requests.clone(),
     });
     let chat = ChatService::new(db, settings.clone(), transport, root.path())
+        .with_sandbox_backend_registry(Arc::new(deepagent_app_core::SandboxBackendRegistry::new(
+            deepagent_app_core::SandboxBackendKind::WindowsRestrictedToken,
+            [Arc::new(NoCommands) as Arc<dyn deepagent_app_core::SandboxBackend>],
+        )))
         .with_mcp(mcp.clone())
         .with_runtime_broker(Arc::new(RuntimeBroker::new(runtime)));
     let run_id = "self-management-read-only";
@@ -146,10 +175,10 @@ async fn discovers_all_seven_and_persists_redacted_tool_roundtrips() {
             .any(|t| t["name"] == name || t["function"]["name"] == name)
     };
     assert!(advertised(0, "tool_search"));
-    for name in QUERIES {
+    for name in QUERIES.into_iter().chain(["host_capabilities"]) {
         assert_eq!(
             advertised(0, name),
-            name == "self_status",
+            matches!(name, "self_status" | "host_capabilities"),
             "initial visibility of {name}"
         );
         assert!(advertised(1, name), "missing schema {name}");
@@ -170,6 +199,12 @@ async fn discovers_all_seven_and_persists_redacted_tool_roundtrips() {
     }
     let observed = requests[2]["input"].to_string();
     for expected in [
+        "registered_tools",
+        "windows_restricted_token",
+        "run_process",
+        "read_scope",
+        "runtimes",
+        "write_scope",
         "fixture-mcp",
         "user_global",
         "workspaceToolsEnabled",

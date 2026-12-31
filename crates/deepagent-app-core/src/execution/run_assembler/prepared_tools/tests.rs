@@ -360,7 +360,7 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             env_mode: None,
             connection_id: None,
             local_exec_mode: Some(crate::settings::LocalExecutionMode::Direct),
-            force_sandbox_backend: false,
+            sandbox_backend: None,
             local_command_executor: None,
             bash_external_safety_gate: true,
             session_id: &session_id,
@@ -478,6 +478,19 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         .tool
         .should_defer());
     let mut lazy_registry = prepared.toolset.registry.clone();
+    let mut remote = base();
+    assert!(child_registry(base(), Some("remote"))
+        .unwrap()
+        .get("host_capabilities")
+        .is_none());
+    remote.env_mode = Some("remote");
+    remote.connection_id = Some("test");
+    remote.executor_factory = Some(Arc::new(|_| Arc::new(deepagent_builtins::SystemExecutor)));
+    assert!(build_base_tool_registry(remote)
+        .unwrap()
+        .0
+        .get("host_capabilities")
+        .is_none());
     let granted = crate::tool_runtime::main_run_permissions(
         &lazy_registry,
         crate::settings::ApprovalPolicy::FullAccess,
@@ -493,6 +506,37 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
         &granted,
     )
     .unwrap();
+    assert!(lazy
+        .tools
+        .iter()
+        .any(|t| t.function.name == "host_capabilities"));
+    for (registry, main) in [
+        (&prepared.toolset.registry, true),
+        (prepared.sub_registry.as_ref(), false),
+    ] {
+        let output = registry
+            .invoke(
+                "host_capabilities",
+                serde_json::json!({}),
+                &PermissionSet::read_only(),
+                false,
+            )
+            .await
+            .unwrap();
+        assert!(output.ok);
+        assert_eq!(output.value["workspace"]["write_scope"], "none");
+        assert_eq!(output.value["runtimes"]["status"], "broker_unavailable");
+        let names = &output.value["execution"]["registered_tools"];
+        if main {
+            assert!(!names
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == "run_process"));
+        } else {
+            assert!(names.is_null());
+        }
+    }
     assert_eq!(
         lazy.tools
             .iter()
@@ -653,7 +697,7 @@ async fn git_worktree_main_binding_rebuild_does_not_enter_child_toolsets() {
             env_mode: None,
             connection_id: None,
             local_exec_mode: Some(crate::settings::LocalExecutionMode::Direct),
-            force_sandbox_backend: false,
+            sandbox_backend: None,
             local_command_executor: None,
             bash_external_safety_gate: true,
             session_id: &session_id,

@@ -877,6 +877,12 @@ impl ChatSubagentRunner {
                 )?
                 .0;
             for spec in rebound.iter_specs() {
+                // An isolated worktree must not add host discovery to a remote run.
+                if spec.descriptor.name == "host_capabilities"
+                    && self.registry.get("host_capabilities").is_none()
+                {
+                    continue;
+                }
                 // The parent registry captured the session's project when the
                 // run started. Rebinding filesystem tools to an isolated root
                 // must not change session_search to the currently active UI

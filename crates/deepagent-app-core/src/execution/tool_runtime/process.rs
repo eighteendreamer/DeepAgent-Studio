@@ -308,7 +308,7 @@ impl Tool for Processes {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "run_process".into(),
-            description: "Run a local executable with literal argv. Prefer for node, npm, python and java after shell lookup failures. For availability only, use intent=check_runtime with a runtime name and args=[]. Host plans and probes the runtime, runs the requested command once, and verifies outputs. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks, not grants. Follow execution.next_action on failure.".into(),
+            description: "Run a local executable with literal argv. Prefer runtime names node, npm, python and java over shell lookup or guessed paths. For availability only, use intent=check_runtime with a runtime name and args=[]. Host plans and probes the runtime, runs the requested command once, and verifies outputs. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks, not grants. Follow execution.next_action on failure.".into(),
             parameters: json!({"type":"object","additionalProperties":false,"required":["program","args"],"properties":{
                 "program":{"type":"string","description":"node, npm, python, java or an authorized absolute native executable"},
                 "intent":{"type":"string","enum":["run","check_runtime"],"default":"run"},

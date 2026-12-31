@@ -193,7 +193,7 @@ impl RuntimeKind {
             _ => None,
         }
     }
-    fn command(self) -> &'static str {
+    pub(crate) fn command(self) -> &'static str {
         match self {
             Self::Node => "node",
             Self::Python => "python",
@@ -1045,16 +1045,7 @@ impl RuntimeService {
                     }
                 }
             }
-            let managed = self.managed_runtime_candidates(requirement.kind);
-            for path in executables_on_path(requirement.kind.command()) {
-                // A prior child/process environment may already contain our
-                // managed bin directory. It must not become a "local" runtime
-                // and hide a compatible user installation later on PATH.
-                if managed.iter().any(|candidate| same_path(candidate, &path))
-                    || (disabled && self.workspace_path(&path))
-                {
-                    continue;
-                }
+            for path in self.local_runtime_candidates(requirement.kind, disabled) {
                 if let Some(found) = self.probes.inspect_local(&path, &requirement.version) {
                     return Ok(resolution(
                         found,
@@ -1323,6 +1314,21 @@ impl RuntimeService {
             );
         }
         env
+    }
+
+    // A managed bin inherited on PATH must not shadow a user installation.
+    fn local_runtime_candidates(
+        &self,
+        kind: RuntimeKind,
+        disabled: bool,
+    ) -> impl Iterator<Item = PathBuf> + '_ {
+        let managed = self.managed_runtime_candidates(kind);
+        executables_on_path(kind.command())
+            .into_iter()
+            .filter(move |path| {
+                !managed.iter().any(|candidate| same_path(candidate, path))
+                    && !(disabled && self.workspace_path(path))
+            })
     }
 
     fn managed_runtime_candidates(&self, kind: RuntimeKind) -> Vec<PathBuf> {

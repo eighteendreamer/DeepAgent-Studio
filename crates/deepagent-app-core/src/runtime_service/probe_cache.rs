@@ -156,6 +156,22 @@ impl RuntimeProbeCache {
         })
     }
 
+    /// An observation must never trigger a cache fill, a lock file or a process.
+    /// A cached failure is distinct from a candidate that has not been probed.
+    pub(super) fn known_version(&self, executable: &Path, managed: bool) -> Option<Option<String>> {
+        let identity = ExecutableIdentity::capture(executable)?;
+        self.cached(&identity, managed)
+    }
+
+    fn cached(&self, identity: &ExecutableIdentity, managed: bool) -> Option<Option<String>> {
+        self.entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&(identity.canonical_path.clone(), managed))
+            .filter(|record| &record.executable == identity && record.usable())
+            .map(ProbeRecord::result)
+    }
+
     fn version(&self, executable: &Path, allow_disk: bool) -> Option<String> {
         if !executable.is_file() {
             return None;
@@ -175,14 +191,8 @@ impl RuntimeProbeCache {
         // Slow probes share only their own executable's gate. Cached SDK reads
         // never queue behind a different broken version-manager wrapper.
         let _gate = gate.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(record) = self
-            .entries
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .get(&(identity.canonical_path.clone(), allow_disk))
-            .filter(|record| record.executable == identity && record.usable())
-        {
-            return record.result();
+        if let Some(result) = self.cached(&identity, allow_disk) {
+            return result;
         }
         let digest = Sha256::digest(identity.canonical_path.as_os_str().as_encoded_bytes());
         let path = self.directory.join(format!("{digest:x}.json"));

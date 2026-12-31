@@ -140,6 +140,18 @@ pub(super) struct PreparedMainRunTools {
     pub(super) parent_discovered_snapshot: deepagent_builtins::tool_search::ToolSelection,
 }
 
+fn child_registry(
+    base: ToolRegistryBuildRequest<'_>,
+    parent_mode: Option<&str>,
+) -> Result<Arc<ToolRegistry>> {
+    let mut registry = build_base_tool_registry(base)?.0;
+    // A remote parent can have a locally assembled child toolset.
+    if parent_mode == Some("remote") {
+        registry.unregister("host_capabilities");
+    }
+    Ok(Arc::new(registry))
+}
+
 impl RunAssembler<'_> {
     /// Prepare the unique registry consumed by the normal run. No ModelClient,
     /// credentials, event sink or active run is needed to build its tool face.
@@ -148,7 +160,7 @@ impl RunAssembler<'_> {
         request: MainRunPreparationRequest<'_>,
     ) -> Result<PreparedMainRunTools> {
         let root = request.base.root.to_owned();
-        let sub_registry = Arc::new(build_base_tool_registry(request.sub_base)?.0);
+        let sub_registry = child_registry(request.sub_base, request.base.env_mode)?;
         let agents = collect_runtime_agent_definitions(
             [root, self.workspace.to_owned()],
             request.plugin_projection,

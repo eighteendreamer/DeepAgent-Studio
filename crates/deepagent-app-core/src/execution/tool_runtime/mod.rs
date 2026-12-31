@@ -12,6 +12,7 @@ use deepagent_tools::{
     ToolOutput, ToolProvenance, ToolRegistry,
 };
 
+mod capabilities;
 pub(crate) mod process;
 use crate::knowledge_service::KnowledgeService;
 use crate::mcp_runtime::attach_scoped_mcp_tools;
@@ -243,13 +244,17 @@ pub(crate) struct ToolRegistryBuildRequest<'a> {
     /// sandbox backend in the command path even for a FullAccess profile,
     /// where the legacy `local_exec_mode` would otherwise choose host direct
     /// execution and discard the backend selection.
-    pub(crate) force_sandbox_backend: bool,
+    pub(crate) sandbox_backend: Option<crate::sandbox_backend::SandboxBackendKind>,
     pub(crate) bash_external_safety_gate: bool,
     pub(crate) bash_allow: Vec<String>,
     pub(crate) settings: Arc<SettingsService>,
     pub(crate) executor_factory: Option<CommandExecutorFactory>,
     pub(crate) local_command_executor:
         Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>,
+    /// The one host runtime resolver shared with structured process tools.
+    /// Keeping it in the base registry makes capability discovery available to
+    /// every local run, including read-only runs that cannot launch processes.
+    pub(crate) runtime_broker: Option<Arc<crate::RuntimeBroker>>,
     pub(crate) knowledge: Option<Arc<KnowledgeService>>,
     pub(crate) cron: Option<Arc<crate::CronService>>,
     pub(crate) project_map: Option<Arc<ProjectMapService>>,
@@ -263,6 +268,18 @@ pub(crate) struct ToolRegistryBuildRequest<'a> {
 }
 
 pub(crate) fn build_base_tool_registry(
+    request: ToolRegistryBuildRequest<'_>,
+) -> Result<(ToolRegistry, deepagent_builtins::TodoStore)> {
+    let host = capabilities::HostCapabilitiesTool::local(&request);
+    let (mut registry, todo_store) = build_builtin_registry(request)?;
+    if let Some(host) = host {
+        // A child can narrow this registry later. Do not publish the parent's tool list.
+        registry.register(Arc::new(host))?;
+    }
+    Ok((registry, todo_store))
+}
+
+fn build_builtin_registry(
     request: ToolRegistryBuildRequest<'_>,
 ) -> Result<(ToolRegistry, deepagent_builtins::TodoStore)> {
     use deepagent_builtins::{
@@ -289,7 +306,7 @@ pub(crate) fn build_base_tool_registry(
         }
         config = config.with_command_executor(executor);
     } else if request.env_mode != Some("remote") {
-        let use_sandbox = request.force_sandbox_backend
+        let use_sandbox = request.sandbox_backend.is_some()
             || !matches!(request.local_exec_mode, Some(LocalExecutionMode::Direct));
         if use_sandbox {
             if let Some(executor) = request.local_command_executor {
@@ -899,7 +916,8 @@ where
     let plugins = request.base.plugins.clone();
     #[cfg(feature = "wasm")]
     let wasm_tools_root = request.base.root.to_path_buf();
-    let (mut registry, todo_store) = build_base_tool_registry(request.base)?;
+    let host = capabilities::HostCapabilitiesTool::local(&request.base);
+    let (mut registry, todo_store) = build_builtin_registry(request.base)?;
     for tool in request.terminal_tools {
         registry.register(tool)?;
     }
@@ -954,6 +972,10 @@ where
     // unconditionally; the ModelAgent applies the removal to the live window.
     let _ = registry.register(Arc::new(deepagent_builtins::SnipHistoryTool::new()));
     let granted = main_run_permissions(&registry, request.policy);
+    if let Some(host) = host {
+        crate::tool_manifest::defer_optional_builtins(&mut registry)?;
+        host.register(&mut registry, &granted)?;
+    }
     let manifest = prepare_tool_manifest(
         &mut registry,
         request.tool_search_mode,
