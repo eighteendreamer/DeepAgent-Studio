@@ -18,6 +18,7 @@ import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { cn } from "./shadcn/utils";
+import { AnimatedFileTree } from "./ui/animated-file-tree";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -228,6 +229,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
   const [sessionMenu, setSessionMenu] = useState<{
     id: string; position: { left: number; top: number }; open: boolean;
   } | null>(null);
+  const [hoveredTreeId, setHoveredTreeId] = useState<string | null>(null);
   const menuSession = sessions.find((session) => session.id === sessionMenu?.id);
   const pinFocus = useRef<{ path: string; pinned: boolean } | null>(null);
   const [activeProjectMenu, setActiveProjectMenu] = useState<{
@@ -410,8 +412,11 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
         key={s.id}
         data-session-id={s.id}
         data-running={isRunning}
-        data-tree-active={active || undefined}
+        data-tree-node={!isTopLevel || undefined}
+        data-tree-active={!isTopLevel && active ? "true" : undefined}
         data-custom-contextmenu={sessionActions ? "1" : undefined}
+        onMouseEnter={() => !isTopLevel && setHoveredTreeId(s.id)}
+        onMouseLeave={() => !isTopLevel && setHoveredTreeId(null)}
         onContextMenu={(event) => {
           if (!sessionActions) return;
           event.preventDefault();
@@ -426,6 +431,26 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             : "text-text-base hover:bg-sidebar-highlight",
         )}
       >
+        {!isTopLevel && active && (
+          <motion.span
+            layoutId="sidebar-project-active-session"
+            className="sidebar-tree-active-pill"
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={{ type: "spring", stiffness: 480, damping: 34 }}
+            aria-hidden="true"
+          />
+        )}
+        {!isTopLevel && hoveredTreeId === s.id && !active && (
+          <motion.span
+            layoutId="sidebar-project-hover-session"
+            className="sidebar-tree-hover-pill"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.14 }}
+            aria-hidden="true"
+          />
+        )}
         <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at, t)}`} side="right">
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
           onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
@@ -600,21 +625,23 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             initial={{ opacity: 0, height: 0, y: -4 }}
             animate={{ opacity: 1, height: "auto", y: 0 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="sidebar-project-tree-children flex flex-col mt-1.5 space-y-1.5"
+            className="sidebar-project-tree-children"
           >
-            {projSessions.length === 0 ? (
-              <div className="flex h-8 items-center pl-[26px] text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
-            ) : (
-              renderSessionList(visibleSessions, `project:${proj}`)
-            )}
-            {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
-              <Button variant="ghost" size="sm"
-                className="h-7 w-full justify-start rounded-md pl-[26px] pr-2.5 text-[13px] font-normal"
-                aria-expanded={showAll}
-                onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
-                {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
-              </Button>
-            )}
+            <AnimatedFileTree>
+              {projSessions.length === 0 ? (
+                <div className="sidebar-project-tree-empty">{t("sidebar.noChats")}</div>
+              ) : (
+                renderSessionList(visibleSessions, `project:${proj}`)
+              )}
+              {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
+                <Button variant="ghost" size="sm"
+                  className="sidebar-project-tree-more h-7 w-full justify-start rounded-md pr-2.5 text-[13px] font-normal"
+                  aria-expanded={showAll}
+                  onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
+                  {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
+                </Button>
+              )}
+            </AnimatedFileTree>
           </motion.div>
         )}
       </div>
