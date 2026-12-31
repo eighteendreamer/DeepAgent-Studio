@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Activity, Mic, MicOff, MonitorUp, MousePointer2, Square, X } from "lucide-react";
+import { Check, Mic, MicOff, MonitorUp } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { getHarnessModelSelection } from "../harnessModelsApi";
 import { attachmentIngest } from "../api";
 import type { ComposerAttachment, PersistedAttachment } from "../types";
 import { Button } from "./shadcn/button";
@@ -50,22 +49,26 @@ function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl: strin
 }
 
 /**
- * DAS-Skydive MVP island. The capture stream stays hidden and is only used to
- * produce the temporary frame sent through the existing Harness model factory.
+ * Minimal Skydive island. Authorization starts whole-screen capture and voice
+ * transcription. A final transcript is sent through the Harness factory.
  */
 export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const speechRef = useRef<SpeechRecognitionLike | null>(null);
-  const [model, setModel] = useState<string | null>(null);
+  const taskRef = useRef("");
   const [task, setTask] = useState("");
   const [interim, setInterim] = useState("");
   const [capturing, setCapturing] = useState(false);
   const [listening, setListening] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [permissionPrompt, setPermissionPrompt] = useState(false);
+  const [screenPermission, setScreenPermission] = useState(true);
+  const [voicePermission, setVoicePermission] = useState(true);
+  const [permissionBusy, setPermissionBusy] = useState(false);
+  const [permissionError, setPermissionError] = useState<string | null>(null);
 
   const stopVoice = useCallback(() => {
     speechRef.current?.stop();
@@ -81,35 +84,12 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
     setCapturing(false);
   }, []);
 
-  useEffect(() => {
-    if (!open) {
-      stopVoice();
-      stopCapture();
-      return;
-    }
-    let cancelled = false;
-    void getHarnessModelSelection()
-      .then(selection => {
-        if (!cancelled) {
-          setModel(selection ? (selection.displayName || selection.modelName) + " · " + selection.protocol : null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setModel(null);
-      });
-    return () => {
-      cancelled = true;
-      stopVoice();
-      stopCapture();
-    };
-  }, [open, stopCapture, stopVoice]);
-
   const startCapture = useCallback(async () => {
-    setError(null);
-    setSent(false);
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      setError(t("skydive.unsupported"));
-      return;
+      const message = t("skydive.unsupported");
+      setError(message);
+      setPermissionError(message);
+      return false;
     }
     try {
       stopCapture();
@@ -125,62 +105,39 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
         await videoRef.current.play();
       }
       setCapturing(true);
+      return true;
     } catch (cause) {
-      setError(t("skydive.startFailed", { error: String(cause) }));
+      const message = t("skydive.startFailed", { error: String(cause) });
+      setError(message);
+      setPermissionError(message);
       stopCapture();
+      return false;
     }
   }, [stopCapture, t]);
 
-  const toggleVoice = useCallback(() => {
-    if (listening) {
-      stopVoice();
-      return;
+  const requestVoicePermission = useCallback(async () => {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setPermissionError(t("skydive.voicePermissionFailed"));
+      return false;
     }
-    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      setError(t("skydive.voiceUnsupported"));
-      return;
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      audioStream.getTracks().forEach(track => track.stop());
+      return true;
+    } catch (cause) {
+      setPermissionError(t("skydive.voicePermissionFailed") + " " + String(cause));
+      return false;
     }
-    setError(null);
-    const recognition = new SpeechRecognition();
-    recognition.lang = "zh-CN";
-    recognition.continuous = true;
-    recognition.interimResults = true;
-    recognition.onresult = event => {
-      let finalText = "";
-      let interimText = "";
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index];
-        if (result.isFinal) finalText += result[0]?.transcript ?? "";
-        else interimText += result[0]?.transcript ?? "";
-      }
-      if (finalText) {
-        setTask(previous => previous + (previous ? " " : "") + finalText.trim());
-      }
-      setInterim(interimText);
-    };
-    recognition.onerror = () => {
-      setError(t("skydive.voiceFailed"));
-      stopVoice();
-    };
-    recognition.onend = () => {
-      speechRef.current = null;
-      setListening(false);
-      setInterim("");
-    };
-    speechRef.current = recognition;
-    setListening(true);
-    recognition.start();
-  }, [listening, stopVoice, t]);
+  }, [t]);
 
-  const executeProbe = useCallback(async () => {
-    const prompt = task.trim();
+  const submitTask = useCallback(async (prompt: string) => {
     const video = videoRef.current;
     if (!prompt || !video || !capturing || video.videoWidth < 1 || video.videoHeight < 1) {
-      setError(t("skydive.taskRequired"));
+      setError(t("skydive.captureRequired"));
       return;
     }
-    stopVoice();
+    if (busy) return;
+
     setBusy(true);
     setError(null);
     try {
@@ -201,58 +158,176 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
       if (attachment.status !== "ready" || !attachment.originalPath) {
         throw new Error(attachment.error || t("skydive.saveFrameFailed"));
       }
-      await onSubmit("[DAS-Skydive MVP] " + prompt, [attachment]);
-      setSent(true);
+      await onSubmit("[DAS-Skydive] " + prompt, [attachment]);
     } catch (cause) {
       setError(t("skydive.testFailed", { error: String(cause) }));
     } finally {
       setBusy(false);
     }
-  }, [capturing, onSubmit, stopVoice, t, task]);
+  }, [capturing, busy, onSubmit, t]);
+
+  const startVoice = useCallback(() => {
+    const SpeechRecognition = (window as SpeechWindow).SpeechRecognition ?? (window as SpeechWindow).webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      setError(t("skydive.voiceUnsupported"));
+      return;
+    }
+
+    setError(null);
+    const recognition = new SpeechRecognition();
+    recognition.lang = "zh-CN";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onresult = event => {
+      let finalText = "";
+      let interimText = "";
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index];
+        if (result.isFinal) finalText += result[0]?.transcript ?? "";
+        else interimText += result[0]?.transcript ?? "";
+      }
+      setInterim(interimText);
+      if (!finalText.trim()) return;
+
+      const nextTask = taskRef.current + (taskRef.current ? " " : "") + finalText.trim();
+      taskRef.current = nextTask;
+      setTask(nextTask);
+      stopVoice();
+      void submitTask(nextTask);
+    };
+    recognition.onerror = () => {
+      if (!speechRef.current) return;
+      setError(t("skydive.voiceFailed"));
+      stopVoice();
+    };
+    recognition.onend = () => {
+      if (speechRef.current === recognition) {
+        speechRef.current = null;
+        setListening(false);
+        setInterim("");
+      }
+    };
+    speechRef.current = recognition;
+    setListening(true);
+    recognition.start();
+  }, [stopVoice, submitTask, t]);
+
+  const toggleVoice = useCallback(() => {
+    if (listening) stopVoice();
+    else if (!capturing) {
+      void startCapture().then(captureStarted => {
+        if (captureStarted) startVoice();
+      });
+    } else startVoice();
+  }, [capturing, listening, startCapture, startVoice, stopVoice]);
+
+  const authorizeSession = useCallback(async () => {
+    setPermissionBusy(true);
+    setPermissionError(null);
+    const captureStarted = screenPermission ? await startCapture() : true;
+    const voiceGranted = voicePermission ? await requestVoicePermission() : true;
+    const allowed = captureStarted && voiceGranted;
+    if (allowed) {
+      setPermissionPrompt(false);
+      if (voicePermission) startVoice();
+    }
+    setPermissionBusy(false);
+  }, [requestVoicePermission, screenPermission, startCapture, startVoice, voicePermission]);
+
+  useEffect(() => {
+    if (!open) {
+      stopVoice();
+      stopCapture();
+      return;
+    }
+
+    taskRef.current = "";
+    setTask("");
+    setInterim("");
+    setError(null);
+    setPermissionError(null);
+    setPermissionPrompt(true);
+    setScreenPermission(true);
+    setVoicePermission(true);
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => {
+      window.removeEventListener("keydown", handleEscape);
+      stopVoice();
+      stopCapture();
+    };
+  }, [open, onClose, stopCapture, stopVoice]);
 
   if (!open) return null;
+
+  const displayText = error || interim || task || t("skydive.voicePlaceholder");
+  const indicatorClass = listening
+    ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)] animate-pulse"
+    : busy
+      ? "bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.8)]"
+      : "bg-white/35";
+
+  if (permissionPrompt) {
+    return (
+      <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 px-4 backdrop-blur-sm" data-skydive-permissions>
+        <section role="dialog" aria-modal="true" aria-labelledby="skydive-permission-title" className="w-full max-w-[390px] rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-theme-accent/15 text-theme-accent">
+              <MonitorUp className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 id="skydive-permission-title" className="text-base font-semibold">{t("skydive.permissionTitle")}</h2>
+              <p className="mt-1 text-xs text-text-secondary">{t("skydive.permissionDescription")}</p>
+            </div>
+          </div>
+          <div className="mt-4 space-y-2">
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-theme bg-sidebar-bg px-3 py-3">
+              <input type="checkbox" checked={screenPermission} onChange={event => setScreenPermission(event.target.checked)} className="sr-only" />
+              <span className={`flex h-5 w-5 items-center justify-center rounded-md border ${screenPermission ? "border-theme-accent bg-theme-accent text-white" : "border-text-secondary"}`}>
+                {screenPermission && <Check className="h-3.5 w-3.5" />}
+              </span>
+              <span className="text-sm">{t("skydive.screenPermission")}</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-theme bg-sidebar-bg px-3 py-3">
+              <input type="checkbox" checked={voicePermission} onChange={event => setVoicePermission(event.target.checked)} className="sr-only" />
+              <span className={`flex h-5 w-5 items-center justify-center rounded-md border ${voicePermission ? "border-theme-accent bg-theme-accent text-white" : "border-text-secondary"}`}>
+                {voicePermission && <Check className="h-3.5 w-3.5" />}
+              </span>
+              <span className="text-sm">{t("skydive.voicePermission")}</span>
+            </label>
+          </div>
+          {permissionError && <p className="mt-3 text-xs text-red-500">{permissionError}</p>}
+          <div className="mt-5 flex justify-end gap-2">
+            <Button variant="ghost" onClick={onClose} disabled={permissionBusy}>{t("skydive.cancel")}</Button>
+            <Button onClick={() => void authorizeSession()} disabled={permissionBusy || (!screenPermission && !voicePermission)}>
+              {permissionBusy ? t("skydive.requestingPermission") : t("skydive.allowAndStart")}
+            </Button>
+          </div>
+        </section>
+      </div>
+    );
+  }
 
   return (
     <>
       <video ref={videoRef} className="pointer-events-none fixed h-px w-px opacity-0" muted playsInline aria-hidden="true" />
       <div className="pointer-events-none fixed inset-x-0 top-4 z-[90] flex justify-center px-4" data-skydive-panel>
-        <section className="pointer-events-auto w-full max-w-[520px] rounded-[28px] border border-white/10 bg-[#171719]/95 p-2 text-white shadow-2xl backdrop-blur-xl">
-          <header className="flex items-center gap-3 px-3 py-2">
-            <div className={"flex h-9 w-9 items-center justify-center rounded-full " + (capturing ? "bg-emerald-500/20 text-emerald-300" : "bg-white/10 text-white/70")}>
-              {capturing ? <Activity className="h-4 w-4" /> : <MonitorUp className="h-4 w-4" />}
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold">DAS-Skydive</p>
-              <p className="truncate text-[11px] text-white/50">{model ? t("skydive.harnessModel", { model }) : t("skydive.loadingModel")}</p>
-            </div>
-            <span className="text-[11px] text-white/50">{capturing ? t("skydive.capturingWholeScreen") : t("skydive.chooseWholeScreen")}</span>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-white/60 hover:bg-white/10 hover:text-white" onClick={onClose} aria-label={t("skydive.close")}>
-              <X className="h-4 w-4" />
-            </Button>
-          </header>
-          <div className="rounded-[22px] border border-white/10 bg-black/40 px-4 py-3">
-            <div className="flex items-start gap-3">
-              <MousePointer2 className="mt-1 h-4 w-4 shrink-0 text-sky-300" />
-              <p className="min-h-10 flex-1 text-sm leading-6 text-white/85">{interim || task || t("skydive.voicePlaceholder")}</p>
-            </div>
-            {sent && <p className="mt-2 text-[11px] text-emerald-300">{t("skydive.sentToHarness")}</p>}
-            {error && <p className="mt-2 text-[11px] text-red-300">{error}</p>}
-          </div>
-          <div className="flex items-center gap-2 px-2 pb-1 pt-2">
-            <Button size="sm" variant={capturing ? "secondary" : "default"} onClick={() => void startCapture()} disabled={busy || capturing}>
-              <MonitorUp className="mr-1.5 h-4 w-4" />
-              {capturing ? t("skydive.screenReady") : t("skydive.startWholeScreen")}
-            </Button>
-            <Button size="sm" variant={listening ? "destructive" : "outline"} onClick={toggleVoice} disabled={busy}>
-              {listening ? <MicOff className="mr-1.5 h-4 w-4" /> : <Mic className="mr-1.5 h-4 w-4" />}
-              {listening ? t("skydive.stopVoice") : t("skydive.startVoice")}
-            </Button>
-            <Button size="sm" variant="secondary" className="ml-auto" onClick={() => void executeProbe()} disabled={!capturing || busy} data-skydive-execute>
-              <Square className="mr-1.5 h-3.5 w-3.5 fill-current" />
-              {busy ? t("skydive.executing") : t("skydive.execute")}
-            </Button>
-          </div>
-        </section>
+        <div className="pointer-events-auto flex w-full max-w-[390px] items-center gap-3 rounded-full border border-black/10 bg-white/95 px-4 py-2.5 text-slate-700 shadow-[0_8px_30px_rgba(15,23,42,0.18)] backdrop-blur-xl dark:border-white/10 dark:bg-[#f7f7f5]/95 dark:text-slate-700">
+          <span className={"h-2.5 w-2.5 shrink-0 rounded-full transition-colors " + indicatorClass} aria-hidden="true" />
+          <p className="min-w-0 flex-1 truncate text-sm" aria-live="polite">{displayText}</p>
+          <Button
+            variant="ghost"
+            size="icon"
+            className={"h-8 w-8 shrink-0 rounded-full text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 " + (listening ? "bg-slate-200/80" : "")}
+            onClick={toggleVoice}
+            disabled={busy}
+            aria-label={listening ? t("skydive.stopVoice") : t("skydive.startVoice")}
+          >
+            {listening ? <Mic className="h-4 w-4" /> : <MicOff className="h-4 w-4" />}
+          </Button>
+        </div>
       </div>
     </>
   );
