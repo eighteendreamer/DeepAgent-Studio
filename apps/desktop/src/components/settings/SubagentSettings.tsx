@@ -49,7 +49,12 @@ export function SubagentSettings() {
   const saving = useRef(false);
   const [optimisticEnabled, setOptimisticEnabled] = useState<Record<string, boolean>>({});
   const [management,setManagement]=useState<{entry:AgentCliEntry;operation:AgentCliManagementRequest["operation"]}|null>(null);
-  const entries = useMemo(() => filterAgentClis(status?.entries ?? [], query, filter, category), [status, query, filter, category]);
+  const localizedEntries = useMemo(() => (status?.entries ?? []).map(entry => ({
+    ...entry,
+    description: t(`settings.agentCli.descriptions.${entry.id}`, { defaultValue: entry.description }),
+    keywords: [...entry.keywords, entry.description],
+  })), [status?.entries, t]);
+  const entries = useMemo(() => filterAgentClis(localizedEntries, query, filter, category), [localizedEntries, query, filter, category]);
   const refresh = async () => {
     setRefreshing(true);
     try { await agentCliController.refresh(); }
@@ -97,7 +102,7 @@ export function SubagentSettings() {
         return <article key={entry.id} data-agent-cli={entry.id} className="flex min-w-0 flex-col rounded-3xl border border-border-theme bg-elevated-bg p-5">
         <div className="flex items-center gap-3">
           {logo
-            ? <img src={`/agent-clis/${logo}`} alt={`${entry.name} Logo`} className="h-9 w-9 shrink-0 rounded-lg object-contain" />
+            ? <img src={`/agent-clis/${logo}`} alt="" className="h-9 w-9 shrink-0 rounded-lg object-contain" />
             : <Bot className="h-9 w-9 shrink-0 text-text-secondary" />}
           <h2 className="min-w-0 flex-1 text-base font-semibold text-text-base">{entry.name}</h2>
         </div>

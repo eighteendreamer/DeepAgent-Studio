@@ -60,6 +60,20 @@ async function main() {
       const row={sample,mode,count,paintMs:await page.evaluate(()=>performance.now()-window.__started),mounted:await page.locator(selector).count(),dom:await page.locator('*').count()};
       await page.screenshot({path:path.join(output,mode+'-'+count+'.png'),fullPage:false});
       if(!baseline && mode==='archive') {
+        if(sample===0 && count===1000) {
+          const {browserLanguages,testI18n}=require('./test-i18n.cjs');
+          const first=page.locator('[data-archive-id="a0"]');
+          for(const language of browserLanguages) {
+            const {t}=testI18n(language);
+            await page.evaluate(lng=>window.__changeLanguage(lng),language);
+            await first.getByRole('button',{name:t('settings.archive.unarchive'),exact:true}).waitFor();
+            const date=await page.evaluate(lng=>new Intl.DateTimeFormat(lng,{
+              year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',
+            }).format(1730000000000),language);
+            assert.ok((await first.textContent()).includes(date),language+' archive timestamp must follow the UI language');
+            await first.getByRole('button',{name:t('settings.archive.delete'),exact:true}).waitFor();
+          }
+        }
         assert.ok(row.mounted<30);await page.locator('[data-settings-viewport]').evaluate(el=>{el.scrollTop=el.scrollHeight});await page.locator('[data-archive-id="a'+(count-1)+'"]').waitFor();
         await page.locator('[data-archive-id="a'+(count-1)+'"]').getByRole('button').last().click();await page.locator('[data-archive-id="a'+(count-1)+'"]').waitFor({state:'detached'});
         await page.evaluate(()=>{window.__archiveFail=true;window.dispatchEvent(new Event('focus'))});

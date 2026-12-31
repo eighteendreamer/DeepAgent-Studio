@@ -14,7 +14,9 @@ import {createRoot} from 'react-dom/client';
 import {mockIPC,mockWindows} from '@tauri-apps/api/mocks';
 import {emit} from '@tauri-apps/api/event';
 import {SubagentSettings} from '/src/components/settings/SubagentSettings';
+import i18n from '/src/i18n';
 import '/src/styles.css';
+window.changeLanguage=async language=>{await i18n.changeLanguage(language)};
 mockWindows('main');
 const entries=${JSON.stringify(catalog)}.map(entry=>({...entry,enabled:false,installations:[]}));
 entries.find(entry=>entry.id==='codex').installations=[{cli_id:'codex',path:'D:/fixture/external/codex.exe',version:'0.171.0-alpha.13.2',source:'path',probe_status:'detected',checked_at:1},{cli_id:'codex',path:'D:/fixture/other/codex.exe',version:'0.166.0',source:'known_location',probe_status:'detected',checked_at:1}];
@@ -55,6 +57,22 @@ async function main(){
     page.on('pageerror',e=>errors.push(String(e)));
     await page.goto((process.env.DESKTOP_UI_URL||'http://127.0.0.1:1420')+'/target/agent-cli-p4-ui/fixture.html');
     await page.locator('[data-agent-cli]').first().waitFor();assert.equal(await page.locator('[data-agent-cli]').count(),catalog.length);
+    const {browserLanguages,testI18n}=require('./test-i18n.cjs');
+    for(const language of browserLanguages) {
+      const {t}=testI18n(language);
+      await page.evaluate(lng=>window.changeLanguage(lng),language);
+      await page.getByRole('heading',{name:t('settings.agentCli.title'),exact:true}).waitFor();
+      const search=page.getByRole('textbox',{name:t('settings.agentCli.search'),exact:true});
+      assert.equal(await search.getAttribute('placeholder'),t('settings.agentCli.searchPlaceholder'));
+      const description=t('settings.agentCli.descriptions.rclone');
+      await page.locator('[data-agent-cli="rclone"]').getByText(description,{exact:true}).waitFor();
+      await search.fill(description);
+      await page.waitForFunction(()=>document.querySelectorAll('[data-agent-cli]').length===1);
+      assert.equal(await page.locator('[data-agent-cli]').getAttribute('data-agent-cli'),'rclone',language);
+      await search.fill('no-matching-cli-fixture');
+      await page.getByText(t('settings.agentCli.noMatches'),{exact:true}).waitFor();
+      await search.clear();
+    }
     await page.waitForFunction(count=>[...document.querySelectorAll('[data-agent-cli] img')].length===count&&[...document.querySelectorAll('[data-agent-cli] img')].every(img=>img.complete&&img.naturalWidth>0),catalog.length);
     const external=page.locator('[data-agent-cli="codex"]');
     assert.equal(await external.getByRole('button',{name:'安装',exact:true}).count(),0);
@@ -103,7 +121,8 @@ async function main(){
     await page.screenshot({path:path.join(output,'install-details.png')});
     await dialog.getByRole('button',{name:'收起详情',exact:true}).click();
     await page.screenshot({path:path.join(output,'install-success.png')});
-    await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();await card.getByRole('button',{name:'检查更新'}).waitFor();
+    const update=card.getByRole('button',{name:`${testI18n('zh').t('settings.agentCli.update')} Gemini CLI`,exact:true});
+    await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();await update.waitFor();
     assert.equal(await card.getByRole('switch').getAttribute('aria-checked'),'false','install does not enable');
     assert.equal(await card.getByRole('button',{name:'安装',exact:true}).count(),0,'installed CLI replaces install action');
     await verifyLayout(390);await verifyLayout(1280);
@@ -112,7 +131,7 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='true');
     await card.getByRole('switch').click();
     await page.waitForFunction(()=>document.querySelector('[data-agent-cli="gemini"] [role="switch"]').getAttribute('aria-checked')==='false');
-    await card.getByRole('button',{name:'检查更新'}).click();dialog=page.getByRole('dialog');await dialog.getByText('当前受管实例已是官方最新版本').waitFor();assert.equal(await dialog.getByRole('button',{name:'确认更新'}).isDisabled(),true);await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
+    await update.click();dialog=page.getByRole('dialog');await dialog.getByText('当前受管实例已是官方最新版本').waitFor();assert.equal(await dialog.getByRole('button',{name:'确认更新'}).isDisabled(),true);await dialog.getByRole('button',{name:/^(关闭|完成)$/}).click();
     await card.getByRole('button',{name:'卸载',exact:true}).click();dialog=page.getByRole('dialog');
     await dialog.getByRole('button',{name:'查看详情',exact:true}).click();await dialog.getByText('保留 · 共享数据',{exact:true}).waitFor();assert.equal(await dialog.getByRole('checkbox').count(),0);
     await page.screenshot({path:path.join(output,'keep-data.png')});

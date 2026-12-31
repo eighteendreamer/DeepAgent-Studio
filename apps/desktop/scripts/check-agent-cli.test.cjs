@@ -27,6 +27,7 @@ test('CLI cards hide paths and group actions by installation state without auto-
   let mutations=0;
   const button=({children,onClick,...props})=>React.createElement('button',props,children);
   const {SubagentSettings}=loadTypeScript('../src/components/settings/SubagentSettings.tsx',{
+    'react-i18next':require('./test-i18n.cjs'),
     '../../hooks/useAgentCliCatalog':{useAgentCliCatalog:()=>({status:{...status(true),entries,management_available:true,operations:[]}}),agentCliController:{setEnabled:()=>mutations++}},
     '../../agentCliManagement':{agentCliManagement:{}},'./AgentCliManagementDialog':{AgentCliManagementDialog:()=>null},'../message':{message:{}},
     '../shadcn/button':{Button:button},'../shadcn/input':{Input:props=>React.createElement('input',props)},
@@ -46,7 +47,7 @@ test('CLI cards hide paths and group actions by installation state without auto-
     assert.match(cards[id],/>卸载|>settings\.agentCli\.uninstall</);
     assert.match(cards[id],/aria-checked="false"/);
   }
-  assert.match(cards.codex,/检查更新|settings\.agentCli\.update/);
+  assert.match(cards.codex,/aria-label="更新 Codex"/);
   assert.match(cards.codex,/v1\.0\.0/);
   assert.doesNotMatch(html,/D:\/fixture|常见安装目录|PATH/);
   for(const id of Object.keys(cards)) assert.match(cards[id],new RegExp(`src="/agent-clis/${id}\\.`));

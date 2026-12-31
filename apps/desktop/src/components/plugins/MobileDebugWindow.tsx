@@ -130,9 +130,15 @@ export function MobileDebugWindow() {
           ))}
         </nav>
         <div className="ml-auto flex items-center gap-1 text-[11px] text-text-secondary">
-          <span>{deviceMode === "adb" ? "ADB" : t("mobileDebug.sdk")}</span>
-          <span>·</span>
-          <span>{deviceMode === "adb" ? snapshot.deviceLabel ?? "connected" : `${device.platform} ${device.size}`}</span>
+          {deviceMode === "adb" && !snapshot.deviceLabel ? (
+            <span>{t("mobileDebug.connected")}</span>
+          ) : (
+            <>
+              <span>{deviceMode === "adb" ? "ADB" : t("mobileDebug.sdk")}</span>
+              <span>·</span>
+              <span>{deviceMode === "adb" ? snapshot.deviceLabel : `${device.platform} ${device.size}`}</span>
+            </>
+          )}
         </div>
       </div>
 

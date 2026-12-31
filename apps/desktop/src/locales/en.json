@@ -2718,7 +2718,28 @@
       "removing": "Uninstalling",
       "noMatches": "No matching subagents",
       "statusEnabled": "Enabled",
-      "statusDisabled": "Disabled"
+      "statusDisabled": "Disabled",
+      "descriptions": {
+        "claude-code": "Analyze and edit project files, run commands and tests, and receive tasks and permission requests via the Agent SDK.",
+        "codex": "Analyze, edit and verify code in the workspace. The app-server handles tasks, tool progress and approvals.",
+        "gemini": "Work with code and files using Gemini CLI tools. Available inputs and interactions depend on the installed version and settings.",
+        "grok-build": "Analyze and edit code, run commands and verify results via ACP or in headless mode.",
+        "qwen-code": "Analyze project code, edit files and run commands over ACP using the CLI’s local model and account settings.",
+        "kimi-code": "Analyze and modify projects and run development commands in ACP sessions. Distinguish the current release from the legacy Python CLI.",
+        "mimo-code": "Read and write code, run commands and manage Git and project context via ACP.",
+        "blender": "Create 3D models, materials and animation. Run Python scripts and batch renders in the background without taking over the mouse.",
+        "openscad": "Build CAD solids with parametric scripts and batch export STL, OFF and 3MF models for procedural geometry and 3D printing.",
+        "himalaya": "Manage mailboxes, search, read, compose and send email. Supports structured output. Configure a mail account first.",
+        "google-workspace": "Manage Gmail, Drive, Calendar and Sheets via the Google Workspace API. Requires OAuth. This community gws differs from Google’s officially supported gwscli.",
+        "github-cli": "Manage GitHub repositories, issues, pull requests and Actions. Reading or changing remote resources requires account permissions.",
+        "pandoc": "Convert Markdown, Word, HTML, LaTeX and other documents. PDF output may require an additional typesetting engine.",
+        "typst": "Compile Typst documents to PDF, PNG or SVG for papers, reports, formulas and automated typesetting.",
+        "imagemagick": "Resize, crop, convert, composite and process images in batches. Some formats require extra codecs or helper programs.",
+        "ffmpeg": "Transcode, trim and merge audio and video or extract audio tracks. Can reuse FFmpeg installed from on-demand resources.",
+        "rclone": "Manage, copy and sync local and cloud files. Configure cloud storage first. Commands such as sync may delete destination files.",
+        "libreoffice": "Convert and export Word, Excel, PowerPoint and PDF documents without a GUI. Prefers Office installed from on-demand resources.",
+        "godot": "Create and manage Godot projects, run headless tests and export games. Export requires templates for the target platform."
+      }
     },
     "projectMapDebug": {
       "title": "Project map debugging",

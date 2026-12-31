@@ -21,7 +21,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export function ComputerSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const text = (key: string) => t(`settings.computer.${key}`);
   const [status, setStatus] = useState<ComputerControlStatus | null>(null);
   const [error, setError] = useState("");
@@ -181,7 +181,7 @@ export function ComputerSettings() {
           <p className="break-all font-mono">{status.browser_grant.executable}</p>
           <p className="text-text-secondary">{text("isolatedProfile")} · {status.browser_grant.control ? text("observeAndControl") : text("observe")}</p>
           <ul className="space-y-1">{status.browser_grant.origins.map(origin => <li key={origin} className="break-all font-mono">{origin}</li>)}</ul>
-          <p className="text-text-secondary">{text("expires")} {new Date(status.browser_grant.expires_at).toLocaleString()}</p>
+          <p className="text-text-secondary">{text("expires")} {new Date(status.browser_grant.expires_at).toLocaleString(i18n.language)}</p>
         </div>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => computerRevoke("browser"))}>{text("revokeBrowser")}</Button>
       </div>}

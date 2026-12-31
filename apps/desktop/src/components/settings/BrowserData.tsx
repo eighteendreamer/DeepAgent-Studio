@@ -16,7 +16,7 @@ type Entry = { id:string; time:number; status:string; url:string; path?:string }
 type Records = { rows:Entry[]; directory:string|null; directoryAvailable?:boolean; clearProfile:boolean };
 type Kind = "history"|"downloads"|"sites"|"cache";
 export function BrowserData({policy,save,historyAccess}:{policy:Policy;historyAccess:ReactNode;save:(patch:Partial<Policy>)=>Promise<boolean>}) {
-  const {t}=useTranslation();
+  const { t, i18n } = useTranslation();
   const label=(key:string)=>t("settings.browser."+key);
   const [data,setData]=useState<Records>({rows:[],directory:"",clearProfile:false});
   const [kind,setKind]=useState<Kind|null>(null);
@@ -119,7 +119,7 @@ export function BrowserData({policy,save,historyAccess}:{policy:Policy;historyAc
               <div className="min-w-0 flex-1 break-all">{kind==="history"?<button className="text-left font-medium hover:underline" onClick={()=>{
                 setKind(null);window.dispatchEvent(new CustomEvent("deepagent:reopen-browser",{detail:r.url}));
               }}>{r.url}</button>:<>{r.path&&<div>{r.path}</div>}{r.url}</>}
-              <div className="mt-1 text-xs text-text-secondary">{new Date(r.time).toLocaleString()} {r.status!=="visit"&&label("status_"+r.status)}</div></div>
+              <div className="mt-1 text-xs text-text-secondary">{new Date(r.time).toLocaleString(i18n.language)} {r.status!=="visit"&&label("status_"+r.status)}</div></div>
               {r.path&&r.status==="completed"&&<HoverInfo content={label("reveal")}>
                 <Button variant="ghost" size="icon" className="size-8" aria-label={label("reveal")} onClick={()=>void revealItemInDir(r.path!).catch(e=>setError(String(e)))}><FolderOpen size={16} strokeWidth={1.8}/></Button>
               </HoverInfo>}

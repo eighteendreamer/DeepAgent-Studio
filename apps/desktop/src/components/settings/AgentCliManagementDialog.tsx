@@ -16,6 +16,7 @@ import { message } from "../message";
 
 
 function InstallLog({ logs, label }: { logs: AgentCliManagementLog[]; label: string }) {
+  const { i18n } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   useEffect(() => {
@@ -26,7 +27,7 @@ function InstallLog({ logs, label }: { logs: AgentCliManagementLog[]; label: str
     <div ref={viewport} role="log" aria-label={label} aria-live="polite" aria-relevant="additions" tabIndex={0}
       onScroll={event => { const node = event.currentTarget; follow.current = node.scrollHeight - node.scrollTop - node.clientHeight < 32; }}
       className="h-52 select-text overflow-y-auto px-3 py-2 font-mono text-xs leading-6 text-text-base">
-      {logs.map(line => <div key={line.sequence} className="flex items-start gap-3"><span className="shrink-0 text-text-secondary">{new Date(line.timestamp_ms).toLocaleTimeString([], { hour12: false })}</span><span className="min-w-0 whitespace-pre-wrap break-all">{line.message}</span></div>)}
+      {logs.map(line => <div key={line.sequence} className="flex items-start gap-3"><span className="shrink-0 text-text-secondary">{new Date(line.timestamp_ms).toLocaleTimeString(i18n.language, { hour12: false })}</span><span className="min-w-0 whitespace-pre-wrap break-all">{line.message}</span></div>)}
     </div>
   </div>;
 }

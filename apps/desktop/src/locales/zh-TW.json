@@ -2502,9 +2502,30 @@
       "verifying_command": "檢查命令",
       "publishing": "儲存安裝記錄",
       "removing": "解除安裝中",
-      "noMatches": "No matching subagents",
+      "noMatches": "找不到符合的子代理",
       "statusEnabled": "已启用",
-      "statusDisabled": "未启用"
+      "statusDisabled": "未启用",
+      "descriptions": {
+        "claude-code": "分析和修改專案檔案、執行命令與測試，可透過 Agent SDK 接收任務和權限請求。",
+        "codex": "在專案工作區分析、編輯及驗證程式碼，透過 app-server 處理任務、工具進度和審批。",
+        "gemini": "使用 Gemini CLI 的專案工具處理程式碼及檔案。輸入及互動功能取決於本機版本和設定。",
+        "grok-build": "分析和編輯程式碼、執行命令及驗證任務，支援 ACP 和無介面模式。",
+        "qwen-code": "分析專案程式碼、修改檔案並執行命令。透過 ACP 連接，使用 CLI 的本機模型及帳號設定。",
+        "kimi-code": "分析和修改專案、執行開發命令，提供 ACP 工作階段。請區分目前版本與舊版 Python CLI。",
+        "mimo-code": "讀寫程式碼、執行命令、管理 Git 和專案上下文，支援 ACP。",
+        "blender": "三維建模、材質、動畫和算圖。可在背景執行 Python 指令碼及批次算圖，不佔用滑鼠。",
+        "openscad": "透過參數化指令碼建立 CAD 實體，批次匯出 STL、OFF、3MF 等模型，適合程式化幾何和 3D 列印。",
+        "himalaya": "管理信箱、搜尋、閱讀、撰寫和傳送郵件。支援結構化輸出，需先設定郵件帳號。",
+        "google-workspace": "透過 Google Workspace API 管理 Gmail、雲端硬碟、日曆和試算表，需 OAuth 授權。此 gws 為社群專案，有別於 Google 官方支援的新版 gwscli。",
+        "github-cli": "管理 GitHub 儲存庫、議題、提取請求和 Actions。讀取或變更遠端資源需要相應的帳號授權。",
+        "pandoc": "轉換 Markdown、Word、HTML、LaTeX 等文件格式。產生 PDF 可能需要額外的排版引擎。",
+        "typst": "編譯 Typst 文件，產生 PDF、PNG 及 SVG，適合論文、報告、公式和自動排版。",
+        "imagemagick": "批次縮放、裁切、轉檔、合成及處理圖片。部分格式需要額外的編解碼器或輔助程式。",
+        "ffmpeg": "影音轉碼、剪輯、合併及擷取音軌。可重用按需資源中已安裝的 FFmpeg。",
+        "rclone": "管理、複製和同步本機及雲端檔案。請先設定雲端硬碟，sync 等命令可能刪除目的地檔案。",
+        "libreoffice": "在無介面模式轉換及匯出 Word、Excel、PowerPoint、PDF 等文件，優先使用按需資源中已安裝的 Office。",
+        "godot": "建立及管理 Godot 遊戲專案，支援無介面執行、測試和遊戲匯出。匯出需要目標平台的範本。"
+      }
     },
     "projectMapDebug": {
       "title": "專案地圖除錯",

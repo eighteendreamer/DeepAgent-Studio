@@ -38,7 +38,7 @@ test("computer authorization requests use a non-dismissible confirmation modal",
   assert.match(approval, /isComputerAuthorization \? t\("approvalDialog\.confirmAuthorization"\)/);
 });
 
-async function mount({ refreshStatus } = {}) {
+async function mount({ refreshStatus, language = "zh" } = {}) {
   const cells = [], effects = [], calls = [];
   let cursor = 0, first = true, tree, changed, approve, finish;
   let status = { supported: true, plugin_enabled: true, policy_allowed: true, driver_verified: true,
@@ -54,7 +54,7 @@ async function mount({ refreshStatus } = {}) {
       useRef(initial) { const index = cursor++; if (!(index in cells)) cells[index] = { current: initial }; return cells[index]; },
       useEffect(effect) { if (first) effects.push(effect); },
     };
-    if (id === "react-i18next") return { useTranslation: () => ({ t: key => key }) };
+    if (id === "react-i18next") return { useTranslation: () => ({ t: key => key, i18n: { language } }) };
     if (id.startsWith("../shadcn/")) return new Proxy({}, { get: (_, key) => String(key) });
     if (id === "../ApprovalDialog") return { ApprovalDialog: "ApprovalDialog" };
     if (id === "../../api") return {
@@ -189,9 +189,11 @@ test("isolated browser authorization uses exact origins and the same approval su
 });
 
 test("browser scope and expiry are cached and revocation does not clear the native grant", async () => {
-  const ui = await mount();
-  ui.setStatus({grant:{executable:"native.exe",control:false,expires_at:Date.now()+60000}, browser_grant:{executable:"msedge.exe",profile:"isolated_new",control:true,origins:["https://example.com"],expires_at:Date.now()+60000}});
+  const ui = await mount({ language: "my" });
+  const expires_at = Date.now() + 60000;
+  ui.setStatus({grant:{executable:"native.exe",control:false,expires_at}, browser_grant:{executable:"msedge.exe",profile:"isolated_new",control:true,origins:["https://example.com"],expires_at}});
   await new Promise(setImmediate); ui.render();
+  assert.ok(ui.nodes().some(n => Array.isArray(n.props.children) && n.props.children.includes(new Date(expires_at).toLocaleString("my"))));
   assert.ok(ui.nodes().some(n => n.props.children === "https://example.com"));
   ui.button("settings.computer.revokeBrowser").onClick(); await new Promise(setImmediate); ui.render();
   assert.deepEqual(ui.calls.find(c => c[0] === "revoke"), ["revoke", "browser"]);

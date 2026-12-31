@@ -154,6 +154,37 @@ test("localized desktop settings do not copy English UI strings", () => {
   }
 });
 
+test("built-in CLI descriptions match the catalog and all languages cover every card", () => {
+  const catalog = require("../../../crates/deepagent-app-core/src/execution/agent_cli/catalog.json");
+  const expected = Object.fromEntries(catalog.map(entry => [entry.id, entry.description]));
+  assert.deepEqual(require("../src/locales/zh.json").settings.agentCli.descriptions, expected);
+  for (const [language, messages] of Object.entries(loadLocales())) {
+    for (const id of Object.keys(expected)) {
+      assert.ok(messages[`settings.agentCli.descriptions.${id}`]?.trim(), `${language} missing ${id}`);
+    }
+  }
+});
+
+test("settings actions and instructions are translated while names remain intact", () => {
+  const { en, zh, ...locales } = loadLocales();
+  const sections = new Set([
+    "tabs", "about", "hooks", "personalize", "shortcuts", "worktrees", "config", "git",
+    "env", "archive", "computer", "agentCli", "projectMapDebug", "pluginSettings",
+  ]);
+  const names = new Set([
+    "developer.name", "developers.eighteen.name", "lsfDesignDaily", "social.xiaohongshu",
+    "social.douyin", "social.bilibili", "contactDialog.wechat", "supportDialog.wechat", "supportDialog.alipay",
+  ].map(key => "settings.about." + key));
+  const keys = Object.keys(en).filter(key => key.startsWith("settings.") && sections.has(key.split(".")[1])
+    && en[key] !== zh[key] && !names.has(key));
+  for (const [language, messages] of Object.entries(locales)) {
+    assert.deepEqual(keys.filter(key => !messages[key]?.trim() || messages[key] === en[key]), [], language);
+    assert.ok(messages["settings.computer.foregroundInfo"].includes("Ctrl+Alt+Shift+F10"), language);
+    assert.ok(messages["settings.env.help"].includes("environment.toml"), language);
+    assert.ok(messages["settings.about.acknowledgements.origin"].includes("Claude Code"), language);
+  }
+});
+
 test("backup confirmation separates the scope from the server count", () => {
   const { testI18n } = require("./test-i18n.cjs");
   for (const language of Object.keys(loadLocales())) {

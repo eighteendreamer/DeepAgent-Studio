@@ -2718,7 +2718,28 @@
       "removing": "卸载中",
       "noMatches": "没有匹配的子代理",
       "statusEnabled": "已启用",
-      "statusDisabled": "未启用"
+      "statusDisabled": "未启用",
+      "descriptions": {
+        "claude-code": "分析和修改项目文件、执行命令与测试；可通过 Agent SDK 接收任务和权限请求。",
+        "codex": "在项目工作区分析、编辑代码并运行验证；通过 app-server 提供任务、工具进度与审批交互。",
+        "gemini": "使用 Gemini CLI 的项目工具处理代码和文件任务；具体输入与交互能力取决于本机版本及配置。",
+        "grok-build": "分析和编辑代码、运行命令及验证任务；提供 ACP 与无界面运行方式。",
+        "qwen-code": "面向项目的代码分析、文件修改和命令执行；通过 ACP 接入，使用其本地模型与账户配置。",
+        "kimi-code": "分析和修改项目、运行开发命令；提供 ACP 会话，需区分当前版本与旧 Python CLI。",
+        "mimo-code": "读取和编写代码、执行命令、管理 Git 与项目上下文；提供 ACP 接入。",
+        "blender": "三维建模、材质、动画和渲染；可用后台模式执行 Python 脚本与批量渲染，不需要占用前台鼠标。",
+        "openscad": "通过参数化脚本创建 CAD 实体，批量导出 STL、OFF、3MF 等模型；适合程序化几何和 3D 打印。",
+        "himalaya": "管理邮箱、搜索和读取邮件、撰写及发送邮件；支持结构化输出，需先配置邮箱账户。",
+        "google-workspace": "通过 Google Workspace API 管理 Gmail、云盘、日历和表格；需 OAuth 授权。此 gws 是社区项目，不是 Google 官方支持的新版 gwscli。",
+        "github-cli": "管理 GitHub 仓库、Issue、Pull Request 和 Actions；读取或更改远程资源需要相应账户授权。",
+        "pandoc": "转换 Markdown、Word、HTML、LaTeX 等文档格式；生成 PDF 可能还需要对应排版引擎。",
+        "typst": "编译 Typst 文档，生成 PDF、PNG 和 SVG；适合论文、报告、公式与自动化排版。",
+        "imagemagick": "批量缩放、裁切、格式转换、合成与处理图像；部分格式需要额外的编码器或委托程序。",
+        "ffmpeg": "音视频转码、剪辑、合并和提取音轨；可复用本系统按需资源中已经安装的 FFmpeg。",
+        "rclone": "管理、复制和同步本地与云端文件；需先配置云盘，sync 等命令可能删除目标文件。",
+        "libreoffice": "使用无界面模式转换和导出 Word、Excel、PowerPoint、PDF 等文档；优先复用按需资源中已安装的 Office。",
+        "godot": "创建和管理 Godot 游戏项目，执行无界面运行、测试和游戏导出；导出需要对应平台的导出模板。"
+      }
     },
     "projectMapDebug": {
       "title": "项目地图调试",

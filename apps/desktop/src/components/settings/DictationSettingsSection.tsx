@@ -12,7 +12,7 @@ import { ShortcutKeys, ShortcutRecorder, usePlatform } from "../shadcn/arc/short
 const iconClass = "grid size-10 shrink-0 place-items-center rounded-xl bg-ui-tint";
 
 export function DictationSettingsSection() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const platform = usePlatform();
   const [snapshot, setSnapshot] = useState<DictationSnapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -95,7 +95,7 @@ export function DictationSettingsSection() {
           {!!snapshot?.history.length && <Button size="sm" variant="secondary" className="preference-action"
             aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>{expanded ? t("settings.general.dictation.collapse") : t("settings.general.dictation.viewHistory")}</Button>}
         </div>
-        {expanded && <div className="mt-3 space-y-3">{snapshot?.history.map(record => <div key={record.id} className="rounded-xl bg-ui-tint px-4 py-3"><div className="mb-1 flex items-center justify-between text-[11px] text-text-secondary"><span>{new Date(record.created_at).toLocaleString()} · {record.inserted ? t("settings.general.dictation.sentInput") : t("settings.general.dictation.copyInput")}</span><Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(record.text).then(() => message.success(t("settings.general.dictation.copied"))).catch(e => message.error(String(e)))}>{t("settings.general.dictation.copy")}</Button></div><p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[13px]">{record.text}</p></div>)}<Button size="sm" variant="ghost" disabled={busy || saving} onClick={() => { setSaving(true); void clearDictationHistory().then(() => setSnapshot(value => value ? { ...value, history: [] } : value)).catch(e => message.error(String(e))).finally(() => setSaving(false)); }}>{t("settings.general.dictation.clearHistory")}</Button></div>}
+        {expanded && <div className="mt-3 space-y-3">{snapshot?.history.map(record => <div key={record.id} className="rounded-xl bg-ui-tint px-4 py-3"><div className="mb-1 flex items-center justify-between text-[11px] text-text-secondary"><span>{new Date(record.created_at).toLocaleString(i18n.language)} · {record.inserted ? t("settings.general.dictation.sentInput") : t("settings.general.dictation.copyInput")}</span><Button size="sm" variant="ghost" onClick={() => void navigator.clipboard.writeText(record.text).then(() => message.success(t("settings.general.dictation.copied"))).catch(e => message.error(String(e)))}>{t("settings.general.dictation.copy")}</Button></div><p className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-[13px]">{record.text}</p></div>)}<Button size="sm" variant="ghost" disabled={busy || saving} onClick={() => { setSaving(true); void clearDictationHistory().then(() => setSnapshot(value => value ? { ...value, history: [] } : value)).catch(e => message.error(String(e))).finally(() => setSaving(false)); }}>{t("settings.general.dictation.clearHistory")}</Button></div>}
       </div>
     </div>
     <Dialog open={editing !== null} onOpenChange={open => { if (!open && !saving) close(); }}>

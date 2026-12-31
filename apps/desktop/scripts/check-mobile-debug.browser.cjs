@@ -210,6 +210,13 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || "playwright");
     await page.getByRole("combobox").click();
     await page.getByRole("option", { name: /Galaxy S24/ }).click();
     assert.match(await page.locator("footer").innerText(), /360 × 780/);
+    await page.evaluate(() => window.__emitDebug("mobile-debug:snapshot", { connectionMode: "adb", logs: "" }));
+    const { t } = require("./test-i18n.cjs");
+    await page.getByText(t("mobileDebug.deviceConnected"), { exact: true }).waitFor();
+    assert.equal(await page.getByText(t("mobileDebug.connected"), { exact: true }).count(), 2);
+    await page.evaluate(() => window.__emitDebug("mobile-debug:snapshot", { connectionMode: "adb", deviceLabel: "Demo tablet", logs: "" }));
+    await page.getByText("Demo tablet", { exact: true }).first().waitFor();
+    assert.equal(await page.getByText("Demo tablet", { exact: true }).count(), 2);
     assert.deepEqual(errors, []);
     console.log("Mobile debug drawer, theme sync, file workspace, filtering and device switching passed.");
   } finally {

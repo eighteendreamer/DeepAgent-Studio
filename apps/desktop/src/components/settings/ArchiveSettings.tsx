@@ -1,5 +1,5 @@
 import { MessageSquare, Trash2 } from "lucide-react";
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import {
@@ -15,20 +15,15 @@ import { Button } from "../shadcn/button";
 import { VirtualList, type VirtualListPosition } from "../ui/VirtualList";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 
-const archiveDate = new Intl.DateTimeFormat("zh-CN", {
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-});
-function formatArchiveDate(timestamp: number): string {
-  return timestamp ? archiveDate.format(new Date(timestamp)) : "";
-}
 const archiveKey = (chat: ArchivedConversation) => chat.session_id;
 
 export function ArchiveSettings() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const archiveDate = useMemo(() => new Intl.DateTimeFormat(locale, {
+    year: "numeric", month: "long", day: "numeric", hour: "2-digit", minute: "2-digit",
+  }), [locale]);
+  const formatArchiveDate = (timestamp: number) => timestamp ? archiveDate.format(timestamp) : "";
   const visible = useContext(SurfaceVisibility);
   const [archives, setArchives] = useState<ArchivedConversation[]>([]);
 

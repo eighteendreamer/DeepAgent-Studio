@@ -25,18 +25,18 @@ function errorText(error: unknown): string {
 
 const modelKey = (model: HarnessModelView) => model.modelName;
 
-function formatContextWindow(value: number): string {
+function formatContextWindow(value: number, locale: string): string {
   if (value >= 1_000_000) {
-    return `${Number((value / 1_000_000).toFixed(1))}M`;
+    return `${(value / 1_000_000).toLocaleString(locale, { maximumFractionDigits: 1 })}M`;
   }
   if (value >= 1_000) {
-    return `${Math.round(value / 1_000)}K`;
+    return `${Math.round(value / 1_000).toLocaleString(locale)}K`;
   }
-  return value.toLocaleString();
+  return value.toLocaleString(locale);
 }
 
-function modelCapabilitySummary(model: HarnessModelView, labels: { image: string; reasoning: string }): string {
-  const summary = [formatContextWindow(model.protocolContextWindow ?? model.contextWindow)];
+function modelCapabilitySummary(model: HarnessModelView, locale: string, labels: { image: string; reasoning: string }): string {
+  const summary = [formatContextWindow(model.protocolContextWindow ?? model.contextWindow, locale)];
   if (model.inputModalities?.includes("image")) summary.push(labels.image);
   if (model.supportsThinking) summary.push(labels.reasoning);
   return summary.join(" · ");
@@ -47,8 +47,8 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
   onEdit: (model: HarnessModelView) => void;
   onToggle: (model: HarnessModelView, active: boolean) => void;
 }) {
-  const { t } = useTranslation();
-  const capability = modelCapabilitySummary(model, {
+  const { t, i18n } = useTranslation();
+  const capability = modelCapabilitySummary(model, i18n.language, {
     image: t("settings.models.imageCapability"),
     reasoning: t("settings.models.reasoningCapability"),
   });
@@ -59,7 +59,7 @@ const ModelRow = memo(function ModelRow({ model, onEdit, onToggle }: {
     <HoverInfo content={capability}>
       <span className="models-table-capability truncate text-xs text-text-secondary">{capability}</span>
     </HoverInfo>
-    <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString()}</span>
+    <span className="models-table-output truncate text-xs tabular-nums text-text-secondary">{model.outputLimit.toLocaleString(i18n.language)}</span>
     <div className="flex items-center justify-end gap-2">
       <Checkbox aria-label={t("settings.models.activate", { model: model.modelName })} checked={model.active} onCheckedChange={checked => onToggle(model, checked === true)} />
       <HoverInfo content={t("settings.models.editModel")}>
