@@ -259,11 +259,12 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
           <Button
             variant="ghost"
             size="icon"
-            className="h-8 w-8 shrink-0 rounded-full text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
+            className="h-10 w-10 shrink-0 rounded-full text-slate-500 hover:bg-slate-200/70 hover:text-slate-800"
             onClick={() => void finishSession()}
             aria-label={t("skydive.close")}
+            title={t("skydive.close")}
           >
-            <X className="h-4 w-4" />
+            <X className="h-5 w-5" />
           </Button>
         </div>
       </div>
