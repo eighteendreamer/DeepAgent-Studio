@@ -105,6 +105,7 @@ import type {
 import { DesktopUpdateController } from "./components/DesktopUpdateController";
 import { AppContextMenu } from "./components/AppContextMenu";
 import { TrustDialog } from "./components/TrustDialog";
+import { DASSkydivePanel } from "./components/DASSkydivePanel";
 import { Sidebar } from "./components/Sidebar";
 import { AppNavigationRail } from "./components/AppNavigationRail";
 import { deferredPage, PagePlaceholder } from "./components/DeferredPage";
@@ -1598,6 +1599,7 @@ export function App() {
     setProjects(await listProjects());
   }, []);
   const [createProjectOpen, setCreateProjectOpen] = useState(false);
+  const [skydiveOpen, setSkydiveOpen] = useState(false);
   useEffect(() => { void loadGitUiSettings().catch(error => console.warn("Load Git preferences failed", error)); }, []);
 
   // Close (remove) a project from the sidebar; its sessions stay in the DB.
@@ -3413,6 +3415,7 @@ export function App() {
           }
         }}
       />
+      <DASSkydivePanel open={skydiveOpen} onClose={() => setSkydiveOpen(false)} onSubmit={onSubmit} />
       <DictationStatus />
       <SidebarSectionDialog open={sectionDialogFor !== null} onClose={() => setSectionDialogFor(null)}
         onCreate={(name) => changeSidebarPreferences({ type: "create_section", name, session_id: sectionDialogFor?.session ?? null })}/>
@@ -3446,6 +3449,7 @@ export function App() {
           onOpenKnowledge={() => navigateFromRail("knowledge")} onOpenAutomation={() => navigateFromRail("automation")}
           onOpenRemote={() => navigateFromRail("remote")}
           onOpenDatabase={() => navigateFromRail("database")}
+          onOpenSkydive={() => setSkydiveOpen(true)}
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}

@@ -20,7 +20,6 @@ const MobileDebugWindow = lazy(() =>
 );
 
 function resolveRootView() {
-  if (import.meta.env.PROD) return <MainApp />;
   const rawHash = window.location.hash.startsWith("#")
     ? window.location.hash.slice(1)
     : window.location.hash;
@@ -36,7 +35,7 @@ function isOnboardingPending(): boolean {
     const rawHash = window.location.hash.startsWith("#")
       ? window.location.hash.slice(1)
       : window.location.hash;
-    if (import.meta.env.DEV && ["canvas", "mobile-debug"].includes(new URLSearchParams(rawHash).get("window") ?? "")) return false;
+    if (["canvas", "mobile-debug"].includes(new URLSearchParams(rawHash).get("window") ?? "")) return false;
     return !window.localStorage.getItem("onboarding_complete");
   } catch {
     return false;

@@ -898,12 +898,9 @@ export async function activateSkill(id: string): Promise<SkillActivation | null>
 // Plugins are discovered from disk by the Rust `PluginService`, so there is no
 // meaningful browser fallback: reads return empty, mutations fail loudly.
 
-// Hide only these bundled entries. Keep user-installed plugins and saved enablement intact.
-const hiddenBuiltinPlugins = new Set(["meeting-recorder@builtin", "subagent-manager@builtin", "utilities@builtin"]);
-
 export async function listPlugins(): Promise<PluginSummary[]> {
   const invoke = getInvoke();
-  if (invoke) return (await invoke<PluginSummary[]>("list_plugins")).filter(plugin => !hiddenBuiltinPlugins.has(plugin.id));
+  if (invoke) return invoke<PluginSummary[]>("list_plugins");
   return [];
 }
 
@@ -955,7 +952,7 @@ export async function savePluginSettingsPage(
 
 export async function listPluginApps(): Promise<PluginApp[]> {
   const invoke = getInvoke();
-  if (invoke) return (await invoke<PluginApp[]>("list_plugin_apps")).filter(app => !hiddenBuiltinPlugins.has(app.plugin_id));
+  if (invoke) return invoke<PluginApp[]>("list_plugin_apps");
   return [];
 }
 

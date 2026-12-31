@@ -13,6 +13,9 @@ import {mockIPC,mockWindows} from '@tauri-apps/api/mocks';
 import i18n from '/src/i18n';
 window.setLanguage = lang => i18n.changeLanguage(lang).then(() => {});
 import '/src/styles.css';
+import {bootstrapTheme} from '/src/theme/themeBootstrap';
+window.applyTheme=bootstrapTheme;
+bootstrapTheme();
 import {AppNavigationRail} from '/src/components/AppNavigationRail';
 import {WorkspacePlaceholder} from '/src/components/WorkspacePlaceholder';
 import {WorkspaceSidebar} from '/src/components/WorkspaceSidebar';
@@ -23,16 +26,17 @@ import {RightSidebarWorkbench} from '/src/components/RightSidebarWorkbench';
 import {createPluginTab} from '/src/components/plugins/pluginRegistry';
 import {PLUGINS_CHANGED_EVENT} from '/src/api';
 mockWindows('main');
-const fixture=window.fixture={enabled:false,startCalls:0,settingsCalls:0,denied:true};
+const fixture=window.fixture={enabled:false,startCalls:0,settingsCalls:0,denied:true,skydiveCalls:0,canvasCalls:0};
 mockIPC(async(command,args)=>{
+  if(command==='plugin:window|get_all_windows') return ['main','studio-canvas'];
+  if(command==='plugin:window|set_focus' && args.label==='studio-canvas') fixture.canvasCalls++;
   if(command==='list_plugins') return [['files','Files'],['meeting-recorder','会议记录'],['utilities','小工具'],['subagent-manager','子代理管理']].map(([name,display_name])=>({
     id:name+'@builtin',name,display_name,description:name,origin:'builtin',enabled:true,installed:true,available:true,keywords:[],capabilities:[],required_by:[]
   }));
   if(command==='list_plugin_apps') return [
     {id:'files',plugin_id:'files@builtin',component:'builtin:files'},
     {id:'recording',plugin_id:'meeting-recorder@builtin',component:'builtin:recording'},
-    {id:'utilities',plugin_id:'utilities@builtin',component:'builtin:utilities'},
-    ...(fixture.enabled ? [{id:'utilities',plugin_id:'utilities@local',title:'Utilities',component:'builtin:utilities'}] : []),
+    ...(fixture.enabled ? [{id:'utilities',plugin_id:'utilities@builtin',component:'builtin:utilities'}] : []),
   ];
   if(command==='speech_engine_installed'||command==='speech_model_installed') return true;
   if(command==='audio_start_recording') {
@@ -49,7 +53,7 @@ function Fixture(){
   const [view,setView]=useState('start'),[tabs,setTabs]=useState([]),[active,setActive]=useState('new');
   const noop=()=>{};
   return <div className="flex h-screen bg-bg-base text-text-base">
-    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={()=>setView('plugins')} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
+    <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={()=>setView('plugins')} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenSkydive={()=>fixture.skydiveCalls++} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
     {view==='database'&&<div className="w-64 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}/></div>}
     {view==='remote'&&<div className="w-60 shrink-0"><RemoteSidebar selected={null} connectRequestId={null} onSelect={noop} onConnectRequestHandled={noop}/></div>}
     <main className="min-w-0 flex-1">{view==='plugins'?<PluginsView/>:view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type, {}, {title:card.title});setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
@@ -67,22 +71,39 @@ async function main() {
     await page.goto((process.env.DESKTOP_UI_URL || 'http://127.0.0.1:1420') + '/target/workspace-placeholders-ui/fixture.html');
     await page.getByRole('button', { name: '切换测试插件' }).waitFor();
     for (const theme of ['dark', 'light']) {
-      await page.evaluate(dark => document.documentElement.classList.toggle('dark', dark), theme === 'dark');
+      await page.emulateMedia({ colorScheme: theme });
+      await page.evaluate(() => window.applyTheme());
+      assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), theme === 'dark');
       await page.locator('[data-tool="files"]').waitFor();
-      assert.equal(await page.locator('[data-skydive-open], [data-tool="recording"], [data-tool="mobile_preview"], [data-tool="canvas"], [data-tool="utilities"]').count(), 0);
-      for (const key of ['Control+Alt+w', 'Control+Alt+m', 'Control+Alt+u']) await page.keyboard.press(key);
-      await page.locator('[data-tool="files"]').waitFor();
+      await page.locator('[data-skydive-open]').click();
+      assert.equal(await page.evaluate(() => window.fixture.skydiveCalls), 1);
+      await page.getByRole('button', { name: '切换测试插件' }).click();
+      for (const tool of ['recording', 'mobile_preview', 'canvas', 'utilities']) {
+        await page.locator('[data-tool="' + tool + '"]').waitFor();
+      }
       await page.screenshot({ path: path.join(output, 'launcher-' + theme + '.png') });
+      await page.locator('[data-tool="canvas"]').click();
+      await page.keyboard.press('Control+Alt+w');
+      await page.waitForFunction(() => window.fixture.canvasCalls === 2, null, { timeout: 5000 });
+      await page.locator('[data-tool="mobile_preview"]').click();
+      await page.locator('[data-workbench-tab="mobile_preview"]').waitFor();
+      for (const [key, tool] of [['m', 'recording'], ['u', 'utilities']]) {
+        await page.keyboard.press('Control+Alt+' + key);
+        await page.locator('[data-workbench-tab="' + tool + '"]').waitFor();
+      }
       await page.locator('[data-nav="customize"]').click();
       const catalog = page.locator('.plugins-view');
       await catalog.getByText('Files', { exact: true }).first().waitFor();
-      assert.doesNotMatch(await catalog.innerText(), /会议记录|子代理管理|小工具/);
+      for (const name of ['会议记录', '子代理管理', '小工具']) {
+        await catalog.getByText(name, { exact: true }).first().waitFor();
+      }
       await page.screenshot({ path: path.join(output, 'plugins-' + theme + '.png') });
-      await page.locator('[data-nav="start"]').click();
+      await page.reload();
+      await page.getByRole('button', { name: '切换测试插件' }).waitFor();
     }
     if (process.argv.includes('--routes-only')) {
       assert.deepEqual(errors, []);
-      console.log('Hidden routes passed in both themes');
+      console.log('Restored routes and shortcuts passed in both themes');
       return;
     }
     await page.locator('[data-tool="files"]').waitFor();
