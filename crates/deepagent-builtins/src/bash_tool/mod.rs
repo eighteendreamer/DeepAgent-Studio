@@ -108,6 +108,18 @@ pub trait CommandExecutor: Send + Sync {
     fn is_remote(&self) -> bool {
         false
     }
+    /// Stable execution backend label used in model-visible receipts.
+    fn backend_kind(&self) -> &'static str {
+        if self.is_remote() {
+            "remote"
+        } else {
+            "direct"
+        }
+    }
+    /// How the executor constructs the child environment.
+    fn environment_policy(&self) -> &'static str {
+        "inherited"
+    }
     /// A persistent terminal reports observed output independently of command exit.
     fn is_interactive_session(&self) -> bool {
         false
@@ -1634,6 +1646,11 @@ impl<E: CommandExecutor> Tool for BashTool<E> {
                     "shell": shell.label(),
                     "resolved_shell": if remote { "ssh" } else { shell.resolved_label() },
                     "execution_target": if remote { "remote" } else { "local" },
+                    "execution": {
+                        "backend": self.executor.backend_kind(),
+                        "cwd": self.cwd,
+                        "environment_policy": self.executor.environment_policy(),
+                    },
                     "exit_code": out.exit_code,
                     "stdout": out.stdout,
                     "stderr": out.stderr,
@@ -1966,6 +1983,8 @@ mod tests {
             .unwrap();
         assert_eq!(output.value["resolved_shell"], "ssh");
         assert_eq!(output.value["execution_target"], "remote");
+        assert_eq!(output.value["execution"]["backend"], "remote");
+        assert_eq!(output.value["execution"]["cwd"], "/host-only");
     }
 
     #[tokio::test]

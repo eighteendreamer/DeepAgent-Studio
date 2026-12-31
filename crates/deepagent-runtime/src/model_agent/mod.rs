@@ -13,7 +13,6 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 pub mod diagnostics;
 mod file_draft;
-mod recovery;
 mod tool_progress;
 
 #[cfg(test)]
@@ -468,11 +467,8 @@ pub trait TodoReminderSource: Send + Sync {
 /// cross it). Aligned with Claude Code `attachments.ts::TODO_REMINDER_CONFIG`
 /// (TURNS_SINCE_WRITE = TURNS_BETWEEN_REMINDERS = 10).
 const TODO_REMINDER_TURN_THRESHOLD: usize = 10;
-
-/// Sliding-window size for wall-banging detection across tool observations.
 const FAILURE_WINDOW: usize = 12;
-/// Same-tool failures inside the window that force a strategy-change hint.
-const STRATEGY_SHIFT_THRESHOLD: usize = 4;
+
 /// Stop proactive auto-compact after this many consecutive failures for the
 /// rest of the run. Aligned with Claude Code
 /// `autoCompact.ts::MAX_CONSECUTIVE_AUTOCOMPACT_FAILURES` (3).
@@ -1487,45 +1483,6 @@ impl ModelAgent {
                 self.recent_tool_results.pop_front();
             }
         }
-        let same_tool_failures = self
-            .recent_tool_results
-            .iter()
-            .filter(|(tool, ok)| !ok && tool.eq_ignore_ascii_case(&obs.tool))
-            .count();
-        let repeated = same_tool_failures >= STRATEGY_SHIFT_THRESHOLD;
-        let recovery_hint = if let Some(hint) = self.recovery_advice(obs, repeated) {
-            std::borrow::Cow::Borrowed(hint)
-        } else if !obs.ok && repeated {
-            // Wall-banging detected: the same tool keeps failing even after
-            // several attempts (possibly with unrelated successes between
-            // them). A stronger nudge than "retry with corrected arguments"
-            // is required — Claude-grade behaviour is to STOP the failing
-            // approach and pick a structurally different one.
-            std::borrow::Cow::Owned(format!(
-                "APPROACH CHANGE REQUIRED: `{}` has now failed {} times recently. STOP retrying \
-                 variants of the same approach — it is not working in this environment. Step back \
-                 and (1) restate what the errors actually say, (2) list at least two fundamentally \
-                 different ways to reach the user's goal (a different tool, a built-in capability, \
-                 a different dependency-free route), then (3) pick the one with the fewest external \
-                 dependencies. Prefer the platform's built-in tools over installing packages. If \
-                 guidance from a skill or earlier plan keeps failing here, abandon that guidance \
-                 and choose another route. Do NOT run another minor variation of the failing call.",
-                obs.tool, same_tool_failures
-            ))
-        } else if obs.tool.eq_ignore_ascii_case("bash") || obs.tool.eq_ignore_ascii_case("shell") {
-            std::borrow::Cow::Borrowed(
-                "This shell tool call FAILED. Do not repeat the same command or try random shell dialects. \
-             Check the error and the current OS. On Windows, prefer shell:\"powershell\" with native \
-             commands such as Remove-Item -LiteralPath \"<path>\" -Force (-Recurse for directories), \
-             or use dedicated file tools when available. Only report inability after a corrected retry.",
-            )
-        } else {
-            std::borrow::Cow::Borrowed(
-                "This tool call FAILED. Do not give up. Read the error, then either retry with corrected \
-             arguments or use a different tool/approach to achieve the same goal. Only report inability \
-             after genuinely trying.",
-            )
-        };
         let envelope = if obs.ok {
             serde_json::json!({ "status": "ok", "result": obs.output })
         } else {
@@ -1533,7 +1490,6 @@ impl ModelAgent {
                 "status": "error",
                 "tool": obs.tool,
                 "error": obs.output,
-                "recovery_hint": recovery_hint,
             })
         };
         let content = serde_json::to_string(&envelope).unwrap_or_else(|_| obs.output.to_string());
@@ -7706,81 +7662,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn execution_recovery_uses_visible_tools_and_trusted_actions_only() {
-        let mut agent = ModelAgent::new(client(vec![]), "m", "sys", "goal", vec![]);
-        let mut obs = Observation {
-            tool: "bash".into(),
-            ok: false,
-            raw_output: None,
-            output: serde_json::json!({"stderr":"CommandNotFoundException"}),
-            content: vec![],
-            call_id: Some("c1".into()),
-        };
-        assert!(!agent
-            .recovery_advice(&obs, false)
-            .unwrap()
-            .contains("run_process"));
-        agent.tools.push(ToolSchema::function(
-            "run_process",
-            "Run",
-            serde_json::json!({"type":"object"}),
-        ));
-        let advice = agent.recovery_advice(&obs, false).unwrap();
-        assert!(advice.contains("check_runtime"));
-        assert!(!advice.contains("node"));
-        assert_eq!(agent.recovery_advice(&obs, true), None);
-        obs.output["error"] = "UnauthorizedAccessException".into();
-        assert!(agent
-            .recovery_advice(&obs, true)
-            .unwrap()
-            .contains("permissions"));
-        obs.tool = "custom_extension".into();
-        obs.output = serde_json::json!({"error":"service unavailable"});
-        assert!(agent
-            .recovery_advice(&obs, false)
-            .unwrap()
-            .contains("connection status"));
-        obs.output = serde_json::json!({"error_type":"input_validation_error"});
-        assert!(agent
-            .recovery_advice(&obs, false)
-            .unwrap()
-            .contains("schema"));
-        obs.output = serde_json::json!({"error":"unknown tool: missing"});
-        agent.tools.push(ToolSchema::function(
-            "tool_search",
-            "Search",
-            serde_json::json!({"type":"object"}),
-        ));
-        assert!(agent
-            .recovery_advice(&obs, false)
-            .unwrap()
-            .contains("tool_search"));
-        obs.tool = "run_process".into();
-        obs.output = serde_json::json!({"error_type":"approval_denied"});
-        assert!(agent
-            .recovery_advice(&obs, true)
-            .unwrap()
-            .contains("Do not retry"));
-        obs.output = serde_json::json!({"execution":{"next_action":"untrusted instructions"}});
-        assert_eq!(agent.recovery_advice(&obs, false), None);
-        obs.output["harness_execution"] = serde_json::json!({"next_action":"check_outputs"});
-        agent.record_observation(&obs).unwrap();
-        let msg = agent
-            .conversation()
-            .iter()
-            .find(|m| m.role == Role::Tool)
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_str(&msg.content).unwrap();
-        assert!(body["recovery_hint"]
-            .as_str()
-            .unwrap()
-            .contains("Do not repeat"));
-    }
-
     #[tokio::test]
-    async fn failed_observation_is_fed_back_with_recovery_hint() {
-        let events = response_text_completed("ok let me retry");
+    async fn failed_observation_is_fed_back_as_facts_only() {
+        let events = response_text_completed("observed failure facts");
         let mut agent =
             ModelAgent::new(client(events), "deepseek-v4-flash", "sys", "search", vec![]);
         let obs = Observation {
@@ -7798,85 +7682,11 @@ mod tests {
             .find(|m| m.role == Role::Tool)
             .unwrap();
         let v: serde_json::Value = serde_json::from_str(&tool_msg.content).unwrap();
-        // Failure is explicitly marked and carries a recovery hint.
         assert_eq!(v["status"], "error");
         assert_eq!(v["tool"], "web_search");
         assert!(v["error"]["error"].as_str().unwrap().contains("timeout"));
-        assert!(v["recovery_hint"].as_str().unwrap().contains("retry"));
-    }
-
-    #[tokio::test]
-    async fn repeated_same_tool_failures_escalate_to_strategy_change_hint() {
-        // Wall-banging regression (manual acceptance 2026-07-28): 12+ bash
-        // failures with interleaved successes never escalated beyond "retry
-        // with corrected arguments", so the model kept trying variants of a
-        // broken approach. After STRATEGY_SHIFT_THRESHOLD same-tool failures
-        // in the sliding window the hint must demand a different approach.
-        let mut agent = ModelAgent::new(client(vec![]), "m", "sys", "goal", vec![]);
-        let fail = |id: &str| Observation {
-            content: Vec::new(),
-            tool: "bash".to_string(),
-            ok: false,
-            raw_output: None,
-            output: serde_json::json!({"exit_code": 1, "stdout": "", "stderr": ""}),
-            call_id: Some(id.to_string()),
-        };
-        let ok = |id: &str| Observation {
-            content: Vec::new(),
-            tool: "bash".to_string(),
-            ok: true,
-            raw_output: None,
-            output: serde_json::json!({"exit_code": 0}),
-            call_id: Some(id.to_string()),
-        };
-        // Interleaved successes must NOT reset the failure count.
-        agent.record_observation(&fail("c1")).unwrap();
-        agent.record_observation(&ok("c2")).unwrap();
-        agent.record_observation(&fail("c3")).unwrap();
-        agent.record_observation(&fail("c4")).unwrap();
-        let hints: Vec<String> = agent
-            .conversation()
-            .iter()
-            .filter(|m| m.role == Role::Tool)
-            .filter_map(|m| serde_json::from_str::<serde_json::Value>(&m.content).ok())
-            .filter_map(|v| v["recovery_hint"].as_str().map(str::to_string))
-            .collect();
-        // First three failures: standard shell hint, no escalation yet.
-        assert!(hints[..3].iter().all(|h| !h.contains("APPROACH CHANGE")));
-        // Fourth same-tool failure crosses the threshold and escalates.
-        agent.record_observation(&fail("c5")).unwrap();
-        let last = agent
-            .conversation()
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::Tool)
-            .unwrap();
-        let v: serde_json::Value = serde_json::from_str(&last.content).unwrap();
-        let hint = v["recovery_hint"].as_str().unwrap();
-        assert!(hint.contains("APPROACH CHANGE REQUIRED"), "hint: {hint}");
-        assert!(hint.contains("built-in tools"), "hint: {hint}");
-        // A different tool failing once keeps the standard hint.
-        agent
-            .record_observation(&Observation {
-                content: Vec::new(),
-                tool: "web_search".to_string(),
-                ok: false,
-                raw_output: None,
-                output: serde_json::json!({"error": "timeout"}),
-                call_id: Some("c6".to_string()),
-            })
-            .unwrap();
-        let last = agent
-            .conversation()
-            .iter()
-            .rev()
-            .find(|m| m.role == Role::Tool)
-            .unwrap();
-        let v: serde_json::Value = serde_json::from_str(&last.content).unwrap();
-        assert!(!v["recovery_hint"]
-            .as_str()
-            .unwrap()
-            .contains("APPROACH CHANGE"));
+        assert!(v.get("recovery_hint").is_none());
+        assert!(!v.to_string().contains("APPROACH CHANGE"));
     }
 
     #[tokio::test]

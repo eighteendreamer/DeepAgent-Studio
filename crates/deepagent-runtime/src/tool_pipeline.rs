@@ -2015,10 +2015,9 @@ mod tests {
             assert!(!blocked.output.ok);
             assert_eq!(blocked.execution.phases, [Plan, Recover]);
             assert_eq!(blocked.execution.next_action, Some(action));
-            assert_eq!(
-                blocked.output.value["harness_execution"]["next_action"],
-                serde_json::json!(action)
-            );
+            assert!(blocked.output.value["harness_execution"]
+                .get("next_action")
+                .is_none());
         }
         assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
@@ -2039,10 +2038,9 @@ mod tests {
         flag.store(true, Ordering::SeqCst);
         let result = pipeline.execute_prepared(*prepared).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            result.output.value["harness_execution"]["next_action"],
-            "stop"
-        );
+        assert!(result.output.value["harness_execution"]
+            .get("next_action")
+            .is_none());
     }
 
     #[tokio::test]
@@ -2105,10 +2103,9 @@ mod tests {
             assert!(!result.output.ok);
             assert_eq!(result.execution.phases, [Plan, Execute, Verify, Recover]);
             assert_eq!(result.execution.failed_phase, Some(Verify));
-            assert_eq!(
-                result.output.value["harness_execution"]["next_action"],
-                "check_outputs"
-            );
+            assert!(result.output.value["harness_execution"]
+                .get("next_action")
+                .is_none());
         }
         assert_eq!(checks.load(Ordering::SeqCst), 3);
     }
@@ -2134,10 +2131,9 @@ mod tests {
             result.execution.failed_phase,
             Some(deepagent_tools::execution::Phase::Execute)
         );
-        assert_eq!(
-            result.output.value["harness_execution"]["next_action"],
-            "stop"
-        );
+        assert!(result.output.value["harness_execution"]
+            .get("next_action")
+            .is_none());
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "the pipeline waited for the tool instead of enforcing its budget: {:?}",

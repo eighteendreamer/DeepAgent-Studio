@@ -357,8 +357,11 @@ pub async fn apply_tool_result_budget(
 // A preview can cut JSON in the middle. Preserve only the small, host-owned
 // execution receipt so the next model turn can follow the same recovery policy.
 fn preserve_execution(source: &serde_json::Value, preview: &mut serde_json::Value) {
-    if source.pointer("/execution/next_action").is_some()
-        || source.pointer("/execution/phases").is_some()
+    if source.pointer("/execution/phases").is_some()
+        || source.pointer("/execution/failed_phase").is_some()
+        || source.pointer("/execution/cause").is_some()
+        || source.pointer("/execution/backend").is_some()
+        || source.pointer("/execution/cwd").is_some()
     {
         if let Some(receipt) = source
             .get("execution")
@@ -1180,7 +1183,7 @@ mod p5_tests {
         };
         for staged in [false, true] {
             let mut output = ToolOutput::failure("x".repeat(2048));
-            output.value["execution"] = serde_json::json!({"next_action":"check_outputs"});
+            output.value["execution"] = serde_json::json!({"phases":["plan","execute","verify"]});
             if staged {
                 let file = tempfile::NamedTempFile::new().unwrap();
                 serde_json::to_writer(file.as_file(), &output.value).unwrap();
@@ -1192,8 +1195,8 @@ mod p5_tests {
                 budget_tool_result(&config, "session", "run_process", "call", output).await;
             assert!(result.output.truncated);
             assert_eq!(
-                result.output.value["execution"]["next_action"],
-                "check_outputs"
+                result.output.value["execution"]["phases"],
+                serde_json::json!(["plan", "execute", "verify"])
             );
         }
     }

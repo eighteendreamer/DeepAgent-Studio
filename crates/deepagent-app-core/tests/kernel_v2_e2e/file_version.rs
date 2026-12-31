@@ -212,17 +212,14 @@ async fn observe_write(
     if observed.write_ok {
         assert_eq!(persisted[0], wire);
     } else {
-        // Session's durable result is the base status/error envelope;
-        // ModelAgent adds tool/recovery_hint for live retry guidance.
-        // Compare the complete base envelope, not a substring of its error.
+        // Session's durable result is the base status/error envelope. ModelAgent
+        // must not add a recovery plan to the model-visible failure.
         assert_eq!(
             persisted[0],
             serde_json::json!({"status": wire["status"], "error": wire["error"]})
         );
         assert_eq!(wire["tool"], tool);
-        assert!(wire["recovery_hint"]
-            .as_str()
-            .is_some_and(|hint| !hint.is_empty()));
+        assert!(wire.get("recovery_hint").is_none());
     }
     eprintln!(
         "file-version audit: tool={tool}, external={external_change}, refreshed={refresh_read}, write_ok={}, external_owner_preserved={}, model_value_written={}",

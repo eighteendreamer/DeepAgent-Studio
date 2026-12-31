@@ -143,6 +143,15 @@ impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
     fn native_git(&self) -> bool {
         self.inner.native_git()
     }
+    fn is_remote(&self) -> bool {
+        self.inner.is_remote()
+    }
+    fn backend_kind(&self) -> &'static str {
+        self.inner.backend_kind()
+    }
+    fn environment_policy(&self) -> &'static str {
+        "runtime_overlay"
+    }
     async fn write_git(
         &self,
         request: deepagent_workspace::git_sdk::WriteRequest,

@@ -23,7 +23,9 @@ pub struct ExecutionReceipt {
     pub failed_phase: Option<Phase>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cause: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Host-internal classification. It is deliberately excluded from tool
+    /// results because selecting a next action belongs to the model.
+    #[serde(skip)]
     pub next_action: Option<RecoveryAction>,
 }
 

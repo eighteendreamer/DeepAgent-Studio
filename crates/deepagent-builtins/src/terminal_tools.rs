@@ -52,6 +52,7 @@ impl Drop for Opened {
 struct Owned {
     session: TerminalSession,
     lease: TerminalInputLease,
+    cwd: String,
     cursor: u64,
     closed: bool,
     done: tokio_util::sync::CancellationToken,
@@ -296,6 +297,12 @@ impl Tool for TerminalTool {
             "truncated": chunk.truncated || length < chunk.data.len(),
             "eof": eof,
             "exit_code": exit_code,
+            "execution": {
+                "backend": owned.session.backend.clone(),
+                "cwd": owned.cwd.clone(),
+                "session_id": if eof { None } else { Some(&id) },
+                "environment_policy": "terminal_overlay",
+            },
         }));
         result.ok = !matches!(exit_code, Some(code) if code != 0);
         Ok(result)
@@ -361,6 +368,7 @@ impl Handles {
         let entry = Arc::new(tokio::sync::Mutex::new(Owned {
             session,
             lease,
+            cwd: cwd.to_string_lossy().into_owned(),
             cursor: 0,
             closed: false,
             done: done.clone(),

@@ -84,7 +84,7 @@ async fn p5_failed_observation_and_context_attachment_replay_exactly_without_ui_
         })
         .unwrap();
     assert_eq!(live, restored.text());
-    assert!(restored.text().contains("recovery_hint"));
+    assert!(!restored.text().contains("recovery_hint"));
     let ui = crate::service::AppService::from_shared(reopened)
         .session_conversation(&sid.to_string())
         .unwrap();

@@ -40,8 +40,10 @@ async fn mirrored_copy_and_no_overwrite_through_registry() {
     assert!(!root.join("output/skip.txt").exists());
     fs::write(root.join("a.bin"), [3]).unwrap();
     let conflict = run(&r, args).await;
-    assert_eq!(
-        conflict.value["harness_execution"]["next_action"], "choose_new_output",
+    assert!(
+        conflict.value["harness_execution"]
+            .get("next_action")
+            .is_none(),
         "{conflict:?}"
     );
     assert_eq!(fs::read(root.join("output/a.bin")).unwrap(), [1, 2]);
@@ -245,6 +247,8 @@ async fn empty_match_timeout_and_oversized_files_leave_no_output() {
         )
         .await
         .unwrap();
-    assert_eq!(timed.value["harness_execution"]["next_action"], "stop");
+    assert!(timed.value["harness_execution"]
+        .get("next_action")
+        .is_none());
     assert_eq!(fs::read_dir(p).unwrap().count(), 1);
 }

@@ -159,10 +159,7 @@ async fn plugin_checks_identity_enablement_and_output_boundaries() {
         .await
         .unwrap();
     assert!(!conflict.ok);
-    assert_eq!(
-        conflict.value["execution"]["next_action"],
-        "choose_new_output"
-    );
+    assert!(conflict.value["execution"].get("next_action").is_none());
     let outside = tempfile::tempdir().unwrap();
     let outside_args =
         json!({"input_path":outside.path().join("external.wxapkg"),"output_dir":"out"});
@@ -174,7 +171,7 @@ async fn plugin_checks_identity_enablement_and_output_boundaries() {
         .await
         .unwrap();
     assert!(!denied.ok && denied.value.to_string().contains("explicit approval"));
-    assert_eq!(denied.value["execution"]["next_action"], "respect_boundary");
+    assert!(denied.value["execution"].get("next_action").is_none());
     assert_eq!(
         denied.value["execution"]["phases"],
         json!(["plan", "recover"])
@@ -409,7 +406,16 @@ async fn verification_rechecks_late_outputs_without_replaying_processes() {
     let args = |mode: &str| json!({"program":program,"args":[mode],"output_paths":["result"]});
     let missing = tool.invoke(args("missing")).await.unwrap();
     assert!(!missing.ok);
-    assert_eq!(missing.value["execution"]["next_action"], "check_outputs");
+    assert_eq!(missing.value["execution"]["backend"], "direct");
+    assert_eq!(
+        missing.value["execution"]["cwd"],
+        serde_json::json!(dir.path().to_string_lossy().to_string())
+    );
+    assert_eq!(
+        missing.value["execution"]["environment_policy"],
+        "inherited"
+    );
+    assert!(missing.value["execution"].get("next_action").is_none());
     assert_eq!(missing.value["execution"]["failed_phase"], "verify");
     assert_eq!(
         missing.value["execution"]["repairs"],
@@ -443,7 +449,7 @@ async fn cancelled_or_expired_tasks_never_launch_or_repair() {
             .unwrap();
         assert!(!out.ok);
         assert_eq!(out.value["execution"]["cause"], cause);
-        assert_eq!(out.value["execution"]["next_action"], "stop");
+        assert!(out.value["execution"].get("next_action").is_none());
         assert_eq!(out.value["execution"]["repairs"], json!([]));
     }
     assert!(executor.calls.lock().unwrap().is_empty());

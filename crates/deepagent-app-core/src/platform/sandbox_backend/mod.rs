@@ -646,6 +646,12 @@ impl CommandExecutor for SandboxBackendCommandExecutor {
         self.backend.capabilities().kind == SandboxBackendKind::Direct
             && self.current_mode() == SandboxMode::FullAccess
     }
+    fn backend_kind(&self) -> &'static str {
+        self.backend.capabilities().kind.label()
+    }
+    fn environment_policy(&self) -> &'static str {
+        "sandbox_overlay"
+    }
     async fn write_git(
         &self,
         request: deepagent_workspace::git_sdk::WriteRequest,

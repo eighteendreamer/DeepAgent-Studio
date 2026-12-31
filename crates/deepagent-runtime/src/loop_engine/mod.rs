@@ -1426,7 +1426,6 @@ impl<'a, C: Clock> RuntimeEngine<'a, C> {
                         "reason": failure.reason,
                         "required_effects": failure.required_effects,
                         "mutations": mutations,
-                        "recovery_hint": "Perform and verify the requested filesystem operation. Prefer write_file/edit_file/delete_path/move_path over shell commands, then provide the final response.",
                     }),
                     call_id: None,
                 }))
@@ -2648,8 +2647,7 @@ fn completion_feedback(reason: String) -> Observation {
         raw_output: None,
         output: serde_json::json!({
             "completion_blocked": true,
-            "reason": reason,
-            "recovery_hint": "Address the stop-hook feedback, then produce a corrected final response."
+            "reason": reason
         }),
         call_id: None,
     }

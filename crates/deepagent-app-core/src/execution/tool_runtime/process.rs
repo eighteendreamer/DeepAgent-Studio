@@ -249,7 +249,9 @@ impl Processes {
             strategy.verify();
             return Ok(ToolOutput::success(json!({
                 "executable":resolved.program.executable, "source":resolved.source,
-                "version":version,"cwd":cwd,"available":true
+                "version":version,"cwd":cwd,"available":true,
+                "execution":{"backend":self.executor.backend_kind(),"cwd":cwd,
+                    "environment_policy":self.executor.environment_policy()}
             })));
         }
         resolved.program.args.extend(input.args);
@@ -287,6 +289,8 @@ impl Processes {
         let mut result = ToolOutput::success(json!({
             "executable":resolved.program.executable,"source":resolved.source,"version":version,
             "cwd":cwd,"exit_code":out.exit_code,"stdout":out.stdout,"stderr":out.stderr,
+            "execution":{"backend":self.executor.backend_kind(),"cwd":cwd,
+                "environment_policy":self.executor.environment_policy()},
             "missing_outputs":missing,"cancelled":captured.cancelled,"timed_out":captured.timed_out
         }));
         result.staged_output = captured.staged_output;
