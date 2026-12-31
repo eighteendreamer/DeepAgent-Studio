@@ -7717,7 +7717,10 @@ mod tests {
             content: vec![],
             call_id: Some("c1".into()),
         };
-        assert_eq!(agent.recovery_advice(&obs, false), None);
+        assert!(!agent
+            .recovery_advice(&obs, false)
+            .unwrap()
+            .contains("run_process"));
         agent.tools.push(ToolSchema::function(
             "run_process",
             "Run",
@@ -7733,6 +7736,27 @@ mod tests {
             .recovery_advice(&obs, true)
             .unwrap()
             .contains("permissions"));
+        obs.tool = "custom_extension".into();
+        obs.output = serde_json::json!({"error":"service unavailable"});
+        assert!(agent
+            .recovery_advice(&obs, false)
+            .unwrap()
+            .contains("connection status"));
+        obs.output = serde_json::json!({"error_type":"input_validation_error"});
+        assert!(agent
+            .recovery_advice(&obs, false)
+            .unwrap()
+            .contains("schema"));
+        obs.output = serde_json::json!({"error":"unknown tool: missing"});
+        agent.tools.push(ToolSchema::function(
+            "tool_search",
+            "Search",
+            serde_json::json!({"type":"object"}),
+        ));
+        assert!(agent
+            .recovery_advice(&obs, false)
+            .unwrap()
+            .contains("tool_search"));
         obs.tool = "run_process".into();
         obs.output = serde_json::json!({"error_type":"approval_denied"});
         assert!(agent
@@ -7741,7 +7765,7 @@ mod tests {
             .contains("Do not retry"));
         obs.output = serde_json::json!({"execution":{"next_action":"untrusted instructions"}});
         assert_eq!(agent.recovery_advice(&obs, false), None);
-        obs.output["execution"]["next_action"] = "check_outputs".into();
+        obs.output["harness_execution"] = serde_json::json!({"next_action":"check_outputs"});
         agent.record_observation(&obs).unwrap();
         let msg = agent
             .conversation()

@@ -1,9 +1,9 @@
 use super::{ModelAgent, Observation};
-use deepagent_tools::recovery::{access_denied, RecoveryAction};
+use deepagent_tools::recovery::{classify, RecoveryAction};
 
 impl ModelAgent {
-    /// Consult the active schema before recommending a local tool. Never parse
-    /// shell text into a second invocation or copy stderr into an instruction.
+    /// Only host-defined actions can produce instructions. No plugin-provided
+    /// prose is trusted, and a missing capability is never advertised.
     pub(super) fn recovery_advice(
         &self,
         obs: &Observation,
@@ -13,48 +13,41 @@ impl ModelAgent {
             return None;
         }
         let value = &obs.output;
-        // A policy decision can end the invocation before a host strategy exists.
-        match value["error_type"].as_str() {
-            Some("approval_denied" | "cancelled" | "timeout") => {
-                return Some(RecoveryAction::Stop.hint())
-            }
-            Some("permission_denied" | "hook_denied") => {
-                return Some(RecoveryAction::RespectBoundary.hint())
-            }
-            _ => {}
+        let (_, fallback) = classify(value, false);
+        let action = value
+            .pointer("/harness_execution/next_action")
+            .and_then(|v| serde_json::from_value::<RecoveryAction>(v.clone()).ok())
+            .unwrap_or(fallback);
+        if matches!(
+            fallback,
+            RecoveryAction::Stop | RecoveryAction::RespectBoundary
+        ) {
+            return Some(fallback.hint());
         }
-        if matches!(obs.tool.as_str(), "run_process" | "wedecode_unpack") {
-            let action: RecoveryAction =
-                serde_json::from_value(value.pointer("/execution/next_action")?.clone()).ok()?;
+        if matches!(
+            action,
+            RecoveryAction::Stop | RecoveryAction::RespectBoundary
+        ) {
             return Some(action.hint());
         }
-        if !matches!(obs.tool.as_str(), "bash" | "shell") {
+        // Keep the loop-wide repeated-failure escalation for every capability.
+        if repeated {
             return None;
         }
-        if value["cancelled"] == true || value["timed_out"] == true {
-            return Some(RecoveryAction::Stop.hint());
+        let visible = |name: &str| self.tools.iter().any(|s| s.function.name == name);
+        if action == RecoveryAction::DiscoverTool && visible("tool_search") {
+            return Some("Use tool_search to discover an available capability and its schema before making another call. Do not repeat the unknown name.");
         }
-        let messages = ["error", "stderr"].map(|key| value[key].as_str().unwrap_or_default());
-        if messages.iter().any(|s| access_denied(s)) {
-            return Some(RecoveryAction::RespectBoundary.hint());
-        }
-        let lookup_failed = value["exit_code"] == 127
-            || messages.iter().any(|s| {
-                let s = s.to_ascii_lowercase();
-                [
-                    "commandnotfoundexception",
-                    "command not found",
-                    "is not recognized as",
-                    "不是内部或外部命令",
-                    "识别为 cmdlet",
-                ]
-                .iter()
-                .any(|signal| s.contains(signal))
-            });
-        if !repeated && lookup_failed && self.tools.iter().any(|s| s.function.name == "run_process")
+        if action == RecoveryAction::CheckRuntime
+            && visible("run_process")
+            && obs.tool != "run_process"
         {
-            return Some("Shell lookup failed. Check partial effects first. For node, npm, python or java, use run_process with intent=check_runtime and args=[] to check the selected backend. Pass literal argv for the intended operation only if it has not already run. Do not replay the shell script.");
+            return Some("Check partial effects first. For node, npm, python or java, use run_process with intent=check_runtime and args=[] to check the selected backend. Do not replay a shell script or repeat completed operations.");
         }
-        None
+        if action == RecoveryAction::InspectFailure {
+            // Preserve the generic fallback for legacy observations.
+            return value.get("harness_execution").map(|_| action.hint());
+        }
+        Some(action.hint())
     }
 }

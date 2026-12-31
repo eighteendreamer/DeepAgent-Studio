@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 use deepagent_core::error::{CoreError, Result};
 
+use crate::execution::ExecutionPlan;
 use crate::permission::PermissionSet;
 use crate::{Tool, ToolDescriptor, ToolExecutionContext, ToolOutput};
 
@@ -318,12 +319,8 @@ impl ToolRegistry {
         granted: &PermissionSet,
         approval_granted: bool,
     ) -> Result<ToolOutput> {
-        let validated = self.validate_invocation(name, arguments)?;
-        let spec = self
-            .check(name, granted, approval_granted)
-            .map_err(|reason| CoreError::invalid(reason.to_string()))?;
-        tracing::debug!(tool = name, risk = ?spec.descriptor.risk, "invoking tool");
-        spec.tool.invoke(validated.arguments).await
+        self.invoke_standalone(name, arguments, granted, approval_granted, None)
+            .await
     }
 
     /// Route and execute with controls owned by the current kernel run.
@@ -335,14 +332,70 @@ impl ToolRegistry {
         approval_granted: bool,
         context: ToolExecutionContext,
     ) -> Result<ToolOutput> {
+        self.invoke_standalone(name, arguments, granted, approval_granted, Some(context))
+            .await
+    }
+
+    async fn invoke_standalone(
+        &self,
+        name: &str,
+        arguments: serde_json::Value,
+        granted: &PermissionSet,
+        approval_granted: bool,
+        context: Option<ToolExecutionContext>,
+    ) -> Result<ToolOutput> {
+        let mut plan = ExecutionPlan::new(name);
+        let mut output = self
+            .invoke_with_plan(
+                name,
+                arguments,
+                granted,
+                approval_granted,
+                context,
+                &mut plan,
+            )
+            .await?;
+        let receipt = plan.finish(&output, false);
+        receipt.annotate_failure(&mut output);
+        Ok(output)
+    }
+
+    /// The Harness keeps this plan across approval, timeout and publication.
+    /// Direct registry callers use the identical dispatch and verification path.
+    pub async fn invoke_with_plan(
+        &self,
+        name: &str,
+        arguments: serde_json::Value,
+        granted: &PermissionSet,
+        approval_granted: bool,
+        context: Option<ToolExecutionContext>,
+        plan: &mut ExecutionPlan,
+    ) -> Result<ToolOutput> {
         let validated = self.validate_invocation(name, arguments)?;
         let spec = self
             .check(name, granted, approval_granted)
             .map_err(|reason| CoreError::invalid(reason.to_string()))?;
+        // Approval and dispatch can be separated by queueing or hooks.
+        if context
+            .as_ref()
+            .is_some_and(ToolExecutionContext::is_cancelled)
+        {
+            let mut output = ToolOutput::failure("tool execution cancelled before dispatch");
+            output.value["error_type"] = "cancelled".into();
+            return Ok(output);
+        }
         tracing::debug!(tool = name, risk = ?spec.descriptor.risk, "invoking tool");
-        spec.tool
-            .invoke_with_context(validated.arguments, context)
-            .await
+        plan.execute()?;
+        let mut output = match context {
+            Some(context) => {
+                spec.tool
+                    .invoke_with_context(validated.arguments, context)
+                    .await?
+            }
+            None => spec.tool.invoke(validated.arguments).await?,
+        };
+        plan.verify_result(spec.tool.as_ref(), &mut output);
+        Ok(output)
     }
 }
 

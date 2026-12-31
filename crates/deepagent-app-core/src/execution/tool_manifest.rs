@@ -127,6 +127,10 @@ impl deepagent_tools::Tool for OptionalBuiltin {
     fn bounded_by_run_timeout(&self) -> bool {
         self.inner.bounded_by_run_timeout()
     }
+    fn verify_output(&self, output: &deepagent_tools::ToolOutput) -> Result<()> {
+        self.inner.verify_output(output)
+    }
+
     fn validate_input(&self, args: serde_json::Value) -> Result<serde_json::Value> {
         self.inner.validate_input(args)
     }

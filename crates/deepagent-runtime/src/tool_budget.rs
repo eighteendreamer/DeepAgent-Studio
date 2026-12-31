@@ -356,8 +356,10 @@ pub async fn apply_tool_result_budget(
 
 // A preview can cut JSON in the middle. Preserve only the small, host-owned
 // execution receipt so the next model turn can follow the same recovery policy.
-fn preserve_execution(tool: &str, source: &serde_json::Value, preview: &mut serde_json::Value) {
-    if matches!(tool, "run_process" | "wedecode_unpack") {
+fn preserve_execution(source: &serde_json::Value, preview: &mut serde_json::Value) {
+    if source.pointer("/execution/next_action").is_some()
+        || source.pointer("/execution/phases").is_some()
+    {
         if let Some(receipt) = source
             .get("execution")
             .filter(|v| v.is_object() && v.to_string().len() <= 512)
@@ -417,7 +419,7 @@ pub(crate) async fn budget_tool_result(
         let preview = serde_json::to_string_pretty(&output.value).unwrap_or_default();
         let facts = output.value.clone();
         output.value = bounded_preview_value(config, tool_name, call_id, &preview);
-        preserve_execution(tool_name, &facts, &mut output.value);
+        preserve_execution(&facts, &mut output.value);
         for field in ["exit_code", "timed_out", "cancelled", "duration_ms"] {
             if let Some(value) = facts.get(field) {
                 output.value[field] = value.clone();
@@ -484,7 +486,7 @@ pub(crate) async fn budget_tool_result(
         )
     });
     let mut preview = bounded_preview_value(config, tool_name, call_id, &serialized);
-    preserve_execution(tool_name, &output.value, &mut preview);
+    preserve_execution(&output.value, &mut preview);
     output.value = preview;
     let mut budgeted = BudgetedToolResult {
         output,

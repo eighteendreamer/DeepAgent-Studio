@@ -20,6 +20,7 @@
 //! so a sandboxed executor can wrap any tool transparently, and [`sandbox`]
 //! holds the policy/ABI while [`wasm`](crate::wasm) holds the engine backend.
 
+pub mod execution;
 mod observation;
 mod staged_output;
 pub use staged_output::StagedToolOutput;
@@ -392,6 +393,12 @@ pub trait Tool: Send + Sync {
         _context: ToolExecutionContext,
     ) -> Result<ToolOutput> {
         self.invoke(arguments).await
+    }
+
+    /// Optional synchronous check of a reported success. Never repeat side
+    /// effects here. Existing tools keep their explicit ToolOutput::ok contract.
+    fn verify_output(&self, _output: &ToolOutput) -> Result<()> {
+        Ok(())
     }
 
     /// Whether the pipeline may abandon this tool once the run's per-tool budget

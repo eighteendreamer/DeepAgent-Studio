@@ -17,6 +17,7 @@ use deepagent_persistence::run_control::{
 };
 use deepagent_persistence::run_store::RunStore;
 use deepagent_persistence::Database;
+use deepagent_tools::execution::{ExecutionPlan, ExecutionReceipt};
 use deepagent_tools::permission::PermissionSet;
 use deepagent_tools::{
     ToolExecutionContext, ToolInvocation, ToolObservationScope, ToolOutput, ToolRegistry,
@@ -42,6 +43,7 @@ pub enum ToolPipelineStage {
 
 #[derive(Debug, Clone)]
 pub struct PreparedToolInvocation {
+    plan: ExecutionPlan,
     approval_binding: Option<String>,
     pub call_id: String,
     pub name: String,
@@ -50,6 +52,7 @@ pub struct PreparedToolInvocation {
 
 #[derive(Debug, Clone)]
 pub struct ToolPipelineResult {
+    pub execution: ExecutionReceipt,
     pub call_id: String,
     pub name: String,
     pub arguments: serde_json::Value,
@@ -769,6 +772,7 @@ impl<'a> ToolExecutionPipeline<'a> {
         }
 
         Ok(ToolPreparation::Ready(Box::new(PreparedToolInvocation {
+            plan: ExecutionPlan::new(&name),
             approval_binding: constraint.map(|c| c.binding),
             call_id,
             name,
@@ -920,11 +924,15 @@ impl<'a> ToolExecutionPipeline<'a> {
             reason: reason.clone(),
             needs_approval,
         });
+        let mut output = ToolOutput::failure(reason).with_error_type(error_type);
+        let execution = ExecutionPlan::new(&name).finish(&output, self.is_cancelled());
+        execution.annotate_failure(&mut output);
         Ok(ToolPipelineResult {
+            execution,
             call_id,
             name,
             arguments,
-            output: ToolOutput::failure(reason).with_error_type(error_type),
+            output,
             raw_output: None,
             duration_ms: 0,
             stage,
@@ -944,7 +952,7 @@ impl<'a> ToolExecutionPipeline<'a> {
     /// Session owners must record `result` before calling `post_execution`.
     pub(crate) async fn execute_prepared_deferred(
         &self,
-        prepared: PreparedToolInvocation,
+        mut prepared: PreparedToolInvocation,
     ) -> Result<ToolPipelineCompletion> {
         if let Err(error) = self.events.checkpoint() {
             return self
@@ -984,14 +992,17 @@ impl<'a> ToolExecutionPipeline<'a> {
             .registry
             .get(&prepared.name)
             .is_none_or(|spec| spec.tool.bounded_by_run_timeout());
-        let invocation = self.registry.invoke_with_context(
+        let invocation = self.registry.invoke_with_plan(
             &prepared.name,
             prepared.arguments.clone(),
             &self.permissions,
             true,
-            self.execution_context()
-                .with_timeout(self.timeout)
-                .with_approval_binding(prepared.approval_binding.clone()),
+            Some(
+                self.execution_context()
+                    .with_timeout(self.timeout)
+                    .with_approval_binding(prepared.approval_binding.clone()),
+            ),
+            &mut prepared.plan,
         );
         let result = if enforce_budget {
             match tokio::time::timeout(self.timeout, invocation).await {
@@ -1034,8 +1045,8 @@ impl<'a> ToolExecutionPipeline<'a> {
 
     pub(crate) async fn complete_prepared_deferred(
         &self,
-        prepared: PreparedToolInvocation,
-        result: Result<ToolOutput>,
+        mut prepared: PreparedToolInvocation,
+        mut result: Result<ToolOutput>,
         duration_ms: u64,
     ) -> Result<ToolPipelineCompletion> {
         let speculative_safe = self.registry.get(&prepared.name).is_some_and(|spec| {
@@ -1047,6 +1058,10 @@ impl<'a> ToolExecutionPipeline<'a> {
                 "tool '{}' is not eligible for speculative completion",
                 prepared.name
             )));
+        }
+        prepared.plan.execute()?;
+        if let (Some(spec), Ok(output)) = (self.registry.get(&prepared.name), &mut result) {
+            prepared.plan.verify_result(spec.tool.as_ref(), output);
         }
         self.complete_prepared_inner(prepared, result, duration_ms, true, Vec::new())
             .await
@@ -1080,6 +1095,7 @@ impl<'a> ToolExecutionPipeline<'a> {
             Err(error) => ToolOutput::failure(error.to_string()),
         };
         let raw_output = self.retain_raw_output.then(|| output.value.clone());
+        let execution = prepared.plan.finish(&output, self.is_cancelled());
         if let Some(checkpoint) = self
             .checkpoint
             .as_ref()
@@ -1097,6 +1113,7 @@ impl<'a> ToolExecutionPipeline<'a> {
             .result_policy
             .apply(&prepared.name, &prepared.call_id, output)
             .await;
+        execution.annotate_failure(&mut output);
         if matches!(prepared.name.as_str(), "bash" | "shell" | "exec_command")
             || output
                 .value
@@ -1118,8 +1135,11 @@ impl<'a> ToolExecutionPipeline<'a> {
             }
         }
 
-        let metadata = tool_ui_metadata(&prepared.name, &prepared.arguments, Some(&output.value))
-            .with_client_metadata(output.client_metadata.as_ref());
+        let mut metadata =
+            tool_ui_metadata(&prepared.name, &prepared.arguments, Some(&output.value))
+                .with_client_metadata(output.client_metadata.as_ref());
+        metadata.meta.get_or_insert_with(|| serde_json::json!({}))["harness_execution"] =
+            serde_json::json!(&execution);
         self.events.emit(RuntimeEvent::ToolCompleted {
             content: output.content.clone(),
             name: prepared.name.clone(),
@@ -1144,6 +1164,7 @@ impl<'a> ToolExecutionPipeline<'a> {
 
         Ok(ToolPipelineCompletion {
             result: ToolPipelineResult {
+                execution,
                 call_id: prepared.call_id,
                 name: prepared.name,
                 arguments: prepared.arguments,
@@ -1943,6 +1964,131 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn global_strategy_preserves_success_and_classifies_blocked_calls() {
+        use deepagent_tools::execution::Phase::*;
+        use deepagent_tools::recovery::RecoveryAction;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let registry = registry(RiskLevel::Safe, calls.clone());
+        let pipeline =
+            ToolExecutionPipeline::new(&registry, SessionId::new(), PermissionSet::read_only());
+        let args = serde_json::json!({"value":"unchanged"});
+        let result = pipeline
+            .execute(ToolInvocation::new("counting", args.clone()))
+            .await
+            .unwrap();
+        assert_eq!(result.output.value, args);
+        assert_eq!(result.execution.phases, [Plan, Execute, Verify]);
+        assert_eq!(result.execution.next_action, None);
+        for (name, action) in [
+            ("counting", RecoveryAction::CorrectArguments),
+            ("missing_capability", RecoveryAction::DiscoverTool),
+        ] {
+            let blocked = pipeline
+                .execute(ToolInvocation::new(name, serde_json::json!({})))
+                .await
+                .unwrap();
+            assert!(!blocked.output.ok);
+            assert_eq!(blocked.execution.phases, [Plan, Recover]);
+            assert_eq!(blocked.execution.next_action, Some(action));
+            assert_eq!(
+                blocked.output.value["harness_execution"]["next_action"],
+                serde_json::json!(action)
+            );
+        }
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
+
+    #[tokio::test]
+    async fn global_strategy_stops_after_approval_if_cancelled_before_dispatch() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let registry = registry(RiskLevel::Safe, calls.clone());
+        let flag = Arc::new(AtomicBool::new(false));
+        let pipeline =
+            ToolExecutionPipeline::new(&registry, SessionId::new(), PermissionSet::read_only())
+                .with_execution_controls(flag.clone(), Duration::from_secs(5));
+        let invocation = ToolInvocation::new("counting", serde_json::json!({"value":"x"}));
+        let ToolPreparation::Ready(prepared) = pipeline.prepare(invocation, None).await.unwrap()
+        else {
+            panic!("not ready")
+        };
+        flag.store(true, Ordering::SeqCst);
+        let result = pipeline.execute_prepared(*prepared).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(
+            result.output.value["harness_execution"]["next_action"],
+            "stop"
+        );
+    }
+
+    #[tokio::test]
+    async fn global_strategy_verifies_direct_normal_and_speculative_results_once() {
+        use deepagent_tools::execution::Phase::*;
+        struct Contract(Arc<AtomicUsize>);
+        #[async_trait]
+        impl Tool for Contract {
+            fn descriptor(&self) -> ToolDescriptor {
+                ToolDescriptor {
+                    name: "arbitrary_extension".into(),
+                    description: "fixture".into(),
+                    parameters: serde_json::json!({"type":"object"}),
+                    risk: RiskLevel::Safe,
+                    required_permissions: PermissionSet::read_only(),
+                }
+            }
+            async fn invoke(&self, _: serde_json::Value) -> Result<ToolOutput> {
+                Ok(ToolOutput::success(serde_json::json!({"incomplete":true})))
+            }
+            fn verify_output(&self, out: &ToolOutput) -> Result<()> {
+                self.0.fetch_add(1, Ordering::SeqCst);
+                if out.value["incomplete"] == true {
+                    return Err(deepagent_core::CoreError::invalid("expected result absent"));
+                }
+                Ok(())
+            }
+        }
+        let checks = Arc::new(AtomicUsize::new(0));
+        let registry = single_tool_registry(Arc::new(Contract(checks.clone())));
+        let name = "arbitrary_extension";
+        let args = serde_json::json!({});
+        let direct = registry
+            .invoke(name, args.clone(), &PermissionSet::read_only(), false)
+            .await
+            .unwrap();
+        assert!(!direct.ok);
+        let pipeline =
+            ToolExecutionPipeline::new(&registry, SessionId::new(), PermissionSet::read_only());
+        let ordinary = pipeline
+            .execute(ToolInvocation::new(name, args.clone()))
+            .await
+            .unwrap();
+        let ToolPreparation::Ready(prepared) = pipeline
+            .prepare(ToolInvocation::new(name, args), None)
+            .await
+            .unwrap()
+        else {
+            panic!("not ready")
+        };
+        let speculative = pipeline
+            .complete_prepared(
+                *prepared,
+                Ok(ToolOutput::success(serde_json::json!({"incomplete":true}))),
+                1,
+            )
+            .await
+            .unwrap();
+        for result in [ordinary, speculative] {
+            assert!(!result.output.ok);
+            assert_eq!(result.execution.phases, [Plan, Execute, Verify, Recover]);
+            assert_eq!(result.execution.failed_phase, Some(Verify));
+            assert_eq!(
+                result.output.value["harness_execution"]["next_action"],
+                "check_outputs"
+            );
+        }
+        assert_eq!(checks.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test]
     async fn a_tool_that_ignores_the_budget_is_cut_off_by_the_pipeline() {
         let registry = single_tool_registry(Arc::new(StuckTool));
         let pipeline =
@@ -1959,6 +2105,14 @@ mod tests {
             .unwrap();
 
         assert!(!result.output.ok, "a stuck tool must not report success");
+        assert_eq!(
+            result.execution.failed_phase,
+            Some(deepagent_tools::execution::Phase::Execute)
+        );
+        assert_eq!(
+            result.output.value["harness_execution"]["next_action"],
+            "stop"
+        );
         assert!(
             started.elapsed() < Duration::from_secs(2),
             "the pipeline waited for the tool instead of enforcing its budget: {:?}",
@@ -2565,6 +2719,7 @@ mod tests {
         let error = pipeline
             .complete_prepared(
                 PreparedToolInvocation {
+                    plan: ExecutionPlan::new("counting"),
                     approval_binding: None,
                     call_id: "call-high".into(),
                     name: "counting".into(),
