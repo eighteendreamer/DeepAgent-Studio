@@ -4893,7 +4893,17 @@
     "stopCapture": "Stop capture",
     "executing": "Running…",
     "execute": "Run once",
-    "close": "Close"
+    "close": "Close",
+    "voiceUnsupported": "Speech recognition is unavailable in this runtime",
+    "voiceFailed": "Speech recognition failed. Try again.",
+    "capturingWholeScreen": "Watching the whole screen. Waiting for a voice command.",
+    "chooseWholeScreen": "Share the entire screen, then describe the task by voice.",
+    "voicePlaceholder": "Click the microphone and say what you want to do",
+    "sentToHarness": "Task sent to the current Harness model",
+    "screenReady": "Screen shared",
+    "startWholeScreen": "Share entire screen",
+    "stopVoice": "Stop listening",
+    "startVoice": "Start speaking"
   },
   "dictation": {
     "recording": "Listening… release the shortcut or press the toggle again to finish",

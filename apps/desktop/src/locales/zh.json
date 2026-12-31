@@ -4893,7 +4893,17 @@
     "stopCapture": "停止采集",
     "executing": "执行中…",
     "execute": "执行一次",
-    "close": "关闭"
+    "close": "关闭",
+    "voiceUnsupported": "当前运行环境不支持语音识别",
+    "voiceFailed": "语音识别失败，请重试",
+    "capturingWholeScreen": "正在观察整个屏幕，等待语音指令",
+    "chooseWholeScreen": "开始共享整个屏幕，然后用语音描述任务",
+    "voicePlaceholder": "点击麦克风，说出你要完成的任务",
+    "sentToHarness": "任务已发送给当前 Harness 模型",
+    "screenReady": "屏幕已共享",
+    "startWholeScreen": "共享整个屏幕",
+    "stopVoice": "停止听写",
+    "startVoice": "开始说话"
   },
   "dictation": {
     "recording": "正在听写… 松开快捷键或再次按下切换键结束",
