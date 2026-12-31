@@ -28,13 +28,13 @@ function bytes(n: number) {
   if (n < 1048576) return (n / 1024).toFixed(1) + " KiB";
   return (n / 1048576).toFixed(1) + " MiB";
 }
-function details(entry?: FilePanelEntry) {
-  return [entry?.sizeBytes != null && bytes(Number(entry.sizeBytes)), entry?.modifiedMs != null && new Date(entry.modifiedMs).toLocaleString()].filter(Boolean).join(" · ") || "—";
+function details(locale: string, entry?: FilePanelEntry) {
+  return [entry?.sizeBytes != null && bytes(Number(entry.sizeBytes)), entry?.modifiedMs != null && new Date(entry.modifiedMs).toLocaleString(locale)].filter(Boolean).join(" · ") || "—";
 }
 
 export const WorkspaceTransfers = forwardRef<TransferHandle, { active: boolean; connectionId: string }>(
 function WorkspaceTransfers({ active, connectionId }, ref) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const tr = (key: string) => t("remote.transfers." + key);
   const label = (key: string) => t("remote.files." + key);
   const [tasks, setTasks] = useState<TransferTask[]>([]);
@@ -218,8 +218,8 @@ function WorkspaceTransfers({ active, connectionId }, ref) {
           {directory ? <p>{label("mergeHint")}</p> : prompt && prompt.count > 1 ?
             <p>{t("remote.files.copyConflicts", { count: prompt.count })}</p> :
             <div className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2">
-              <span>{label("existing")}</span><span>{nested ? "—" : details(item?.existing)}</span>
-              <span>{label("incoming")}</span><span>{nested ? bytes(Number(nested.conflict.sourceSize)) : details(item?.entry)}</span>
+              <span>{label("existing")}</span><span>{nested ? "—" : details(i18n.language, item?.existing)}</span>
+              <span>{label("incoming")}</span><span>{nested ? bytes(Number(nested.conflict.sourceSize)) : details(i18n.language, item?.entry)}</span>
             </div>}
           {!directory && (nested || (item?.batch.size ?? 0) > 1) && <label className="flex items-center gap-2 text-xs">
             <Checkbox checked={scope} disabled={busy} onCheckedChange={v => setScope(v === true)} />

@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { browserLanguages, testI18n } = require('./test-i18n.cjs');
 const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
 (async () => {
   const root = path.resolve(__dirname, '..');
@@ -11,7 +12,7 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const path='D:/fixture/repo';
     const initial={path,name:'Fixture',email:'fixture@example.invalid',remotes:[{name:'origin',endpoints:[{direction:'fetch',endpoint:'https://example.invalid/repo',configured:true,kind:'https',username:'fixture',private_key:null,fingerprint:null},{direction:'push',endpoint:'ssh://git@example.invalid/repo',configured:false,kind:'ssh_key',username:'git',private_key:null,fingerprint:null}]}]};
     let settings=JSON.parse(localStorage.getItem('fixture-git')||JSON.stringify(initial));
-    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[],verification_required:new URLSearchParams(location.search).has('verification-required'),verification:null,history_sequence:1,history:[{sequence:1,at:1,phase:'queued',revision:null}],frozen:{id:'d'.repeat(64),branch:'refs/heads/main',baseline:'b'.repeat(40),inputs:['a'.repeat(40)]}}];
+    let rows=[{id:'delivery-a',origin_run:'fixture-run',inputs:['a'.repeat(40)],state:'queued',candidate:null,error:null,attempts:[],verification_required:new URLSearchParams(location.search).has('verification-required'),verification:null,history_sequence:2,history:[{sequence:2,at:1,phase:'queued',revision:null}],frozen:{id:'d'.repeat(64),branch:'refs/heads/main',baseline:'b'.repeat(40),inputs:['a'.repeat(40)]}}];
     export async function getActiveProject(){return path;}
     export async function gitPreferences(){return JSON.parse(localStorage.getItem('git-preferences')||'null');}
     export async function gitPreferencesSave(value){localStorage.setItem('git-preferences',JSON.stringify(value));return value;}
@@ -71,31 +72,40 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     const page = await browser.newPage({ viewport: { width: 1100, height: 1000 }, reducedMotion: 'reduce' }); page.setDefaultTimeout(15000);
     const errors = []; page.on('pageerror', e => { errors.push(e.message); console.error(e.message); });
     const goto = query => page.goto('http://127.0.0.1:16529/target/git-settings/index.html'+query);
+    const changeLanguage = language => page.evaluate(async lng => {
+      const {default:i18n} = await import('/src/i18n.ts');
+      await i18n.changeLanguage(lng);
+    }, language);
+    const {gitConnection,gitIdentity,gitSettings,gitIntegration}=require('../src/locales/zh.json');
     await goto('');
-    await page.getByLabel('Git 用户名称',{exact:true}).fill('App Author');
-    await page.getByLabel('Git 邮箱',{exact:true}).fill('author@example.invalid');
+    await page.getByLabel(gitConnection.userName,{exact:true}).fill('App Author');
+    await page.getByLabel(gitConnection.email,{exact:true}).fill('author@example.invalid');
     await page.getByLabel('分支前缀',{exact:true}).fill('team');
-    await page.getByRole('button',{name:'保存偏好',exact:true}).click();
+    await page.getByRole('button',{name:gitSettings.save,exact:true}).click();
     await page.reload();
-    await page.waitForFunction(()=>document.querySelector('[aria-label="Git 用户名称"]')?.value==='App Author');
+    await page.getByLabel(gitConnection.userName,{exact:true}).waitFor();
+    await page.waitForFunction(name=>[...document.querySelectorAll('input')].some(el=>el.getAttribute('aria-label')===name&&el.value==='App Author'),gitConnection.userName);
     assert.equal(await page.getByLabel('分支前缀',{exact:true}).inputValue(),'team/');
     assert.equal(await page.getByRole('button',{name:'Git 项目',exact:true}).count(),0);
-    await page.getByRole('button',{name:'同步到本机 Git',exact:true}).click();
-    await page.getByRole('dialog',{name:'同步 Git 身份',exact:true}).waitFor();
+    await page.getByRole('button',{name:gitIdentity.syncLocal,exact:true}).click();
+    for (const language of browserLanguages) {
+      await changeLanguage(language);
+      const copy = require(`../src/locales/${language}.json`).gitIdentity;
+      const dialog = page.getByRole('dialog',{name:copy.syncTitle,exact:true});
+      await dialog.getByRole('button',{name:copy.confirmSync,exact:true}).waitFor();
+      assert.ok((await dialog.innerText()).includes('App Author'),language);
+    }
     assert.equal(await page.evaluate(()=>window.fixtureCalls.length),0);
     await page.getByRole('button',{name:'取消',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureCalls.length),0);
-    await page.getByRole('button',{name:'同步到本机 Git',exact:true}).click();
+    await page.getByRole('button',{name:gitIdentity.syncLocal,exact:true}).click();
     await page.getByRole('button',{name:'确认同步',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureCalls.at(-1).desired.name),'App Author');
     await page.screenshot({path:path.join(out,'preferences.png')});
     await goto('?new-project=1');
     await page.getByLabel('项目名称',{exact:true}).fill('new project');
-    for (const language of require("./test-i18n.cjs").browserLanguages) {
-      await page.evaluate(async lng => {
-        const {default:i18n} = await import('/src/i18n.ts');
-        await i18n.changeLanguage(lng);
-      }, language);
+    for (const language of browserLanguages) {
+      await changeLanguage(language);
       const copy = require(`../src/locales/${language}.json`).createProject;
       await page.getByRole('dialog',{name:copy.title,exact:true}).waitFor();
       assert.equal(await page.getByLabel(copy.name,{exact:true}).inputValue(),'new project');
@@ -108,15 +118,27 @@ const { chromium } = require(process.env.UI_AUDIT_PLAYWRIGHT || 'playwright');
     await page.waitForFunction(()=>window.fixtureClosed);
     assert.deepEqual(await page.evaluate(()=>window.fixtureCalls),[{action:'createProject',parent:'D:/fixture/projects',name:'new project'}]);
     await goto('?worktrees=1&verification-required=1');
+    await page.getByRole('button',{name:gitIntegration.stageHistory,exact:true}).click();
+    for (const language of browserLanguages) {
+      await changeLanguage(language);
+      const expected = await page.evaluate(lng => new Date(1).toLocaleString(lng), language);
+      const copy = require(`../src/locales/${language}.json`).gitIntegration;
+      const history = page.getByRole('dialog',{name:copy.deliveryStage,exact:true});
+      await history.getByText(copy.states.queued,{exact:true}).waitFor();
+      await history.getByText(testI18n(language).t('gitIntegration.historyLimit',{count:1}),{exact:true}).waitFor();
+      assert.equal(await history.locator('time').textContent(),expected,language);
+    }
+    await page.keyboard.press('Escape');
+    await page.getByRole('dialog').waitFor({state:'hidden'});
     assert.equal(await page.getByRole('button',{name:'生成候选',exact:true}).count(),0);
     await page.getByRole('button',{name:'查看成果',exact:true}).click();
     await page.getByRole('dialog',{name:'审阅合并候选',exact:true}).waitFor();
-    assert.equal(await page.getByRole('button',{name:'确认合并此版本',exact:true}).isEnabled(),false);
+    assert.equal(await page.getByRole('button',{name:gitIntegration.confirmMerge,exact:true}).isEnabled(),false);
     await page.getByRole('button',{name:'重新验证',exact:true}).click();
     await page.waitForFunction(()=>document.querySelector('[role="dialog"]')?.textContent.includes('已通过 1 项组合检查'));
-    assert.equal(await page.getByRole('button',{name:'确认合并此版本',exact:true}).isEnabled(),true);
+    assert.equal(await page.getByRole('button',{name:gitIntegration.confirmMerge,exact:true}).isEnabled(),true);
     await page.screenshot({path:path.join(out,'task-result.png')});
-    await page.getByRole('button',{name:'确认合并此版本',exact:true}).click();
+    await page.getByRole('button',{name:gitIntegration.confirmMerge,exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureCalls.find(c=>c.action==='accept').revision),'c'.repeat(40));
     await goto('?worktrees=1&approval=1');
     await page.getByRole('button',{name:'查看成果',exact:true}).click();

@@ -50,10 +50,11 @@ test('properties show exact large size, octal permissions, numeric owner and exp
   const body = production('RemoteFilePropertiesBody', {}, 'src/components/remote/RemoteFileProperties.tsx');
   const label = key => key;
   const html = renderToStaticMarkup(React.createElement(body, {
-    metadata: { connection_id: 'fixture', path: '/file', kind: 'file', size_bytes: '18446744073709551615', permissions: 0o100640, uid: 1001, gid: 1002, modified_ms: null, user: null, group: null, followed_symlinks: false },
-    canonicalPath: null, label,
+    metadata: { connection_id: 'fixture', path: '/file', kind: 'file', size_bytes: '18446744073709551615', permissions: 0o100640, uid: 1001, gid: 1002, modified_ms: 1730000000000, user: null, group: null, followed_symlinks: false },
+    canonicalPath: null, label, locale: "my",
   }));
   assert.match(html, /18446744073709551615/);
+  assert.ok(html.includes(new Date(1730000000000).toLocaleString("my")));
   assert.match(html, /0640/);
   assert.match(html, /1001/); assert.match(html, /1002/);
   assert.match(html, /unknown/);

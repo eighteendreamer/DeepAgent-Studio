@@ -427,7 +427,7 @@ function trustManagerDriver(api = {}, file = 'components/remote/SshHostTrustMana
   const fn = production(file, name, {
     ...context, React, Button: 'button', Checkbox: 'fixture-checkbox', Label: 'label',
     SshRouteLabel: production('components/remote/SshProxyFields.tsx', 'SshRouteLabel', { React, useTranslation: () => ({ t: translate }) }),
-    useTranslation: () => ({ t: translate }),
+    useTranslation: () => ({ t: translate, i18n: { language: "my" } }),
     sshListHostKeys: async () => [], sshInspectHostTrust: async () => { throw Error('unexpected inspection'); },
     sshImportHostTrust: async () => { throw Error('unexpected import'); },
     sshRevokeHostKey: async () => { throw Error('unexpected revoke'); }, ...api,
@@ -527,7 +527,7 @@ test('audit UI distinguishes successful authentication time, unknown history and
     const driver=auditDriver({sshHostTrustAudit:async()=>({...auditView(0),last_used_at_ms:value,activity_error:null})});
     driver.render(props);await flushManager();const text=driver.render(props).text;
     assert.ok(text.includes(auditText('lastUsed')));
-    assert.ok(text.includes(value == null ? auditText('usageUnknown') : new Date(value).toLocaleString()));
+    assert.ok(text.includes(value == null ? auditText('usageUnknown') : new Date(value).toLocaleString("my")));
     assert.ok(!text.includes('Invalid Date'));
   }
   const driver=auditDriver({sshHostTrustAudit:async()=>({...auditView(0),last_used_at_ms:null,activity_error:'fixture metadata invalid'})});
@@ -539,7 +539,7 @@ test('shared trust records show per-key usage without substituting the enrollmen
   const driver=trustManagerDriver({sshListHostKeys:async()=>[record]});
   const props=managerProps();driver.render(props);await flushManager();let view=driver.render(props);
   assert.ok(view.text.includes(managerText('lastUsed')));
-  assert.ok(view.text.includes(new Date(1000).toLocaleString()));
+  assert.ok(view.text.includes(new Date(1000).toLocaleString("my")));
 });
 
 test('read-only trust audit API uses the saved connection id and refuses browser mock success',async()=>{

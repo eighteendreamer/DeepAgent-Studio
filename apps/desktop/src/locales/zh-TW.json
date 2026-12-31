@@ -4171,7 +4171,7 @@
     "confirmOperation": "确认 Git 操作",
     "resizeSidebar": "拖动调整宽度",
     "settings": {},
-    "workbench": "Git workbench"
+    "workbench": "Git 工作區"
   },
   "skillsmp": {
     "title": "SkillsMP 市場",
@@ -4953,12 +4953,12 @@
     "collectDescription": "仅删除此条临时引用，版本仍由当前工作分支保留。",
     "collectTitle": "回收已合并成果引用",
     "confirmMerge": "确认合并候选",
-    "deliveryStage": "恢复交付阶段",
+    "deliveryStage": "交付階段紀錄",
     "diffTruncated": "差异预览已截断，请在候选目录中检查完整内容。",
     "empty": "暂无合并任务",
     "enqueue": "加入合并队列",
     "generateCandidate": "生成候选",
-    "historyLimit": "仅显示前 100 个工作区",
+    "historyLimit": "僅顯示最近 {{count}} 筆階段紀錄",
     "integrated": "已纳入当前分支",
     "interruptedUpdates": "有中断的文件更新",
     "merged": "已合并",

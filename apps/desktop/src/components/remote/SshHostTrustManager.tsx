@@ -32,7 +32,7 @@ export function SshHostTrustManager({ connection, onClose, onChanged }: Props) {
 }
 
 function HostTrustPanel({ connection, onClose, onChanged }: Props & { connection: SshConnection }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [records, setRecords] = useState<SshHostKeyRecord[]>([]);
   const [preview, setPreview] = useState<SshHostTrustInspection | null>(null);
   const [filePreview, setFilePreview] = useState<SshKnownHostsImportPreview | null>(null);
@@ -146,8 +146,8 @@ function HostTrustPanel({ connection, onClose, onChanged }: Props & { connection
               </div>
               <p className="break-all font-mono">{record.fingerprint}</p>
               <p className="break-all text-text-secondary">{record.source}</p>
-              <p className="text-text-secondary">{new Date(record.trusted_at_ms).toLocaleString()}</p>
-              <p className="text-text-secondary">{label("lastUsed")} {record.last_used_at_ms == null ? label("usageUnknown") : new Date(record.last_used_at_ms).toLocaleString()}</p>
+              <p className="text-text-secondary">{new Date(record.trusted_at_ms).toLocaleString(i18n.language)}</p>
+              <p className="text-text-secondary">{label("lastUsed")} {record.last_used_at_ms == null ? label("usageUnknown") : new Date(record.last_used_at_ms).toLocaleString(i18n.language)}</p>
             </section>
           ))}
           {preview && (

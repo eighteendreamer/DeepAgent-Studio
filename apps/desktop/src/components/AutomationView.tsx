@@ -49,7 +49,7 @@ const desktop = !!getInvoke();
 const newId = () => "preview-" + crypto.randomUUID();
 
 export function AutomationView({ active, sidebar, projects, selectedId: id, requestedRun, onRecent, onSelect, copyActions, chatReady, showRun, renderChat, messages }: AutomationProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const filters = filterKeys.map(key => t(`automationView.filters.${key}`));
   const [tasks,setTasks] = useState<Task[]>([]);
   const [query,setQuery] = useState("");
@@ -425,7 +425,7 @@ export function AutomationView({ active, sidebar, projects, selectedId: id, requ
             {groupRows.map(task=><div key={task.id} className="au-task" data-active={task.id===id}>
               <HoverInfo content={task.title} side="right"><button type="button" onClick={()=>open(task)}>
                 <span className="block truncate">{task.pinned && <Pin className="inline"/>} {task.title}</span>
-                <small>{subtitle(task, t)}{task.preview ? " · " + t("automationView.thread.preview") : task.lastRun && " · "+runLabel(task, t)}</small>
+                <small>{subtitle(task, t, i18n.language)}{task.preview ? " · " + t("automationView.thread.preview") : task.lastRun && " · "+runLabel(task, t)}</small>
               </button></HoverInfo>
               <Menu liquid label="" ariaLabel={t("automationView.runtime.taskActions", {title: task.title})} icon={<Ellipsis/>} items={itemMenu(task)}/>
             </div>)}

@@ -37,7 +37,7 @@ interface Props {
 }
 
 function SshHostKeyPrompt({ challenge, busy, onRespond, onCancel }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = (key: string) => t(`settings.connections.hostChallenge.${key}`);
   const [acknowledged, setAcknowledged] = useState(false);
   const [expired, setExpired] = useState(() => Date.now() >= challenge.expires_at_ms);
@@ -60,7 +60,7 @@ function SshHostKeyPrompt({ challenge, busy, onRespond, onCancel }: Props) {
           <p className="break-all font-medium">{challenge.username}@{challenge.host}:{challenge.port}</p>
           <section className="space-y-2 rounded-xl border border-border-theme bg-bg-base p-3">
             <p>{challenge.algorithm}</p><p className="break-all font-mono">{challenge.fingerprint}</p>
-            <p className="text-text-secondary">{label("expires")} {new Date(challenge.expires_at_ms).toLocaleString()}</p>
+            <p className="text-text-secondary">{label("expires")} {new Date(challenge.expires_at_ms).toLocaleString(i18n.language)}</p>
           </section>
           {expired && <p role="alert" className="text-red-600">{label("expired")}</p>}
           {busy && <p role="status" aria-live="polite">{label("connecting")}</p>}

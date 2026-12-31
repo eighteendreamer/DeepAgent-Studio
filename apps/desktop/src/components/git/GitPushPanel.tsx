@@ -1,3 +1,4 @@
+import { formatGitDate } from "./formatGitDate";
 import { ShieldCheck } from "lucide-react";
 import { Button } from "../shadcn/button";
 import { useGitConfirmation } from "./useGitConfirmation";
@@ -58,7 +59,7 @@ function writeGitPushPanelCache(
 }
 
 export function GitPushPanel({ projectPath, onRefresh }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const confirmation = useGitConfirmation(projectPath);
   const cached = readGitPushPanelCache(projectPath);
   const [preview, setPreview] = useState<GitPushPreview | null>(() => cached?.preview ?? null);
@@ -188,7 +189,7 @@ export function GitPushPanel({ projectPath, onRefresh }: Props) {
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 text-xs text-text-secondary">
                         <span>{commit.author_name}</span>
-                        <span>{formatDate(commit.date)}</span>
+                        <span>{formatGitDate(commit.date, i18n.language)}</span>
                       </div>
                     </div>
                   ))}
@@ -309,17 +310,6 @@ function Info({ label, value }: { label: string; value: string }) {
 
 function Message({ children }: { children: string }) {
   return <div className="rounded-md bg-red-50 px-3 py-2 text-[12px] text-red-600">{children}</div>;
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }
 
 function localizeSeverity(t: TFunction, severity: string): string {

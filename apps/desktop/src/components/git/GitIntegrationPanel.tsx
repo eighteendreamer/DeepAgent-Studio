@@ -16,7 +16,7 @@ function verified(row: GitIntegrationEntry) {
 type Confirmation = { title: string; detail: string; run: () => Promise<void> };
 
 export function GitIntegrationPanel({ path, onRefresh }: { path: string; onRefresh?: () => Promise<void> | void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [rows, setRows] = useState<GitIntegrationEntry[]>([]);
   const [recovery, setRecovery] = useState<GitRecoveryStatus | null>(null);
   const [error, setError] = useState("");
@@ -146,8 +146,8 @@ export function GitIntegrationPanel({ path, onRefresh }: { path: string; onRefre
     </DialogContent></Dialog>
     <Dialog open={Boolean(confirmation)} onOpenChange={open => { if (!open && !busy) setConfirmation(null); }}><DialogContent><DialogHeader><DialogTitle>{confirmation?.title}</DialogTitle><DialogDescription className="whitespace-pre-wrap break-all">{confirmation?.detail}</DialogDescription></DialogHeader><DialogFooter><Button variant="outline" disabled={busy} onClick={() => setConfirmation(null)}>{t("common.cancel")}</Button><Button disabled={busy} onClick={() => { const current = confirmation; if (current) void execute(async () => { await current.run(); setConfirmation(null); message.success(t("gitIntegration.actionCompleted")); }); }}>{t("common.confirm")}</Button></DialogFooter></DialogContent></Dialog>
     <Dialog open={Boolean(history)} onOpenChange={open => { if (!open) setHistory(null); }}><DialogContent aria-label={t("gitIntegration.deliveryStage")}><DialogHeader><DialogTitle>{t("gitIntegration.deliveryStage")}</DialogTitle><DialogDescription>{history?.origin_run}</DialogDescription></DialogHeader>
-      {history && (history.history_sequence || 0) > (history.history?.length || 0) && <p className="mx-6 text-sm">{t("gitIntegration.historyLimit")}</p>}
-      <ol className="mx-6 mb-4 max-h-[60vh] divide-y divide-border-theme overflow-auto">{history?.history?.map(event => <li key={event.sequence} className="flex items-center justify-between gap-4 py-2 text-sm"><span>{labelKeys[event.phase] ? t(`gitIntegration.states.${labelKeys[event.phase]}`) : event.phase}</span><time className="shrink-0 text-xs">{new Date(event.at).toLocaleString()}</time></li>)}</ol>
+      {history && (history.history_sequence || 0) > (history.history?.length || 0) && <p className="mx-6 text-sm">{t("gitIntegration.historyLimit", { count: history.history?.length ?? 0 })}</p>}
+      <ol className="mx-6 mb-4 max-h-[60vh] divide-y divide-border-theme overflow-auto">{history?.history?.map(event => <li key={event.sequence} className="flex items-center justify-between gap-4 py-2 text-sm"><span>{labelKeys[event.phase] ? t(`gitIntegration.states.${labelKeys[event.phase]}`) : event.phase}</span><time className="shrink-0 text-xs">{new Date(event.at).toLocaleString(i18n.language)}</time></li>)}</ol>
     </DialogContent></Dialog>
   </section>;
 }

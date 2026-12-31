@@ -165,6 +165,36 @@ test("built-in CLI descriptions match the catalog and all languages cover every 
   }
 });
 
+test("Git and diff controls have translated labels, confirmations and recovery instructions", () => {
+  const { en, ...locales } = loadLocales();
+  const keys = Object.keys(en).filter(key => /^(git|changes|gitIntegration|gitConnection|gitIdentity|workbench)\./.test(key)
+    && key !== "git.title");
+  for (const [language, messages] of Object.entries(locales)) {
+    assert.deepEqual(keys.filter(key => !messages[key]?.trim() || messages[key] === en[key]), [], language);
+    assert.notEqual(messages["gitIntegration.historyLimit"], messages["gitIntegration.workspaceLimit"]);
+    assert.deepEqual(placeholders(messages["gitIntegration.historyLimit"]), ["count"]);
+  }
+});
+
+test("Git timestamps and automation deadlines follow the UI language", () => {
+  const { loadTypeScript } = require("./audit-workflow-contract.cjs");
+  const { formatGitDate } = loadTypeScript("../src/components/git/formatGitDate.ts");
+  const { subtitle } = loadTypeScript("../src/components/automation/task.ts");
+  const { browserLanguages, testI18n } = require("./test-i18n.cjs");
+  const date = new Date(2001, 10, 23, 0, 5);
+  const task = { nextRunAt: +date, recurring: true, cron: "5 0 * * *" };
+  for (const language of browserLanguages) {
+    const { t } = testI18n(language);
+    assert.equal(formatGitDate(date.toISOString(), language), date.toLocaleString(language, {
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    }), language);
+    assert.equal(formatGitDate("unknown", language), "unknown");
+    const day = date.toLocaleDateString(language, { month: "numeric", day: "numeric" });
+    const time = date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    assert.equal(subtitle(task, t, language), `${day} ${time} · ${t("automationView.frequency.daily")}`, language);
+  }
+});
+
 test("settings actions and instructions are translated while names remain intact", () => {
   const { en, zh, ...locales } = loadLocales();
   const sections = new Set([

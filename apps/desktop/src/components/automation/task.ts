@@ -68,7 +68,7 @@ export function runLabel(task: Pick<Task,"lastRun">, translate?: (key: string) =
   return translate ? translate(`automationView.runtime.${key}`) : key;
 }
 
-export function subtitle(task: Task, translate?: (key: string) => string) {
+export function subtitle(task: Task, translate?: (key: string) => string, locale?: string) {
   const text = (key: string) => translate ? translate(key) : key;
   if (task.archived) return text("automationView.runtime.archived");
   if (task.exhausted) return text("automationView.runtime.exhausted");
@@ -82,6 +82,6 @@ export function subtitle(task: Task, translate?: (key: string) => string) {
   const today = new Date(), tomorrow = new Date();
   tomorrow.setDate(today.getDate() + 1);
   const prefix = date.toDateString() === today.toDateString() ? text("automationView.runtime.today") :
-    date.toDateString() === tomorrow.toDateString() ? text("automationView.runtime.tomorrow") : date.toLocaleDateString(undefined, { month: "numeric", day: "numeric" });
-  return `${prefix} ${date.toTimeString().slice(0,5)} · ${frequencyLabel}`;
+    date.toDateString() === tomorrow.toDateString() ? text("automationView.runtime.tomorrow") : date.toLocaleDateString(locale, { month: "numeric", day: "numeric" });
+  return `${prefix} ${date.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })} · ${frequencyLabel}`;
 }

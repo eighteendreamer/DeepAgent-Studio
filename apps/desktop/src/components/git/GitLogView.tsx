@@ -1,3 +1,4 @@
+import { formatGitDate } from "./formatGitDate";
 import { FileText, GitBranch, GitCommitHorizontal, LoaderCircle, type LucideIcon } from "lucide-react";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -73,7 +74,7 @@ function writeGitLogViewCache(
 }
 
 export function GitLogView({ projectPath, onRefresh }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const cached = readGitLogViewCache(projectPath);
   const [entries, setEntries] = useState<GitLogEntry[]>(() => cached?.entries ?? []);
   const [selectedHash, setSelectedHash] = useState<string | null>(() => cached?.selectedHash ?? cached?.entries[0]?.full_hash ?? null);
@@ -300,7 +301,7 @@ export function GitLogView({ projectPath, onRefresh }: Props) {
                   </div>
                   <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-text-secondary">
                     <span>{selectedCommit.author_name}</span>
-                    <span>{formatDate(selectedCommit.date)}</span>
+                    <span>{formatGitDate(selectedCommit.date, i18n.language)}</span>
                     {selectedCommit.refs.map((ref) => (
                       <span key={ref} className="rounded-md bg-ui-tint px-1.5 py-0.5 text-text-secondary">
                         {ref}
@@ -396,7 +397,7 @@ function CommitRow({
   active: boolean;
   onClick: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const parentCount = entry.parents.length;
   const merge = parentCount > 1;
   return (
@@ -426,7 +427,7 @@ function CommitRow({
         <div className="mt-0.5 flex items-center gap-2 text-[11px] text-text-secondary">
           <span className="font-mono">{entry.hash}</span>
           <span>{entry.author_name}</span>
-          <span>{formatDate(entry.date)}</span>
+          <span>{formatGitDate(entry.date, i18n.language)}</span>
           <span>{t("git.logPanel.filesCount", { count: entry.files.length })}</span>
         </div>
       </div>
@@ -529,15 +530,4 @@ function LogActionButton({
 
 function slugBranchName(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
-}
-
-function formatDate(value: string): string {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
 }

@@ -18,7 +18,7 @@ interface Props {
 
 /** Separate management surface, not an "ignore changed key" connection prompt. */
 export function SshHostKeyRotationDialog({ connection, onBack, onCommitted }: Props) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = (key: string) => t(`settings.connections.hostRotation.${key}`);
   const [preview, setPreview] = useState<SshHostKeyRotationPreview | null>(null);
   const [receipt, setReceipt] = useState<SshHostKeyRotationResult | null>(null);
@@ -105,14 +105,14 @@ export function SshHostKeyRotationDialog({ connection, onBack, onCommitted }: Pr
           <section className="space-y-2 rounded-xl border border-border-theme p-3">
             <h3 className="font-medium">{label("replacement")}</h3>
             <p>{preview.challenge.algorithm}</p><p className="break-all font-mono">{preview.challenge.fingerprint}</p>
-            <p>{label("expires")} {new Date(preview.challenge.expires_at_ms).toLocaleString()}</p>
+            <p>{label("expires")} {new Date(preview.challenge.expires_at_ms).toLocaleString(i18n.language)}</p>
           </section>
           {isExpired && <p role="alert" className="text-red-600">{label("expired")}</p>}
           <div className="flex items-start gap-2"><Checkbox id={ackId} checked={acknowledged} disabled={busy || isExpired} onCheckedChange={(value) => setAcknowledged(value === true)} /><Label htmlFor={ackId} className="text-[12px] leading-5">{label("acknowledge")}</Label></div>
         </>}
         {receipt && <section className="space-y-2 rounded-xl border border-border-theme p-3" role="status">
           <p>{label("committed")}</p><p className="break-all font-mono">{receipt.audit.algorithm} · {receipt.audit.fingerprint}</p>
-          <p>{label("revision")} {receipt.audit.revision} · {new Date(receipt.audit.at_ms).toLocaleString()}</p>
+          <p>{label("revision")} {receipt.audit.revision} · {new Date(receipt.audit.at_ms).toLocaleString(i18n.language)}</p>
           {receipt.disconnect_failed_ids.length > 0 && <p role="alert">{label("cleanupFailed")} {receipt.disconnect_failed_ids.join(", ")}</p>}
         </section>}
       </div>

@@ -22,7 +22,7 @@ type RunProps = {
 };
 
 function RunHistory({task,runId,onRun}: RunProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [files,setFiles] = useState<string[] | null>([]);
   useEffect(()=>{
     let stale=false;
@@ -65,7 +65,7 @@ function RunHistory({task,runId,onRun}: RunProps) {
       </HoverInfo>)}
     {runs.map(run=><button type="button" className="au-run" key={run.runId}
       aria-current={runId===run.runId} onClick={()=>onRun(run)}>
-      <span>{new Date(run.acceptedAt).toLocaleString()}<small>{run.manual?t("automationView.thread.manualRun"):t("automationView.thread.scheduledRun")}</small></span>
+      <span>{new Date(run.acceptedAt).toLocaleString(i18n.language)}<small>{run.manual?t("automationView.thread.manualRun"):t("automationView.thread.scheduledRun")}</small></span>
       <small>{runLabel({lastRun:run}, t)}</small>
     </button>)}
     {status==="loading" && <small role="status">{t("automationView.thread.loading")}</small>}

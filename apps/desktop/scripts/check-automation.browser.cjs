@@ -62,9 +62,10 @@ async function main() {
     await thread.locator("[data-user-message-layout]").waitFor();
     await composer.waitFor();
     await composer.press("Control+Alt+b");
-    await thread.locator('[data-workbench-sidebar-toggle][aria-label="收起侧栏"]').waitFor();
+    const { t } = require("./test-i18n.cjs");
+    await thread.getByRole("button", { name: t("workbench.closeRightSidebar"), exact: true }).waitFor();
     await composer.press("Control+Alt+b");
-    await thread.locator('[data-workbench-sidebar-toggle][aria-label="打开右侧栏"]').waitFor();
+    await thread.getByRole("button", { name: t("workbench.openRightSidebar"), exact: true }).waitFor();
     await thread.getByText("已创建预览，计划时间为每周五 17:37。预览不会自动执行。",{exact:true}).waitFor();
     await shot("receipt");
     await click("任务菜单");
@@ -95,14 +96,21 @@ async function main() {
     await page.locator(".au-directory h2").getByText("已暂停").waitFor();
     await page.waitForTimeout(350);
     await shot("paused");
-    const panel = page.locator(".au-panel");
+    const panel = page.locator('.au-panel[data-state="open"]');
     const chatWidth = (await thread.locator(".au-center").boundingBox()).width;
     const checkPopup = async name => {
       const trigger = page.getByRole("button",{name,exact:true});
-      await panel.waitFor();
+      const current = page.locator(`.au-panel[aria-label="${name}"][data-state="open"]`);
+      await current.waitFor();
+      // The spring animates the bounding box after the popover becomes visible.
+      await current.evaluate(async el => {
+        await new Promise(requestAnimationFrame);
+        await Promise.all(el.getAnimations().map(animation => animation.finished));
+      });
       const anchor = await trigger.boundingBox();
-      const box = await panel.boundingBox();
-      assert.ok(box.width <= 256, `${name} should stay compact`);
+      const box = await current.boundingBox();
+      const width = (await current.getAttribute("data-panel")) === "history" ? 270 : 306;
+      assert.ok(Math.abs(box.width - width) < 1, `${name} should match the panel width`);
       assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), `${name} should fit without horizontal scrolling`);
       assert.equal((await thread.locator(".au-center").boundingBox()).width, chatWidth, "Opening a menu must not resize chat");
       assert.ok(Math.abs(box.x + box.width - anchor.x - anchor.width) < 3 && box.y >= anchor.y + anchor.height);
@@ -121,7 +129,8 @@ async function main() {
     await panel.waitFor({state:"hidden"});
     await click("任务信息");
     await click("添加输出内容");
-    await item("创建文档").click();
+    const documentLabel = t("automationView.thread.document");
+    await item(t("automationView.thread.createOutputType", { name: documentLabel })).click();
     await click("添加来源");
     await item("使用插件").waitFor();
     await page.waitForTimeout(300);
@@ -143,7 +152,7 @@ async function main() {
     await composer.waitFor();
     assert.equal(await composer.inputValue(),"本周有哪些变化？");
     await click("任务信息");
-    await page.locator(".au-panel").getByText("文档",{exact:true}).waitFor();
+    await panel.getByText(documentLabel,{exact:true}).waitFor();
     await click("任务菜单");
     await item("分叉").click();
     await page.locator(".au-task").nth(1).waitFor();

@@ -16,8 +16,8 @@ export async function loadRemoteFileProperties(connectionId: string, path: strin
   return result;
 }
 
-export function RemoteFilePropertiesBody({ metadata, canonicalPath, label }: {
-  metadata: RemoteFileMetadata; canonicalPath: string | null; label: (key: string) => string;
+export function RemoteFilePropertiesBody({ metadata, canonicalPath, label, locale }: {
+  metadata: RemoteFileMetadata; canonicalPath: string | null; label: (key: string) => string; locale: string;
 }) {
   const unknown = label("unknown");
   const fields = [
@@ -29,8 +29,8 @@ export function RemoteFilePropertiesBody({ metadata, canonicalPath, label }: {
     ["group", metadata.group ?? (metadata.gid == null ? unknown : String(metadata.gid))],
     ["uid", metadata.uid == null ? unknown : String(metadata.uid)],
     ["gid", metadata.gid == null ? unknown : String(metadata.gid)],
-    ["modified", metadata.modified_ms == null ? unknown : new Date(metadata.modified_ms).toLocaleString()],
-    ["accessed", metadata.accessed_ms == null ? unknown : new Date(metadata.accessed_ms).toLocaleString()],
+    ["modified", metadata.modified_ms == null ? unknown : new Date(metadata.modified_ms).toLocaleString(locale)],
+    ["accessed", metadata.accessed_ms == null ? unknown : new Date(metadata.accessed_ms).toLocaleString(locale)],
     ["canonical", canonicalPath ?? label("notResolved")],
   ];
   return <dl className="grid grid-cols-[7rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-[13px]">
@@ -42,7 +42,7 @@ export function RemoteFilePropertiesBody({ metadata, canonicalPath, label }: {
 export function RemoteFileProperties({ connectionId, path, onClose }: {
   connectionId: string; path: string; onClose: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const label = (key: string) => t(`remote.properties.${key}`);
   const [metadata, setMetadata] = useState<RemoteFileMetadata | null>(null);
   const [canonicalPath, setCanonicalPath] = useState<string | null>(null);
@@ -87,7 +87,7 @@ export function RemoteFileProperties({ connectionId, path, onClose }: {
     <div className="min-h-0 overflow-y-auto px-5 py-4">
     {busy && <p role="status">{label("loading")}</p>}
     {error && <p role="alert" className="break-words text-red-500">{label("failed")}: {error}</p>}
-    {metadata && <RemoteFilePropertiesBody metadata={metadata} canonicalPath={canonicalPath} label={label} />}
+    {metadata && <RemoteFilePropertiesBody metadata={metadata} canonicalPath={canonicalPath} label={label} locale={i18n.language} />}
     {metadata && ["file", "directory"].includes(metadata.kind) && <div className="mt-4 space-y-2 border-t border-border-theme pt-3">
       <Label htmlFor="file-permission-mode">{t("remote.files.chmodMode")}</Label><Input id="file-permission-mode" value={mode} maxLength={4} disabled={changing} onChange={e => { setMode(e.target.value); setPreview(null); }} />
       {metadata.kind === "directory" && <Label className="flex items-center gap-2"><Checkbox checked={recursive} disabled={changing} onCheckedChange={checked => { setRecursive(checked === true); setPreview(null); }} />{t("remote.files.recursive")}</Label>}
