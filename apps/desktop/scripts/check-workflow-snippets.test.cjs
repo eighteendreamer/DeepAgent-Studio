@@ -15,7 +15,8 @@ function loadTypeScript(relativePath, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const requireModule = loaded.require.bind(loaded);
-  loaded.require = (specifier) => Object.hasOwn(imports, specifier) ? imports[specifier] : requireModule(specifier);
+  loaded.require = (specifier) => specifier === "../../../i18n" ? require("./test-i18n.cjs")
+    : Object.hasOwn(imports, specifier) ? imports[specifier] : requireModule(specifier);
   loaded._compile(compiled.outputText, filename);
   return loaded.exports;
 }

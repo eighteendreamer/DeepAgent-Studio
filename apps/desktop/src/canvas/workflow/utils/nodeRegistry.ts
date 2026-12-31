@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import type {
   NodeDefinition,
   NodeOutput,
@@ -6,7 +7,7 @@ import type {
   WorkflowNode,
   WorkflowNodeData,
 } from "../types";
-import { NODE_CONFIG_SCHEMAS } from "./nodeSchemas";
+import { getNodeConfigSchemas } from "./nodeSchemas";
 import { validateSchemaValue } from "./configSchema";
 
 const OUTPUT_DECLARATION_FIELDS: Partial<Record<ProfessionalNodeKind, string>> = {
@@ -18,46 +19,59 @@ const OUTPUT_DECLARATION_FIELDS: Partial<Record<ProfessionalNodeKind, string>> =
   "human-input": "humanInputFields",
 };
 
-const registry = new Map<ProfessionalNodeKind, NodeDefinition>();
+const registry = new Map<ProfessionalNodeKind, NodeDefinition & { storedLabel: string }>();
 
-function register(def: Omit<NodeDefinition, "configSchema">) {
-  registry.set(def.kind, { ...def, configSchema: NODE_CONFIG_SCHEMAS[def.kind] });
+type Registration = Omit<NodeDefinition, "configSchema" | "label" | "category"> & {
+  label: (lng?: string) => string;
+  category: () => string;
+};
+
+function register({ label, category, defaultData, ...def }: Registration) {
+  // Preserve the historical default for saved graphs, regardless of the UI language.
+  const storedLabel = label("zh");
+  registry.set(def.kind, {
+    storedLabel,
+    ...def,
+    get label() { return label(); },
+    get category() { return category(); },
+    get configSchema() { return getNodeConfigSchemas()[def.kind]; },
+    defaultData: () => ({ label: storedLabel, ...defaultData() }),
+  });
 }
 
 register({
   kind: "start",
-  label: "开始",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.picker.professional.startTab", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "play",
   availability: "enabled",
   executor: "passthrough",
   outputs: [
-    { name: "input_variables", type: "object", description: "用户输入的变量集合" },
+    { name: "input_variables", type: "object", get description() { return i18n.t("canvas.nodeSchema.userInputVariables"); } },
   ],
-  defaultData: () => ({ label: "开始", inputVariables: [] }),
+  defaultData: () => ({ inputVariables: [] }),
 });
 
 register({
   kind: "end",
-  label: "结束",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.nodeSchema.end", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "stop",
   availability: "enabled",
   executor: "passthrough",
   outputs: [],
-  defaultData: () => ({ label: "结束", outputVariables: [] }),
+  defaultData: () => ({ outputVariables: [] }),
 });
 
 register({
   kind: "if-else",
-  label: "条件分支",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.picker.professional.if-else", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "code-branch",
   availability: "enabled",
   executor: "control-flow",
   outputs: [],
   defaultData: () => ({
-    label: "条件分支",
     conditions: [
       {
         id: "if",
@@ -70,14 +84,13 @@ register({
 
 register({
   kind: "iteration",
-  label: "迭代",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.picker.professional.iteration", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "rotate",
   availability: "enabled",
   executor: "control-flow",
-  outputs: [{ name: "output", type: "array", description: "每次迭代的输出数组" }],
+  outputs: [{ name: "output", type: "array", get description() { return i18n.t("canvas.nodeSchema.iterationOutputArray"); } }],
   defaultData: () => ({
-    label: "迭代",
     inputVariable: "",
     outputVariable: "",
     parallel: false,
@@ -89,17 +102,16 @@ register({
 
 register({
   kind: "llm",
-  label: "LLM",
-  category: "AI",
+  label: () => "LLM",
+  category: () => "AI",
   icon: "wand-magic-sparkles",
   availability: "enabled",
   executor: "model",
   outputs: [
-    { name: "text", type: "string", description: "模型输出文本" },
-    { name: "usage", type: "object", description: "Token 用量" },
+    { name: "text", type: "string", get description() { return i18n.t("canvas.nodeSchema.modelOutputText"); } },
+    { name: "usage", type: "object", get description() { return i18n.t("canvas.nodeSchema.tokenUsage"); } },
   ],
   defaultData: () => ({
-    label: "LLM",
     llmModel: "",
     llmSystemPrompt: "你是一个有帮助的 AI 助手。请根据用户提供的上下文准确完成任务。",
     llmPrompt: "",
@@ -111,17 +123,16 @@ register({
 
 register({
   kind: "agent",
-  label: "Agent",
-  category: "AI",
+  label: () => "Agent",
+  category: () => "AI",
   icon: "robot",
   availability: "enabled",
   executor: "model",
   outputs: [
-    { name: "text", type: "string", description: "Agent 输出文本" },
-    { name: "usage", type: "object", description: "Token 用量" },
+    { name: "text", type: "string", get description() { return i18n.t("canvas.nodeSchema.agentOutputText"); } },
+    { name: "usage", type: "object", get description() { return i18n.t("canvas.nodeSchema.tokenUsage"); } },
   ],
   defaultData: () => ({
-    label: "Agent",
     agentStrategy: "function-call",
     agentTools: [],
     agentSystemPrompt: "你是一个可以调用工具完成任务的 AI Agent。根据用户需求选择合适的工具，逐步完成目标。",
@@ -131,18 +142,17 @@ register({
 
 register({
   kind: "question-classifier",
-  label: "问题分类",
-  category: "AI",
+  label: (lng) => i18n.t("canvas.nodeSchema.questionClassifier", { lng }),
+  category: () => "AI",
   icon: "tags",
   availability: "enabled",
   executor: "model",
   outputs: [
-    { name: "class_name", type: "string", description: "分类名称" },
-    { name: "class_label", type: "string", description: "分类标签" },
-    { name: "usage", type: "object", description: "Token 用量" },
+    { name: "class_name", type: "string", get description() { return i18n.t("canvas.nodeSchema.categoryName"); } },
+    { name: "class_label", type: "string", get description() { return i18n.t("canvas.nodeSchema.categoryLabel"); } },
+    { name: "usage", type: "object", get description() { return i18n.t("canvas.nodeSchema.tokenUsage"); } },
   ],
   defaultData: () => ({
-    label: "问题分类",
     classifierModel: "",
     classifierInput: "",
     classifierClasses: [
@@ -155,18 +165,17 @@ register({
 
 register({
   kind: "parameter-extractor",
-  label: "参数提取",
-  category: "AI",
+  label: (lng) => i18n.t("canvas.nodeSchema.parameterExtractor", { lng }),
+  category: () => "AI",
   icon: "table-columns",
   availability: "enabled",
   executor: "model",
   outputs: [
-    { name: "__is_success", type: "number", description: "提取是否成功" },
-    { name: "__reason", type: "string", description: "失败原因" },
-    { name: "__usage", type: "object", description: "Token 用量" },
+    { name: "__is_success", type: "number", get description() { return i18n.t("canvas.nodeSchema.extractionSuccessful"); } },
+    { name: "__reason", type: "string", get description() { return i18n.t("canvas.nodeSchema.failureReason"); } },
+    { name: "__usage", type: "object", get description() { return i18n.t("canvas.nodeSchema.tokenUsage"); } },
   ],
   defaultData: () => ({
-    label: "参数提取",
     extractorModel: "",
     extractorInput: "",
     extractorParams: [{ name: "", type: "string", description: "", required: true }],
@@ -177,19 +186,18 @@ register({
 
 register({
   kind: "embeddings",
-  label: "文本嵌入",
-  category: "AI",
+  label: (lng) => i18n.t("canvas.picker.professional.embeddings", { lng }),
+  category: () => "AI",
   icon: "layer-group",
   availability: "enabled",
   executor: "embedding",
   outputs: [
-    { name: "count", type: "number", description: "输入文本数量" },
-    { name: "dimensions", type: "number", description: "向量维度" },
-    { name: "providerId", type: "string", description: "实际供应商标识" },
-    { name: "modelId", type: "string", description: "实际模型标识" },
+    { name: "count", type: "number", get description() { return i18n.t("canvas.nodeSchema.inputTextCount"); } },
+    { name: "dimensions", type: "number", get description() { return i18n.t("canvas.nodeSchema.vectorDimensions"); } },
+    { name: "providerId", type: "string", get description() { return i18n.t("canvas.nodeSchema.actualProviderId"); } },
+    { name: "modelId", type: "string", get description() { return i18n.t("canvas.nodeSchema.actualModelId"); } },
   ],
   defaultData: () => ({
-    label: "文本嵌入",
     embeddingModel: "",
     texts: [""],
   }),
@@ -197,19 +205,18 @@ register({
 
 register({
   kind: "knowledge-retrieval",
-  label: "知识检索",
-  category: "知识",
+  label: (lng) => i18n.t("canvas.picker.professional.knowledge-retrieval", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.knowledge"),
   icon: "book",
   availability: "enabled",
   executor: "retrieval",
   outputs: [
-    { name: "documents", type: "array", description: "检索到的文档列表" },
-    { name: "content", type: "string", description: "合并后的文本内容" },
-    { name: "scope", type: "string", description: "实际知识范围" },
-    { name: "revision", type: "string", description: "知识快照修订标识；未配置后端时为空" },
+    { name: "documents", type: "array", get description() { return i18n.t("canvas.nodeSchema.retrievedDocuments"); } },
+    { name: "content", type: "string", get description() { return i18n.t("canvas.nodeSchema.combinedText"); } },
+    { name: "scope", type: "string", get description() { return i18n.t("canvas.nodeSchema.effectiveKnowledgeScope"); } },
+    { name: "revision", type: "string", get description() { return i18n.t("canvas.nodeSchema.revision"); } },
   ],
   defaultData: () => ({
-    label: "知识检索",
     knowledgeBaseId: "project",
     knowledgeTopK: 3,
     queryVariable: "",
@@ -221,14 +228,13 @@ register({
 
 register({
   kind: "code",
-  label: "代码执行",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.picker.professional.code", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "code",
   availability: "enabled",
   executor: "code",
   outputs: [],
   defaultData: () => ({
-    label: "代码执行",
     codeLanguage: "javascript",
     codeScript: "",
     codeInputVariables: [],
@@ -238,18 +244,17 @@ register({
 
 register({
   kind: "http-request",
-  label: "HTTP 请求",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.picker.professional.http-request", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "globe",
   availability: "enabled",
   executor: "http",
   outputs: [
-    { name: "body", type: "string", description: "响应体" },
-    { name: "status_code", type: "number", description: "HTTP 状态码" },
-    { name: "headers", type: "object", description: "响应头" },
+    { name: "body", type: "string", get description() { return i18n.t("canvas.nodeSchema.responseBody"); } },
+    { name: "status_code", type: "number", get description() { return i18n.t("canvas.nodeSchema.httpStatusCode"); } },
+    { name: "headers", type: "object", get description() { return i18n.t("canvas.nodeSchema.responseHeaders"); } },
   ],
   defaultData: () => ({
-    label: "HTTP 请求",
     httpMethod: "GET",
     httpUrl: "",
     httpHeaders: {},
@@ -261,14 +266,13 @@ register({
 
 register({
   kind: "template-transform",
-  label: "模板转换",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.picker.professional.template-transform", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "file-code",
   availability: "enabled",
   executor: "transform",
-  outputs: [{ name: "output", type: "string", description: "渲染后的文本" }],
+  outputs: [{ name: "output", type: "string", get description() { return i18n.t("canvas.nodeSchema.renderedText"); } }],
   defaultData: () => ({
-    label: "模板转换",
     templateInputVariables: [],
     templateScript: "",
   }),
@@ -276,14 +280,13 @@ register({
 
 register({
   kind: "variable-aggregator",
-  label: "变量聚合",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.nodeSchema.variableAggregator", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "layer-group",
   availability: "enabled",
   executor: "transform",
-  outputs: [{ name: "output", type: "string", description: "聚合后的结果" }],
+  outputs: [{ name: "output", type: "string", get description() { return i18n.t("canvas.nodeSchema.aggregatedResult"); } }],
   defaultData: () => ({
-    label: "变量聚合",
     aggregatorOutputType: "string",
     aggregatorVariables: [],
   }),
@@ -291,30 +294,29 @@ register({
 
 register({
   kind: "tool",
-  label: "工具调用",
-  category: "工具",
+  label: (lng) => i18n.t("canvas.nodeSchema.toolCall", { lng }),
+  category: () => i18n.t("canvas.picker.professional.tools"),
   icon: "wrench",
   availability: "reserved",
   executor: "http",
   outputs: [
-    { name: "text", type: "string", description: "工具输出文本" },
-    { name: "json", type: "object", description: "工具输出 JSON" },
+    { name: "text", type: "string", get description() { return i18n.t("canvas.nodeSchema.toolOutputText"); } },
+    { name: "json", type: "object", get description() { return i18n.t("canvas.nodeSchema.toolOutputJson"); } },
   ],
-  defaultData: () => ({ label: "工具调用", toolId: "", toolParams: {} }),
+  defaultData: () => ({ toolId: "", toolParams: {} }),
 });
 
 register({
   kind: "human-input",
-  label: "人工审批",
-  category: "工具",
+  label: (lng) => i18n.t("canvas.nodeSchema.humanApproval", { lng }),
+  category: () => i18n.t("canvas.picker.professional.tools"),
   icon: "user-check",
   availability: "enabled",
   executor: "human",
   outputs: [
-    { name: "action", type: "string", description: "用户操作结果" },
+    { name: "action", type: "string", get description() { return i18n.t("canvas.nodeSchema.userActionResult"); } },
   ],
   defaultData: () => ({
-    label: "人工审批",
     humanInputFields: [{ name: "", type: "string", label: "", required: true }],
     humanInputPrompt: "",
   }),
@@ -322,14 +324,13 @@ register({
 
 register({
   kind: "answer",
-  label: "直接回答",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.nodeSchema.directAnswer", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "message-square",
   availability: "enabled",
   executor: "passthrough",
-  outputs: [{ name: "answer", type: "string", description: "回答内容" }],
+  outputs: [{ name: "answer", type: "string", get description() { return i18n.t("canvas.nodeSchema.answerContent"); } }],
   defaultData: () => ({
-    label: "直接回答",
     answerTemplate: "",
     answerVariables: [],
   }),
@@ -337,25 +338,24 @@ register({
 
 register({
   kind: "iteration-start",
-  label: "迭代开始",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.nodeSchema.iterationStart", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "log-in",
   availability: "enabled",
   executor: "control-flow",
-  outputs: [{ name: "item", type: "object", description: "当前迭代项" }],
-  defaultData: () => ({ label: "迭代开始" }),
+  outputs: [{ name: "item", type: "object", get description() { return i18n.t("canvas.nodeSchema.currentIterationItem"); } }],
+  defaultData: () => ({}),
 });
 
 register({
   kind: "loop",
-  label: "循环",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.picker.professional.loop", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "repeat",
   availability: "enabled",
   executor: "control-flow",
-  outputs: [{ name: "output", type: "object", description: "循环最终输出" }],
+  outputs: [{ name: "output", type: "object", get description() { return i18n.t("canvas.nodeSchema.finalLoopOutput"); } }],
   defaultData: () => ({
-    label: "循环",
     loopVariable: "",
     loopCondition: "",
     loopMaxIterations: 100,
@@ -365,30 +365,30 @@ register({
 
 register({
   kind: "loop-start",
-  label: "循环开始",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.nodeSchema.loopStart", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "log-in",
   availability: "enabled",
   executor: "control-flow",
-  outputs: [{ name: "context", type: "object", description: "循环上下文" }],
-  defaultData: () => ({ label: "循环开始" }),
+  outputs: [{ name: "context", type: "object", get description() { return i18n.t("canvas.nodeSchema.loopContext"); } }],
+  defaultData: () => ({}),
 });
 
 register({
   kind: "loop-end",
-  label: "循环结束",
-  category: "流程控制",
+  label: (lng) => i18n.t("canvas.nodeSchema.loopEnd", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.flowControl"),
   icon: "log-out",
   availability: "enabled",
   executor: "control-flow",
   outputs: [],
-  defaultData: () => ({ label: "循环结束" }),
+  defaultData: () => ({}),
 });
 
 register({
   kind: "agent-v2",
-  label: "Agent V2",
-  category: "AI",
+  label: () => "Agent V2",
+  category: () => "AI",
   icon: "bot",
   // The runtime currently has only the Canvas one-shot completion seam. Keep
   // this node visible for existing graphs, but do not advertise the promised
@@ -396,11 +396,10 @@ register({
   availability: "reserved",
   executor: "model",
   outputs: [
-    { name: "text", type: "string", description: "Agent 输出文本" },
-    { name: "usage", type: "object", description: "Token 用量" },
+    { name: "text", type: "string", get description() { return i18n.t("canvas.nodeSchema.agentOutputText"); } },
+    { name: "usage", type: "object", get description() { return i18n.t("canvas.nodeSchema.tokenUsage"); } },
   ],
   defaultData: () => ({
-    label: "Agent V2",
     agentV2Model: "",
     agentV2Task: "",
     agentV2SystemPrompt: "你是一个自主 Agent，可以使用可用工具来完成用户指定的任务。",
@@ -412,16 +411,15 @@ register({
 
 register({
   kind: "document-extractor",
-  label: "文档提取",
-  category: "知识",
+  label: (lng) => i18n.t("canvas.nodeSchema.documentExtraction", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.knowledge"),
   icon: "file-text",
   availability: "reserved",
   executor: "retrieval",
   outputs: [
-    { name: "text", type: "string", description: "提取的文本内容" },
+    { name: "text", type: "string", get description() { return i18n.t("canvas.nodeSchema.extractedText"); } },
   ],
   defaultData: () => ({
-    label: "文档提取",
     docExtractorFileVariable: "",
     docExtractorIsArray: false,
   }),
@@ -429,14 +427,13 @@ register({
 
 register({
   kind: "variable-assigner",
-  label: "变量赋值",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.picker.professional.variable-assigner", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "equal",
   availability: "enabled",
   executor: "transform",
   outputs: [],
   defaultData: () => ({
-    label: "变量赋值",
     assignerTarget: "",
     assignerMode: "set",
     assignerValue: "",
@@ -445,18 +442,17 @@ register({
 
 register({
   kind: "list-operator",
-  label: "列表操作",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.picker.professional.list-operator", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "list",
   availability: "enabled",
   executor: "transform",
   outputs: [
-    { name: "result", type: "array", description: "操作后的列表" },
-    { name: "first", type: "object", description: "首项" },
-    { name: "last", type: "object", description: "末项" },
+    { name: "result", type: "array", get description() { return i18n.t("canvas.nodeSchema.processedList"); } },
+    { name: "first", type: "object", get description() { return i18n.t("canvas.nodeSchema.firstItem"); } },
+    { name: "last", type: "object", get description() { return i18n.t("canvas.nodeSchema.lastItem"); } },
   ],
   defaultData: () => ({
-    label: "列表操作",
     listOperatorInput: "",
     listOperatorAction: "filter",
     listOperatorCondition: "",
@@ -468,17 +464,16 @@ register({
 
 register({
   kind: "trigger-schedule",
-  label: "定时触发",
-  category: "触发器",
+  label: (lng) => i18n.t("canvas.nodeSchema.scheduledTrigger", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.triggers"),
   icon: "clock",
   availability: "reserved",
   executor: "passthrough",
   outputs: [
-    { name: "trigger_time", type: "string", description: "触发时间（ISO 8601）" },
-    { name: "context", type: "object", description: "触发上下文" },
+    { name: "trigger_time", type: "string", get description() { return i18n.t("canvas.nodeSchema.isoTime"); } },
+    { name: "context", type: "object", get description() { return i18n.t("canvas.nodeSchema.triggerContext"); } },
   ],
   defaultData: () => ({
-    label: "定时触发",
     scheduleFrequency: "daily",
     scheduleTime: "09:00",
     scheduleTimezone: "Asia/Shanghai",
@@ -489,18 +484,17 @@ register({
 
 register({
   kind: "trigger-webhook",
-  label: "Webhook",
-  category: "触发器",
+  label: () => "Webhook",
+  category: () => i18n.t("canvas.nodeSchema.triggers"),
   icon: "webhook",
   availability: "reserved",
   executor: "http",
   outputs: [
-    { name: "body", type: "object", description: "Webhook 请求体" },
-    { name: "headers", type: "object", description: "请求头" },
-    { name: "query", type: "object", description: "查询参数" },
+    { name: "body", type: "object", get description() { return i18n.t("canvas.nodeSchema.webhookBody"); } },
+    { name: "headers", type: "object", get description() { return i18n.t("canvas.nodeSchema.requestHeaders"); } },
+    { name: "query", type: "object", get description() { return i18n.t("canvas.nodeSchema.queryParameters"); } },
   ],
   defaultData: () => ({
-    label: "Webhook",
     webhookMethod: "POST",
     webhookPath: "",
     webhookHeaders: {},
@@ -512,16 +506,15 @@ register({
 
 register({
   kind: "trigger-plugin",
-  label: "插件触发",
-  category: "触发器",
+  label: (lng) => i18n.t("canvas.nodeSchema.pluginTrigger", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.triggers"),
   icon: "puzzle",
   availability: "reserved",
   executor: "passthrough",
   outputs: [
-    { name: "event_data", type: "object", description: "插件事件数据" },
+    { name: "event_data", type: "object", get description() { return i18n.t("canvas.nodeSchema.pluginEventData"); } },
   ],
   defaultData: () => ({
-    label: "插件触发",
     pluginProvider: "",
     pluginEvent: "",
     pluginParams: {},
@@ -531,17 +524,16 @@ register({
 
 register({
   kind: "datasource",
-  label: "数据源",
-  category: "数据",
+  label: (lng) => i18n.t("canvas.nodeSchema.dataSource", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.data"),
   icon: "cylinder",
   availability: "reserved",
   executor: "retrieval",
   outputs: [
-    { name: "data", type: "object", description: "数据源返回的数据" },
-    { name: "files", type: "array", description: "关联文件列表" },
+    { name: "data", type: "object", get description() { return i18n.t("canvas.nodeSchema.dataReturnedByTheSource"); } },
+    { name: "files", type: "array", get description() { return i18n.t("canvas.nodeSchema.associatedFiles"); } },
   ],
   defaultData: () => ({
-    label: "数据源",
     datasourceType: "api",
     datasourcePlugin: "",
     datasourceParams: {},
@@ -552,17 +544,16 @@ register({
 
 register({
   kind: "knowledge-index",
-  label: "知识库索引",
-  category: "知识",
+  label: (lng) => i18n.t("canvas.nodeSchema.knowledgeIndex", { lng }),
+  category: () => i18n.t("canvas.nodeSchema.knowledge"),
   icon: "database",
   availability: "reserved",
   executor: "transform",
   outputs: [
-    { name: "index_id", type: "string", description: "索引 ID" },
-    { name: "chunk_count", type: "number", description: "分块数量" },
+    { name: "index_id", type: "string", get description() { return i18n.t("canvas.nodeSchema.indexId"); } },
+    { name: "chunk_count", type: "number", get description() { return i18n.t("canvas.nodeSchema.chunkCount"); } },
   ],
   defaultData: () => ({
-    label: "知识库索引",
     indexSourceVariable: "",
     indexChunkSize: 500,
     indexChunkOverlap: 50,
@@ -580,7 +571,13 @@ export function getNodeDefinition(kind: ProfessionalNodeKind): NodeDefinition {
 
 export function createDefaultNodeData(kind: ProfessionalNodeKind): ProfessionalNodeData {
   const definition = getNodeDefinition(kind);
-  return { label: definition.label, ...definition.defaultData(), kind, status: "idle" };
+  return { ...definition.defaultData(), kind, status: "idle" } as ProfessionalNodeData;
+}
+
+export function nodeDisplayLabel(data: WorkflowNodeData): string {
+  const definition = registry.get(data.kind as ProfessionalNodeKind);
+  if (definition && data.label === definition.storedLabel) return definition.label;
+  return data.label ?? i18n.t("canvas.nodeSchema.node");
 }
 
 export function normalizeProfessionalData(data: WorkflowNodeData, nodeType?: string): WorkflowNodeData {
@@ -611,11 +608,11 @@ export function getNodeOutputs(kind: ProfessionalNodeKind, data: Record<string, 
   };
   if (kind === "variable-aggregator") {
     return [{ name: "output", type: String(data.aggregatorOutputType ?? "string"),
-      description: data.aggregatorOutputType === "array" ? "按绑定顺序收集的原值（不展平）" : "首个已执行分支的原值",
+      description: data.aggregatorOutputType === "array" ? i18n.t("canvas.nodeSchema.collected") : i18n.t("canvas.nodeSchema.firstBranch"),
     }];
   }
   if (kind === "variable-assigner") {
-    return [{ name: "output", type: "object", description: "赋值后的变量" }];
+    return [{ name: "output", type: "object", get description() { return i18n.t("canvas.nodeSchema.assignedVariables"); } }];
   }
   const outputs = kind === "start" ? [] : getNodeDefinition(kind).outputs;
   const field = OUTPUT_DECLARATION_FIELDS[kind];
@@ -632,7 +629,7 @@ export function getNodeConfigIssues(kind: ProfessionalNodeKind, data: Record<str
   const reserved = new Set(kind === "start" ? [] : definition.outputs.map((output) => output.name));
   if (Array.isArray(declarations)) {
     declarations.forEach((entry, index) => {
-      if (entry && reserved.has(entry.name)) issues.push({ path: `${field}.${index}.name`, message: `名称与内置输出冲突：${entry.name}` });
+      if (entry && reserved.has(entry.name)) issues.push({ path: `${field}.${index}.name`, message: i18n.t("canvas.nodeSchema.conflict", { name: entry.name }) });
     });
   }
   return issues;

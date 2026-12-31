@@ -20,6 +20,9 @@ test('canvas switches languages without rewriting saved categories or draft inpu
     import { NodeTextOutput } from '/src/canvas/workflow/components/NodeTextOutput';
     import { CreativeLibraryPanel } from '/src/canvas/workflow/components/CreativeLibraryPanel';
     import { NodePicker } from '/src/canvas/workflow/components/NodePicker';
+    import { SchemaConfigForm } from '/src/canvas/workflow/components/SchemaConfigForm';
+    import { TriggerScheduleContent } from '/src/canvas/workflow/nodes/professional/ProfessionalNodes';
+    import { createDefaultNodeData, getAllNodeDefinitions, nodeDisplayLabel } from '/src/canvas/workflow/utils/nodeRegistry';
     import { CategoryPickerContent } from '/src/canvas/workflow/nodes/creative/CategoryPickerContent';
     import { useCanvasStore } from '/src/canvas/workflow/store/canvasStore';
     import { writeCanvasPreference } from '/src/canvas/workflow/utils/canvasPreferences';
@@ -33,6 +36,25 @@ test('canvas switches languages without rewriting saved categories or draft inpu
       nodes: [{ id: 'a', type: 'professional-llm', position: { x: 0, y: 0 }, data: { kind: 'llm', label: 'LLM' } }],
     }] });
     window.getCommands = getCommands;
+    // Only compare configuration semantics. Titles, hints and enum labels should change.
+    function schemaContract({ title, description, properties, items, additionalProperties, ...schema }) {
+      delete schema['x-enum-labels'];
+      if (properties) schema.properties = Object.fromEntries(
+        Object.entries(properties).map(([field, child]) => [field, schemaContract(child)]));
+      if (items) schema.items = schemaContract(items);
+      if (additionalProperties !== undefined) schema.additionalProperties =
+        typeof additionalProperties === 'boolean' ? additionalProperties : schemaContract(additionalProperties);
+      return schema;
+    }
+    window.nodeContracts = () => getAllNodeDefinitions().map(({ kind, configSchema, outputs }) => ({
+      defaults: createDefaultNodeData(kind),
+      schema: schemaContract(configSchema),
+      outputs: outputs.map(({ type, name }) => ({ type, name })),
+    }));
+    window.nodeLabels = () => {
+      const node = createDefaultNodeData('end');
+      return [nodeDisplayLabel(node), nodeDisplayLabel({ ...node, label: 'Custom {{node}}' })];
+    };
     window.openPicker = mode => {
       const store = useCanvasStore.getState();
       store.setMode(mode);
@@ -42,11 +64,16 @@ test('canvas switches languages without rewriting saved categories or draft inpu
     function Fixture() {
       const [data, update] = useState({});
       const [open, show] = useState(false);
+      const [http, setHttp] = useState(() => createDefaultNodeData('http-request'));
       return <>
         <ImageCompareForm data={data} onUpdate={patch => update(old => ({ ...old, ...patch }))} />
         <NodeTextOutput status="idle" />
         <CategoryPickerContent id="fixture" data={{ creativeCategoryKey: 'text' }} />
         <NodePicker />
+        <section id="schema">
+          <SchemaConfigForm nodeId="http" data={http} onUpdate={patch => setHttp(old => ({ ...old, ...patch }))} />
+          <TriggerScheduleContent data={{ scheduleFrequency: 'weekly' }} />
+        </section>
         <button onClick={() => show(true)}>Open library</button>
         {open && <CreativeLibraryPanel onClose={() => show(false)} />}
       </>;
@@ -74,6 +101,12 @@ test('canvas switches languages without rewriting saved categories or draft inpu
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(server.resolvedUrls.local[0] + 'target/canvas-language/index.html');
   await page.locator('#root input').first().fill('draft.png');
+  const contracts = await page.evaluate(() => window.nodeContracts());
+  assert.ok(contracts.length > 0);
+  const schema = page.locator('#schema');
+  const headers = schema.locator('[id="http.httpHeaders"]');
+  await headers.fill('{"draft":');
+  await schema.getByRole('alert').waitFor();
   const original = await page.evaluate(() => window.readLibrary());
   await page.getByRole('button', { name: 'Open library' }).click();
   for (const lang of browserLanguages) {
@@ -100,6 +133,14 @@ test('canvas switches languages without rewriting saved categories or draft inpu
     assert.deepEqual(native.slice(0, mock.length), mock);
     assert.deepEqual(native.slice(-2).map(c => c.description), ['My project', 'My plugin']);
     await page.getByPlaceholder(canvas.configForms.imageBPlaceholder, { exact: true }).waitFor();
+    await schema.getByText(canvas.nodeSchema.requestUrl, { exact: true }).waitFor();
+    assert.equal(await headers.getAttribute('aria-label'), canvas.nodeSchema.requestHeaders, lang);
+    assert.equal(await headers.inputValue(), '{"draft":', lang);
+    assert.equal(await schema.getByRole('alert').textContent(), canvas.schemaConfig.invalidJson, lang);
+    await schema.getByText(canvas.nodeSchema.responseBody, { exact: true }).waitFor();
+    await schema.getByText(canvas.nodeSchema.weekly, { exact: true }).waitFor();
+    assert.deepEqual(await page.evaluate(() => window.nodeContracts()), contracts, lang);
+    assert.deepEqual(await page.evaluate(() => window.nodeLabels()), [canvas.nodeSchema.end, 'Custom {{node}}'], lang);
     await page.getByText(canvas.nodeOutput.empty, { exact: true }).waitFor();
     await page.getByText(canvas.picker.options['text-to-image'], { exact: true }).waitFor();
     await page.getByPlaceholder(canvas.creativeLibrary.searchPlaceholder, { exact: true }).waitFor();
@@ -111,6 +152,16 @@ test('canvas switches languages without rewriting saved categories or draft inpu
   }
   await page.keyboard.press('Escape');
   await page.locator('.wf-floating-layer').waitFor({ state: 'detached' });
+  // Valid JSON with an invalid header value takes a separate validation path.
+  await headers.fill('{"draft":12}');
+  for (const lang of ['en', 'ka', 'zh']) {
+    const { canvas } = require(`../src/locales/${lang}.json`);
+    await page.evaluate(lang => window.switchLanguage(lang), lang);
+    await schema.getByText(canvas.nodeSchema.expectedType.replace('{{type}}', 'string'), { exact: true }).waitFor();
+    assert.equal(await headers.inputValue(), '{"draft":12}', lang);
+  }
+  await headers.fill('{"draft":"ok"}');
+  await schema.getByRole('alert').waitFor({ state: 'detached' });
   const picker = page.locator('.wf-picker');
   await page.evaluate(() => window.openPicker('creative'));
   for (const lang of browserLanguages) {

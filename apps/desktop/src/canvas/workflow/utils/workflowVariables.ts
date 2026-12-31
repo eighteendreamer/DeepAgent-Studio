@@ -1,5 +1,5 @@
 import type { NodeOutput, ProfessionalNodeKind, WorkflowEdge, WorkflowNode } from "../types";
-import { getAllNodeDefinitions, getNodeOutputs, normalizeProfessionalData } from "./nodeRegistry";
+import { getAllNodeDefinitions, getNodeOutputs, nodeDisplayLabel, normalizeProfessionalData } from "./nodeRegistry";
 
 export interface AvailableVariable extends NodeOutput {
   nodeId: string;
@@ -35,7 +35,7 @@ export function getAvailableVariables(nodeId: string, nodes: WorkflowNode[], edg
     if (!getAllNodeDefinitions().some((definition) => definition.kind === data.kind)) return [];
     return getNodeOutputs(data.kind as ProfessionalNodeKind, data)
       .filter((output) => !types?.length || types.includes(output.type))
-      .map((output) => ({ ...output, nodeId: node.id, nodeLabel: data.label, reference: variableReference(node.id, output.name) }));
+      .map((output) => ({ ...output, nodeId: node.id, nodeLabel: nodeDisplayLabel(data), reference: variableReference(node.id, output.name) }));
   });
 }
 

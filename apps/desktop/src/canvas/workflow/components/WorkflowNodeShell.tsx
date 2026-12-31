@@ -1,3 +1,4 @@
+import { useTranslation } from "react-i18next";
 import { memo, useEffect, useRef, useState } from "react";
 import { continuousCornerStyle } from "../../../theme/continuousCorners";
 import { Handle, NodeToolbar, Position, useUpdateNodeInternals, type NodeProps } from "@xyflow/react";
@@ -14,7 +15,7 @@ import type {
 import { useCanvasStore } from "../store/canvasStore";
 import { useCreativeStore } from "../store/creativeStore";
 import { useProfessionalStore } from "../store/professionalStore";
-import { getAllNodeDefinitions, normalizeProfessionalData } from "../utils/nodeRegistry";
+import { getAllNodeDefinitions, nodeDisplayLabel, normalizeProfessionalData } from "../utils/nodeRegistry";
 import { message } from "../../../components/message";
 import { NodeConfigForm } from "./NodeConfigForm";
 import { NodeFloatingToolbar } from "./NodeFloatingToolbar";
@@ -296,7 +297,8 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   const nodeData = normalizeProfessionalData(data as unknown as WorkflowNodeData, type);
   const nodeStatus = nodeData.status ?? "idle";
   const mediaFirst = MEDIA_FIRST_KINDS.includes(nodeData.kind as CreativeNodeKind);
-  const nodeLabel = nodeData.label ?? "节点";
+  const { t } = useTranslation();
+  const nodeLabel = nodeDisplayLabel(nodeData);
   const mode = useCanvasStore((s) => s.mode);
   const sourceHandles = getNodeSourceHandles(nodeData.kind ?? "", nodeData as Record<string, unknown>);
   const sourceHandleKey = JSON.stringify(sourceHandles.map((handle) => handle.id));
@@ -307,6 +309,7 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   // 行内重命名态（Penguin _renameMode 语义：Enter/失焦提交、Esc 取消、空值回落默认名）
   const [renaming, setRenaming] = useState(false);
   const [titleDraft, setTitleDraft] = useState("");
+  const initialTitle = useRef("");
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -321,9 +324,9 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
 
   const commitRename = (commit: boolean) => {
     const next = titleDraft.trim();
-    if (commit) {
+    if (commit && titleDraft !== initialTitle.current) {
       const store = mode === "creative" ? useCreativeStore.getState() : useProfessionalStore.getState();
-      store.updateNodeData(id, { label: next || "节点" } as never);
+      store.updateNodeData(id, { label: next || t("canvas.nodeSchema.node") } as never);
     }
     setRenaming(false);
   };
@@ -335,7 +338,8 @@ function WorkflowNodeShellInner({ id, data, type, selected }: NodeProps) {
   };
 
   const handleRename = () => {
-    setTitleDraft(nodeData.label ?? "");
+    initialTitle.current = nodeLabel;
+    setTitleDraft(nodeLabel);
     setRenaming(true);
   };
 

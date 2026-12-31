@@ -1,3 +1,4 @@
+import i18n from "../../../i18n";
 import type { NodeConfigSchema } from "../types";
 
 export interface ConfigIssue { path: string; message: string }
@@ -33,25 +34,25 @@ export function validateSchemaValue(schema: NodeConfigSchema, value: unknown, pa
   const issue = (message: string): ConfigIssue[] => [{ path, message }];
   const actualType = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
   if (schema.type && !(schema.type === "integer" ? Number.isInteger(value) : actualType === schema.type)) {
-    return issue(`需要 ${schema.type} 类型`);
+    return issue(i18n.t("canvas.nodeSchema.expectedType", { type: schema.type }));
   }
-  if (schema.enum && !schema.enum.some((entry) => entry === value)) return issue("请选择有效选项");
+  if (schema.enum && !schema.enum.some((entry) => entry === value)) return issue(i18n.t("canvas.nodeSchema.invalidOption"));
   if (typeof value === "number") {
-    if (!Number.isFinite(value)) return issue("请输入有限数字");
-    if (schema.minimum !== undefined && value < schema.minimum) return issue(`不能小于 ${schema.minimum}`);
-    if (schema.maximum !== undefined && value > schema.maximum) return issue(`不能大于 ${schema.maximum}`);
+    if (!Number.isFinite(value)) return issue(i18n.t("canvas.nodeSchema.finite"));
+    if (schema.minimum !== undefined && value < schema.minimum) return issue(i18n.t("canvas.nodeSchema.atLeast", { limit: schema.minimum }));
+    if (schema.maximum !== undefined && value > schema.maximum) return issue(i18n.t("canvas.nodeSchema.atMost", { limit: schema.maximum }));
   }
   if (typeof value === "string") {
-    if (schema.minLength !== undefined && value.length < schema.minLength) return issue(`至少 ${schema.minLength} 个字符`);
-    if (schema.pattern && !new RegExp(schema.pattern).test(value)) return issue("格式不正确");
+    if (schema.minLength !== undefined && value.length < schema.minLength) return issue(i18n.t("canvas.nodeSchema.minChars", { limit: schema.minLength }));
+    if (schema.pattern && !new RegExp(schema.pattern).test(value)) return issue(i18n.t("canvas.nodeSchema.invalidFormat"));
   }
   if (Array.isArray(value)) {
-    const issues = schema.minItems !== undefined && value.length < schema.minItems ? issue(`至少 ${schema.minItems} 项`) : [];
-    if (schema.maxItems !== undefined && value.length > schema.maxItems) issues.push(...issue(`最多 ${schema.maxItems} 项`));
+    const issues = schema.minItems !== undefined && value.length < schema.minItems ? issue(i18n.t("canvas.nodeSchema.minItems", { limit: schema.minItems })) : [];
+    if (schema.maxItems !== undefined && value.length > schema.maxItems) issues.push(...issue(i18n.t("canvas.nodeSchema.maxItems", { limit: schema.maxItems })));
     const names = new Set<string>();
     value.forEach((entry, index) => {
       if (schema["x-widget"] !== "documents" && entry && typeof entry === "object" && typeof entry.name === "string" && entry.name) {
-        if (names.has(entry.name)) issues.push({ path: `${path}.${index}.name`, message: "名称不能重复" });
+        if (names.has(entry.name)) issues.push({ path: `${path}.${index}.name`, message: i18n.t("canvas.nodeSchema.duplicate") });
         names.add(entry.name);
       }
       if (schema.items) issues.push(...validateSchemaValue(schema.items, entry, `${path}.${index}`));
@@ -63,7 +64,7 @@ export function validateSchemaValue(schema: NodeConfigSchema, value: unknown, pa
     const issues: ConfigIssue[] = [];
     for (const key of schema.required ?? []) {
       if (!Object.prototype.hasOwnProperty.call(record, key) || record[key] === undefined) {
-        issues.push({ path: path ? `${path}.${key}` : key, message: "此项必填" });
+        issues.push({ path: path ? `${path}.${key}` : key, message: i18n.t("canvas.nodeSchema.requiredField") });
       }
     }
     for (const [key, child] of Object.entries(schema.properties ?? {})) {
@@ -74,7 +75,7 @@ export function validateSchemaValue(schema: NodeConfigSchema, value: unknown, pa
     for (const [key, entry] of Object.entries(record)) {
       if (Object.prototype.hasOwnProperty.call(schema.properties ?? {}, key)) continue;
       const childPath = path ? `${path}.${key}` : key;
-      if (schema.additionalProperties === false) issues.push({ path: childPath, message: "不支持的字段" });
+      if (schema.additionalProperties === false) issues.push({ path: childPath, message: i18n.t("canvas.nodeSchema.unsupportedField") });
       else if (typeof schema.additionalProperties === "object") issues.push(...validateSchemaValue(schema.additionalProperties, entry, childPath));
     }
     return issues;

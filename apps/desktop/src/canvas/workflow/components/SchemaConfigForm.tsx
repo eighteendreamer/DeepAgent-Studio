@@ -23,19 +23,25 @@ function JsonEditor({ value, onChange, schema, path }: EditorProps) {
   const { t } = useTranslation();
   const serialized = value === undefined ? "" : JSON.stringify(value, null, 2);
   const [draft, setDraft] = useState(serialized);
-  const [error, setError] = useState("");
-  useEffect(() => { setDraft(serialized); setError(""); }, [serialized]);
+  const [invalid, setInvalid] = useState<"syntax" | { value: unknown } | null>(null);
+  const error = invalid === "syntax" ? t("canvas.schemaConfig.invalidJson")
+    : invalid && validateSchemaValue(schema, invalid.value)[0]?.message;
+  useEffect(() => { setDraft(serialized); setInvalid(null); }, [serialized]);
   return <>
     <CanvasTextarea id={path} aria-label={schema.title} aria-invalid={!!error} className="font-mono" style={{ minHeight: 72 }} value={draft} placeholder="JSON" onChange={(event) => {
       const next = event.target.value;
       setDraft(next);
-      if (!next.trim()) { setError(""); onChange(undefined); return; }
+      if (!next.trim()) { setInvalid(null); onChange(undefined); return; }
+      let parsed: unknown;
       try {
-        const parsed: unknown = JSON.parse(next);
-        const issue = validateSchemaValue(schema, parsed)[0];
-        if (issue) { setError(issue.message); return; }
-        setError(""); onChange(parsed);
-      } catch { setError(t("canvas.schemaConfig.invalidJson")); }
+        parsed = JSON.parse(next);
+      } catch {
+        setInvalid("syntax");
+        return;
+      }
+      if (validateSchemaValue(schema, parsed).length) { setInvalid({ value: parsed }); return; }
+      setInvalid(null);
+      onChange(parsed);
     }} />
     {error && <p role="alert" className="text-[11px] text-red-300">{error}</p>}
   </>;

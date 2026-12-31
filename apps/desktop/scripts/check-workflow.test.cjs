@@ -15,7 +15,8 @@ function loadTypeScript(relativePath, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const requireModule = loaded.require.bind(loaded);
-  loaded.require = (specifier) => Object.hasOwn(imports, specifier) ? imports[specifier]
+  loaded.require = (specifier) => specifier === "../../../i18n" ? require("./test-i18n.cjs")
+    : Object.hasOwn(imports, specifier) ? imports[specifier]
     : specifier === "./conditionBranches" ? loadTypeScript("../src/canvas/workflow/utils/conditionBranches.ts") : requireModule(specifier);
   loaded._compile(compiled.outputText, filename);
   return loaded.exports;
@@ -34,7 +35,7 @@ const {
 } = registry;
 
 test("H176 typed knowledge scope preserves legacy imports without widening new nodes", () => {
-  const schema = schemas.NODE_CONFIG_SCHEMAS["knowledge-retrieval"];
+  const schema = schemas.getNodeConfigSchemas()["knowledge-retrieval"];
   assert.deepEqual(schema.properties.knowledgeBaseId.enum, ["project", "global", "mixed", ""]);
   assert.equal(createDefaultNodeData("knowledge-retrieval").knowledgeBaseId, "project");
   assert.equal(normalizeProfessionalData({kind:"knowledge-retrieval"}).knowledgeBaseId, "mixed");
@@ -180,7 +181,7 @@ test("H-184..190 desktop serializer does not manufacture provided values from mi
 });
 
 test("H-183 aggregator schema requires bindings and production serializer preserves their order and output types", () => {
-  const schema = schemas.NODE_CONFIG_SCHEMAS["variable-aggregator"];
+  const schema = schemas.getNodeConfigSchemas()["variable-aggregator"];
   for (const data of [{}, { aggregatorOutputType: "array", aggregatorVariables: [] },
     { aggregatorOutputType: "array", aggregatorVariables: ["literal"] }]) {
     assert.ok(validateSchemaValue(schema, data).length > 0);
@@ -199,7 +200,7 @@ test("H-183 aggregator schema requires bindings and production serializer preser
 });
 
 test("H-182 answer schema rejects blank templates and serializer preserves published fields", () => {
-  const schema = schemas.NODE_CONFIG_SCHEMAS.answer;
+  const schema = schemas.getNodeConfigSchemas().answer;
   for (const data of [{}, { answerTemplate: "" }, { answerTemplate: " \n\t" }, { answerTemplate: 7 }]) {
     assert.ok(validateSchemaValue(schema, data).length > 0);
   }
@@ -351,7 +352,7 @@ test("H179 standalone document extraction stays recoverable but is absent from n
 });
 
 test("H179 professional LLM publishes a bounded document attachment field, without changing old prompts", () => {
-  const schema=schemas.NODE_CONFIG_SCHEMAS.llm.properties.llmDocuments;
+  const schema=schemas.getNodeConfigSchemas().llm.properties.llmDocuments;
   assert.ok(schema, "LLM attachments are missing from the real schema");
   assert.equal(schema["x-widget"],"documents");
   assert.equal(schema.maxItems,5);
@@ -479,10 +480,10 @@ test("built-in output names cannot be shadowed by user declarations", () => {
 });
 
 test("non-text model identifiers remain editable and header dictionaries validate types", () => {
-  assert.equal(schemas.NODE_CONFIG_SCHEMAS["knowledge-index"].properties.indexEmbeddingModel["x-widget"], undefined);
-  assert.equal(schemas.NODE_CONFIG_SCHEMAS["knowledge-retrieval"].properties.rerankModel["x-widget"], undefined);
-  assert.equal(validateSchemaValue(schemas.NODE_CONFIG_SCHEMAS["http-request"].properties.httpHeaders, { Accept: 7 }).length, 1);
-  assert.equal(validateSchemaValue(schemas.NODE_CONFIG_SCHEMAS.llm.properties.llmModel, "provider-1::custom-chat").length, 0);
+  assert.equal(schemas.getNodeConfigSchemas()["knowledge-index"].properties.indexEmbeddingModel["x-widget"], undefined);
+  assert.equal(schemas.getNodeConfigSchemas()["knowledge-retrieval"].properties.rerankModel["x-widget"], undefined);
+  assert.equal(validateSchemaValue(schemas.getNodeConfigSchemas()["http-request"].properties.httpHeaders, { Accept: 7 }).length, 1);
+  assert.equal(validateSchemaValue(schemas.getNodeConfigSchemas().llm.properties.llmModel, "provider-1::custom-chat").length, 0);
 });
 
 /**

@@ -114,6 +114,20 @@ test("Git integration status keys resolve to translated text in every language",
   }
 });
 
+test("node schemas, node summaries and dictation settings have localized text", () => {
+  const { en, ...locales } = loadLocales();
+  const keys = Object.keys(en).filter(key =>
+    /^canvas\.node(Schema|Summary)\./.test(key) ||
+    /^settings\.general\.(dictation|notifications)\./.test(key) ||
+    key === "settings.general.errors.saveComposer");
+  for (const [language, messages] of Object.entries(locales)) {
+    for (const key of keys) {
+      assert.ok(messages[key]?.trim(), `${language} missing ${key}`);
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+  }
+});
+
 test("shared feedback, language search and usage totals have localized labels", () => {
   const { en, ...locales } = loadLocales();
   const keys = [

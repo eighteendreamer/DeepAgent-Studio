@@ -17,7 +17,8 @@ function loadTypeScript(relativePath, imports = {}) {
   loaded.filename = filename;
   loaded.paths = Module._nodeModulePaths(path.dirname(filename));
   const requireModule = loaded.require.bind(loaded);
-  loaded.require = (specifier) => Object.hasOwn(imports, specifier) ? imports[specifier]
+  loaded.require = (specifier) => specifier === "../../../i18n" ? require("./test-i18n.cjs")
+    : Object.hasOwn(imports, specifier) ? imports[specifier]
     : ["./i18n", "../i18n"].includes(specifier) ? require("./test-i18n.cjs")
     : specifier === "./conditionBranches" ? loadTypeScript("../src/canvas/workflow/utils/conditionBranches.ts")
       : specifier === "./queryDispatcher" ? loadTypeScript("../src/queryDispatcher.ts", imports)
@@ -228,7 +229,7 @@ async function emitFixtures(names = ["input", "condition", "output", "template"]
     }
     for (const n of nodes) {
       if (creative && n.data.kind !== "start") continue;
-      const issues = configSchema.validateSchemaValue(schemas.NODE_CONFIG_SCHEMAS[n.data.kind], n.data);
+      const issues = configSchema.validateSchemaValue(schemas.getNodeConfigSchemas()[n.data.kind], n.data);
       assert.deepEqual(issues, [], `invalid desktop fixture ${name}/${n.id}`);
     }
     let workflow;

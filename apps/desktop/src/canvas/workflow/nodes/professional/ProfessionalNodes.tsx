@@ -1,18 +1,28 @@
+import { useTranslation } from "react-i18next";
 import type { ProfessionalNodeData } from "../../types";
-import { getNodeOutputs } from "../../utils/nodeRegistry";
+import { getNodeDefinition, getNodeOutputs } from "../../utils/nodeRegistry";
 import { NodeTextOutput } from "../../components/NodeTextOutput";
 import { nodeResultText } from "../../utils/nodeOutput";
+
+// Use the same localized enum labels on the card and in the settings panel.
+function optionLabel(kind: ProfessionalNodeData["kind"], field: string, value: unknown) {
+  const definition = getNodeDefinition(kind);
+  const schema = definition.configSchema.properties?.[field];
+  const index = schema?.enum?.findIndex(entry => entry === value) ?? -1;
+  return schema?.["x-enum-labels"]?.[index] ?? definition.label;
+}
 
 interface Props {
   data: ProfessionalNodeData;
 }
 
 export function StartContent({ data }: Props) {
+  const { t } = useTranslation();
   const vars = data.inputVariables ?? [];
   return (
     <div className="flex flex-col gap-1.5">
       <span className="text-xs text-[var(--wf-muted)]">
-        {vars.length > 0 ? `${vars.length} 个输入变量` : "定义输入变量"}
+        {vars.length > 0 ? t("canvas.nodeSchema.inputVariables") + " · " + vars.length : t("canvas.nodeSummary.defineInputs")}
       </span>
       {vars.length > 0 && (
         <div className="flex flex-wrap gap-1">
@@ -31,37 +41,41 @@ export function StartContent({ data }: Props) {
 }
 
 export function EndContent({ data }: Props) {
+  const { t } = useTranslation();
   const count = getNodeOutputs("end", data).length;
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {count > 0 ? `${count} 个输出` : "定义输出映射"}
+      {count > 0 ? t("canvas.nodeOutput.variables") + " · " + count : t("canvas.nodeSummary.defineOutputs")}
     </span>
   );
 }
 
 export function IfElseContent({ data }: Props) {
+  const { t } = useTranslation();
   const conds = data.conditions ?? [];
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {conds.length > 0 ? `${conds.length} 个条件` : "设置分支条件"}
+      {conds.length > 0 ? t("canvas.nodeSchema.conditions") + " · " + conds.length : t("canvas.nodeSummary.branchConditions")}
     </span>
   );
 }
 
 export function IterationContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      遍历数组元素
+      {t("canvas.nodeSummary.iterate")}
     </span>
   );
 }
 
 export function LLMContent({ data }: Props) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex items-center gap-1.5">
         <span className="max-w-[75%] truncate rounded-full bg-[var(--wf-accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--wf-accent-text)]">
-          {data.llmModel || "自动选择模型"}
+          {data.llmModel || t("canvas.nodeSummary.autoModel")}
         </span>
         {data.llmTemperature != null && (
           <span className="text-xs text-[var(--wf-muted)]">
@@ -75,14 +89,15 @@ export function LLMContent({ data }: Props) {
 }
 
 export function AgentContent({ data }: Props) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5">
       <span className="max-w-[75%] truncate rounded-full bg-[var(--wf-accent-soft)] px-2.5 py-1 text-xs font-medium text-[var(--wf-accent-text)]">
-        {data.agentStrategy === "react" ? "ReAct" : "Function Call"}
+        {data.agentStrategy === "react" ? "ReAct" : t("canvas.nodeSchema.functionCalling")}
       </span>
       {(data.agentTools?.length ?? 0) > 0 && (
         <span className="text-xs text-[var(--wf-muted)]">
-          {data.agentTools!.length} 工具
+          {t("canvas.picker.professional.tools")} · {data.agentTools!.length}
         </span>
       )}
     </div>
@@ -90,22 +105,25 @@ export function AgentContent({ data }: Props) {
 }
 
 export function QuestionClassifierContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      LLM 分类路由
+      {t("canvas.nodeSummary.route")}
     </span>
   );
 }
 
 export function ParameterExtractorContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      结构化参数提取
+      {t("canvas.nodeSummary.extract")}
     </span>
   );
 }
 
 export function KnowledgeRetrievalContent({ data }: Props) {
+  const { t } = useTranslation();
   return (
     <div className="flex items-center gap-1.5">
       <span className="rounded px-1 py-0.5 text-[9px] font-medium" style={{ background: "rgba(6,182,212,0.2)", color: "rgba(6,182,212,0.9)" }}>
@@ -113,7 +131,7 @@ export function KnowledgeRetrievalContent({ data }: Props) {
       </span>
       {data.knowledgeTopK && (
         <span className="text-xs text-[var(--wf-muted)]">
-          Top {data.knowledgeTopK}
+          {t("canvas.nodeSchema.resultsToRetrieve")} · {data.knowledgeTopK}
         </span>
       )}
     </div>
@@ -156,79 +174,89 @@ export function HttpRequestContent({ data }: Props) {
 }
 
 export function TemplateTransformContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      Jinja2 模板渲染
+      {t("canvas.nodeSummary.render")}
     </span>
   );
 }
 
 export function VariableAggregatorContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      合并多路输出
+      {t("canvas.nodeSummary.merge")}
     </span>
   );
 }
 
 export function ToolContent({ data }: Props) {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {data.toolId ? `工具: ${data.toolId}` : "选择工具"}
+      {data.toolId ? t("canvas.nodeSchema.toolId") + " · " + data.toolId : t("canvas.nodeSummary.chooseTool")}
     </span>
   );
 }
 
 export function HumanInputContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      暂停等待人工确认
+      {t("canvas.nodeSummary.approval")}
     </span>
   );
 }
 
 export function AnswerContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      直接输出回答内容
+      {t("canvas.nodeSummary.reply")}
     </span>
   );
 }
 
 export function LoopContent({ data }: Props) {
+  const { t } = useTranslation();
   const max = data.loopMaxIterations;
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {max ? `最大 ${max} 次循环` : "设置循环条件"}
+      {max ? t("canvas.nodeSchema.maximumIterations") + " · " + max : t("canvas.nodeSummary.loopCondition")}
     </span>
   );
 }
 
 export function IterationStartContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      当前迭代项入口
+      {t("canvas.nodeSchema.currentIterationItem")}
     </span>
   );
 }
 
 export function LoopStartContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      循环体入口
+      {t("canvas.nodeSchema.loopStart")}
     </span>
   );
 }
 
 export function LoopEndContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      循环体结束
+      {t("canvas.nodeSchema.loopEnd")}
     </span>
   );
 }
 
 export function AgentV2Content({ data }: Props) {
+  const { t } = useTranslation();
   const outputs = (data.agentV2Outputs ?? []) as Array<{ name: string }>;
   return (
     <div className="flex items-center gap-1.5">
@@ -237,7 +265,7 @@ export function AgentV2Content({ data }: Props) {
       </span>
       {outputs.length > 0 && (
         <span className="text-xs text-[var(--wf-muted)]">
-          {outputs.length} 输出
+          {t("canvas.nodeOutput.variables")} · {outputs.length}
         </span>
       )}
     </div>
@@ -245,38 +273,40 @@ export function AgentV2Content({ data }: Props) {
 }
 
 export function DocumentExtractorContent() {
+  const { t } = useTranslation();
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      提取文档文本内容
+      {t("canvas.nodeSummary.extractText")}
     </span>
   );
 }
 
 export function VariableAssignerContent({ data }: Props) {
+  const { t } = useTranslation();
   const target = data.assignerTarget;
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {target ? `${target} = ...` : "设置变量值"}
+      {target ? `${target} = ...` : t("canvas.nodeSummary.assign")}
     </span>
   );
 }
 
 export function ListOperatorContent({ data }: Props) {
-  const action = data.listOperatorAction;
-  const labels: Record<string, string> = { filter: "过滤", map: "映射", sort: "排序", limit: "截取" };
+  useTranslation();
+  const label = optionLabel("list-operator", "listOperatorAction", data.listOperatorAction ?? "filter");
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {labels[(action as string) ?? "filter"] ?? "列表操作"}
+      {label}
     </span>
   );
 }
 
 export function TriggerScheduleContent({ data }: Props) {
-  const freq = data.scheduleFrequency;
-  const labels: Record<string, string> = { minutely: "每分钟", hourly: "每小时", daily: "每天", weekly: "每周", monthly: "每月", custom: "Cron" };
+  useTranslation();
+  const label = optionLabel("trigger-schedule", "scheduleFrequency", data.scheduleFrequency ?? "daily");
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {labels[(freq as string) ?? "daily"] ?? "定时触发"}
+      {label}
     </span>
   );
 }
@@ -299,21 +329,22 @@ export function TriggerWebhookContent({ data }: Props) {
 }
 
 export function TriggerPluginContent({ data }: Props) {
+  const { t } = useTranslation();
   const provider = data.pluginProvider;
   return (
     <span className="text-xs text-[var(--wf-muted)]">
-      {provider ? `插件: ${provider}` : "选择插件"}
+      {provider ? t("canvas.nodeSchema.plugins") + " · " + provider : t("canvas.nodeSummary.choosePlugin")}
     </span>
   );
 }
 
 export function DatasourceContent({ data }: Props) {
-  const type = data.datasourceType;
-  const labels: Record<string, string> = { api: "API", database: "数据库", storage: "存储", plugin: "插件" };
+  useTranslation();
+  const label = optionLabel("datasource", "datasourceType", data.datasourceType ?? "api");
   return (
     <div className="flex items-center gap-1.5">
       <span className="rounded px-1 py-0.5 text-[9px] font-medium" style={{ background: "rgba(16,185,129,0.2)", color: "rgba(16,185,129,0.9)" }}>
-        {labels[(type as string) ?? "api"] ?? "数据源"}
+        {label}
       </span>
       {(data.datasourcePlugin as string) && (
         <span className="text-[9px] truncate" style={{ color: "rgba(248,248,248,0.4)" }}>
@@ -325,15 +356,15 @@ export function DatasourceContent({ data }: Props) {
 }
 
 export function KnowledgeIndexContent({ data }: Props) {
-  const mode = data.indexRetrievalMode;
-  const labels: Record<string, string> = { semantic: "语义", keyword: "关键词", hybrid: "混合" };
+  const { t } = useTranslation();
+  const label = optionLabel("knowledge-index", "indexRetrievalMode", data.indexRetrievalMode ?? "semantic");
   return (
     <div className="flex items-center gap-1.5">
       <span className="rounded px-1 py-0.5 text-[9px] font-medium" style={{ background: "rgba(6,182,212,0.2)", color: "rgba(6,182,212,0.9)" }}>
-        索引
+        {t("canvas.nodeSummary.index")}
       </span>
       <span className="text-xs text-[var(--wf-muted)]">
-        {labels[(mode as string) ?? "semantic"] ?? "语义"} · {(data.indexChunkSize as number) ?? 500} 块
+        {label} · {t("canvas.nodeSchema.chunkSize")} {(data.indexChunkSize as number) ?? 500}
       </span>
     </div>
   );
