@@ -99,9 +99,9 @@ function ToolDetail({ summary, tool }: { summary: ToolPresentation; tool: ToolCa
     </CodeBlock>}
     {summary.changes.map((change, index) => <FileChangeBlock key={index} change={change} path={summary.target} />)}
     {command && <CodeBlock size="sm" variant={tool.status === "error" ? "destructive" : "default"}>
-      <CodeBlockHeader><Terminal size={13} /><CodeBlockTitle>{tool.name}</CodeBlockTitle>
+      <CodeBlockHeader>{!summary.finalOnly && <Terminal size={13} />}<CodeBlockTitle>{summary.finalOnly ? t("chatTimeline.returnResult") : tool.name}</CodeBlockTitle>
         <CodeBlockActions><CodeBlockCopyButton value={[command.command, command.stdout, command.stderr].filter(Boolean).join("\n")} aria-label={t("chatTimeline.copyTerminalRecord")} /></CodeBlockActions></CodeBlockHeader>
-      <CodeBlockContent wrap aria-label={t("chatTimeline.executeCommand")}>{command.command}</CodeBlockContent>
+      {!summary.finalOnly && <CodeBlockContent wrap aria-label={t("chatTimeline.executeCommand")}>{command.command}</CodeBlockContent>}
       {command.stdout && <CodeBlockContent wrap aria-label={t("chatTimeline.standardOutput")} className="border-t border-border-theme">{command.stdout}</CodeBlockContent>}
       {command.stderr && <CodeBlockContent wrap aria-label={t("chatTimeline.standardError")} className="border-t border-red-500/20 text-red-700 dark:text-red-300">{command.stderr}</CodeBlockContent>}
     </CodeBlock>}

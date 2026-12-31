@@ -1,11 +1,8 @@
-import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronDown, ChevronUp, FileCode, Undo2, LoaderCircle } from "lucide-react";
+import { FileCode, Undo2, LoaderCircle } from "lucide-react";
 import type { EditedFile } from "../../types";
 import { HoverInfo } from "../ui/HoverInfo";
 import { Button } from "../shadcn/button";
-
-const COLLAPSED_ROWS = 3;
 
 function basename(path: string): string {
   const parts = path.replace(/\\/g, "/").split("/");
@@ -39,14 +36,11 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
   undone?: boolean;
 }) {
   const { t } = useTranslation();
-  const [expanded, setExpanded] = useState(false);
-
   if (!files || files.length === 0) return null;
 
   const totalAdded = files.reduce((s, f) => s + f.lines_added, 0);
   const totalDeleted = files.reduce((s, f) => s + f.lines_removed, 0);
-  const foldable = files.length > COLLAPSED_ROWS;
-  const rows = foldable && !expanded ? files.slice(0, COLLAPSED_ROWS) : files;
+  const rows = files;
 
   return (
     <div className="mt-2 flex flex-col overflow-hidden rounded-2xl border border-[var(--theme-border)]">
@@ -91,26 +85,6 @@ export function EditedFilesList({ files, onOpenChanges, onUndoChanges, undoing =
         ))}
       </ul>
 
-      {/* Fold toggle */}
-      {foldable && (
-        <Button
-          variant="ghost"
-          aria-expanded={expanded}
-          onClick={() => setExpanded((v) => !v)}
-          className="flex w-full items-center justify-start gap-1 border-t border-[var(--theme-border)] px-3 py-2.5 text-left text-[12px] leading-[18px] text-[var(--theme-text-secondary)] transition-colors hover:bg-[var(--theme-hover,rgba(0,0,0,0.04))]"
-        >
-          <span>
-            {expanded
-              ? t("changes.collapse")
-              : t("chatTimeline.showMoreFiles", { count: files.length - COLLAPSED_ROWS })}
-          </span>
-          {expanded ? (
-            <ChevronUp size={14} />
-          ) : (
-            <ChevronDown size={14} />
-          )}
-        </Button>
-      )}
     </div>
   );
 }

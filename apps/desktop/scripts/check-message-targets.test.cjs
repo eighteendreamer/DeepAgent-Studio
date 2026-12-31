@@ -128,7 +128,7 @@ test('the empty preview opens the picker, plans stay read-only and stale file re
   render('B.html');
   pending[1].resolve(result('B.html')); await new Promise(setImmediate);
   render('B.html'); assert.match(JSON.stringify(tree), /B.html/);
-  assert.match(JSON.stringify(tree), /data-file-preview-controls-slot/);
+  assert.doesNotMatch(JSON.stringify(tree), /data-file-preview-toolbar|data-file-preview-controls-slot/);
   pending[0].resolve(result('A.html')); await new Promise(setImmediate);
   render('B.html'); assert.doesNotMatch(JSON.stringify(tree), /A.html/);
   render('C.html'); cells.filter(cell => cell?.cleanup).forEach(cell => cell.cleanup());

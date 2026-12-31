@@ -17,11 +17,9 @@
   scrollbar-width: thin;
 }
 .changes-file {
-  border: 1px solid var(--theme-border, #e4e4e7);
-  border-radius: 12px;
-  overflow: clip;
+  border-top: 1px solid var(--theme-border, #e4e4e7);
 }
-.changes-file + .changes-file { margin-top: 12px; }
+.changes-file:first-of-type { border-top: 0; }
 .changes-file-header {
   display: flex;
   align-items: center;
@@ -29,7 +27,7 @@
   height: 48px;
   min-width: 0;
   padding: 0 10px;
-  background: color-mix(in srgb, var(--theme-fg) 4.5%, var(--theme-bg));
+  background: transparent;
   position: sticky;
   top: -8px;
   z-index: 1;
@@ -57,17 +55,6 @@
   color: var(--theme-text-secondary, #71717a);
 }
 .changes-basename { flex-shrink: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
-.changes-stats {
-  display: flex;
-  flex-shrink: 0;
-  gap: 8px;
-  font: 12px/16px Consolas, "Cascadia Code", monospace;
-  white-space: nowrap;
-}
-.changes-added { color: #2b7745; }
-.changes-removed { color: #a43433; }
-.dark .changes-added { color: #86efac; }
-.dark .changes-removed { color: #fca5a5; }
 .changes-file-actions { display: flex; flex-shrink: 0; gap: 8px; }
 .changes-file-actions > button { width: 28px; height: 28px; color: var(--theme-text-secondary); }
 .changes-file-header button:hover { background: color-mix(in srgb, var(--theme-fg) 8%, transparent); }

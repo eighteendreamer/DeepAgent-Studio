@@ -45,9 +45,8 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [refresh, setRefresh] = useState(0);
-  const [limit, setLimit] = useState(100);
   useEffect(() => {
-    if (target) { setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: [] })); setLimit(100); }
+    if (target) setView(v => ({ ...v, scope: target.runId ? `run:${target.runId}` : "latest", expanded: [] }));
   }, [target]);
   const git = useGitStatus(remote ? null : projectPath, undefined, { automatic: false, cacheScope: sessionId ? `chat:${sessionId}` : null });
 
@@ -83,12 +82,9 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
     })) : selected?.files ?? [];
     return [...list].sort((a, b) => a.path.localeCompare(b.path));
   }, [isWorkspace, selected, git.changes, git.cachedAt]);
-  const additions = files.reduce((n, f) => n + (f.additions ?? 0), 0);
-  const deletions = files.reduce((n, f) => n + (f.deletions ?? 0), 0);
-  const knownStats = files.some(f => f.additions !== null);
   const scopeLabel = liveCurrent ? t("changes.currentTurn") : isWorkspace ? t("changes.workspace") : view.scope === "latest" ? selected?.running ? t("changes.currentTurn") : t("changes.previousTurn") : selected ? scopeDate(selected) : t("changes.history");
   const expanded = new Set(view.expanded);
-  const changeScope = (scope: string) => { setView(v => ({ ...v, scope, expanded: [] })); setLimit(100); };
+  const changeScope = (scope: string) => setView(v => ({ ...v, scope, expanded: [] }));
   const toggleFile = (path: string) => setView(v => ({ ...v, expanded: v.expanded.includes(path)
     ? v.expanded.filter(p => p !== path) : [...v.expanded, path] }));
   const refreshAll = () => { setRefresh(v => v + 1); if (isWorkspace) void refreshWorkspace(); };
@@ -124,24 +120,14 @@ export const WorkspaceChangesPanel = memo(function WorkspaceChangesPanel({ sessi
         </DropdownMenuContent></DropdownMenu>
     </div>
     <div className="changes-file-list" tabIndex={0} role="region" aria-label={t("changes.fileList")} aria-busy={busy}>
-      {files.length > 0 && (
-        <div className="mb-3 flex min-h-7 items-center gap-2.5 text-sm font-medium">
-          <span>{t("changes.fileCount", { count: files.length })}</span>
-          {knownStats && <span className="changes-stats">
-            <span className="changes-added theme-diff-added">+{additions}</span>
-            <span className="changes-removed theme-diff-removed">−{deletions}</span>
-          </span>}
-        </div>
-      )}
       {visibleError && <div className="px-4 py-3 text-xs text-red-600" role="alert">{visibleError}<Button variant="ghost" size="sm" onClick={refreshAll}>{t("changes.retry")}</Button></div>}
       {!isWorkspace && selected && !selected.available && <div className="p-4 text-xs text-text-secondary">{t("changes.noSnapshot")}</div>}
       {!visibleError && !busy && !files.length && (!selected || selected.available || isWorkspace) && <div className="p-4 text-xs text-text-secondary">{isWorkspace ? git.changes?.is_repo ? (liveCurrent ? t("changes.noCurrentChanges") : t("changes.noChanges")) : t("changes.notGitRepo") : t("changes.noRecordedChanges")}</div>}
-      {files.slice(0, limit).map(file => <ChangeFile key={`${isWorkspace ? "workspace" : selected?.checkpoint_id}:${file.path}`}
+      {files.map(file => <ChangeFile key={`${isWorkspace ? "workspace" : selected?.checkpoint_id}:${file.path}`}
         file={file} open={expanded.has(file.path)} onToggle={() => toggleFile(file.path)} onOpen={() => openFile(file)}
         onCopy={() => { void copy(file.path); }} wrap={view.wrap} sessionId={sessionId ?? ""}
         checkpointId={isWorkspace ? null : selected?.checkpoint_id ?? null} projectPath={root ?? projectPath ?? ""}
         refreshRevision={`${isWorkspace ? git.cachedAt : file.revision}:${refresh}`} />)}
-      {files.length > limit && <Button variant="ghost" size="sm" className="w-full" onClick={() => setLimit(v => v + 100)}>{t("changes.showMoreFiles", { count: files.length - limit })}</Button>}
     </div>
   </div>;
 });
@@ -166,7 +152,6 @@ function ChangeFile({ file, open, onToggle, onOpen, onCopy, wrap, sessionId, che
         <FileCode2 size={16} className="shrink-0 text-text-secondary" />
         <span className="changes-file-path"><span className="changes-directory"><bdi dir="ltr">{directory}</bdi></span><span className="changes-basename">{name}</span></span>
       </Button></HoverInfo>
-      <span className="changes-stats">{file.additions === null ? <span className="text-text-secondary">{t("changes.untrackedStats")}</span> : <><span className="changes-added theme-diff-added">+{file.additions}</span><span className="changes-removed theme-diff-removed">−{file.deletions}</span></>}</span>
       <div className="changes-file-actions">
         <Button variant="ghost" size="icon" aria-label={t("changes.openNamed", { name })} onClick={onOpen} disabled={file.kind === "deleted"}><ExternalLink size={16} /></Button>
         <DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={t("changes.moreNamed", { name })}><Ellipsis size={16} /></Button></DropdownMenuTrigger>

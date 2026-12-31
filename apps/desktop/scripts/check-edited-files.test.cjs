@@ -118,16 +118,16 @@ test('one file keeps the same count, actions and directory list as a multi-file 
   assert.match(html, /查看更改/);
 });
 
-test('multi-file summary keeps three rows and exposes the remaining file count', () => {
+test('multi-file summary renders every edited file without a collapsed remainder', () => {
   const React = require('react');
   const { renderToStaticMarkup } = require('react-dom/server');
   const { EditedFilesList } = load('src/components/chat-timeline/EditedFilesList.tsx');
   const files = Array.from({ length: 5 }, (_, i) => ({ path: `src/file-${i}.rs`, lines_added: 1, lines_removed: 0 }));
   const html = renderToStaticMarkup(React.createElement(EditedFilesList, { files, onOpenChanges() {} }));
-  assert.equal((html.match(/<li>/g) ?? []).length, 3);
-  assert.match(html, /再显示 2 个文件/);
+  assert.equal((html.match(/<li>/g) ?? []).length, 5);
   assert.match(html, /查看更改/);
-  assert.doesNotMatch(html, /file-3\.rs|file-4\.rs/);
+  assert.match(html, /file-3\.rs|file-4\.rs/);
+  assert.doesNotMatch(html, /再显示/);
 });
 
 test('reads and receipts without counts never fabricate zero-line edits', () => {

@@ -20,6 +20,8 @@ export type ToolPresentation = {
   entries?: { name: string; directory: boolean }[];
   read?: { text: string; startLine: number; truncated: boolean };
   command?: { command: string; stdout: string; stderr: string; exitCode?: number };
+  /** Structured process tools expose only their final stdout/stderr in the detail view. */
+  finalOnly?: boolean;
   changes: FileChange[];
 };
 
@@ -51,7 +53,13 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
   const data = headerRecord(tool.output ?? tool.detail);
   const meta = record(tool.meta);
   const name = tool.name.toLowerCase();
-  const command = string(data.command) || string(args.command) || string(args.cmd) || string(args.script) || string(meta.command);
+  const processProgram = string(data.program) || string(data.executable) || string(args.program) || string(args.executable);
+  const processArgs = Array.isArray(data.args) ? data.args.filter((value): value is string => typeof value === "string")
+    : Array.isArray(args.args) ? args.args.filter((value): value is string => typeof value === "string") : [];
+  const processCommand = processProgram ? [processProgram, ...processArgs].join(" ") : "";
+  const command = string(data.command) || string(args.command) || string(args.cmd) || string(args.script) || string(meta.command) || processCommand;
+  const structuredProcessResult = tool.toolKind === "command_execution" &&
+    (data.stdout != null || data.stderr != null || data.exit_code != null || data.program != null || data.executable != null);
   // Old records classify these as command_execution. Their schemas describe
   // operations, not a shell command; never hide their structured result in an
   // empty terminal specialization.
@@ -60,7 +68,7 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
   const path = target || tool.filePath || string(data.path) || string(args.path) || string(args.file_path) || string(meta.path);
   const kind = remote ? "remote" : name === "skill" ? "skill" : name === "list_dir" || name === "glob" ? "directory"
     : name === "read_file" ? "read" : tool.toolKind === "file_change" || ["write_file", "edit_file", "multi_edit", "apply_patch"].includes(name) ? "change"
-    : ["bash", "shell"].includes(name) || (tool.toolKind === "command_execution" && command.trim()) ? "command"
+    : ["bash", "shell"].includes(name) || structuredProcessResult || (tool.toolKind === "command_execution" && command.trim()) ? "command"
     : tool.toolKind === "command_execution" ? "tool"
     : tool.toolKind || "tool";
   const labels: Record<string, string> = {
@@ -71,6 +79,7 @@ export function presentTool(tool: ToolCall, details = true): ToolPresentation {
     kind, label: name === "write_file" ? i18n.t("chatTimeline.toolLabels.writeFile") : labels[kind] || tool.name, target: compact(path), description: "",
     raw: details ? rawText(tool.output ?? tool.detail ?? args) : "", changes: [],
     matches: details && Array.isArray(data.matches) ? data.matches.filter((v): v is string => typeof v === "string") : [],
+    finalOnly: structuredProcessResult,
   };
   if (remote) {
     const requested = [args.commands, args.packages, args.archives].flatMap(value =>

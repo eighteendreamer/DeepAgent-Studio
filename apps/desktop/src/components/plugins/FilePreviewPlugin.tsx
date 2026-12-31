@@ -1,6 +1,5 @@
-import { HoverInfo } from "../ui/HoverInfo";
 import { memo, useState, useEffect, useCallback, useRef } from "react";
-import { File, FileImage, FileSpreadsheet, FileText, FileType, LoaderCircle, Presentation, type LucideIcon } from "lucide-react";
+import { FileText, LoaderCircle } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { PreviewResult } from "../../types";
 import { pickPreviewFile, previewOpenFile, previewReadDataUrl } from "../../api";
@@ -8,26 +7,6 @@ import type { PluginDefinition } from "./pluginTypes";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { HtmlFilePreview } from "./HtmlFilePreview";
 import { MarkdownText } from "../MarkdownText";
-
-/** Human-readable size. */
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-/** Icon hint per classified kind. */
-function kindIcon(kind: string): LucideIcon {
-  switch (kind) {
-    case "image": return FileImage;
-    case "pdf": return FileType;
-    case "docx": return FileText;
-    case "xlsx":
-    case "csv": return FileSpreadsheet;
-    case "pptx": return Presentation;
-    default: return File;
-  }
-}
 
 // 预览器配置保持引用稳定，避免工作区拖拽导致 file-viewer React wrapper
 // 反复调用 controller.update()，从而重建 renderer 并产生闪烁。
@@ -134,7 +113,6 @@ export function FilePreviewPlugin({
   const [fileBlob, setFileBlob] = useState<Blob | null>(null);
   const requestRef = useRef(0);
   const openedPath = useRef<string>("");
-  const [htmlControlsTarget, setHtmlControlsTarget] = useState<HTMLDivElement | null>(null);
 
   const open = useCallback(async (path: string) => {
     openedPath.current = path;
@@ -233,25 +211,9 @@ export function FilePreviewPlugin({
   }
 
   const { metadata } = preview;
-  const FileIcon = kindIcon(metadata.kind);
-  const body = <PreviewBody fileBlob={fileBlob} fileName={metadata.name} htmlControlsTarget={htmlControlsTarget} />;
+  const body = <PreviewBody fileBlob={fileBlob} fileName={metadata.name} />;
   return (
     <div className="flex h-full w-full flex-col bg-bg-base">
-      <div className="flex min-w-0 shrink-0 items-center gap-3 border-b border-border-theme px-4 py-2" data-file-preview-toolbar>
-        <div ref={setHtmlControlsTarget} className="flex shrink-0 items-center" data-file-preview-controls-slot />
-        <HoverInfo content={`${t("plugins.filePreview.choose")} · ${metadata.path}`}>
-          <button
-            type="button"
-            onClick={choose}
-            className="ml-auto flex min-w-0 cursor-pointer items-center rounded-md px-2 py-1 text-[12px] text-text-secondary hover:bg-ui-tint hover:text-text-base"
-          >
-            <FileIcon className="mr-2 size-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-            <span className="truncate">{metadata.name}</span>
-            <span className="ml-2 shrink-0">· {formatSize(metadata.size_bytes)}</span>
-            <span className="ml-2 shrink-0 uppercase">{metadata.ext || "?"}</span>
-          </button>
-        </HoverInfo>
-      </div>
       <div className="min-h-0 flex-1 overflow-hidden bg-bg-base">
         {initialLine && openedPath.current === initialPath && fileBlob.size <= 5 * 1024 * 1024 &&
         ["text", "unknown", "csv"].includes(metadata.kind)

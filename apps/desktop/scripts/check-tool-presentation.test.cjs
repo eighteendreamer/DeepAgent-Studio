@@ -96,6 +96,16 @@ test("stringified command results preserve stderr and nonzero exit codes", () =>
   assert.equal(result.command.stderr, "type error");
 });
 
+test("run_process renders only the final process result instead of its request envelope", () => {
+  const result = presentTool(tool({ name: "run_process", toolKind: "command_execution",
+    args: JSON.stringify({ program: "npm", args: ["install", "-g", "@google/gemini-cli"], cwd: "M:\\Code\\test" }),
+    output: { program: "npm", args: ["install", "-g", "@google/gemini-cli"], cwd: "M:\\Code\\test", environment: { CI: "1" }, exit_code: 0, stdout: "11.19.1\\n", stderr: "", missing_outputs: [], cancelled: false, timed_out: false } }));
+  assert.equal(result.kind, "command");
+  assert.equal(result.finalOnly, true);
+  assert.equal(result.command.command, "npm install -g @google/gemini-cli");
+  assert.equal(result.command.stdout, "11.19.1\\n");
+});
+
 test("successful mutation metadata owns the diff, never a live workspace Git diff", () => {
   const result = presentTool(tool({ name: "edit_file", args: '{"old":"wrong","new":"wrong"}', meta: { client_metadata: { file_change: { version: 1, before: "before\n", after: "after\n", start_line: 42 } } } }));
   assert.equal(result.changes[0].before, "before\n");
