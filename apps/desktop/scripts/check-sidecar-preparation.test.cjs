@@ -225,6 +225,16 @@ test("the Cargo JSON reader accepts only the CLI bin and preserves subprocess fa
 });
 
 
+test("Windows beforeBuildCommand requires the package pin when invoked as a script", () => {
+  const env = { ...process.env, TAURI_ENV_TARGET_TRIPLE: host };
+  delete env.DEEPAGENT_SANDBOX_PUBLIC_KEY;
+  const result = spawnSync(process.execPath, ["prepare-sandbox-helper.cjs", "build"], {
+    cwd: __dirname, env, encoding: "utf8", windowsHide: true,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Run pnpm tauri build to prepare the signed Windows helper/);
+});
+
 test("Tauri and CLI use the same verified sandbox helper and manifest", async (t) => {
   const { prepareSandboxHelper, verifyPreparedHelper } = require("./prepare-sandbox-helper.cjs");
   const { root, executable } = fixture(t);

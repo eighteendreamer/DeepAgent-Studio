@@ -222,11 +222,12 @@ module.exports = { buildPlan, prepareSandboxHelper, verifyPreparedHelper, runCar
 if (require.main === module) {
   const mode = process.argv[2] || "dev";
   const run = async () => {
-    if (mode === "build" && buildPlan(mode, process.env, rustHost()).target.includes("-windows-")) {
+    const target = process.env.TAURI_ENV_TARGET_TRIPLE || rustHost(process.env);
+    if (mode === "build" && buildPlan(mode, process.env, target).target.includes("-windows-")) {
       if (!process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY) throw new Error("Run pnpm tauri build to prepare the signed Windows helper");
       return verifyPreparedHelper(repoRoot, process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY);
     }
-    await prepareSandboxHelper({ mode });
+    await prepareSandboxHelper({ mode, host: target });
   };
   run().catch((error) => {
     console.error(`[prepare-sandbox-helper] ${error.message}`);
