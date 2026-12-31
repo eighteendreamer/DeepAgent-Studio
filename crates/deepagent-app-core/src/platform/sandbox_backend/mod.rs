@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use deepagent_builtins::bash_tool::{
-    CommandExecutor, CommandOutcome, CommandShell, SystemExecutor,
+    CommandExecutor, CommandOutcome, CommandShell, NativeProgram, SystemExecutor,
 };
 use deepagent_core::error::{CoreError, Result};
 use deepagent_tools::ToolExecutionContext;
@@ -376,6 +376,19 @@ pub struct SandboxCodeRequest {
 pub trait SandboxBackend: Send + Sync {
     fn capabilities(&self) -> SandboxCapabilities;
 
+    /// Native launches must be implemented by the selected backend itself.
+    async fn execute_program(
+        &self,
+        _request: SandboxExecutionRequest,
+        _program: &NativeProgram,
+        _context: ToolExecutionContext,
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        Err(sandbox_error(
+            SandboxErrorCode::UnsupportedPolicy,
+            "native process unavailable",
+        ))
+    }
+
     /// Allow the typed workflow HTTP broker to make an explicitly approved
     /// public request on behalf of this backend.
     ///
@@ -463,6 +476,27 @@ impl DirectSandboxBackend {
 
 #[async_trait]
 impl SandboxBackend for DirectSandboxBackend {
+    async fn execute_program(
+        &self,
+        request: SandboxExecutionRequest,
+        program: &NativeProgram,
+        context: ToolExecutionContext,
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        if request.sandbox_mode != SandboxMode::FullAccess {
+            return Err(sandbox_error(
+                SandboxErrorCode::UnsupportedPolicy,
+                "direct processes require full access",
+            ));
+        }
+        self.executor
+            .run_program(
+                program,
+                &request.cwd.to_string_lossy(),
+                context,
+                &request.environment,
+            )
+            .await
+    }
     async fn execute_captured(
         &self,
         request: SandboxExecutionRequest,
@@ -559,6 +593,32 @@ impl SandboxBackendCommandExecutor {
 
 #[async_trait]
 impl CommandExecutor for SandboxBackendCommandExecutor {
+    async fn run_program(
+        &self,
+        program: &NativeProgram,
+        cwd: &str,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<deepagent_builtins::bash_tool::CapturedCommand> {
+        self.backend
+            .execute_program(
+                SandboxExecutionRequest {
+                    command: String::new(),
+                    cwd: cwd.into(),
+                    workspace_root: self.workspace_root.clone(),
+                    shell: CommandShell::Auto,
+                    timeout: context.timeout(),
+                    cancel: context.cancel_flag(),
+                    environment: environment.to_vec(),
+                    sandbox_mode: self.current_mode(),
+                    network: self.network,
+                    allow_writable_host_workspace: self.allow_writable_host_workspace,
+                },
+                program,
+                context,
+            )
+            .await
+    }
     async fn run_captured(
         &self,
         command: &str,

@@ -10,6 +10,14 @@
   "license": "GPL-3.0-or-later",
   "runtime": {"node": ">=20.19", "preference": "prefer_local"},
   "commands": "commands",
+  "extensions": {
+    "com.deepagent.studio": {
+      "version": 1,
+      "contributions": [
+        {"kind": "host_tool", "id": "wedecode_unpack", "binding": "wedecode.unpack"}
+      ]
+    }
+  },
   "interface": {
     "displayName": "Wedecode",
     "shortDescription": "Analyze WeChat mini-program packages",

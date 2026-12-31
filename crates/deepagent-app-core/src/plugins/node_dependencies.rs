@@ -1,5 +1,6 @@
 //! Explicit dependency installation for packaged plugins. Never called from MCP.
 use super::*;
+use crate::runtime_service::process::npm_cli;
 
 pub(super) const PENDING_MESSAGE: &str = "插件依赖未就绪，请在插件详情中安装或修复依赖。";
 
@@ -187,22 +188,6 @@ impl PluginService {
         tracing::info!(plugin_id = id, "plugin dependencies ready");
         Ok(true)
     }
-}
-
-fn npm_cli(node: &Path, env: &BTreeMap<String, String>) -> Option<PathBuf> {
-    let bin = node.parent()?;
-    std::iter::once(bin.to_owned())
-        .chain(env.get("PATH").into_iter().flat_map(std::env::split_paths))
-        .filter(|dir| dir.is_absolute())
-        .flat_map(|dir| {
-            [
-                dir.join("node_modules/npm/bin/npm-cli.js"),
-                dir.join("../lib/node_modules/npm/bin/npm-cli.js"),
-                dir.join("../share/nodejs/npm/bin/npm-cli.js"),
-                dir.join("npm").canonicalize().unwrap_or_default(),
-            ]
-        })
-        .find(|p| p.ends_with("npm-cli.js") && p.is_file())
 }
 
 #[test]

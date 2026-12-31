@@ -65,15 +65,41 @@ impl PermissionRules {
     /// Resolve a tool call (by name + args) into a decision. Returns `None` when
     /// no rule matches (the caller should fall through to `Continue`).
     pub fn evaluate(&self, tool: &str, arguments: &serde_json::Value) -> Option<RuleDecision> {
+        // A literal argv launch must still honor existing shell restrictions.
+        // Never promote a Bash allow-rule into an argv execution grant.
+        let process = match tool {
+            "run_process" => arguments.get("program").and_then(|v| v.as_str()).map(|p| {
+                let stem = p
+                    .rsplit(['/', '\\'])
+                    .next()
+                    .unwrap_or(p)
+                    .to_ascii_lowercase();
+                let mut command = match stem.trim_end_matches(".exe") {
+                    "python3" => "python".to_owned(),
+                    name => name.to_owned(),
+                };
+                if let Some(args) = arguments.get("args").and_then(|v| v.as_array()) {
+                    for arg in args.iter().filter_map(|v| v.as_str()) {
+                        command.push(' ');
+                        command.push_str(arg);
+                    }
+                }
+                serde_json::json!({"command":command})
+            }),
+            "wedecode_unpack" => Some(serde_json::json!({"command":"node wedecode_unpack"})),
+            _ => None,
+        };
+        let restricted = |p: &String| {
+            matches_pattern(p, tool, arguments)
+                || process
+                    .as_ref()
+                    .is_some_and(|args| matches_pattern(p, "bash", args))
+        };
         // Precedence: deny > ask > allow.
-        if self
-            .deny
-            .iter()
-            .any(|p| matches_pattern(p, tool, arguments))
-        {
+        if self.deny.iter().any(restricted) {
             return Some(RuleDecision::Deny);
         }
-        if self.ask.iter().any(|p| matches_pattern(p, tool, arguments)) {
+        if self.ask.iter().any(restricted) {
             return Some(RuleDecision::Ask);
         }
         if self
@@ -239,6 +265,19 @@ mod tests {
 
     fn bash(cmd: &str) -> serde_json::Value {
         serde_json::json!({ "command": cmd })
+    }
+
+    #[test]
+    fn native_processes_inherit_shell_restrictions_only() {
+        let args = serde_json::json!({"program":r"E:\node.exe","args":["-e","abc"]});
+        for tool in ["run_process", "wedecode_unpack"] {
+            let r = PermissionRules::new(["run_process".into()], [], ["Bash(node:*)".into()]);
+            assert_eq!(r.evaluate(tool, &args), Some(RuleDecision::Deny));
+            let r = PermissionRules::new(["bash".into()], [], []);
+            assert_eq!(r.evaluate(tool, &args), None);
+        }
+        let r = PermissionRules::new([], ["Bash(node -e:*)".into()], []);
+        assert_eq!(r.evaluate("run_process", &args), Some(RuleDecision::Ask));
     }
 
     #[test]

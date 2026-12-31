@@ -328,7 +328,7 @@ impl RunAssembler<'_> {
             connection_id,
             local_exec_mode: Some(environment.local_execution_mode),
             force_sandbox_backend: environment.sandbox_backend.is_some(),
-            local_command_executor: executor,
+            local_command_executor: executor.clone(),
             bash_external_safety_gate: true,
             session_id,
         });
@@ -455,6 +455,28 @@ impl RunAssembler<'_> {
                 ),
             accepts_tool_images,
         );
+        if effective_env_mode != Some("remote") {
+            // Use the exact run backend. Only an explicit direct profile can
+            // construct a host executor when no backend was selected.
+            let process_executor = executor.or_else(|| {
+                (host_process_tools
+                    && environment.sandbox_mode == crate::settings::SandboxMode::FullAccess)
+                    .then(|| {
+                        Arc::new(deepagent_builtins::SystemExecutor)
+                            as Arc<dyn deepagent_builtins::CommandExecutor>
+                    })
+            });
+            if let (Some(broker), Some(executor)) = (self.runtime_broker.as_ref(), process_executor)
+            {
+                main_only_tools.extend(crate::tool_runtime::process::tools(
+                    deepagent_builtins::WorkspaceRoot::new(root).with_access(environment.access),
+                    broker.clone(),
+                    executor,
+                    self.plugins.as_ref(),
+                    prepared.plugin_projection.as_deref(),
+                ));
+            }
+        }
         let inspection = self_management::Inspection::for_local_run(
             effective_env_mode,
             environment.sandbox_backend,

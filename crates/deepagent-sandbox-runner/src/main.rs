@@ -14,6 +14,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Deserialize)]
 struct RunRequest {
     command: String,
+    #[serde(default)]
+    readonly_runtime_paths: Vec<String>,
     cwd: String,
     workspace_root: String,
     shell: String,
@@ -101,12 +103,42 @@ fn run_windows(request: RunRequest) -> Result<()> {
         anyhow::bail!("MXC ProcessContainer is unavailable: {:?}", probe.error);
     }
     let interactive = request.timeout_ms.is_none();
-    let command = build_shell_command(&request.shell, &request.cwd, &request.command, interactive)?;
-    let filesystem = match request.sandbox_mode.as_str() {
+    let native = request.shell == "native_argv_v1" && !interactive;
+    let command = if native {
+        request.command
+    } else {
+        anyhow::ensure!(
+            request.readonly_runtime_paths.is_empty(),
+            "unexpected runtime mapping"
+        );
+        build_shell_command(&request.shell, &request.cwd, &request.command, interactive)?
+    };
+    let mut filesystem = match request.sandbox_mode.as_str() {
         "read_only" => strict_filesystem_policy(&request.workspace_root, false)?,
         "workspace_write" => strict_filesystem_policy(&request.workspace_root, true)?,
         other => anyhow::bail!("unsupported sandbox mode: {other}"),
     };
+    for path in request.readonly_runtime_paths {
+        let canonical = Path::new(&path)
+            .canonicalize()
+            .context("resolve runtime mapping")?;
+        let canonical = canonical.to_str().context("non-Unicode runtime path")?;
+        let canonical = canonical.strip_prefix(r"\\?\").unwrap_or(canonical);
+        anyhow::ensure!(
+            canonical.eq_ignore_ascii_case(&path)
+                && volume_root(canonical).is_some()
+                && Path::new(canonical).parent().is_some()
+                && !filesystem
+                    .denied_paths
+                    .iter()
+                    .any(
+                        |deny| windows_path_is_inside(Path::new(deny), Path::new(canonical))
+                            || windows_path_is_inside(Path::new(canonical), Path::new(deny))
+                    ),
+            "access_denied: invalid or denied runtime mapping"
+        );
+        filesystem.readonly_paths.push(canonical.to_string());
+    }
     let network = match request.network.as_str() {
         "disabled" => Some(NetworkPolicy {
             egress: Some(NetworkEgressPolicy {

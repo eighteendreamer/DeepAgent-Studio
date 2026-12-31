@@ -29,9 +29,34 @@ use capture::CapturedStream;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
 
+/// Host-resolved process. Runtime mounts are supplied by the broker only.
+#[derive(Clone, Debug)]
+pub struct NativeProgram {
+    /// Absolute path of the selected executable.
+    pub executable: PathBuf,
+    /// Literal arguments, excluding argv[0].
+    pub args: Vec<String>,
+    /// Additional host-selected runtime files required for this invocation.
+    pub readonly_runtime_paths: Vec<PathBuf>,
+}
+
 /// Executes a shell command, returning (exit_code, stdout, stderr).
 #[async_trait]
 pub trait CommandExecutor: Send + Sync {
+    /// Run literal argv on this executor. Unknown backends fail closed.
+    #[allow(unused_variables)]
+    async fn run_program(
+        &self,
+        program: &NativeProgram,
+        cwd: &str,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        Err(deepagent_core::CoreError::invalid(
+            "unsupported_policy: executor does not support native processes",
+        ))
+    }
+
     /// Carry owned raw output to the publisher without adding it to JSON.
     async fn run_captured(
         &self,
@@ -265,6 +290,18 @@ impl CapturedCommand {
 /// can be substituted into the generic bash/git tool constructors.
 #[async_trait]
 impl CommandExecutor for Box<dyn CommandExecutor> {
+    async fn run_program(
+        &self,
+        program: &NativeProgram,
+        cwd: &str,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        self.as_ref()
+            .run_program(program, cwd, context, environment)
+            .await
+    }
+
     async fn run_captured(
         &self,
         command: &str,
@@ -358,6 +395,18 @@ impl CommandExecutor for Box<dyn CommandExecutor> {
 
 #[async_trait]
 impl CommandExecutor for std::sync::Arc<dyn CommandExecutor> {
+    async fn run_program(
+        &self,
+        program: &NativeProgram,
+        cwd: &str,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        self.as_ref()
+            .run_program(program, cwd, context, environment)
+            .await
+    }
+
     async fn run_captured(
         &self,
         command: &str,
@@ -455,6 +504,23 @@ pub struct SystemExecutor;
 
 #[async_trait]
 impl CommandExecutor for SystemExecutor {
+    async fn run_program(
+        &self,
+        program: &NativeProgram,
+        cwd: &str,
+        context: ToolExecutionContext,
+        environment: &[(String, String)],
+    ) -> Result<CapturedCommand> {
+        if !program.executable.is_absolute() {
+            return Err(deepagent_core::CoreError::invalid(
+                "absolute executable required",
+            ));
+        }
+        let mut command = std::process::Command::new(&program.executable);
+        command.args(&program.args);
+        capture_process(command, cwd, "native", context, environment).await
+    }
+
     async fn run_captured(
         &self,
         command: &str,
@@ -632,7 +698,29 @@ async fn run_process_captured(
         ));
     }
 
-    let (mut std_command, _script_guard) = prepare_process_command(shell, command)?;
+    let (std_command, _script_guard) = prepare_process_command(shell, command)?;
+    capture_process(
+        std_command,
+        cwd,
+        shell.label(),
+        ToolExecutionContext::new(cancel).with_timeout(timeout),
+        environment,
+    )
+    .await
+}
+
+async fn capture_process(
+    mut std_command: std::process::Command,
+    cwd: &str,
+    launcher: &str,
+    context: ToolExecutionContext,
+    environment: &[(String, String)],
+) -> Result<CapturedCommand> {
+    if context.is_cancelled() {
+        return Err(deepagent_core::CoreError::other(
+            "command cancelled before start",
+        ));
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -684,8 +772,8 @@ async fn run_process_captured(
         status = child.wait() => WaitResult::Exited(
             status.map_err(|e| deepagent_core::error::CoreError::other(format!("wait failed: {e}")))?
         ),
-        _ = wait_for_cancel(cancel) => WaitResult::Cancelled,
-        _ = tokio::time::sleep(timeout) => WaitResult::TimedOut,
+        _ = context.cancelled() => WaitResult::Cancelled,
+        _ = tokio::time::sleep(context.timeout()) => WaitResult::TimedOut,
     };
 
     let status = match result {
@@ -721,7 +809,7 @@ async fn run_process_captured(
             };
             tracing::warn!(
                 pid,
-                shell = shell.label(),
+                shell = launcher,
                 reason,
                 "terminated command process tree"
             );
@@ -870,12 +958,6 @@ fn take_buffer(sink: &std::sync::Mutex<Vec<u8>>) -> Vec<u8> {
     sink.lock()
         .map(|mut guard| std::mem::take(&mut *guard))
         .unwrap_or_default()
-}
-
-async fn wait_for_cancel(cancel: Arc<AtomicBool>) {
-    while !cancel.load(Ordering::Acquire) {
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
 }
 
 fn prepare_process_command(

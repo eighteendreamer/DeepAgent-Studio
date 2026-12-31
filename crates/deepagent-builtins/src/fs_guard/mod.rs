@@ -241,12 +241,41 @@ impl WorkspaceRoot {
     /// Open the authorized content, not a second string-path lookup after the
     /// check. On Windows the native open refuses reparse traversal in every
     /// component; intended links have already been resolved and authorized.
-    pub(crate) fn open_read(&self, path: &Path) -> io::Result<std::fs::File> {
+    pub fn open_read(&self, path: &Path) -> io::Result<std::fs::File> {
         let _root_pin = self.pin_root(matches!(
             self.access,
             FsAccess::ReadOnly | FsAccess::Workspace
         ))?;
         let physical = self.read_identity(path)?;
+        open_physical_read(&physical)
+    }
+
+    /// A one-file approval is tied to the displayed path. Do not follow a
+    /// redirect to another file when opening the approved input.
+    pub fn open_read_exact(&self, path: &Path) -> io::Result<std::fs::File> {
+        let _root_pin = self.pin_root(matches!(
+            self.access,
+            FsAccess::ReadOnly | FsAccess::Workspace
+        ))?;
+        let physical = self.read_identity(path)?;
+        #[cfg(windows)]
+        let matches = physical
+            .to_str()
+            .zip(path.to_str())
+            .is_some_and(|(resolved, requested)| {
+                resolved
+                    .strip_prefix(r"\\?\")
+                    .unwrap_or(resolved)
+                    .eq_ignore_ascii_case(requested)
+            });
+        #[cfg(not(windows))]
+        let matches = physical == path;
+        if !matches {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "approved import cannot follow a link",
+            ));
+        }
         open_physical_read(&physical)
     }
 

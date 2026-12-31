@@ -51,7 +51,7 @@
       "version": "0.1.0"
     },
     {
-      "contentHash": "sha256:a1552075c3f819c35653e9abd230009945fd1dd55ca01b0a5c67b26e5551fff4",
+      "contentHash": "sha256:ba95c44fdde4b64186f1a8ed1572f0d06e8867f54efba028cfa5ac186a8775f0",
       "license": "GPL-3.0-or-later",
       "licenseFile": "LICENSE",
       "name": "wedecode",

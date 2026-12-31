@@ -12,7 +12,7 @@ use super::{
 };
 use async_trait::async_trait;
 use deepagent_builtins::bash_tool::{
-    CapturedCommand, CommandExecutor, CommandShell, SystemExecutor,
+    CapturedCommand, CommandExecutor, CommandShell, NativeProgram, SystemExecutor,
 };
 use deepagent_core::error::Result;
 use deepagent_tools::ToolExecutionContext;
@@ -147,6 +147,12 @@ impl PlatformSandboxBackend {
     }
 
     fn unix_args(&self, request: &SandboxPolicy, command: &str) -> Result<Vec<String>> {
+        let mut args = self.unix_launcher_args(request)?;
+        args.extend(["/bin/sh".to_string(), "-lc".into(), command.into()]);
+        Ok(args)
+    }
+
+    fn unix_launcher_args(&self, request: &SandboxPolicy) -> Result<Vec<String>> {
         match self.kind {
             SandboxBackendKind::LinuxBubblewrap => {
                 if !cfg!(target_os = "linux") {
@@ -181,14 +187,7 @@ impl PlatformSandboxBackend {
                 if request.network == SandboxNetworkPolicy::Disabled {
                     args.push("--unshare-net".to_string());
                 }
-                args.extend([
-                    "--chdir".to_string(),
-                    cwd.to_string(),
-                    "--".to_string(),
-                    "/bin/sh".to_string(),
-                    "-lc".to_string(),
-                    command.to_owned(),
-                ]);
+                args.extend(["--chdir".to_string(), cwd.to_string(), "--".to_string()]);
                 Ok(args)
             }
             SandboxBackendKind::MacosSeatbelt => {
@@ -198,13 +197,7 @@ impl PlatformSandboxBackend {
                         "Seatbelt backend requires macOS",
                     ));
                 }
-                Ok(vec![
-                    "-p".into(),
-                    seatbelt_policy(request),
-                    "/bin/sh".into(),
-                    "-lc".into(),
-                    command.into(),
-                ])
+                Ok(vec!["-p".into(), seatbelt_policy(request)])
             }
             SandboxBackendKind::WindowsMxc | SandboxBackendKind::WindowsRestrictedToken => {
                 Err(sandbox_error(
@@ -223,6 +216,7 @@ impl PlatformSandboxBackend {
     async fn execute_windows_mxc(
         &self,
         request: SandboxExecutionRequest,
+        native: Option<(&NativeProgram, ToolExecutionContext)>,
     ) -> Result<CapturedCommand> {
         let executable = self.available_path()?;
         let mut request_file = tempfile::NamedTempFile::new().map_err(|error| {
@@ -232,13 +226,31 @@ impl PlatformSandboxBackend {
             )
         })?;
         let policy = request.policy(false)?;
-        let request_payload = WindowsMxcRequest::new(
+        let mut request_payload = WindowsMxcRequest::new(
             &policy,
             request.command,
             request.shell,
             request.environment,
             Some(request.timeout.as_millis().try_into().unwrap_or(u32::MAX)),
         )?;
+        let context = if let Some((program, context)) = native {
+            // Unknown shell labels are refused by older helpers. Never interpret
+            // argv as script text, even during an upgrade.
+            request_payload.shell = "native_argv_v1".into();
+            request_payload.command = std::iter::once(dos_path(&program.executable)?)
+                .chain(program.args.iter().cloned())
+                .map(|arg| quote_windows_arg(&arg))
+                .collect::<Vec<_>>()
+                .join(" ");
+            request_payload.readonly_runtime_paths = program
+                .readonly_runtime_paths
+                .iter()
+                .map(|p| dos_path(p))
+                .collect::<Result<_>>()?;
+            context
+        } else {
+            ToolExecutionContext::new(request.cancel).with_timeout(request.timeout)
+        };
         serde_json::to_writer(&mut request_file, &request_payload).map_err(|error| {
             sandbox_error(
                 super::SandboxErrorCode::LaunchFailed,
@@ -252,17 +264,20 @@ impl PlatformSandboxBackend {
             )
         })?;
 
-        let command = format!(
-            "{} --request-file {}",
-            quote_windows_arg(executable.to_string_lossy().as_ref()),
-            quote_windows_arg(request_file.path().to_string_lossy().as_ref())
-        );
         self.executor
-            .run_captured(
-                &command,
+            .run_program(
+                &NativeProgram {
+                    executable: executable
+                        .canonicalize()
+                        .map_err(|e| sandbox_error(super::SandboxErrorCode::LaunchFailed, e))?,
+                    args: vec![
+                        "--request-file".into(),
+                        request_file.path().to_string_lossy().into_owned(),
+                    ],
+                    readonly_runtime_paths: vec![],
+                },
                 &request_payload.cwd,
-                deepagent_builtins::bash_tool::CommandShell::Cmd,
-                ToolExecutionContext::new(request.cancel).with_timeout(request.timeout),
+                context,
                 &[],
             )
             .await
@@ -272,6 +287,8 @@ impl PlatformSandboxBackend {
 #[cfg(windows)]
 #[derive(Debug, Serialize)]
 struct WindowsMxcRequest {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    readonly_runtime_paths: Vec<String>,
     command: String,
     cwd: String,
     workspace_root: String,
@@ -280,6 +297,22 @@ struct WindowsMxcRequest {
     environment: Vec<(String, String)>,
     sandbox_mode: String,
     network: String,
+}
+
+#[cfg(windows)]
+fn dos_path(path: &Path) -> Result<String> {
+    let path = path
+        .to_str()
+        .ok_or_else(|| deepagent_core::error::CoreError::invalid("MXC requires Unicode paths"))?;
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    if !matches!(Path::new(path).components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
+    {
+        return Err(sandbox_error(
+            super::SandboxErrorCode::UnsupportedPolicy,
+            "MXC requires a local drive path",
+        ));
+    }
+    Ok(path.to_owned())
 }
 
 #[cfg(windows)]
@@ -303,20 +336,6 @@ impl WindowsMxcRequest {
         };
         // Rust canonicalization returns verbatim drive paths. MXC and the
         // PowerShell provider expect ordinary absolute DOS paths.
-        let dos_path = |path: &Path| -> Result<String> {
-            let path = path.to_str().ok_or_else(|| {
-                deepagent_core::error::CoreError::invalid("MXC requires Unicode paths")
-            })?;
-            let path = path.strip_prefix(r"\\?\").unwrap_or(path);
-            if !matches!(Path::new(path).components().next(), Some(std::path::Component::Prefix(prefix)) if matches!(prefix.kind(), std::path::Prefix::Disk(_)))
-            {
-                return Err(sandbox_error(
-                    super::SandboxErrorCode::UnsupportedPolicy,
-                    "MXC requires a local drive path",
-                ));
-            }
-            Ok(path.to_owned())
-        };
         if policy.interactive || !environment.is_empty() {
             // Explicit MXC environments require these keys. Keep host secrets
             // and the launcher envelope out of the workload.
@@ -342,6 +361,7 @@ impl WindowsMxcRequest {
         }
         Ok(Self {
             command,
+            readonly_runtime_paths: Vec::new(),
             cwd: dos_path(&policy.cwd)?,
             workspace_root: dos_path(&policy.workspace_root)?,
             shell: shell.resolved_label().into(),
@@ -359,6 +379,43 @@ impl WindowsMxcRequest {
 
 #[async_trait]
 impl SandboxBackend for PlatformSandboxBackend {
+    async fn execute_program(
+        &self,
+        request: SandboxExecutionRequest,
+        program: &NativeProgram,
+        context: ToolExecutionContext,
+    ) -> Result<CapturedCommand> {
+        #[cfg(windows)]
+        if self.kind == SandboxBackendKind::WindowsMxc {
+            return self
+                .execute_windows_mxc(request, Some((program, context)))
+                .await;
+        }
+        let executable = self
+            .available_path()?
+            .canonicalize()
+            .map_err(|e| sandbox_error(super::SandboxErrorCode::LaunchFailed, e))?;
+        let mut policy = request.policy(false)?;
+        policy
+            .readable_roots
+            .extend(program.readonly_runtime_paths.iter().cloned());
+        let mut args = self.unix_launcher_args(&policy)?;
+        args.push(program.executable.to_string_lossy().into_owned());
+        args.extend(program.args.iter().cloned());
+        self.executor
+            .run_program(
+                &NativeProgram {
+                    executable,
+                    args,
+                    readonly_runtime_paths: vec![],
+                },
+                &request.cwd.to_string_lossy(),
+                context,
+                &request.environment,
+            )
+            .await
+    }
+
     fn is_supported(&self) -> bool {
         self.supported
     }
@@ -438,7 +495,7 @@ impl SandboxBackend for PlatformSandboxBackend {
     async fn execute_captured(&self, request: SandboxExecutionRequest) -> Result<CapturedCommand> {
         #[cfg(windows)]
         if self.kind == SandboxBackendKind::WindowsMxc {
-            return self.execute_windows_mxc(request).await;
+            return self.execute_windows_mxc(request, None).await;
         }
 
         let executable = self.available_path()?;
@@ -803,6 +860,14 @@ fn seatbelt_policy(request: &SandboxPolicy) -> String {
          (allow file-read* (subpath {cwd}))\n\
          (allow file-write* (subpath \"/private/tmp\"))\n",
     );
+    for path in &request.readable_roots {
+        if path != &request.workspace_root {
+            policy.push_str(&format!(
+                "(allow file-read* (subpath {}))\n",
+                quote_sbpl_path(path)
+            ));
+        }
+    }
     if request.sandbox_mode != crate::settings::SandboxMode::ReadOnly {
         policy.push_str(&format!("(allow file-write* (subpath {workspace}))\n"));
     }
@@ -824,7 +889,8 @@ fn quote_sbpl_path(path: &Path) -> String {
 #[cfg(all(test, windows))]
 #[test]
 fn sandbox_probe_pending_is_distinct_from_failure_and_readiness() {
-    let mut backend = PlatformSandboxBackend::unavailable(SandboxBackendKind::WindowsMxc, "missing");
+    let mut backend =
+        PlatformSandboxBackend::unavailable(SandboxBackendKind::WindowsMxc, "missing");
     assert!(!backend.capabilities().probe_pending());
     backend.supported = true;
     backend.mark_probe_pending();

@@ -400,6 +400,14 @@ fn physical_preflight_and_handle_read_preserve_normal_links_and_policy_modes() {
     for access in [FsAccess::ReadAnywhere, FsAccess::Full] {
         let allowed = root.clone().with_access(access);
         let path = allowed.resolve_read("outside-link/visible.txt").unwrap();
+        // A one-file import accepts the actual file, never its junction alias.
+        allowed
+            .open_read_exact(&outside.path().join("visible.txt"))
+            .unwrap();
+        assert_eq!(
+            allowed.open_read_exact(&path).unwrap_err().kind(),
+            std::io::ErrorKind::PermissionDenied
+        );
         body.clear();
         allowed
             .open_read(&path)

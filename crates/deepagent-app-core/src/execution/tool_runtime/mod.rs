@@ -12,6 +12,7 @@ use deepagent_tools::{
     ToolOutput, ToolProvenance, ToolRegistry,
 };
 
+pub(crate) mod process;
 use crate::knowledge_service::KnowledgeService;
 use crate::mcp_runtime::attach_scoped_mcp_tools;
 use crate::mcp_service::McpService;
