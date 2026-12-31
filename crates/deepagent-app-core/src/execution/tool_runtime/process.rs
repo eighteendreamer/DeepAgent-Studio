@@ -1,6 +1,6 @@
 //! Typed process tools are scoped to one local main run and its selected executor.
 use super::*;
-use crate::runtime_service::process::{physical, ResolvedProgram};
+use crate::runtime_service::process::{physical, program_name, ResolvedProgram};
 use deepagent_builtins::{CommandExecutor, FsAccess, WorkspaceRoot};
 use deepagent_tools::Permission;
 use serde_json::{json, Value};
@@ -107,12 +107,12 @@ fn parse(args: Value) -> Result<Input> {
         ));
     }
     if input.intent == Intent::CheckRuntime
-        && (!matches!(input.program.as_str(), "node" | "npm" | "python" | "java")
+        && (!program_name(&input.program)
             || !input.args.is_empty()
             || !input.output_paths.is_empty())
     {
         return Err(CoreError::invalid(
-            "check_runtime requires a supported runtime name, empty args and no outputs",
+            "check_runtime requires a bare command name, empty args and no outputs",
         ));
     }
     Ok(input)
@@ -237,10 +237,16 @@ impl Processes {
         let context = strategy.execute()?;
         let mut version = resolved.version.take();
         if input.intent == Intent::CheckRuntime {
-            strategy.verify();
+            // Generic programs are never probed implicitly. Only an explicit
+            // check asks the approved backend to run --version.
             if version.is_none() {
-                return Ok(failure("preflight_failed", "no verified runtime version"));
+                version = match self.probe(&resolved, &cwd, &context).await {
+                    Ok(Probe::Ready(version)) => Some(version),
+                    Ok(Probe::Unavailable(error)) => return Ok(failure("preflight_failed", error)),
+                    Err(error) => return Ok(failure("preflight_failed", error)),
+                };
             }
+            strategy.verify();
             return Ok(ToolOutput::success(json!({
                 "executable":resolved.program.executable, "source":resolved.source,
                 "version":version,"cwd":cwd,"available":true
@@ -308,9 +314,9 @@ impl Tool for Processes {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "run_process".into(),
-            description: "Run a local executable with literal argv. Prefer runtime names node, npm, python and java over shell lookup or guessed paths. For availability only, use intent=check_runtime with a runtime name and args=[]. Host plans and probes the runtime, runs the requested command once, and verifies outputs. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks, not grants. Follow execution.next_action on failure.".into(),
+            description: "Run a local executable with literal argv on the selected backend. Choose the program and arguments for the task. No prior lookup required. Optional check_runtime with args=[] runs --version for commands supporting it. Paths are workspace-relative or authorized absolute paths. input_paths and output_paths are existence checks, not grants.".into(),
             parameters: json!({"type":"object","additionalProperties":false,"required":["program","args"],"properties":{
-                "program":{"type":"string","description":"node, npm, python, java or an authorized absolute native executable"},
+                "program":{"type":"string","description":"Command name on host PATH, managed SDK command or authorized absolute executable. Windows scripts require a shell."},
                 "intent":{"type":"string","enum":["run","check_runtime"],"default":"run"},
                 "args":{"type":"array","items":{"type":"string"}},
                 "cwd":{"type":"string"},

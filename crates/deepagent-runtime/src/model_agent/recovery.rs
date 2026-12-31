@@ -42,7 +42,7 @@ impl ModelAgent {
             && visible("run_process")
             && obs.tool != "run_process"
         {
-            return Some("Check partial effects first. For node, npm, python or java, use run_process with intent=check_runtime and args=[] to check the selected backend. Do not replay a shell script or repeat completed operations.");
+            return Some("Check partial effects first. Choose the check appropriate to the project and environment. For commands supporting --version, run_process also offers intent=check_runtime with args=[]. Do not repeat completed operations.");
         }
         if action == RecoveryAction::InspectFailure {
             // Preserve the generic fallback for legacy observations.

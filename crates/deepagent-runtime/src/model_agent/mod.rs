@@ -7726,10 +7726,9 @@ mod tests {
             "Run",
             serde_json::json!({"type":"object"}),
         ));
-        assert!(agent
-            .recovery_advice(&obs, false)
-            .unwrap()
-            .contains("check_runtime"));
+        let advice = agent.recovery_advice(&obs, false).unwrap();
+        assert!(advice.contains("check_runtime"));
+        assert!(!advice.contains("node"));
         assert_eq!(agent.recovery_advice(&obs, true), None);
         obs.output["error"] = "UnauthorizedAccessException".into();
         assert!(agent

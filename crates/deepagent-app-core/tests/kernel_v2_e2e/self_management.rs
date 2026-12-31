@@ -127,8 +127,12 @@ async fn discovers_self_and_host_capabilities_and_persists_redacted_tool_roundtr
             response_function_calls(
                 QUERIES
                     .iter()
-                    .chain(["host_capabilities"].iter())
                     .map(|&name| (name, name, json!({})))
+                    .chain([(
+                        "host_capabilities",
+                        "host_capabilities",
+                        json!({"programs":["dotnet","dart","das-unknown-command-42851"]}),
+                    )])
                     .collect(),
             ),
             response_text("已核对本轮配置和托管资源。"),
@@ -204,6 +208,8 @@ async fn discovers_self_and_host_capabilities_and_persists_redacted_tool_roundtr
         "run_process",
         "read_scope",
         "runtimes",
+        "das-unknown-command-42851",
+        "not_found",
         "write_scope",
         "fixture-mcp",
         "user_global",

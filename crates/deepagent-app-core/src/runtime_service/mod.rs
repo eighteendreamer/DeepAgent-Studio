@@ -19,7 +19,6 @@
 //! Multi-file snapshots retain their explicit immutable-revision policy.
 
 use std::collections::{BTreeMap, HashMap};
-use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -2215,39 +2214,44 @@ fn executables_on_path(command: &str) -> Vec<PathBuf> {
             .into_iter()
             .collect();
     }
-    let Some(paths) = std::env::var_os("PATH") else {
-        return Vec::new();
-    };
-    let extensions: Vec<OsString> = if cfg!(target_os = "windows") {
-        if Path::new(command).extension().is_some() {
-            vec![OsString::new()]
-        } else {
-            std::env::var_os("PATHEXT")
-                .map(|value| {
-                    value
-                        .to_string_lossy()
-                        .split(';')
-                        .filter(|ext| !ext.is_empty())
-                        .map(OsString::from)
-                        .collect()
-                })
-                .unwrap_or_else(|| vec![OsString::from(".EXE"), OsString::from(".CMD")])
-        }
-    } else {
-        vec![OsString::new()]
-    };
     let mut candidates: Vec<PathBuf> = Vec::new();
-    for dir in std::env::split_paths(&paths) {
-        for extension in &extensions {
-            let mut file = OsString::from(command);
-            file.push(extension);
-            let candidate = dir.join(file);
-            if candidate.is_file() && !candidates.iter().any(|path| same_path(path, &candidate)) {
-                candidates.push(candidate);
-            }
+    for candidate in path_candidates(command) {
+        if !candidates.iter().any(|path| same_path(path, &candidate)) {
+            candidates.push(candidate);
         }
     }
     candidates
+}
+
+/// Only search absolute PATH entries. Never implicitly search the app's cwd.
+/// A dot in a command name (e.g. a version suffix) is not a Windows extension.
+fn path_candidates(command: &str) -> impl Iterator<Item = PathBuf> {
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    let dirs = std::env::split_paths(&paths)
+        .filter(|dir| dir.is_absolute())
+        .collect::<Vec<_>>();
+    let mut names = vec![command.to_owned()];
+    if cfg!(windows) {
+        let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+        let suffixes = pathext
+            .split(';')
+            .filter(|ext| {
+                ext.strip_prefix('.')
+                    .is_some_and(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric()))
+            })
+            .map(str::to_ascii_lowercase)
+            .collect::<Vec<_>>();
+        let lower = command.to_ascii_lowercase();
+        if !suffixes.iter().any(|ext| lower.ends_with(ext)) {
+            names = suffixes
+                .iter()
+                .map(|ext| format!("{command}{ext}"))
+                .collect();
+        }
+    }
+    dirs.into_iter()
+        .flat_map(move |dir| names.clone().into_iter().map(move |name| dir.join(name)))
+        .filter(|path| path.is_file())
 }
 
 /// Run an installer silently into `dest_dir` (the managed runtime directory).

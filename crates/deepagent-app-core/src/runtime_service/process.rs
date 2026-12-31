@@ -2,6 +2,63 @@
 use super::*;
 use deepagent_builtins::bash_tool::NativeProgram;
 
+/// Only a command name, never a path, argument list or shell expression.
+pub(crate) fn program_name(name: &str) -> bool {
+    name.len() <= 255
+        && name.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || "._+-".contains(c))
+        && !name.ends_with('.')
+}
+
+/// SDK-specific launch adapters. Other names use ordinary PATH resolution.
+pub(crate) fn program_kind(file: &str) -> Option<RuntimeKind> {
+    match file.to_ascii_lowercase().as_str() {
+        "node" | "node.exe" | "npm" => Some(RuntimeKind::Node),
+        "python" | "python3" | "python.exe" => Some(RuntimeKind::Python),
+        "java" | "java.exe" => Some(RuntimeKind::Java),
+        _ => None,
+    }
+}
+
+/// Passive lookup only. Never search the process cwd, start a launcher, or grant a mount.
+pub(crate) fn path_program(name: &str, broker: Option<&RuntimeBroker>) -> Option<PathBuf> {
+    if !program_name(name) {
+        return None;
+    }
+    let disabled = broker
+        .map(RuntimeBroker::service)
+        .filter(|s| !s.workspace_tools_enabled());
+    let sensitive = deepagent_builtins::fs_guard::is_sensitive_path;
+    for path in path_candidates(name) {
+        if sensitive(&path.to_string_lossy()) {
+            continue;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            if !path
+                .metadata()
+                .is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+            {
+                continue;
+            }
+        }
+        let Ok(target) = physical(&path) else {
+            continue;
+        };
+        if sensitive(&target.to_string_lossy())
+            || disabled.as_ref().is_some_and(|s| s.workspace_path(&path))
+        {
+            continue;
+        }
+        // Preserve the launcher name for multi-call binaries and virtual environments.
+        return Some(path);
+    }
+    None
+}
+
 pub(crate) fn npm_cli(node: &Path, env: &BTreeMap<String, String>) -> Option<PathBuf> {
     let bin = node.parent()?;
     std::iter::once(bin.to_owned())
@@ -93,12 +150,7 @@ impl RuntimeBroker {
                 "expected runtime name or absolute executable",
             ));
         }
-        let kind = match file.as_str() {
-            "node" | "node.exe" | "npm" => Some(RuntimeKind::Node),
-            "python" | "python3" | "python.exe" => Some(RuntimeKind::Python),
-            "java" | "java.exe" => Some(RuntimeKind::Java),
-            _ => None,
-        };
+        let kind = program_kind(&file);
         let mut environment = BTreeMap::new();
         let mut args = vec![];
         let mut mounts = vec![];
@@ -191,10 +243,18 @@ impl RuntimeBroker {
         } else if absolute {
             let path = root.resolve_read(name)?;
             physical(&path)?
+        } else if !plugin && !managed_only && kind.is_none() {
+            let path = path_program(name, Some(self)).ok_or_else(|| {
+                CoreError::invalid("runtime_missing: command not found on host PATH")
+            })?;
+            source = "path";
+            // A name must not authorize any path that an explicit call could not read.
+            root.resolve_read(
+                path.to_str()
+                    .ok_or_else(|| CoreError::invalid("invalid program path"))?,
+            )?
         } else {
-            return Err(CoreError::invalid(
-                "runtime_missing: use node, npm, python, java or an authorized absolute path",
-            ));
+            return Err(CoreError::invalid("runtime_missing: no compatible runtime"));
         };
         if !executable.is_file()
             || cfg!(windows)

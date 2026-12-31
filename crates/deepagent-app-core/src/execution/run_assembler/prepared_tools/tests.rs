@@ -525,7 +525,20 @@ async fn h219_real_main_registry_can_prepare_without_model_credentials_admission
             .unwrap();
         assert!(output.ok);
         assert_eq!(output.value["workspace"]["write_scope"], "none");
-        assert_eq!(output.value["runtimes"]["status"], "broker_unavailable");
+        assert_eq!(output.value["runtimes"], serde_json::json!({}));
+        let lookup = registry
+            .invoke(
+                "host_capabilities",
+                serde_json::json!({"programs":["das-unknown-command-42851"]}),
+                &PermissionSet::read_only(),
+                false,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            lookup.value["runtimes"]["das-unknown-command-42851"]["status"],
+            "not_found"
+        );
         let names = &output.value["execution"]["registered_tools"];
         if main {
             assert!(!names

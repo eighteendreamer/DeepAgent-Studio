@@ -1,11 +1,31 @@
 //! Run-scoped local discovery. Never start a process or treat a path as a grant.
 use super::*;
 use crate::runtime_service::{
-    process::{npm_cli, physical},
-    RuntimeKind, RuntimeSource,
+    process::{npm_cli, path_program, physical, program_kind, program_name},
+    RuntimeSource,
 };
 use deepagent_builtins::FsAccess;
 use serde_json::{json, Value};
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Query {
+    #[serde(default)]
+    programs: Vec<String>,
+}
+
+impl Query {
+    fn parse(args: Value) -> Result<Self> {
+        let query: Self =
+            serde_json::from_value(args).map_err(|e| CoreError::invalid(e.to_string()))?;
+        if query.programs.len() > 32 || !query.programs.iter().all(|p| program_name(p)) {
+            return Err(CoreError::invalid(
+                "expected up to 32 bare command names without paths or arguments",
+            ));
+        }
+        Ok(query)
+    }
+}
 
 pub(super) struct HostCapabilitiesTool {
     root: PathBuf,
@@ -69,36 +89,57 @@ impl HostCapabilitiesTool {
         json!({"root":self.root, "read_scope":read, "write_scope":write, "sensitive_files_blocked":true})
     }
 
-    fn runtimes(broker: &crate::RuntimeBroker, context: &ToolExecutionContext) -> Result<Value> {
+    fn runtimes(
+        broker: Option<&crate::RuntimeBroker>,
+        query: Query,
+        context: &ToolExecutionContext,
+    ) -> Result<Value> {
         let mut hints = json!({});
-        for kind in [RuntimeKind::Node, RuntimeKind::Python, RuntimeKind::Java] {
+        for name in query.programs {
             if context.is_cancelled() {
                 return Err(CoreError::other("cancelled"));
             }
-            let Some((path, source, version)) = broker.program_hint(kind) else {
-                hints[kind.command()] = json!({"status":"not_found"});
+            if hints.get(&name).is_some() {
                 continue;
-            };
-            let source = match source {
-                RuntimeSource::Local => "local",
-                RuntimeSource::Managed => "managed",
-            };
-            hints[kind.command()] = json!({
-                "status":"candidate", "executable":path, "source":source, "cached_version":version
-            });
-            if kind == RuntimeKind::Node {
-                let env =
-                    BTreeMap::from([("PATH".into(), std::env::var("PATH").unwrap_or_default())]);
-                hints["npm"] = match npm_cli(&path, &env).and_then(|cli| physical(&cli).ok()) {
-                    Some(cli) => json!({"status":"candidate", "executable":path, "entrypoint":cli}),
-                    None => json!({"status":"not_found"}),
-                };
             }
-        }
-        if hints.get("npm").is_none() {
-            hints["npm"] = json!({"status":"node_missing"});
+            hints[&name] = Self::program_hint(&name, broker);
         }
         Ok(hints)
+    }
+
+    fn program_hint(name: &str, broker: Option<&crate::RuntimeBroker>) -> Value {
+        if let (Some(broker), Some(kind)) = (broker, program_kind(name)) {
+            if let Some((path, source, version)) = broker.program_hint(kind) {
+                if name.eq_ignore_ascii_case("npm") {
+                    let env = BTreeMap::from([(
+                        "PATH".into(),
+                        std::env::var("PATH").unwrap_or_default(),
+                    )]);
+                    return match npm_cli(&path, &env).and_then(|cli| physical(&cli).ok()) {
+                        Some(cli) => {
+                            json!({"status":"candidate", "executable":path, "entrypoint":cli})
+                        }
+                        None => json!({"status":"not_found"}),
+                    };
+                }
+                let source = match source {
+                    RuntimeSource::Local => "local",
+                    RuntimeSource::Managed => "managed",
+                };
+                return json!({"status":"candidate", "executable":path, "source":source, "cached_version":version});
+            }
+            return json!({"status":"not_found"});
+        }
+        match path_program(name, broker) {
+            Some(path) => {
+                let shell_required = cfg!(windows)
+                    && !path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"));
+                json!({"status":"candidate", "executable":path, "source":"path", "shell_required":shell_required})
+            }
+            None => json!({"status":"not_found"}),
+        }
     }
 }
 
@@ -107,8 +148,11 @@ impl Tool for HostCapabilitiesTool {
     fn descriptor(&self) -> ToolDescriptor {
         ToolDescriptor {
             name: "host_capabilities".into(),
-            description: "Inspect host OS, workspace file policy, selected backend and host runtime candidates. Main runs include non-deferred native tools at registration. Candidates do not prove sandbox access. Prefer structured tools by name. If run_process is exposed, use intent=check_runtime with args=[] for backend verification. Current tool permissions and approvals still apply.".into(),
-            parameters: json!({"type":"object","additionalProperties":false,"properties":{}}),
+            description: "Optional read-only host lookup. Pass any command names relevant to the task to locate them on host PATH or via SDK adapters. Omit programs for OS, workspace and backend context only. Does not execute anything. Candidates do not prove backend access or project compatibility. A miss does not rule out other installations.".into(),
+            parameters: json!({"type":"object","additionalProperties":false,"properties":{
+                "programs":{"type":"array","maxItems":32,"items":{"type":"string","minLength":1,"maxLength":255},
+                    "description":"Bare command names, without arguments or paths."}
+            }}),
             risk: RiskLevel::Safe,
             required_permissions: PermissionSet::read_only(),
         }
@@ -116,6 +160,11 @@ impl Tool for HostCapabilitiesTool {
 
     fn always_load(&self) -> bool {
         true
+    }
+
+    fn validate_input(&self, args: Value) -> Result<Value> {
+        Query::parse(args.clone())?;
+        Ok(args)
     }
 
     async fn invoke(&self, args: Value) -> Result<ToolOutput> {
@@ -128,26 +177,27 @@ impl Tool for HostCapabilitiesTool {
         args: Value,
         context: ToolExecutionContext,
     ) -> Result<ToolOutput> {
-        if !args.as_object().is_some_and(|map| map.is_empty()) {
-            return Err(CoreError::invalid("host_capabilities accepts only {}"));
-        }
+        let query = Query::parse(args)?;
         if context.is_cancelled() {
             return Err(CoreError::other("cancelled"));
         }
         if context.timeout().is_zero() {
             return Err(CoreError::other("host discovery timed out"));
         }
-        let runtimes = if let Some(broker) = self.broker.clone() {
+        let runtimes = if query.programs.is_empty() {
+            json!({})
+        } else {
+            let broker = self.broker.clone();
             let worker = context.clone();
-            let task = tokio::task::spawn_blocking(move || Self::runtimes(&broker, &worker));
+            let task = tokio::task::spawn_blocking(move || {
+                Self::runtimes(broker.as_deref(), query, &worker)
+            });
             tokio::select! {
                 _ = context.cancelled() => return Err(CoreError::other("cancelled")),
                 result = tokio::time::timeout(context.timeout(), task) =>
                     result.map_err(|_| CoreError::other("host discovery timed out"))?
                         .map_err(|e| CoreError::other(e.to_string()))??,
             }
-        } else {
-            json!({"status":"broker_unavailable"})
         };
         Ok(ToolOutput::success(json!({
             "schema_version":1, "os":std::env::consts::OS, "arch":std::env::consts::ARCH,
@@ -199,6 +249,25 @@ mod tests {
         let tool = &registry.get("host_capabilities").unwrap().tool;
         assert!(tool.always_load() && !tool.should_defer());
         assert!(tool.invoke(json!({"program":"node"})).await.is_err());
+        for invalid in [
+            "",
+            "../tool",
+            "C:\\bin\\tool",
+            "tool --version",
+            "x;whoami",
+            "a/b",
+            "x|y",
+        ] {
+            assert!(tool.invoke(json!({"programs":[invalid]})).await.is_err());
+        }
+        assert!(tool
+            .invoke(json!({"programs":vec!["tool"; 33]}))
+            .await
+            .is_err());
+        assert_eq!(
+            tool.invoke(json!({})).await.unwrap().value["runtimes"],
+            json!({})
+        );
         assert!(tool
             .invoke_with_context(
                 json!({}),
@@ -216,7 +285,7 @@ mod tests {
         let out = registry
             .invoke(
                 "host_capabilities",
-                json!({}),
+                json!({"programs":["node","npm","python","java"]}),
                 &PermissionSet::read_only(),
                 false,
             )
@@ -238,13 +307,86 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires Node and npm on the local host"]
-    async fn host_capabilities_matches_approved_node_and_npm_probes() {
+    async fn arbitrary_programs_are_discovered_on_demand() {
+        // Isolate PATH from other tests and prove the names need no SDK registration.
+        const CHILD: &str = "DAS_DISCOVERY_FIXTURE";
+        if std::env::var_os(CHILD).is_none() {
+            let temp = tempfile::tempdir().unwrap();
+            let bin = temp.path().join("custom bin");
+            std::fs::create_dir(&bin).unwrap();
+            for name in ["dotnet", "dart", "my-tool.7", "c++"] {
+                let path = bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+                std::fs::write(&path, b"not an executable image").unwrap();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                        .unwrap();
+                }
+            }
+            #[cfg(windows)]
+            std::fs::write(bin.join("wrapper.cmd"), b"exit /b 1").unwrap();
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .env(CHILD, &bin)
+                .env("PATH", &bin)
+                .env("PATHEXT", ".EXE;.CMD")
+                .arg("arbitrary_programs_are_discovered_on_demand")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let bin = PathBuf::from(std::env::var_os(CHILD).unwrap());
+        let host = host(&bin, FsAccess::ReadOnly);
+        for name in ["dotnet", "dart", "my-tool.7", "c++"] {
+            let result = host
+                .invoke(json!({"programs":[name,name,"absent"]}))
+                .await
+                .unwrap();
+            let found = &result.value["runtimes"];
+            assert_eq!(found.as_object().unwrap().len(), 2);
+            assert_eq!(
+                found[name]["executable"],
+                json!(bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX)))
+            );
+            assert_eq!(found["absent"]["status"], "not_found");
+            let resolved = host
+                .broker
+                .as_ref()
+                .unwrap()
+                .resolve_program(name, &WorkspaceRoot::new(&bin), false, false)
+                .unwrap();
+            assert_eq!(
+                json!(resolved.program.executable),
+                found[name]["executable"]
+            );
+            assert!(resolved.program.readonly_runtime_paths.is_empty());
+        }
+        #[cfg(windows)]
+        assert_eq!(
+            host.invoke(json!({"programs":["wrapper"]}))
+                .await
+                .unwrap()
+                .value["runtimes"]["wrapper"]["shell_required"],
+            true
+        );
+        let outside = tempfile::tempdir().unwrap();
+        assert!(host
+            .broker
+            .as_ref()
+            .unwrap()
+            .resolve_program("dart", &WorkspaceRoot::new(outside.path()), false, false)
+            .is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires Node, npm, dotnet and Git on the local host"]
+    async fn host_capabilities_matches_approved_program_probes() {
         let dir = tempfile::tempdir().unwrap();
-        let host = host(dir.path(), FsAccess::Workspace);
+        let host = host(dir.path(), FsAccess::Full);
         let mut registry = ToolRegistry::new();
         for tool in process::tools(
-            WorkspaceRoot::new(dir.path()),
+            WorkspaceRoot::new(dir.path()).with_access(FsAccess::Full),
             host.broker.clone().unwrap(),
             Arc::new(SystemExecutor),
             None,
@@ -254,10 +396,24 @@ mod tests {
         }
         host.register(&mut registry, &PermissionSet::developer())
             .unwrap();
+        // No discovery or version check is required before the model's own command.
+        let sdks = registry
+            .invoke(
+                "run_process",
+                json!({"program":"dotnet","args":["--list-sdks"]}),
+                &PermissionSet::developer(),
+                true,
+            )
+            .await
+            .unwrap();
+        assert!(
+            sdks.ok && sdks.value["stdout"].as_str().is_some_and(|s| !s.is_empty()),
+            "{sdks:?}"
+        );
         let snapshot = registry
             .invoke(
                 "host_capabilities",
-                json!({}),
+                json!({"programs":["node","npm","dotnet","git","dart"]}),
                 &PermissionSet::read_only(),
                 false,
             )
@@ -267,7 +423,11 @@ mod tests {
             snapshot.value["execution"]["registered_tools"],
             json!(["run_process"])
         );
-        for name in ["node", "npm"] {
+        println!(
+            "Dart PATH lookup {}",
+            snapshot.value["runtimes"]["dart"]["status"]
+        );
+        for name in ["node", "npm", "dotnet", "git"] {
             let args = json!({"program":name,"intent":"check_runtime","args":[]});
             assert!(registry
                 .invoke(
@@ -293,7 +453,7 @@ mod tests {
         let warm = registry
             .invoke(
                 "host_capabilities",
-                json!({}),
+                json!({"programs":["node","npm"]}),
                 &PermissionSet::read_only(),
                 false,
             )
