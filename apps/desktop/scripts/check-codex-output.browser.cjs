@@ -32,6 +32,7 @@ async function main() {
         import "/src/styles.css"; import "/src/i18n.ts"; import "/src/icons.ts";
         import {ThemeProvider} from ${JSON.stringify(theme)};
         import {ChatTimeline} from "/src/components/chat-timeline/ChatTimeline.tsx";
+        import {MarkdownText} from "/src/components/MarkdownText.tsx";
         const h = React.createElement;
         const user = {role:"user", id:"u", content:"检查输出结构"};
         const typed = [
@@ -51,6 +52,7 @@ async function main() {
         function Fixture() {
           const [mode, setMode] = React.useState("typed");
           window.setMode = setMode;
+          if (typeof mode === "object") return h(MarkdownText, mode);
           return h(ChatTimeline, {messages:rows(mode), onResend(){}, busy:false});
         }
         ReactDOM.createRoot(document.getElementById("root")).render(h(ThemeProvider, {}, h(Fixture)));
@@ -74,8 +76,8 @@ async function main() {
     assert.equal(await timeline.locator('[data-codex-item="reasoning"]').count(), 1, "reasoning should keep its own item type");
     await timeline.locator('[data-codex-item="tool"] button').waitFor();
 
-    const copyButton = finalItem.locator('button[aria-label]');
-    assert.equal(await copyButton.count(), 1, "final answer should expose the hover copy action");
+    const copyButton = timeline.locator(".turn-footer-actions").getByRole("button", { name: /复制回答|Copy answer/ });
+    assert.equal(await copyButton.count(), 1, "final answer should expose the footer copy action");
 
     await page.evaluate(() => window.setMode("legacy"));
     await timeline.getByText("旧消息最终回答", { exact: true }).waitFor();
@@ -83,8 +85,46 @@ async function main() {
     await legacyFinal.filter({ hasText: "旧消息最终回答" }).waitFor();
     assert.equal(await legacyFinal.count(), 1, "legacy parts without phase should infer the final answer");
     assert.equal(await timeline.locator('[data-codex-item="agentMessage"][data-codex-phase="commentary"]').count(), 0, "legacy final should not remain commentary");
+
+    // A semantic DOM alone does not catch Tailwind resetting lists, headings and quotes.
+    const text = [
+      "### 文件清单", "已整理以下文件。", "- 文档\n  - 子目录\n- 图片",
+      "1. 打开文件\n2. 保存副本", "> 请保留原文件。", "---",
+      "### 结果", "**完成**，*请检查*，~~旧版~~", "- [x] 已验证",
+    ].join("\n\n");
+    for (const scheme of ["dark", "light"]) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.waitForFunction(dark => document.documentElement.classList.contains("dark") === dark, scheme === "dark");
+      for (const streaming of [true, false]) {
+        await page.evaluate(props => window.setMode(props), { text, streaming });
+        const body = page.locator(streaming ? ".markdown-body[data-streaming-markdown]" : ".markdown-body:not([data-streaming-markdown])");
+        await body.locator("h3").first().waitFor();
+        const style = (tag, property) => body.locator(tag).first().evaluate((node, key) => getComputedStyle(node)[key], property);
+        assert.ok(parseFloat(await style("h3", "fontSize")) > parseFloat(await style("p", "fontSize")));
+        assert.ok(Number(await style("h3", "fontWeight")) >= 600);
+        assert.equal(await style("h3", "marginTop"), "0px");
+        assert.ok(parseFloat(await style("p", "marginBottom")) > 0);
+        assert.equal(await style("ul > li", "listStyleType"), "disc");
+        assert.equal(await style("ul ul > li", "listStyleType"), "circle");
+        assert.equal(await style("ol > li", "listStyleType"), "decimal");
+        assert.ok(parseFloat(await style("ul", "paddingInlineStart")) > 0);
+        assert.ok(parseFloat(await style("blockquote", "borderInlineStartWidth")) > 0);
+        assert.equal(await style("li.task-list-item", "listStyleType"), "none");
+        assert.ok(Number(await style("strong", "fontWeight")) >= 600);
+        assert.equal(await style("em", "fontStyle"), "italic");
+        assert.equal(await style("del", "textDecorationLine"), "line-through");
+      }
+    }
+    for (const [source, tag, expected] of [
+      ["1) 第一项\n2) 第二项", "ol", "第一项"],
+      ["前文\n\n---\n\n后文", "hr", "后文"],
+      [">引用内容", "blockquote", "引用内容"],
+    ]) {
+      await page.evaluate(text => window.setMode({ text }), source);
+      await page.locator(".markdown-body").filter({ hasText: expected }).locator(tag).waitFor();
+    }
     assert.deepEqual(errors, []);
-    console.log("Codex output items, disclosure, copy action and legacy inference passed");
+    console.log("Codex output items, disclosure, copy action, legacy inference and Markdown typography passed");
   } finally {
     await browser.close();
   }

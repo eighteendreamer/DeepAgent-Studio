@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { expandTable, tableCopied } = require('../src/locales/zh.json').markdown;
 const path = require('node:path');
 const { chromium } = require(process.env.TERMINAL_PLAYWRIGHT || 'playwright');
 
@@ -63,8 +64,8 @@ async function main() {
     assert.match(copied['text/html'], /<code style=/);
     assert.match(copied['text/html'], /href="https:\/\/example.com\/spec"/);
     assert.ok(!/onclick=/.test(copied['text/html']));
-    assert.ok(!/class=|data-|复制表格|放大表格/.test(copied['text/html']), 'clipboard must be self-contained table HTML');
-    await page.getByRole('button',{ name:'放大表格',exact:true }).click();
+    assert.ok(!/class=|data-|复制表格|展开表格/.test(copied['text/html']), 'clipboard must be self-contained table HTML');
+    await page.getByRole('button',{ name:expandTable,exact:true }).click();
     const modal = page.getByRole('dialog',{ name:'表格预览',exact:true });
     await modal.waitFor();
     assert.equal(await modal.getByRole('table').count(),1);
@@ -79,9 +80,9 @@ async function main() {
     await page.screenshot({ path:path.join(output,'expanded.png') });
     await page.keyboard.press('Escape');
     await modal.waitFor({ state:'hidden' });
-    assert.equal(await page.getByRole('button',{ name:'放大表格',exact:true }).evaluate(element => element === document.activeElement),true);
+    assert.equal(await page.getByRole('button',{ name:expandTable,exact:true }).evaluate(element => element === document.activeElement),true);
     await page.setViewportSize({width:420,height:740});
-    await page.getByRole('button',{name:'放大表格',exact:true}).click();
+    await page.getByRole('button',{name:expandTable,exact:true}).click();
     await modal.waitFor();
     const bounds = await modal.boundingBox();
     assert.ok(bounds.width <= 420 && bounds.height <= 740);
@@ -103,7 +104,7 @@ async function main() {
     });
     await page.getByRole('button',{name:'复制表格',exact:true}).click();
     await page.waitForFunction(() => !!window.__legacy?.['text/html']);
-    await page.getByRole('button',{name:'放大表格',exact:true}).click();
+    await page.getByRole('button',{name:expandTable,exact:true}).click();
     await modal.waitFor();
     await page.mouse.click(2,2);
     await modal.waitFor({state:'hidden'});
@@ -118,7 +119,7 @@ async function main() {
     });
     await page.getByRole('button',{name:'复制表格',exact:true}).click();
     await page.waitForFunction(()=>window.__plainMarkdown?.startsWith('| 指标 |'));
-    await page.getByRole('status').filter({hasText:'Markdown 表格已复制'}).waitFor();
+    await page.getByRole('status').filter({hasText:tableCopied}).waitFor();
     await page.evaluate(() => {
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{write:async items=>{
         window.__copied=await Promise.all(items.map(async item=>Object.fromEntries(await Promise.all(item.types.map(async type=>[type,await(await item.getType(type)).text()])))));
@@ -145,7 +146,7 @@ async function main() {
     assert.equal(await page.locator('table tbody tr').count(),97);
     await page.getByRole('button',{name:'复制表格',exact:true}).click();
     await page.waitForFunction(expected=>window.__copied[0]?.['text/plain']===expected,next);
-    await page.getByRole('button',{name:'放大表格'}).click();
+    await page.getByRole('button',{name:expandTable}).click();
     await page.getByRole('dialog').getByText('row95',{exact:true}).waitFor();
     await page.keyboard.press('Escape');
     assert.deepEqual(errors,[]);

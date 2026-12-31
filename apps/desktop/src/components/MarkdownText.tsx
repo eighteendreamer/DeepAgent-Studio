@@ -21,7 +21,7 @@ const BLOCK_MATH_PATTERN = /(^|\n)\s*\$\$|\\\[|\\begin\{/;
 const INLINE_MATH_PATTERN = /(^|[\s([{])\$[^$\n]{1,240}\$($|[\s)\]},.;:!?])/;
 const KATEX_EXTENSION_PATTERN = /\\\(|\\ce\{/;
 const RICH_MARKDOWN_PATTERN =
-  /(^|\n)\s{0,3}(#{1,6}\s|[-*+]\s|\d+\.\s|>\s|```|~~~)|[`*_~|]|\[[^\]]+\]\([^)]+\)|!\[[^\]]*]\([^)]+\)|https?:\/\//i;
+  /(^|\n) {0,3}(#{1,6}\s|[-*+]\s|\d{1,9}[.)]\s|>|(?:-{3,}|=+)[ \t]*(?:\r?\n|$)|```|~~~)|[`*_~|]|\[[^\]]+\]\([^)]+\)|!\[[^\]]*]\([^)]+\)|https?:\/\//i;
 
 function markdownBodyClass(tone: MarkdownTextProps["tone"], className: string) {
   return `markdown-body text-[15px] leading-relaxed ${
