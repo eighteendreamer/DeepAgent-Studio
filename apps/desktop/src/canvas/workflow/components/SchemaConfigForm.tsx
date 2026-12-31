@@ -9,6 +9,7 @@ import { CANVAS_BUTTON_CLASS, CanvasField, CanvasInput, CanvasSelect, CanvasText
 import { VariablePicker } from "./VariablePicker";
 import { NodeOutputPanel } from "./NodeOutputPanel";
 import { DocumentAttachments } from "./DocumentAttachments";
+import { useTranslation } from "react-i18next";
 
 type EditorProps = {
   nodeId: string;
@@ -19,6 +20,7 @@ type EditorProps = {
 };
 
 function JsonEditor({ value, onChange, schema, path }: EditorProps) {
+  const { t } = useTranslation();
   const serialized = value === undefined ? "" : JSON.stringify(value, null, 2);
   const [draft, setDraft] = useState(serialized);
   const [error, setError] = useState("");
@@ -33,22 +35,24 @@ function JsonEditor({ value, onChange, schema, path }: EditorProps) {
         const issue = validateSchemaValue(schema, parsed)[0];
         if (issue) { setError(issue.message); return; }
         setError(""); onChange(parsed);
-      } catch { setError("无效 JSON，尚未保存"); }
+      } catch { setError(t("canvas.schemaConfig.invalidJson")); }
     }} />
     {error && <p role="alert" className="text-[11px] text-red-300">{error}</p>}
   </>;
 }
 
 function ModelEditor({ schema, value, onChange, path }: EditorProps) {
+  const { t } = useTranslation();
   const providers = useCanvasSettingsStore((state) => state.providers);
   const current = String(value ?? "");
   const scenario = schema["x-model-scenario"] ?? "text";
   const options = scenarioModelOptions(providers, scenario, current || undefined);
-  const defaultLabel = scenario === "embedding" ? "使用默认嵌入模型" : "使用默认文本模型";
+  const defaultLabel = scenario === "embedding" ? t("canvas.schemaConfig.defaultEmbeddingModel") : t("canvas.schemaConfig.defaultTextModel");
   return <CanvasSelect id={path} label={schema.title} value={current} onChange={onChange} options={[{ value: "", label: defaultLabel }, ...options]} />;
 }
 
 function ArrayEditor(props: EditorProps) {
+  const { t } = useTranslation();
   const { schema, value, path, onChange } = props;
   const entries = Array.isArray(value) ? value : [];
   const identity = useRef<{ entries: unknown[]; keys: string[] }>({ entries: [], keys: [] });
@@ -69,7 +73,7 @@ function ArrayEditor(props: EditorProps) {
               onChange={(next) => update(entries.map((current, i) => i === index ? next : current), keys)} />
           </div>
           <Button size="icon" variant="ghost" className={`${CANVAS_BUTTON_CLASS} !size-7 !rounded-lg !p-0`}
-            aria-label={`移除${schema.title ?? "项目"} ${index + 1}`}
+            aria-label={t("canvas.schemaConfig.removeItem", { label: schema.title ?? t("canvas.schemaConfig.item"), index: index + 1 })}
             onClick={() => update(entries.filter((_, i) => i !== index), keys.filter((_, i) => i !== index))}>
             <X className="h-4 w-4" />
           </Button>
@@ -77,13 +81,14 @@ function ArrayEditor(props: EditorProps) {
       ))}
       <Button variant="ghost" size="sm" className={`${CANVAS_BUTTON_CLASS} self-start`}
         onClick={() => update([...entries, createSchemaValue(schema.items ?? {})], [...keys, crypto.randomUUID()])}>
-        <Plus className="h-4 w-4" />添加{schema.title ?? "项目"}
+        <Plus className="h-4 w-4" />{t("canvas.schemaConfig.addItem", { label: schema.title ?? t("canvas.schemaConfig.item") })}
       </Button>
     </div>
   );
 }
 
 function SchemaEditor(props: EditorProps) {
+  const { t } = useTranslation();
   const { nodeId, path, schema, value, onChange } = props;
   const widget = schema["x-widget"];
   if (widget === "json") return <JsonEditor {...props} />;
@@ -96,13 +101,13 @@ function SchemaEditor(props: EditorProps) {
   if (schema.type === "array") return <ArrayEditor {...props} />;
   if (schema.enum || schema.type === "boolean") {
     const values = schema.enum ?? [true, false];
-    return <CanvasSelect id={path} label={schema.title} disabled={schema.readOnly} value={String(value ?? "")} options={values.map((entry, index) => ({ value: String(entry), label: schema["x-enum-labels"]?.[index] ?? (typeof entry === "boolean" ? entry ? "是" : "否" : String(entry)) }))} onChange={(next) => onChange(values.find((entry) => String(entry) === next))} />;
+    return <CanvasSelect id={path} label={schema.title} disabled={schema.readOnly} value={String(value ?? "")} options={values.map((entry, index) => ({ value: String(entry), label: schema["x-enum-labels"]?.[index] ?? (typeof entry === "boolean" ? entry ? t("canvas.schemaConfig.yes") : t("canvas.schemaConfig.no") : String(entry)) }))} onChange={(next) => onChange(values.find((entry) => String(entry) === next))} />;
   }
   if (widget === "textarea" || widget === "code") {
     return <CanvasTextarea id={path} aria-label={schema.title} value={String(value ?? "")} className={widget === "code" ? "font-mono" : ""} style={widget === "code" ? { minHeight: 120 } : undefined} onChange={(event) => onChange(event.target.value)} />;
   }
   if (widget === "variable") {
-    return <div className="flex min-w-0 items-center gap-1"><CanvasInput id={path} aria-label={schema.title} className="min-w-0 flex-1 font-mono" value={String(value ?? "")} onChange={(event) => onChange(event.target.value)} placeholder="输入值或引用上游变量" /><VariablePicker compact nodeId={nodeId} types={schema["x-variable-types"]} label={`选择${schema.title ?? ""}变量`} onSelect={onChange} /></div>;
+    return <div className="flex min-w-0 items-center gap-1"><CanvasInput id={path} aria-label={schema.title} className="min-w-0 flex-1 font-mono" value={String(value ?? "")} onChange={(event) => onChange(event.target.value)} placeholder={t("canvas.schemaConfig.variablePlaceholder")} /><VariablePicker compact nodeId={nodeId} types={schema["x-variable-types"]} label={t("canvas.schemaConfig.selectVariable", { label: schema.title ?? "" })} onSelect={onChange} /></div>;
   }
   const numeric = schema.type === "number" || schema.type === "integer";
   return <CanvasInput id={path} aria-label={schema.title} readOnly={schema.readOnly} type={numeric ? "number" : widget === "password" ? "password" : "text"} min={schema.minimum} max={schema.maximum} step={schema.type === "integer" ? 1 : "any"} value={typeof value === "number" || typeof value === "string" ? value : ""} onChange={(event) => onChange(numeric ? event.target.value === "" ? undefined : Number(event.target.value) : event.target.value)} />;
@@ -135,6 +140,7 @@ function groupVisibleFields(schema: NodeConfigSchema, record: Record<string, unk
 }
 
 export function SchemaObjectEditor(props: EditorProps) {
+  const { t } = useTranslation();
   const { nodeId, schema, value, path, onChange } = props;
   const record = value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   return <div className="flex min-w-0 flex-col gap-3.5">
@@ -149,7 +155,7 @@ export function SchemaObjectEditor(props: EditorProps) {
             const childPath = `${path}.${key}`;
             const widget = child["x-widget"];
             const insertVariable = widget === "textarea"
-              ? <VariablePicker compact nodeId={nodeId} label={`插入${child.title ?? "文本"}变量`} onSelect={(reference) => onChange({ ...record, [key]: `${record[key] ?? ""}${reference}` })} />
+              ? <VariablePicker compact nodeId={nodeId} label={t("canvas.schemaConfig.insertVariable", { label: child.title ?? t("canvas.schemaConfig.text") })} onSelect={(reference) => onChange({ ...record, [key]: `${record[key] ?? ""}${reference}` })} />
               : undefined;
             return <CanvasField key={key} htmlFor={childPath} label={`${child.title ?? key}${schema.required?.includes(key) ? " *" : ""}`} action={insertVariable}>
               <SchemaEditor {...props} path={childPath} schema={child} value={record[key]} onChange={(next) => onChange({ ...record, [key]: next })} />
@@ -163,15 +169,16 @@ export function SchemaObjectEditor(props: EditorProps) {
 }
 
 export function SchemaConfigForm({ nodeId, data, onUpdate }: { nodeId: string; data: ProfessionalNodeData; onUpdate: (patch: Record<string, unknown>) => void }) {
+  const { t } = useTranslation();
   const definition = getNodeDefinition(data.kind);
   const issues = getNodeConfigIssues(data.kind, data);
   return <div className="nodrag nopan nowheel max-h-[65vh] overflow-y-auto pr-1" onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
     {definition.availability === "reserved" && <p className="mb-3 text-[11px] text-amber-200/80">
       {data.kind === "document-extractor"
-        ? "独立文档提取节点已停用。请将文档添加到 LLM 节点；旧节点及配置仍保留，但不能执行。"
+        ? t("canvas.schemaConfig.reservedDocumentExtractor")
         : data.kind === "agent-v2"
-        ? "Agent V2 当前仅保留配置形状，工具循环、审批、取消、记忆和结构化输出执行链尚未启用。"
-        : "该节点的外部连接尚未启用，配置不会自动启动服务。"}
+        ? t("canvas.schemaConfig.reservedAgentV2")
+        : t("canvas.schemaConfig.reservedExternalConnection")}
     </p>}
     <SchemaObjectEditor nodeId={nodeId} path={nodeId} schema={definition.configSchema} value={data} onChange={(next) => onUpdate(Object.fromEntries(Object.entries(next as Record<string, unknown>).filter(([key, value]) => !Object.is(value, data[key]))))} />
     {!!issues.length && <div role="status" className="mt-3 text-[11px] text-amber-200/80">{issues.map((issue) => <p key={`${issue.path}:${issue.message}`}>{issue.path}：{issue.message}</p>)}</div>}

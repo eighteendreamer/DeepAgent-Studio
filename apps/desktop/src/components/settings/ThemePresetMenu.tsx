@@ -24,9 +24,11 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
 
   const presets = availablePresets.filter((p) => p.variants[variant]);
   const selected = presets.find((p) => p.id === selectedId);
+  const presetName = (preset: ThemePreset) =>
+    preset.nameKey ? t(preset.nameKey, { defaultValue: preset.name }) : preset.name;
   const displayName = isCustom
     ? t("settings.appearance.customTheme")
-    : selected?.name ?? selectedId;
+    : selected ? presetName(selected) : selectedId;
 
   const sourceLabel = (preset: ThemePreset) => {
     if (preset.source === "custom") return t("settings.appearance.sourceCustom");
@@ -55,7 +57,7 @@ export function ThemePresetMenu({ variant }: { variant: ThemeVariant }) {
                   setIsOpen(false);
                 }}>
                 <span aria-hidden className="size-3.5 shrink-0 rounded-full" style={{ backgroundColor: preset.variants[variant]?.accent }} />
-                <span className="truncate text-[13px] text-text-base">{preset.name}</span>
+                <span className="truncate text-[13px] text-text-base">{presetName(preset)}</span>
                 {label && <span className="shrink-0 text-xs text-text-secondary">{label}</span>}
                 {checked && <Check className="ml-auto shrink-0 text-[color:var(--theme-accent)]" size={16} strokeWidth={1.8} />}
               </button>

@@ -56,6 +56,7 @@ const preferences = {
   },
 };
 const loadLibrary = () => loadTypeScript(`${base}store/snippetStore.ts`, {
+  "../../../i18n": require("./test-i18n.cjs"),
   "../utils/workflowSnippets": snippets,
   "../utils/canvasPreferences": preferences,
 });

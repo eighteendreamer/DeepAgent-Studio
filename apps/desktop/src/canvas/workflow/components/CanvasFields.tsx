@@ -1,4 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { DialogCloseIcon, DialogHeader, DialogTitle } from "../../../components/shadcn/dialog";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Button } from "../../../components/shadcn/button";
@@ -14,13 +15,14 @@ export const CANVAS_FIELD_ACTION = "!size-6 !rounded-lg !p-0 !border-0 !bg-trans
 const FIELD_CLASS = "canvas-field bg-transparent !rounded-[10px] !border !border-white/[0.08] !bg-[var(--wf-card)] !px-3 !text-[13px] !text-white/85 !shadow-none placeholder:!text-white/30 focus:!border-[var(--wf-accent)] focus:!ring-0 disabled:!opacity-40 [color-scheme:dark]";
 
 export function CanvasDialogHeader({ title, description, className }: { title: string; description?: string; className?: string }) {
+  const { t } = useTranslation();
   return (
     <DialogHeader className={cn("shrink-0 flex-row items-center justify-between gap-3 border-b border-white/[0.08] px-5", description ? "py-3.5" : "py-2.5", className)}>
       <div className="min-w-0">
         <DialogTitle className="truncate text-base font-semibold text-white">{title}</DialogTitle>
         {description && <p className="mt-[5px] truncate text-xs text-[var(--wf-muted)]">{description}</p>}
       </div>
-      <DialogCloseIcon aria-label="关闭" className="rounded-xl p-0 text-white/60 hover:bg-white/10 hover:text-white">
+      <DialogCloseIcon aria-label={t("canvas.common.close")} className="rounded-xl p-0 text-white/60 hover:bg-white/10 hover:text-white">
         <X size={16} strokeWidth={1.8} />
       </DialogCloseIcon>
     </DialogHeader>
@@ -60,11 +62,12 @@ export function CanvasSelect({ value, options, onChange, label, disabled, id }: 
   disabled?: boolean;
   id?: string;
 }) {
+  const { t } = useTranslation();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <Button id={id} size="sm" variant="ghost" disabled={disabled} aria-label={label} className={cn(CANVAS_BUTTON_CLASS, "!h-9 w-full !justify-between !rounded-[10px] !text-[13px] !font-normal")}>
-          <span className="truncate">{options.find((option) => option.value === value)?.label ?? (value || "请选择")}</span>
+          <span className="truncate">{options.find((option) => option.value === value)?.label ?? (value || t("canvas.common.select"))}</span>
           <ChevronDown className="h-4 w-4 shrink-0 opacity-60" />
         </Button>
       </DropdownMenuTrigger>

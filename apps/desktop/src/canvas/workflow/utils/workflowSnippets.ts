@@ -4,9 +4,9 @@ import { getVariableReferences, variableReference } from "./workflowVariables";
 
 // Local-only format, deliberately separate from runtime nodes and workflow export.
 export const SNIPPET_LIMITS = { items: 50, nodes: 100, edges: 500, name: 80, itemChars: 200_000, libraryChars: 2_000_000 };
-export const SNIPPET_SAFETY_NOTICE = "保存不含运行结果、密码字段及 Authorization / Proxy-Authorization / Cookie / X-API-Key 请求头；插入后请重新配置。任意工具参数、提示词和请求体仍可能含敏感信息，请先检查；片段仅保存在本机。";
+export const SNIPPET_EXCLUDED_HEADERS = ["Authorization", "Proxy-Authorization", "Cookie", "X-API-Key"] as const;
 const UNSAFE_KEYS = new Set(["__proto__", "prototype", "constructor"]);
-const SECRET_HEADERS = new Set(["authorization", "proxy-authorization", "cookie", "x-api-key"]);
+const SECRET_HEADERS = new Set(SNIPPET_EXCLUDED_HEADERS.map(header => header.toLowerCase()));
 // No group editor exists yet. Preserve explicit ID-list metadata only at node/data level,
 // not similarly named values inside arbitrary tool parameters.
 const CHILD_KEYS = ["childNodeIds", "childrenIds", "childIds", "children"] as const;

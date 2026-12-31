@@ -34,6 +34,7 @@ function mount() {
   const components = new Proxy({}, { get: (_, name) => name });
   loaded.require = name => {
     if (name === "react") return hooks;
+    if (name === "react-i18next") return require("./test-i18n.cjs");
     if (name.includes("/shadcn/")) return components;
     if (name === "./CanvasFields") return { CANVAS_BUTTON_CLASS: "" };
     if (name.endsWith("/FilePreviewPlugin")) return { PreviewBody: "PreviewBody" };

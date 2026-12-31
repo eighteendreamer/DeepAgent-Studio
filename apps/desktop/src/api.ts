@@ -500,8 +500,23 @@ export async function setSessionEnvPanelAutoOpen(
 
 export async function getCommands(query: string): Promise<Command[]> {
   const invoke = getInvoke();
-  if (invoke) return invoke<Command[]>("commands", { query });
-  return filterMock(query);
+  const commands = invoke ? await invoke<Command[]>("commands", { query }) : null;
+  const descriptions = i18n.t("commands.slash", { returnObjects: true }) as Record<string, string>;
+  const category = i18n.t("commands.category");
+  if (commands) {
+    // Only translate registered built-ins. Keep project and plugin metadata intact.
+    return commands.map(command => {
+      if (!command.id.startsWith("slash.")) return command;
+      const name = command.id.slice("slash.".length);
+      return Object.prototype.hasOwnProperty.call(descriptions, name)
+        ? { ...command, description: descriptions[name], category }
+        : command;
+    });
+  }
+  const slash = Object.entries(descriptions).map(([name, description]) => ({
+    id: `slash.${name}`, title: `/${name}`, description, category, shortcut: null,
+  }));
+  return filterMock(query, [...MOCK_COMMANDS, ...slash]);
 }
 
 export async function computeDiff(oldText: string, newText: string): Promise<DiffResult> {
@@ -3157,7 +3172,7 @@ export async function projectMapRefreshDeep(projectPath?: string | null): Promis
     edges: overview.status.edges,
     duration_ms: 420,
     truncated: false,
-    message: "Understand-Anything 深度项目地图已生成。",
+    message: i18n.t("projectMap.deepGenerated"),
     status: { ...overview.status, source: "understand-anything" },
   };
 }
@@ -4395,27 +4410,6 @@ const MOCK_COMMANDS: Command[] = [
   { id: "approvals.review", title: "Review Pending Approvals", description: "Open pending tool approval requests.", category: "Approvals", shortcut: "Ctrl+Shift+A" },
   { id: "mcp.list", title: "List MCP Servers", description: "Open the configured MCP server list.", category: "MCP", shortcut: null },
   { id: "theme.toggle", title: "Toggle Theme", description: "Switch between light and dark UI themes.", category: "View", shortcut: null },
-  { id: "slash.context", title: "/context", description: "查看当前会话的上下文和 Token 用量", category: "内置命令", shortcut: null },
-  { id: "slash.compact", title: "/compact", description: "压缩当前会话上下文，降低后续请求的上下文体积", category: "内置命令", shortcut: null },
-  { id: "slash.cost", title: "/cost", description: "查看当前会话、当天、本月和累计费用", category: "内置命令", shortcut: null },
-  { id: "slash.doctor", title: "/doctor", description: "运行环境诊断，检查配置、数据库、权限和 API Key", category: "内置命令", shortcut: null },
-  { id: "slash.help", title: "/help", description: "查看可用的 slash 命令列表", category: "内置命令", shortcut: null },
-  { id: "slash.status", title: "/status", description: "查看当前项目、模型、推理强度和运行状态", category: "内置命令", shortcut: null },
-  { id: "slash.settings", title: "/settings", description: "查看供应商、模型、权限和思考设置", category: "内置命令", shortcut: null },
-  { id: "slash.config", title: "/config", description: "/settings 的别名，查看当前配置摘要", category: "内置命令", shortcut: null },
-  { id: "slash.permissions", title: "/permissions", description: "查看当前工具权限策略和 allow/ask/deny 规则", category: "内置命令", shortcut: null },
-  { id: "slash.knowledge", title: "/knowledge", description: "查看项目知识库、草稿、被动注入和自动捕获状态", category: "内置命令", shortcut: null },
-  { id: "slash.memory", title: "/memory", description: "/knowledge 的别名，查看知识库状态", category: "内置命令", shortcut: null },
-  { id: "slash.mcp", title: "/mcp", description: "查看已配置的 MCP 服务及启用状态", category: "内置命令", shortcut: null },
-  { id: "slash.projects", title: "/projects", description: "查看已打开项目和当前激活项目", category: "内置命令", shortcut: null },
-  { id: "slash.sessions", title: "/sessions", description: "查看最近会话列表", category: "内置命令", shortcut: null },
-  { id: "slash.thinking", title: "/thinking", description: "查看或设置推理强度：off、low、medium、high、max", category: "内置命令", shortcut: null },
-  { id: "slash.effort", title: "/effort", description: "/thinking 的别名，查看或设置推理强度", category: "内置命令", shortcut: null },
-  { id: "slash.plan", title: "/plan", description: "进入只读 Plan 模式，先规划再执行", category: "内置命令", shortcut: null },
-  { id: "slash.execute", title: "/execute", description: "退出 Plan 模式，恢复正常执行权限", category: "内置命令", shortcut: null },
-  { id: "slash.resume", title: "/resume", description: "按会话 ID 恢复历史会话上下文", category: "内置命令", shortcut: null },
-  { id: "slash.model", title: "/model", description: "切换当前聊天模型，用法 /model <model_name>", category: "内置命令", shortcut: null },
-  { id: "slash.clear", title: "/clear", description: "清空当前聊天输入界面提示", category: "内置命令", shortcut: null },
 ];
 
 function isSubsequence(needle: string, haystack: string): boolean {
@@ -4427,10 +4421,10 @@ function isSubsequence(needle: string, haystack: string): boolean {
   return i >= needle.length;
 }
 
-function filterMock(query: string): Command[] {
+function filterMock(query: string, commands: Command[]): Command[] {
   const q = query.trim().toLowerCase().replace(/\s+/g, "");
-  if (!q) return MOCK_COMMANDS;
-  return MOCK_COMMANDS.filter((c) =>
+  if (!q) return commands;
+  return commands.filter((c) =>
     isSubsequence(q, `${c.title} ${c.category}`.toLowerCase())
   );
 }

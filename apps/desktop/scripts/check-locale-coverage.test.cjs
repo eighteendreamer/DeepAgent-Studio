@@ -114,9 +114,49 @@ test("Git integration status keys resolve to translated text in every language",
   }
 });
 
+test("shared feedback, language search and usage totals have localized labels", () => {
+  const { en, ...locales } = loadLocales();
+  const keys = [
+    "viewLoading.failed", "copyFeedback.failed", "copyFeedback.name", "copyFeedback.text",
+    "settings.usage.date", "settings.general.generalSection.searchLanguage",
+    "settings.general.generalSection.noLanguageFound", "settings.general.generalSection.restartRequired",
+    "settings.general.generalSection.loadFailed", "startView.noMatchingProjects", "common.continue",
+    "common.rebuild", "common.showParentDirectory", "common.scrollTabsLeft", "common.scrollTabsRight",
+    "common.closeNotification", "common.attachment", "usage.input", "usage.output", "usage.cost",
+  ];
+  for (const [language, messages] of Object.entries(locales)) {
+    for (const key of keys) {
+      assert.ok(messages[key]?.trim(), `${language} missing ${key}`);
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+  }
+});
+
+test("built-in slash descriptions match the native registry and are translated along with theme names", () => {
+  const { en, ...locales } = loadLocales();
+  const registry = fs.readFileSync(path.resolve(__dirname, "../../../crates/deepagent-intent/src/slash.rs"), "utf8");
+  const names = [...registry.matchAll(/\.register_command\(SlashCommand::new\(\s*"([^"]+)"/g)].map(match => match[1]);
+  assert.ok(names.length);
+  assert.deepEqual(Object.keys(require("../src/locales/en.json").commands.slash).sort(), names.sort());
+  const keys = Object.keys(en).filter(key => key.startsWith("commands.") ||
+    (key.startsWith("settings.appearance.presets.") && key !== "settings.appearance.presets.codex"));
+  for (const [language, messages] of Object.entries(locales)) {
+    for (const key of keys) {
+      assert.ok(messages[key]?.trim(), `${language} missing ${key}`);
+      assert.notEqual(messages[key], en[key], `${language} English fallback at ${key}`);
+    }
+  }
+});
+
 test("app notices, canvas controls, queue errors and Office metadata are translated without fallback", () => {
   const { en, ...locales } = loadLocales();
   const keys = Object.keys(en).filter(key => /^(appNotice|desktopHost|splash|canvas|composer\.preferences|chatView\.office)\./.test(key));
+  for (const source of ["components/NodeFloatingToolbar.tsx", "utils/categoryTree.ts"]) {
+    const text = fs.readFileSync(path.resolve(__dirname, "../src/canvas/workflow", source), "utf8");
+    for (const [, key] of text.matchAll(/(?:labelKey|tooltipKey):\s*"(canvas\.[^"]+)"/g)) {
+      assert.ok(en[key], `Unknown ${key} in ${source}`);
+    }
+  }
   keys.push("gitSettings.instructionsLimit", "gitSettings.invalidPrefix", "chatView.queueRestartRequired", "chatView.queueUnavailable");
   for (const [language, messages] of Object.entries(locales)) {
     for (const key of keys) {

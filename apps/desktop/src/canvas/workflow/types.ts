@@ -248,7 +248,7 @@ export interface CreativeNodeCategory {
 
 export interface CreativePickerOption {
   key: string;
-  label: string;
+  labelKey?: string;
   kind: CreativeNodeKind;
   icon?: string;
   description?: string;
@@ -256,11 +256,9 @@ export interface CreativePickerOption {
 
 export interface CreativePickerCategory {
   key: string;
-  label: string;
   icon: string;
-  description: string;
   options?: CreativePickerOption[];
-  optionGroups?: Array<{ key: string; label: string; options: CreativePickerOption[] }>;
+  optionGroups?: Array<{ key: string; options: CreativePickerOption[] }>;
   action?: "create" | "upload";
   directKind?: CreativeNodeKind;
 }
@@ -299,142 +297,116 @@ export const CREATIVE_NODE_CATEGORIES: CreativeNodeCategory[] = [
 export const CREATIVE_NODE_PICKER_CATEGORIES: CreativePickerCategory[] = [
   {
     key: "text",
-    label: "文本",
     icon: "pen",
-    description: "写作、解析与提示词处理",
     options: [
-      { key: "write", label: "自己编写内容", kind: "text-gen", icon: "pen" },
-      { key: "parse-document", label: "上传文档解析文本", kind: "text-gen", icon: "file-lines" },
-      { key: "text-to-image", label: "文生图", kind: "image-gen", icon: "image" },
-      { key: "text-to-video", label: "文字生视频", kind: "video-gen", icon: "video" },
-      { key: "image-to-prompt", label: "图片反推提示词", kind: "text-gen", icon: "wand-magic-sparkles" },
+      { key: "write", kind: "text-gen", icon: "pen" },
+      { key: "parse-document", kind: "text-gen", icon: "file-lines" },
+      { key: "text-to-image", kind: "image-gen", icon: "image" },
+      { key: "text-to-video", kind: "video-gen", icon: "video" },
+      { key: "image-to-prompt", kind: "text-gen", icon: "wand-magic-sparkles" },
     ],
   },
   {
     key: "image",
-    label: "图片",
     icon: "image",
-    description: "生成、编辑与转换图片",
     options: [
-      { key: "upload-image", label: "上传图片", kind: "image-gen", icon: "upload" },
-      { key: "image-to-image", label: "图生图", kind: "image-gen", icon: "wand-magic-sparkles" },
-      { key: "image-to-video", label: "图生视频", kind: "video-gen", icon: "video" },
-      { key: "replace-background", label: "图片换背景", kind: "image-edit", icon: "crop" },
-      { key: "first-frame-to-video", label: "首帧图生视频", kind: "video-gen", icon: "film" },
+      { key: "upload-image", kind: "image-gen", icon: "upload" },
+      { key: "image-to-image", kind: "image-gen", icon: "wand-magic-sparkles" },
+      { key: "image-to-video", kind: "video-gen", icon: "video" },
+      { key: "replace-background", kind: "image-edit", icon: "crop" },
+      { key: "first-frame-to-video", kind: "video-gen", icon: "film" },
     ],
   },
   {
     key: "video",
-    label: "视频",
     icon: "video",
-    description: "参考素材与视频生成",
     options: [
-      { key: "text-to-video", label: "文字生视频", kind: "video-gen", icon: "video" },
-      { key: "image-to-video", label: "单图参考生视频", kind: "video-gen", icon: "image" },
+      { key: "text-to-video", kind: "video-gen", icon: "video" },
+      { key: "image-to-video", labelKey: "canvas.picker.options.single-image-to-video", kind: "video-gen", icon: "image" },
     ],
   },
   {
     key: "camera",
-    label: "摄像机",
     icon: "bullseye",
-    description: "设置镜头与拍摄参数",
     options: [
-      { key: "camera", label: "摄像机", kind: "camera", icon: "bullseye" },
-      { key: "lens", label: "镜头", kind: "lens", icon: "magnifying-glass" },
-      { key: "focal-length", label: "焦距", kind: "focal-length", icon: "left-right" },
-      { key: "aperture", label: "光圈", kind: "aperture", icon: "circle-notch" },
+      { key: "camera", labelKey: "canvas.picker.categories.camera", kind: "camera", icon: "bullseye" },
+      { key: "lens", kind: "lens", icon: "magnifying-glass" },
+      { key: "focal-length", kind: "focal-length", icon: "left-right" },
+      { key: "aperture", kind: "aperture", icon: "circle-notch" },
     ],
   },
   {
     key: "director",
-    label: "微表情导演",
     icon: "circle-user",
-    description: "设计角色表情与表演",
     directKind: "director",
   },
   {
     key: "compare",
-    label: "对比",
     icon: "left-right",
-    description: "对比两份图片结果",
     directKind: "image-compare",
   },
   {
     key: "template",
-    label: "创意库模板",
     icon: "lightbulb",
-    description: "从创意库选择可复用模板",
-    options: [{ key: "select-template", label: "选择创意模板", kind: "creative-template", icon: "folder-tree" }],
+    options: [{ key: "select-template", kind: "creative-template", icon: "folder-tree" }],
   },
   {
     key: "character",
-    label: "角色工作室",
     icon: "circle-user",
-    description: "组合角色的面部、身体与风格",
     optionGroups: [
       {
         key: "face",
-        label: "面部",
         options: [
-          { key: "character-type", label: "角色类型", kind: "character-face" },
-          { key: "gender", label: "性别", kind: "character-face" },
-          { key: "ethnicity", label: "族裔与血统", kind: "character-face" },
-          { key: "hair-head", label: "发型及头部特征", kind: "character-face" },
-          { key: "eye-color", label: "眼睛颜色", kind: "character-face" },
-          { key: "eye-type", label: "眼睛类型", kind: "character-face" },
-          { key: "eye-features", label: "眼部特征", kind: "character-face" },
-          { key: "mouth-teeth", label: "嘴部与牙齿", kind: "character-face" },
-          { key: "ears", label: "耳朵", kind: "character-face" },
-          { key: "horns", label: "犄角", kind: "character-face" },
-          { key: "skin-features", label: "皮肤特征", kind: "character-face" },
+          { key: "character-type", kind: "character-face" },
+          { key: "gender", kind: "character-face" },
+          { key: "ethnicity", kind: "character-face" },
+          { key: "hair-head", kind: "character-face" },
+          { key: "eye-color", kind: "character-face" },
+          { key: "eye-type", kind: "character-face" },
+          { key: "eye-features", kind: "character-face" },
+          { key: "mouth-teeth", kind: "character-face" },
+          { key: "ears", kind: "character-face" },
+          { key: "horns", kind: "character-face" },
+          { key: "skin-features", kind: "character-face" },
         ],
       },
       {
         key: "body",
-        label: "身体",
         options: [
-          { key: "skin-material", label: "皮肤材质", kind: "character-body" },
-          { key: "skin-texture", label: "皮肤纹理", kind: "character-body" },
-          { key: "body-shape", label: "身材", kind: "character-body" },
-          { key: "right-arm", label: "右臂", kind: "character-body" },
-          { key: "left-arm", label: "左臂", kind: "character-body" },
-          { key: "left-leg", label: "左腿", kind: "character-body" },
-          { key: "right-leg", label: "右腿", kind: "character-body" },
+          { key: "skin-material", kind: "character-body" },
+          { key: "skin-texture", kind: "character-body" },
+          { key: "body-shape", kind: "character-body" },
+          { key: "right-arm", kind: "character-body" },
+          { key: "left-arm", kind: "character-body" },
+          { key: "left-leg", kind: "character-body" },
+          { key: "right-leg", kind: "character-body" },
         ],
       },
       {
         key: "style",
-        label: "风格",
         options: [
-          { key: "accessories-markings", label: "配饰与标记", kind: "character-style" },
-          { key: "render-style", label: "渲染风格", kind: "character-style" },
+          { key: "accessories-markings", kind: "character-style" },
+          { key: "render-style", kind: "character-style" },
         ],
       },
     ],
   },
   {
     key: "audio",
-    label: "音频",
     icon: "microphone",
-    description: "导入或处理音乐与声音",
     directKind: "audio",
   },
   {
     key: "storyboard",
-    label: "分镜格子",
     icon: "table",
-    description: "组织镜头、节奏与分镜",
     directKind: "storyboard-grid",
   },
   {
     key: "upload",
-    label: "上传",
     icon: "upload",
-    description: "上传本地图片、视频或音乐",
     action: "upload",
   },
 ];
-
 export const CREATIVE_NODE_KINDS: CreativeNodeKind[] = [
   ...CREATIVE_NODE_CATEGORIES.flatMap((category) => category.items.map((item) => item.kind)),
   "category-picker",
@@ -453,69 +425,69 @@ export const CREATIVE_NODE_KINDS: CreativeNodeKind[] = [
 ];
 
 export interface ProfessionalNodePickerTab {
-  label: string;
+  key: "nodes" | "tools" | "startTab" | "snippets";
   groups: Array<{
-    label?: string;
-    items: Array<{ kind: ProfessionalNodeKind; label: string; icon: string }>;
+    key?: "ai" | "logic" | "transform";
+    items: Array<{ kind: ProfessionalNodeKind; label?: string; icon: string }>;
   }>;
 }
 
 export const PROFESSIONAL_NODE_PICKER_TABS: ProfessionalNodePickerTab[] = [
   {
-    label: "节点",
+    key: "nodes",
     groups: [
       {
-        label: "AI",
+        key: "ai",
         items: [
           { kind: "llm", label: "LLM", icon: "wand-magic-sparkles" },
           { kind: "agent", label: "Agent", icon: "robot" },
-          { kind: "knowledge-retrieval", label: "知识检索", icon: "book" },
-          { kind: "answer", label: "输出", icon: "message-square" },
-          { kind: "question-classifier", label: "问题分类器", icon: "tags" },
-          { kind: "parameter-extractor", label: "参数提取器", icon: "table-columns" },
-          { kind: "embeddings", label: "文本嵌入", icon: "layer-group" },
+          { kind: "knowledge-retrieval", icon: "book" },
+          { kind: "answer", icon: "message-square" },
+          { kind: "question-classifier", icon: "tags" },
+          { kind: "parameter-extractor", icon: "table-columns" },
+          { kind: "embeddings", icon: "layer-group" },
         ],
       },
       {
-        label: "逻辑",
+        key: "logic",
         items: [
-          { kind: "if-else", label: "条件分支", icon: "code-branch" },
-          { kind: "human-input", label: "人工介入", icon: "user-check" },
-          { kind: "iteration", label: "迭代", icon: "rotate" },
-          { kind: "loop", label: "循环", icon: "repeat" },
+          { kind: "if-else", icon: "code-branch" },
+          { kind: "human-input", icon: "user-check" },
+          { kind: "iteration", icon: "rotate" },
+          { kind: "loop", icon: "repeat" },
         ],
       },
       {
-        label: "转换",
+        key: "transform",
         items: [
-          { kind: "code", label: "代码执行", icon: "code" },
-          { kind: "template-transform", label: "模板转换", icon: "file-code" },
-          { kind: "variable-aggregator", label: "变量聚合器", icon: "layer-group" },
-          { kind: "variable-assigner", label: "变量赋值", icon: "equal" },
-          { kind: "http-request", label: "HTTP 请求", icon: "globe" },
-          { kind: "list-operator", label: "列表操作", icon: "list" },
+          { kind: "code", icon: "code" },
+          { kind: "template-transform", icon: "file-code" },
+          { kind: "variable-aggregator", icon: "layer-group" },
+          { kind: "variable-assigner", icon: "equal" },
+          { kind: "http-request", icon: "globe" },
+          { kind: "list-operator", icon: "list" },
         ],
       },
     ],
   },
   {
-    label: "工具",
+    key: "tools",
     groups: [],
   },
   {
-    label: "开始",
+    key: "startTab",
     groups: [
       {
         items: [
-          { kind: "start", label: "用户输入", icon: "play" },
-          { kind: "trigger-schedule", label: "定时触发器", icon: "clock" },
-          { kind: "trigger-webhook", label: "Webhook 触发器", icon: "webhook" },
+          { kind: "start", icon: "play" },
+          { kind: "trigger-schedule", icon: "clock" },
+          { kind: "trigger-webhook", icon: "webhook" },
         ],
       },
     ],
   },
   {
-    label: "Snippets",
+    key: "snippets",
     groups: [],
   },
 ];

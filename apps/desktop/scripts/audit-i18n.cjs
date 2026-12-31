@@ -106,13 +106,14 @@ function auditSources() {
     const lines = source.split(/\r?\n/);
     const candidates = new Set();
     const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest);
-    function check(argument) {
+    function check(argument, returnObjects = false) {
       if (ts.isConditionalExpression(argument)) {
-        check(argument.whenTrue);
-        check(argument.whenFalse);
+        check(argument.whenTrue, returnObjects);
+        check(argument.whenFalse, returnObjects);
       } else if (ts.isStringLiteralLike(argument)) {
         const key = argument.text;
         if (baseKeys.has(key) || baseKeys.has(key + "_other")) return;
+        if (returnObjects && [...baseKeys].some(child => child.startsWith(key + "."))) return;
         const line = ast.getLineAndCharacterOfPosition(argument.getStart(ast)).line + 1;
         findings.set(key, `${path.relative(desktopRoot, file)}:${line}`);
       }
@@ -133,7 +134,11 @@ function auditSources() {
       if (ts.isCallExpression(node) && node.arguments.length &&
           (ts.isIdentifier(node.expression) && node.expression.text === "t" ||
            ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "t")) {
-        check(node.arguments[0]);
+        const options = node.arguments[1];
+        const returnObjects = options && ts.isObjectLiteralExpression(options) &&
+          options.properties.some(prop => ts.isPropertyAssignment(prop) &&
+            prop.name.getText(ast) === "returnObjects" && prop.initializer.kind === ts.SyntaxKind.TrueKeyword);
+        check(node.arguments[0], returnObjects);
       }
       ts.forEachChild(node, visit);
     }

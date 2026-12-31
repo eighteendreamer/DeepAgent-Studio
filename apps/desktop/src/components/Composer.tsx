@@ -574,7 +574,7 @@ export function Composer({
       currentRequest += 1;
       window.removeEventListener(SETTINGS_CHANGED_EVENT, refresh);
     };
-  }, [activeProjectPath, hasSlashInput]);
+  }, [activeProjectPath, hasSlashInput, t]);
 
   const slashTitles = useMemo(() => new Set(slashCommands.map((command) => command.title)), [slashCommands]);
   const committedSlash = fullControls ? findCommittedSlash(draftValue, slashTitles) : null;

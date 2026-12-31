@@ -8,6 +8,7 @@ function preset(id: string, name: string, variants: Partial<Record<ThemeVariant,
   return Object.freeze({
     id,
     name,
+    nameKey: `settings.appearance.presets.${id}`,
     source: "builtin",
     variants: Object.freeze({ ...variants }) as Partial<Record<ThemeVariant, ThemePalette>>,
   }) as ThemePreset;
@@ -395,12 +396,12 @@ const AMBER_DARK = palette({
 
 export const BUILTIN_PRESETS: readonly ThemePreset[] = Object.freeze([
   preset("codex", "Codex", { light: CODEX_LIGHT, dark: CODEX_DARK }),
-  preset("graphite", "石墨", { light: GRAPHITE_LIGHT, dark: GRAPHITE_DARK }),
-  preset("paper", "暖纸", { light: PAPER_LIGHT, dark: PAPER_DARK }),
-  preset("mist-blue", "雾蓝", { light: MIST_BLUE_LIGHT, dark: MIST_BLUE_DARK }),
-  preset("pine", "松林", { light: PINE_LIGHT, dark: PINE_DARK }),
-  preset("dusk-violet", "暮紫", { light: DUSK_VIOLET_LIGHT, dark: DUSK_VIOLET_DARK }),
-  preset("amber", "琥珀", { light: AMBER_LIGHT, dark: AMBER_DARK }),
+  preset("graphite", "Graphite", { light: GRAPHITE_LIGHT, dark: GRAPHITE_DARK }),
+  preset("paper", "Warm Paper", { light: PAPER_LIGHT, dark: PAPER_DARK }),
+  preset("mist-blue", "Mist Blue", { light: MIST_BLUE_LIGHT, dark: MIST_BLUE_DARK }),
+  preset("pine", "Pine", { light: PINE_LIGHT, dark: PINE_DARK }),
+  preset("dusk-violet", "Dusk Violet", { light: DUSK_VIOLET_LIGHT, dark: DUSK_VIOLET_DARK }),
+  preset("amber", "Amber", { light: AMBER_LIGHT, dark: AMBER_DARK }),
   preset("absolutely", "Absolutely", { light: ABSOLUTELY_LIGHT, dark: ABSOLUTELY_DARK }),
   preset("ayu", "Ayu", { light: AYU_LIGHT, dark: AYU_DARK }),
   preset("catppuccin", "Catppuccin", { light: CATPPUCCIN_LIGHT, dark: CATPPUCCIN_DARK }),

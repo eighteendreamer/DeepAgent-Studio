@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../../../components/shadcn/dropdown-menu";
 import { Checkbox } from "../../../components/shadcn/checkbox";
 import {
@@ -7,7 +8,7 @@ import {
   ChevronDown, ChevronRight, Check, FolderOpen, Image as ImageIcon,
   Folder, Library,
 } from "lucide-react";
-import { CATEGORY_TREE, type CategoryNode } from "../utils/categoryTree";
+import { CATEGORY_TREE, findCategoryNode, type CategoryNode } from "../utils/categoryTree";
 import { importCanvasMedia, isArtifactReference, useCanvasMediaSrc } from "../utils/canvasMedia";
 import {
   onCreativeLibraryChanged,
@@ -25,6 +26,11 @@ type FilterTab = "all" | "favorite";
 
 const GRID_PAGE = 24;
 
+// Older library entries stored the original default label instead of a category ID.
+function categoryId(category: string) {
+  return category === "其他" ? "other" : category;
+}
+
 function normalizeTimestamp(t: number | string): number {
   if (typeof t === "number") return t;
   return new Date(t).getTime() || 0;
@@ -38,6 +44,11 @@ interface Props {
 }
 
 export function CreativeLibraryPanel({ onClose, onUse }: Props) {
+  const { t } = useTranslation();
+  function categoryLabel(category: string) {
+    const node = findCategoryNode(CATEGORY_TREE, categoryId(category));
+    return node ? t(node.labelKey) : category;
+  }
   const [items, setItems] = useState<CreativeItem[]>(() => readCreativeLibrary() ?? []);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("time");
@@ -100,7 +111,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
   const filtered = useMemo(() => {
     let result = items.filter((item) => {
       const matchSearch = !search || item.name.toLowerCase().includes(search.toLowerCase()) || (item.prompt ?? "").toLowerCase().includes(search.toLowerCase());
-      const matchCategory = selectedCategory === "all" || item.category === selectedCategory;
+      const matchCategory = selectedCategory === "all" || categoryId(item.category) === selectedCategory;
       const matchFavorite = filterTab === "all" || item.isFavorite;
       return matchSearch && matchCategory && matchFavorite;
     });
@@ -120,7 +131,8 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
   const categoryCounts = useMemo(() => {
     const counts: Record<string, number> = { all: items.length };
     for (const item of items) {
-      counts[item.category] = (counts[item.category] || 0) + 1;
+      const id = categoryId(item.category);
+      counts[id] = (counts[id] || 0) + 1;
     }
     return counts;
   }, [items]);
@@ -196,7 +208,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                 <span className="w-3" />
               )}
               <node.icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{node.label}</span>
+              <span className="truncate">{t(node.labelKey)}</span>
             </span>
             <span className="text-[10px] shrink-0 ml-1" style={{ color: "rgba(255,255,255,0.35)" }}>{count}</span>
           </button>
@@ -267,9 +279,9 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
       <div className="flex h-14 shrink-0 items-center justify-between px-6" style={{ background: "var(--wf-panel)", borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
         <div className="flex items-center gap-2">
           <Library className="h-4 w-4" style={{ color: "var(--wf-accent-text)" }} />
-          <span className="text-base font-semibold" style={{ color: "rgba(255,255,255,0.9)" }}>创意库</span>
+          <span className="text-base font-semibold" style={{ color: "rgba(255,255,255,0.9)" }}>{t("canvas.creativeLibrary.title")}</span>
         </div>
-        <button aria-label="关闭创意库" onClick={onClose} className="ui-icon-button flex size-8">
+        <button aria-label={t("canvas.creativeLibrary.close")} onClick={onClose} className="ui-icon-button flex size-8">
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>
       </div>
@@ -284,16 +296,16 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
               ref={searchRef}
               value={search}
               onChange={(e) => { setSearch(e.target.value); setVisibleCount(GRID_PAGE); }}
-              placeholder="搜索创意..."
-              aria-label="搜索创意" className="h-[34px] rounded-xl pl-8 pr-3 text-xs focus-visible:border-white/40"
+              placeholder={t("canvas.creativeLibrary.searchPlaceholder")}
+              aria-label={t("canvas.creativeLibrary.searchAria")} className="h-[34px] rounded-xl pl-8 pr-3 text-xs focus-visible:border-white/40"
               style={{ width: 220, background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }}
             />
           </div>
 
           <DropdownMenu open={sortOpen} onOpenChange={setSortOpen}>
             <DropdownMenuTrigger asChild>
-              <button aria-label="创意排序" className="flex h-8 items-center gap-1 rounded-full border border-white/[0.08] px-3 text-[13px] hover:bg-white/10">
-                {sortKey === "time" ? "时间" : sortKey === "name" ? "名称" : "手动"}
+              <button aria-label={t("canvas.creativeLibrary.sortAria")} className="flex h-8 items-center gap-1 rounded-full border border-white/[0.08] px-3 text-[13px] hover:bg-white/10">
+                {sortKey === "time" ? t("canvas.creativeLibrary.sort.time") : sortKey === "name" ? t("canvas.creativeLibrary.sort.name") : t("canvas.creativeLibrary.sort.manual")}
                 <ChevronDown className="size-4 text-[var(--wf-muted)]" />
               </button>
             </DropdownMenuTrigger>
@@ -305,7 +317,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                   onSelect={() => setSortKey(k)}
                   className="!h-9 !rounded-[10px] !text-white data-[highlighted]:!bg-white/10"
                 >
-                  {k === "time" ? "时间" : k === "name" ? "名称" : "手动"}
+                  {k === "time" ? t("canvas.creativeLibrary.sort.time") : k === "name" ? t("canvas.creativeLibrary.sort.name") : t("canvas.creativeLibrary.sort.manual")}
                   {sortKey === k && <Check aria-hidden className="ml-auto size-4" />}
                 </DropdownMenuItem>
               ))}
@@ -320,12 +332,12 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
             style={{ color: multiSelect ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)", border: "1px solid rgba(255,255,255,0.08)" }}
           >
             <Check className="h-4 w-4" />
-            多选
+            {t("canvas.creativeLibrary.multiSelect")}
           </button>
 
           {/* Filter tabs */}
           <div className="flex items-center gap-1">
-            {([["all", "全部"], ["favorite", "收藏"]] as [FilterTab, string][]).map(([key, label]) => (
+            {(["all", "favorite"] as FilterTab[]).map((key) => (
               <button
                 key={key}
                 aria-pressed={filterTab === key}
@@ -337,7 +349,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                 }}
               >
                 {key === "favorite" && <Star className="h-4 w-4" style={{ fill: filterTab === "favorite" ? "#fbbf24" : "none", color: filterTab === "favorite" ? "#fbbf24" : "currentColor" }} />}
-                {label}
+                {key === "all" ? t("canvas.creativeLibrary.filter.all") : t("canvas.creativeLibrary.filter.favorite")}
               </button>
             ))}
           </div>
@@ -346,26 +358,26 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {multiSelect && selectedIds.size > 0 && (
             <div className="flex items-center gap-2 mr-2">
-              <span className="text-xs" style={{ color: "rgba(255,255,255,0.5)" }}>已选 {selectedIds.size} 项</span>
-              <button onClick={selectAll} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>全选</button>
-              <button onClick={clearSelection} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>取消</button>
+              <span className="text-xs" style={{ color: "rgba(255,255,255,0.5)" }}>{t("canvas.creativeLibrary.selected", { count: selectedIds.size })}</span>
+              <button onClick={selectAll} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>{t("canvas.creativeLibrary.selectAll")}</button>
+              <button onClick={clearSelection} className="text-xs hover:text-white/80" style={{ color: "rgba(255,255,255,0.5)" }}>{t("canvas.creativeLibrary.cancelSelection")}</button>
               <button onClick={deleteSelected} className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs hover:bg-red-500/20" style={{ color: "#ef4444" }}>
-                <Trash2 className="h-4 w-4" /> 删除
+                <Trash2 className="h-4 w-4" /> {t("canvas.creativeLibrary.delete")}
               </button>
             </div>
           )}
           <button onClick={handleImport} className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
-            <Upload className="h-4 w-4" /> 导入
+            <Upload className="h-4 w-4" /> {t("canvas.creativeLibrary.import")}
           </button>
           <button onClick={handleExport} className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] transition-colors hover:bg-white/10" style={{ color: "rgba(255,255,255,0.7)" }}>
-            <Download className="h-4 w-4" /> 导出
+            <Download className="h-4 w-4" /> {t("canvas.creativeLibrary.export")}
           </button>
           <button
             onClick={() => setShowAdd(true)}
             className="flex h-8 items-center gap-1 rounded-full px-3 text-[13px] font-medium transition-colors"
             style={{ background: "var(--wf-accent)", color: "white" }}
           >
-            <Plus className="h-4 w-4" /> 新增
+            <Plus className="h-4 w-4" /> {t("canvas.creativeLibrary.add")}
           </button>
         </div>
       </div>
@@ -374,7 +386,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar */}
         <div className="creative-sidebar-scroll flex shrink-0 flex-col overflow-y-auto px-2 py-2.5" style={{ width: "min(208px, 42vw)", background: "var(--wf-nav)", borderRight: "1px solid rgba(255,255,255,0.06)" }}>
-          <div className="px-3 mb-2 text-[10px] font-medium uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.35)" }}>分类</div>
+          <div className="px-3 mb-2 text-[10px] font-medium uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.35)" }}>{t("canvas.creativeLibrary.category")}</div>
           <button
             onClick={() => { setSelectedCategory("all"); setVisibleCount(GRID_PAGE); }}
             className="flex min-h-7 items-center justify-between rounded-[9px] px-2 py-1.5 text-xs transition-colors"
@@ -383,7 +395,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
               color: selectedCategory === "all" ? "var(--wf-accent-text)" : "rgba(255,255,255,0.7)",
             }}
           >
-            <span className="flex items-center gap-1.5"><Folder className="h-4 w-4" /><span>全部</span></span>
+            <span className="flex items-center gap-1.5"><Folder className="h-4 w-4" /><span>{t("canvas.creativeLibrary.filter.all")}</span></span>
             <span className="text-[10px]" style={{ color: "rgba(255,255,255,0.35)" }}>{items.length}</span>
           </button>
           {renderSidebarTree(CATEGORY_TREE, 0)}
@@ -395,10 +407,10 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
             <div className="flex flex-col items-center justify-center py-20">
               <FolderOpen className="mb-3 h-12 w-12" style={{ color: "rgba(255,255,255,0.15)" }} />
               <div className="text-sm font-medium" style={{ color: "rgba(255,255,255,0.4)" }}>
-                {items.length === 0 ? "创意库是空的" : "未找到创意"}
+                {items.length === 0 ? t("canvas.creativeLibrary.empty") : t("canvas.creativeLibrary.notFound")}
               </div>
               <div className="mt-1 text-xs" style={{ color: "rgba(255,255,255,0.3)" }}>
-                {items.length === 0 ? "点击「新增」来添加您的第一个灵感" : "请尝试其他关键词或筛选条件"}
+                {items.length === 0 ? t("canvas.creativeLibrary.emptyHint") : t("canvas.creativeLibrary.searchHint")}
               </div>
             </div>
           ) : (
@@ -447,7 +459,7 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                     {/* Multi-select checkbox */}
                     {multiSelect && (
                       <Checkbox
-                        aria-label={`选择 ${item.name}`}
+                        aria-label={t("canvas.creativeLibrary.selectItem", { name: item.name })}
                         checked={selectedIds.has(item.id)}
                         onCheckedChange={() => toggleSelect(item.id)}
                         className="absolute top-2 left-2 h-5 w-5"
@@ -466,13 +478,13 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
                   <div className="p-2.5">
                     <div className="truncate text-xs font-medium" style={{ color: "rgba(255,255,255,0.85)" }}>{item.name}</div>
                     <div className="mt-0.5 flex items-center justify-between">
-                      <span className="text-[10px]" style={{ color: "rgba(4,133,247,0.7)" }}>{item.category}</span>
+                      <span className="text-[10px]" style={{ color: "rgba(4,133,247,0.7)" }}>{categoryLabel(item.category)}</span>
                       <button
                         onClick={() => handleUse(item)}
                         className="rounded px-2 py-0.5 text-[10px] font-medium transition-colors hover:bg-white/10"
                         style={{ background: "var(--wf-accent-soft)", color: "var(--wf-accent-text)" }}
                       >
-                        使用
+                        {t("canvas.creativeLibrary.use")}
                       </button>
                     </div>
                   </div>
@@ -494,8 +506,9 @@ export function CreativeLibraryPanel({ onClose, onUse }: Props) {
 // ─── Add Modal ───────────────────────────────────────────────────────────────
 
 function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (item: Omit<CreativeItem, "id" | "createdAt">) => void }) {
+  const { t } = useTranslation();
   const [name, setName] = useState("");
-  const [category, setCategory] = useState("其他");
+  const [category, setCategory] = useState("other");
   const [prompt, setPrompt] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [dragOver, setDragOver] = useState(false);
@@ -523,17 +536,17 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
 
   return createPortal(
     <div className="wf-floating-layer fixed inset-0 flex items-center justify-center" style={{ zIndex: 10001, background: "rgba(0,0,0,0.6)" }} onMouseDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-      <div role="dialog" aria-modal="true" aria-label="新增创意" className="flex max-w-[calc(100vw-32px)] flex-col rounded-[22px]" style={{ width: 560, maxHeight: "85vh", background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)" }}>
+      <div role="dialog" aria-modal="true" aria-label={t("canvas.creativeLibrary.addDialog.title")} className="flex max-w-[calc(100vw-32px)] flex-col rounded-[22px]" style={{ width: 560, maxHeight: "85vh", background: "var(--wf-panel)", border: "1px solid rgba(255,255,255,0.08)" }}>
         <div className="flex h-[61px] shrink-0 items-center justify-between px-5" style={{ borderBottom: "1px solid rgba(255,255,255,0.08)" }}>
-          <span className="text-base font-semibold">新增创意</span>
-          <button aria-label="关闭新增创意" onClick={onClose} className="ui-icon-button flex size-8">
+          <span className="text-base font-semibold">{t("canvas.creativeLibrary.addDialog.title")}</span>
+          <button aria-label={t("canvas.creativeLibrary.addDialog.close")} onClick={onClose} className="ui-icon-button flex size-8">
             <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.6)" }} />
           </button>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {/* Image upload */}
-          <button type="button" aria-label="上传创意图片"
+          <button type="button" aria-label={t("canvas.creativeLibrary.addDialog.upload")}
             className="mb-3.5 flex w-full items-center justify-center overflow-hidden rounded-2xl"
             style={{ height: 160, border: `1px dashed ${dragOver ? "var(--wf-accent-text)" : "rgba(255,255,255,0.12)"}`, background: "rgba(255,255,255,0.02)" }}
             onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -546,15 +559,15 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
             ) : (
               <div className="text-center">
                 <ImageIcon className="mx-auto mb-1 h-8 w-8" style={{ color: "rgba(255,255,255,0.2)" }} />
-                <div className="text-xs" style={{ color: "rgba(255,255,255,0.4)" }}>拖放或点击上传图片</div>
+                <div className="text-xs" style={{ color: "rgba(255,255,255,0.4)" }}>{t("canvas.creativeLibrary.addDialog.dropHint")}</div>
               </div>
             )}
           </button>
 
-          <input autoFocus aria-label="创意名称" value={name} onChange={(e) => setName(e.target.value)} placeholder="名称" className="mb-3.5 block h-10 w-full rounded-xl px-3 text-sm" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
+          <input autoFocus aria-label={t("canvas.creativeLibrary.addDialog.nameAria")} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("canvas.creativeLibrary.addDialog.namePlaceholder")} className="mb-3.5 block h-10 w-full rounded-xl px-3 text-sm" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
 
           <div className="mb-3.5">
-            <div className="mb-1.5 text-xs text-[var(--wf-muted)]">选择分类</div>
+            <div className="mb-1.5 text-xs text-[var(--wf-muted)]">{t("canvas.creativeLibrary.addDialog.chooseCategory")}</div>
             <div className="h-[198px] overflow-y-auto rounded-xl" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)" }}>
               {(() => {
                 const renderTree = (nodes: CategoryNode[], depth: number): React.ReactNode =>
@@ -575,7 +588,7 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
                           }}
                         >
                           <node.icon className="h-4 w-4 shrink-0" />
-                          <span className="truncate">{node.label}</span>
+                          <span className="truncate">{t(node.labelKey)}</span>
                         </button>
                         {hasChildren && renderTree(node.children!, depth + 1)}
                       </div>
@@ -586,12 +599,12 @@ function AddCreativeModal({ onClose, onSave }: { onClose: () => void; onSave: (i
             </div>
           </div>
 
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="提示词（可选）" rows={4} aria-label="创意提示词" className="block h-[84px] w-full resize-none rounded-xl p-3 text-xs" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t("canvas.creativeLibrary.addDialog.promptPlaceholder")} rows={4} aria-label={t("canvas.creativeLibrary.addDialog.promptAria")} className="block h-[84px] w-full resize-none rounded-xl p-3 text-xs" style={{ background: "rgba(255,255,255,0.05)", border: "1px solid rgba(255,255,255,0.08)", color: "rgba(255,255,255,0.85)" }} />
         </div>
 
         <div className="flex shrink-0 justify-end gap-2 px-5 py-3" style={{ borderTop: "1px solid rgba(255,255,255,0.08)" }}>
-          <button onClick={onClose} className="h-8 rounded-full px-3 text-sm transition-colors hover:bg-white/10">取消</button>
-          <button onClick={handleSave} disabled={!name.trim()} className="h-8 rounded-full px-3 text-sm font-medium disabled:opacity-40" style={{ background: "var(--wf-accent)", color: "white" }}>保存</button>
+          <button onClick={onClose} className="h-8 rounded-full px-3 text-sm transition-colors hover:bg-white/10">{t("canvas.creativeLibrary.addDialog.cancel")}</button>
+          <button onClick={handleSave} disabled={!name.trim()} className="h-8 rounded-full px-3 text-sm font-medium disabled:opacity-40" style={{ background: "var(--wf-accent)", color: "white" }}>{t("canvas.creativeLibrary.addDialog.save")}</button>
         </div>
       </div>
     </div>,

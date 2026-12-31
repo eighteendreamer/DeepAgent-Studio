@@ -1,4 +1,5 @@
 import type { KeyboardEvent, ReactNode } from "react";
+import { useTranslation } from "react-i18next";
 import { ArrowUp } from "lucide-react";
 import { Dialog, DialogContent } from "../../../components/shadcn/dialog";
 import { CanvasDialogHeader } from "./CanvasFields";
@@ -25,8 +26,10 @@ interface CanvasPromptDialogProps {
 }
 
 export function CanvasPromptDialog({
-  open, onOpenChange, value, placeholder = "描述你想要生成的内容，并在下方调整生成参数...", onChange, onRun, children,
+  open, onOpenChange, value, placeholder, onChange, onRun, children,
 }: CanvasPromptDialogProps) {
+  const { t } = useTranslation();
+  const promptPlaceholder = placeholder ?? t("canvas.prompt.placeholder");
   const run = () => {
     onOpenChange(false);
     onRun();
@@ -35,13 +38,13 @@ export function CanvasPromptDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent backdropClassName="bg-black/[0.47]" className="w-[min(720px,calc(100vw-32px))] max-w-none rounded-[24px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-[0_28px_80px_rgba(0,0,0,0.45)] backdrop-blur-2xl">
-        <CanvasDialogHeader className="mx-5 px-0 pt-4 pb-3.5" title="编辑提示词" />
+        <CanvasDialogHeader className="mx-5 px-0 pt-4 pb-3.5" title={t("canvas.prompt.editTitle")} />
         <div className="min-h-0 overflow-auto px-5 py-3.5">
           <textarea
             autoFocus
-            aria-label="提示词"
+            aria-label={t("canvas.prompt.aria")}
             value={value}
-            placeholder={placeholder}
+            placeholder={promptPlaceholder}
             onChange={(event) => onChange(event.target.value)}
             onKeyDown={promptKeyHandler(run)}
             className="block h-[228px] min-h-[96px] w-full resize-y border-0 bg-transparent text-sm leading-6 text-white/90 outline-none placeholder:text-white/40 focus:ring-0"
@@ -56,7 +59,7 @@ export function CanvasPromptDialog({
             className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-[var(--wf-accent)] px-3.5 text-[13px] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <ArrowUp className="size-4" />
-            执行节点
+            {t("canvas.prompt.run")}
           </button>
         </div>
       </DialogContent>

@@ -35,6 +35,7 @@ export interface ThemePalette {
 export interface ThemePreset {
   id: string;
   name: string;
+  nameKey?: string;
   source: ThemePresetSource;
   variants: Partial<Record<ThemeVariant, ThemePalette>>;
   createdAt?: string;

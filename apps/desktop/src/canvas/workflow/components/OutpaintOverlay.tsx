@@ -1,5 +1,6 @@
 import { HoverInfo } from "../../../components/ui/HoverInfo";
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import {
   ChevronDown,
@@ -61,16 +62,17 @@ function SettingMenu({ label, value, options, onChange }: {
 }
 
 export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
+  const { t } = useTranslation();
   const [draft, setDraft] = useState("");
   const configuredImageModel = useCanvasSettingsStore((state) => state.scenarioModels.image.model.trim());
   const previewSrc = useCanvasMediaSrc(imageUrl);
   const [model, setModel] = useState("");
   const [resolution, setResolution] = useState("4K");
-  const [thinkingLevel, setThinkingLevel] = useState("中度");
-  const [preset, setPreset] = useState("预设");
+  const [thinkingLevel, setThinkingLevel] = useState(t("canvas.outpaint.medium"));
+  const [preset, setPreset] = useState(t("canvas.outpaint.preset"));
   const [messages, setMessages] = useState<Message[]>([]);
   const selectedModel = model.trim() || configuredImageModel;
-  const modelOptions = selectedModel ? [selectedModel] : ["选择模型"];
+  const modelOptions = selectedModel ? [selectedModel] : [t("canvas.outpaint.chooseModel")];
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -81,7 +83,7 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
   }, [onCancel]);
 
   const sendMessage = () => {
-    const content = draft.trim() || "使用默认提示词，自然延展画面";
+    const content = draft.trim() || t("canvas.outpaint.defaultPrompt");
     setMessages((current) => [...current, { id: Date.now(), content }]);
     setDraft("");
   };
@@ -102,17 +104,17 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <h1 className="text-[14px] font-semibold text-white/90">智能扩图</h1>
+              <h1 className="text-[14px] font-semibold text-white/90">{t("canvas.outpaint.title")}</h1>
               <span className="text-[11px] text-white/35">·</span>
               <span className="max-w-[260px] truncate text-[11px] text-white/45">{itemName}</span>
             </div>
-            <p className="text-[10px] text-white/30">图片预览 · 扩图编辑</p>
+            <p className="text-[10px] text-white/30">{t("canvas.outpaint.subtitle")}</p>
           </div>
         </div>
-        <HoverInfo content="关闭"><button
+        <HoverInfo content={t("canvas.common.close")}><button
           type="button"
           onClick={onCancel}
-          aria-label="关闭智能扩图" className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white/60 hover:bg-white/10 hover:text-white"
+          aria-label={t("canvas.outpaint.close")} className="flex size-8 shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white/60 hover:bg-white/10 hover:text-white"
 
         >
           <X className="h-4 w-4" />
@@ -131,7 +133,7 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
           )}
           <div className="absolute bottom-3 left-4 flex items-center gap-1.5 text-[10px] text-white/35">
             <ImageIcon className="h-4 w-4" />
-            原图预览
+            {t("canvas.outpaint.originalPreview")}
           </div>
         </div>
       </main>
@@ -154,37 +156,37 @@ export function OutpaintOverlay({ imageUrl, itemName, onCancel }: Props) {
                 sendMessage();
               }
             }}
-            placeholder="描述扩展区域的内容（留空使用默认提示词）"
+            placeholder={t("canvas.outpaint.placeholder")}
             className="min-h-[58px] flex-1 resize-none border-0 bg-transparent px-0 py-1.5 !text-[12px] !text-white/85 shadow-none placeholder:!text-white/30 focus-visible:!ring-0"
           />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1 border-t border-white/[0.08] pt-2">
           <SettingMenu
-            label="模型"
-            value={selectedModel || "选择模型"}
+            label={t("canvas.outpaint.model")}
+            value={selectedModel || t("canvas.outpaint.chooseModel")}
             options={modelOptions}
-            onChange={(next) => setModel(next === "选择模型" ? "" : next)}
+            onChange={(next) => setModel(next === t("canvas.outpaint.chooseModel") ? "" : next)}
           />
-          <SettingMenu label="分辨率" value={resolution} options={["1K", "2K", "4K"]} onChange={setResolution} />
-          <SettingMenu label="思考等级" value={thinkingLevel} options={["简单", "中度", "深度"]} onChange={setThinkingLevel} />
+          <SettingMenu label={t("canvas.outpaint.resolution")} value={resolution} options={["1K", "2K", "4K"]} onChange={setResolution} />
+          <SettingMenu label={t("canvas.outpaint.thinkingLevel")} value={thinkingLevel} options={[t("canvas.outpaint.simple"), t("canvas.outpaint.medium"), t("canvas.outpaint.deep")]} onChange={setThinkingLevel} />
           <SettingMenu
-            label="预设"
+            label={t("canvas.outpaint.preset")}
             value={preset}
             options={["1.5x", "2x", "8:1", "4:1", "21:9", "16:9", "3:2", "5:4", "4:3", "1:1", "3:4", "4:5", "2:3", "9:16", "1:4", "1:8"]}
             onChange={setPreset}
           />
           <div className="mx-1 h-5 w-px bg-white/10" />
-          <HoverInfo content="发送扩图描述"><Button
+          <HoverInfo content={t("canvas.outpaint.send")}><Button
             onClick={sendMessage}
             size="icon"
-            aria-label="发送扩图描述"
+            aria-label={t("canvas.outpaint.send")}
 
             className="ml-auto h-9 w-9 rounded-full bg-white text-black hover:bg-white/90"
           >
             <Send className="h-4 w-4" />
           </Button></HoverInfo>
         </div>
-        <div className="mt-1 flex items-center justify-center text-[10px] text-white/25">Ctrl / ⌘ + Enter 发送消息</div>
+        <div className="mt-1 flex items-center justify-center text-[10px] text-white/25">{t("canvas.outpaint.shortcut")}</div>
       </section>
     </div>,
     document.body,

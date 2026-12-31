@@ -15,11 +15,12 @@ import {
 import type { CreativeNodeData, WorkflowNodeData } from "../types";
 import { useCanvasSettingsStore, useScenarioModelOptions } from "../store/canvasSettingsStore";
 import { runWorkflow } from "../utils/workflowExecutor";
-
-const TEXT_COLOR = "rgba(255,255,255,0.88)";
 import { importCanvasMedia } from "../utils/canvasMedia";
 import { imageSizeFor, parseCustomSize } from "../utils/imageSize";
 import { PromptRestoreButton } from "./PromptRestoreButton";
+import { useTranslation } from "react-i18next";
+
+const TEXT_COLOR = "rgba(255,255,255,0.88)";
 
 function autoGrow(e: React.FormEvent<HTMLTextAreaElement>, max = 100) {
   const t = e.currentTarget;
@@ -143,16 +144,18 @@ function stopPanelGesture(event: React.SyntheticEvent) {
 function RunButton({
   disabled,
   onClick,
-  title = "执行节点",
+  title,
 }: {
   disabled?: boolean;
   onClick: () => void;
   title?: string;
 }) {
+  const { t } = useTranslation();
+  const resolvedTitle = title ?? t("canvas.configForms.runNode");
   return (
-    <HoverInfo content={title}><button
+    <HoverInfo content={resolvedTitle}><button
       type="button"
-      aria-label={title}
+      aria-label={resolvedTitle}
       disabled={disabled}
       onClick={onClick}
       className="flex h-8 w-8 items-center justify-center rounded-[10px] bg-[var(--wf-accent)] text-white transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
@@ -213,7 +216,7 @@ const ASPECT_RATIOS = [
   { value: "3:4", label: "3:4" },
   { value: "2:3", label: "2:3" },
   { value: "9:16", label: "9:16" },
-  { value: "custom", label: "自定义" },
+  { value: "custom", labelKey: "canvas.configForms.custom" },
 ] as const;
 
 const RESOLUTIONS = [
@@ -272,6 +275,7 @@ function RatioIcon({ ratio, size = 14 }: { ratio?: string; size?: number }) {
 
 const SUB_COLOR = "rgba(255,255,255,0.5)";
 export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const configuredModel = useCanvasSettingsStore((state) => state.scenarioModels.image.model.trim());
@@ -299,7 +303,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result ?? ""));
-        reader.onerror = () => reject(reader.error ?? new Error("读取图片失败"));
+        reader.onerror = () => reject(reader.error ?? new Error(t("canvas.configForms.readFileFailed")));
         reader.readAsDataURL(file);
       });
       try {
@@ -375,11 +379,11 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         onKeyDown={(event) => event.stopPropagation()}
       >
         <DropdownMenuLabel className="!px-0 !pb-1.5 !pt-0 !text-[10px] !font-medium !text-white/40">
-          自定义尺寸
+          {t("canvas.configForms.customSize")}
         </DropdownMenuLabel>
         <div className="flex items-center gap-1.5">
           <input
-            aria-label="自定义宽度"
+            aria-label={t("canvas.configForms.customWidth")}
             type="number"
             min={64}
             max={4096}
@@ -394,7 +398,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
           />
           <span className="text-[11px] text-white/35">×</span>
           <input
-            aria-label="自定义高度"
+            aria-label={t("canvas.configForms.customHeight")}
             type="number"
             min={64}
             max={4096}
@@ -430,7 +434,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         onPointerDown={stopPanelGesture}
         onMouseDown={stopPanelGesture}
       >
-        <HoverInfo content="放大编辑"><button
+        <HoverInfo content={t("canvas.configForms.enlargeEdit")}><button
           type="button"
           onClick={() => setExpanded(true)}
           className="ui-icon-button absolute right-3 top-3 z-10 flex size-8 text-white/70 transition-colors hover:text-white"
@@ -441,7 +445,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
 
         <div className="flex flex-wrap items-center gap-1.5 px-4 pb-0 pr-12 pt-3">
           <span className="shrink-0 text-[11px]" style={{ color: SUB_COLOR }}>
-            输入图{inputUrls.length}/{MAX_INPUT_IMAGES}
+            {t("canvas.configForms.inputImageCount", { count: inputUrls.length, max: MAX_INPUT_IMAGES })}
           </span>
           {inputUrls.map((url, idx) => (
             <div
@@ -449,10 +453,10 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               className="group relative h-10 w-10 shrink-0 overflow-hidden rounded-lg"
               style={{ border: "1px solid rgba(255,255,255,0.15)" }}
             >
-              <img src={url} alt={`输入${idx + 1}`} className="h-full w-full object-cover" draggable={false} />
-              <HoverInfo content="移除输入图"><button
+              <img src={url} alt={t("canvas.configForms.inputImageAlt", { index: idx + 1 })} className="h-full w-full object-cover" draggable={false} />
+              <HoverInfo content={t("canvas.configForms.removeInputImage")}><button
                 type="button"
-                aria-label="移除输入图"
+                aria-label={t("canvas.configForms.removeInputImage")}
                 onClick={() => removeInput(idx)}
                 className="absolute inset-1.5 flex size-7 items-center justify-center rounded-lg opacity-0 transition-opacity duration-100 group-hover:opacity-100 focus-visible:opacity-100"
                 style={{ background: "rgba(0,0,0,0.6)" }}
@@ -462,7 +466,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               </button></HoverInfo>
             </div>
           ))}
-          <HoverInfo content={atMaxInput ? `已达上限 ${MAX_INPUT_IMAGES} 张` : "添加图片"}><button
+          <HoverInfo content={atMaxInput ? t("canvas.configForms.inputImageLimit", { max: MAX_INPUT_IMAGES }) : t("canvas.configForms.addImage")}><button
             type="button"
             onClick={() => {
               if (atMaxInput) return;
@@ -489,8 +493,8 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               style={{ background: "rgba(59,130,246,0.15)", color: "#3b82f6" }}
             >
               <span style={{ fontSize: 12 }}>🎬</span>
-              分镜·{data._storyboardLabel}
-              <HoverInfo content="移除分镜模板"><button aria-label="移除分镜模板"
+              {t("canvas.configForms.storyboardPrefix")}·{data._storyboardLabel}
+              <HoverInfo content={t("canvas.configForms.removeStoryboard")}><button aria-label={t("canvas.configForms.removeStoryboard")}
                 type="button"
                 className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
                 style={{ background: "rgba(59,130,246,0.25)" }}
@@ -517,8 +521,8 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
               style={{ background: "rgba(4,133,247,0.18)", color: "var(--wf-accent-text)" }}
             >
               <span style={{ fontSize: 12 }}>📚</span>
-              模板·{data._creativeLabel}
-              <HoverInfo content="移除模板"><button aria-label="移除模板"
+              {t("canvas.configForms.templatePrefix")}·{data._creativeLabel}
+              <HoverInfo content={t("canvas.configForms.removeTemplate")}><button aria-label={t("canvas.configForms.removeTemplate")}
                 type="button"
                 className="flex size-7 shrink-0 items-center justify-center rounded-lg opacity-70 transition-opacity hover:opacity-100"
                 style={{ background: "rgba(4,133,247,0.28)" }}
@@ -540,7 +544,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         <div className="relative px-4 pb-2 pt-3">
           <textarea
             value={prompt}
-            placeholder={hasStoryboardTag ? "分镜指令已就绪，点击发送开始生成…" : "描述你想要生成的内容，并在下方调整生成参数..."}
+            placeholder={hasStoryboardTag ? t("canvas.configForms.storyboardPromptPlaceholder") : t("canvas.configForms.imagePromptPlaceholder")}
             rows={2}
             onChange={(event) => onUpdate({ imagePrompt: event.target.value })}
             onKeyDown={handleKeyDown}
@@ -560,7 +564,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
             />
             <ChipSelect
               value={ratio}
-              options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
+              options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: "labelKey" in r ? t(r.labelKey) : r.label }))}
               onChange={setRatio}
               icon={<RatioIcon ratio={ratio} size={16} />}
               itemIcons={ratioItemIcons}
@@ -596,7 +600,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         />
         <ChipSelect
           value={ratio}
-          options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: r.label }))}
+          options={ASPECT_RATIOS.map((r) => ({ value: r.value, label: "labelKey" in r ? t(r.labelKey) : r.label }))}
           onChange={setRatio}
           icon={<RatioIcon ratio={ratio} size={16} />}
           itemIcons={ratioItemIcons}
@@ -619,6 +623,7 @@ export function ImageGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
 }
 
 export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   const configuredModel = useCanvasSettingsStore((state) => state.scenarioModels.video.model.trim());
   const nodeModel = data.videoModel?.trim() || configuredModel;
@@ -645,7 +650,7 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
         onMouseDown={stopPanelGesture}
       >
         <div className="relative px-4 pb-2 pt-3">
-          <HoverInfo content="放大编辑"><button
+          <HoverInfo content={t("canvas.configForms.enlargeEdit")}><button
             type="button"
 
             onClick={() => setExpanded(true)}
@@ -655,7 +660,7 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
           </button></HoverInfo>
           <textarea
             value={prompt}
-            placeholder="描述你想要生成的内容，并在下方调整生成参数..."
+            placeholder={t("canvas.configForms.videoPromptPlaceholder")}
             rows={2}
             onChange={(event) => onUpdate({ videoPrompt: event.target.value })}
             onKeyDown={handleKeyDown}
@@ -696,6 +701,7 @@ export function VideoGenForm({ nodeId, data, onUpdate }: { data: CreativeNodeDat
 }
 
 export function ScriptGenForm({ data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   const options = useScenarioModelOptions("text", data.model);
   return (
     <div className="flex flex-col gap-2.5">
@@ -708,7 +714,7 @@ export function ScriptGenForm({ data, onUpdate }: { data: CreativeNodeData } & F
       </div>
       <PromptArea
         value={data.prompt ?? ""}
-        placeholder="描述视频主题和要求..."
+        placeholder={t("canvas.configForms.scriptPromptPlaceholder")}
         onChange={(prompt) => onUpdate({ prompt })}
       />
       <PromptRestoreButton kind={data.kind} value={data.prompt ?? ""} onUpdate={onUpdate} />
@@ -717,15 +723,16 @@ export function ScriptGenForm({ data, onUpdate }: { data: CreativeNodeData } & F
 }
 
 export function ImageEditForm({ data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-2.5">
       <SegmentedChips
         value={data.editMode ?? "crop"}
         options={[
-          { value: "crop", label: "裁剪" },
-          { value: "remove-bg", label: "去背景" },
-          { value: "upscale", label: "超分辨率" },
-          { value: "repaint", label: "局部重绘" },
+          { value: "crop", label: t("canvas.configForms.crop") },
+          { value: "remove-bg", label: t("canvas.configForms.removeBackground") },
+          { value: "upscale", label: t("canvas.configForms.upscale") },
+          { value: "repaint", label: t("canvas.configForms.repaint") },
         ]}
         onChange={(editMode) => onUpdate({ editMode })}
       />
@@ -734,15 +741,16 @@ export function ImageEditForm({ data, onUpdate }: { data: CreativeNodeData } & F
 }
 
 export function ImageCompareForm({ data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   return (
     <div className="flex flex-col gap-2">
       <CanvasInput
-        placeholder="图片 A 地址..."
+        placeholder={t("canvas.configForms.imageAPlaceholder")}
         value={data.leftImageUrl ?? ""}
         onChange={(e) => onUpdate({ leftImageUrl: e.target.value })}
       />
       <CanvasInput
-        placeholder="图片 B 地址..."
+        placeholder={t("canvas.configForms.imageBPlaceholder")}
         value={data.rightImageUrl ?? ""}
         onChange={(e) => onUpdate({ rightImageUrl: e.target.value })}
       />
@@ -751,6 +759,7 @@ export function ImageCompareForm({ data, onUpdate }: { data: CreativeNodeData } 
 }
 
 export function VideoStitchForm({ data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   const urls = data.inputVideoUrls ?? [];
   return (
     <div className="flex flex-col gap-1.5">
@@ -785,7 +794,7 @@ export function VideoStitchForm({ data, onUpdate }: { data: CreativeNodeData } &
         style={{ color: "rgba(59,130,246,0.8)", border: "1px dashed rgba(59,130,246,0.3)" }}
         onClick={() => onUpdate({ inputVideoUrls: [...urls, ""] })}
       >
-        + 添加片段
+        {t("canvas.configForms.addSegment")}
       </button>
     </div>
   );
@@ -801,6 +810,7 @@ const AUDIO_FORMATS = [
 type AudioDirection = "transcribe" | "synthesize";
 
 export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData } & FormProps) {
+  const { t } = useTranslation();
   const direction: AudioDirection =
     data.audioOperation === "speech_synthesize" ? "synthesize" : "transcribe";
   const options = useScenarioModelOptions(
@@ -819,7 +829,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(reader.error ?? new Error("读取文件失败"));
+        reader.onerror = () => reject(reader.error ?? new Error(t("canvas.configForms.readFileFailed")));
         reader.readAsDataURL(file);
       });
       // 与图片同一套规则：字节进制品库，节点只留 artifact 引用。
@@ -830,7 +840,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
       });
       onUpdate({ audioReference: uri, audioReferenceName: file.name });
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "音频入库失败");
+      setError(failure instanceof Error ? failure.message : t("canvas.configForms.audioImportFailed"));
     } finally {
       setImporting(false);
     }
@@ -842,8 +852,8 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
         <SegmentedChips<AudioDirection>
           value={direction}
           options={[
-            { value: "transcribe", label: "语音转文字" },
-            { value: "synthesize", label: "文字转语音" },
+            { value: "transcribe", label: t("canvas.configForms.transcribe") },
+            { value: "synthesize", label: t("canvas.configForms.synthesize") },
           ]}
           onChange={(next) =>
             onUpdate({
@@ -860,7 +870,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
         <div className="ml-auto">
           <RunButton
             disabled={!options.length}
-            title="执行音频节点"
+            title={t("canvas.configForms.runAudioNode")}
             onClick={() => void runWorkflow(nodeId)}
           />
         </div>
@@ -870,14 +880,14 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
         <>
           <PromptArea
             value={data.prompt ?? ""}
-            placeholder="输入要念出来的文本..."
+            placeholder={t("canvas.configForms.ttsTextPlaceholder")}
             onChange={(prompt) => onUpdate({ prompt })}
           />
           <div className="flex items-center gap-1.5">
             <CanvasInput
               className="flex-1"
               value={data.audioVoice ?? ""}
-              placeholder="音色 id（留空则由供应商给出自己的报错）"
+              placeholder={t("canvas.configForms.voiceIdPlaceholder")}
               onChange={(event) => {
                 event.stopPropagation();
                 onUpdate({ audioVoice: event.target.value });
@@ -905,10 +915,10 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
           >
             <Plus className="h-4 w-4" />
             {importing
-              ? "正在入库..."
+              ? t("canvas.configForms.importingAudio")
               : data.audioReference
-                ? "重新选择音频"
-                : "选择音频文件"}
+                ? t("canvas.configForms.reselectAudio")
+                : t("canvas.configForms.selectAudio")}
           </button>
           {/* 音频文件必须走原生选择：画布只能拿到路径，字节由内核读取。 */}
           <input
@@ -940,6 +950,7 @@ export function AudioForm({ nodeId, data, onUpdate }: { data: CreativeNodeData }
 }
 
 export function GenericConfigForm({ data }: { data: WorkflowNodeData }) {
+  const { t } = useTranslation();
   return (
     <div
       className="flex flex-col items-center justify-center rounded-xl py-8"
@@ -949,10 +960,10 @@ export function GenericConfigForm({ data }: { data: WorkflowNodeData }) {
       }}
     >
       <span className="text-xs" style={{ color: "rgba(248,248,248,0.3)" }}>
-        {data.label} 配置
+        {t("canvas.configForms.nodeConfigTitle", { label: data.label })}
       </span>
       <span className="mt-1 text-[10px]" style={{ color: "rgba(248,248,248,0.2)" }}>
-        此节点类型暂无额外配置
+        {t("canvas.configForms.noExtraConfig")}
       </span>
     </div>
   );

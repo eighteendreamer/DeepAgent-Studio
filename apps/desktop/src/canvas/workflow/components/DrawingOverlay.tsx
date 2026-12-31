@@ -1,5 +1,6 @@
 import { HoverInfo } from "../../../components/ui/HoverInfo";
 import { useCallback, useEffect, useRef, useState } from "react";
+import i18n from "../../../i18n";
 import { createPortal } from "react-dom";
 import { loadCanvasMediaPixels } from "../utils/canvasMedia";
 import {
@@ -59,23 +60,23 @@ type TextObject = {
 type DrawObject = ShapeObject | TextObject;
 
 const COLORS = [
-  { label: "红", solid: "#ef4444" },
-  { label: "蓝", solid: "#3b82f6" },
-  { label: "绿", solid: "#22c55e" },
-  { label: "黄", solid: "#eab308" },
-  { label: "白", solid: "#ffffff" },
+  { key: "red", solid: "#ef4444" },
+  { key: "blue", solid: "#3b82f6" },
+  { key: "green", solid: "#22c55e" },
+  { key: "yellow", solid: "#eab308" },
+  { key: "white", solid: "#ffffff" },
 ];
 
 const ANNOTATE_TOOLS = [
-  { tool: "brush", icon: Paintbrush, label: "画笔" },
-  { tool: "rect", icon: Square, label: "矩形" },
-  { tool: "arrow", icon: ArrowUpRight, label: "箭头" },
-  { tool: "text", icon: Type, label: "文字" },
-  { tool: "marker", icon: Hash, label: "序号" },
+  { tool: "brush", icon: Paintbrush, key: "brush" },
+  { tool: "rect", icon: Square, key: "rectangle" },
+  { tool: "arrow", icon: ArrowUpRight, key: "arrow" },
+  { tool: "text", icon: Type, key: "text" },
+  { tool: "marker", icon: Hash, key: "marker" },
 ] as const;
 
 const ERASE_TOOLS = [
-  { tool: "brush", icon: Eraser, label: "擦除画笔" },
+  { tool: "brush", icon: Eraser, key: "eraseBrush" },
 ] as const;
 
 const DEFAULT_TEXT_WIDTH = 240;
@@ -179,6 +180,7 @@ function drawText(
 }
 
 export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }: Props) {
+  const t = i18n.t.bind(i18n);
   const [source, setSource] = useState("");
 
   useEffect(() => {
@@ -580,9 +582,9 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
   if (!imgSize) return null;
 
   const isEraseMode = mode === "erase";
-  const title = isEraseMode ? "擦除编辑" : "图片标注";
-  const subtitle = isEraseMode ? "涂抹要移除的区域" : itemName;
-  const confirmLabel = isEraseMode ? "确认擦除" : "确认标记";
+  const title = isEraseMode ? t("canvas.drawing.eraseTitle") : t("canvas.drawing.annotateTitle");
+  const subtitle = isEraseMode ? t("canvas.drawing.eraseHint") : itemName;
+  const confirmLabel = isEraseMode ? t("canvas.drawing.confirmErase") : t("canvas.drawing.confirmAnnotate");
   const editingObj = editingId ? objects.find((o) => o.id === editingId) : null;
   const editingText = editingObj && editingObj.type === "text" ? editingObj : null;
 
@@ -630,9 +632,9 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
         <span className="truncate text-xs" style={{ color: "var(--wf-muted)" }}>
           {subtitle}
         </span>
-        <HoverInfo content="关闭 (Esc)"><button
+        <HoverInfo content={t("canvas.drawing.closeEsc")}><button
           onClick={onCancel}
-          aria-label="关闭图片编辑" className="ui-icon-button ml-3 flex size-8"
+          aria-label={t("canvas.drawing.close")} className="ui-icon-button ml-3 flex size-8"
           style={{ color: "rgba(255,255,255,0.65)" }}
 
         >
@@ -719,8 +721,9 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
       >
         {/* 工具按钮 */}
         <div className="flex items-center gap-1.5">
-          {(isEraseMode ? ERASE_TOOLS : ANNOTATE_TOOLS).map(({ tool, icon: Icon, label }) => {
+          {(isEraseMode ? ERASE_TOOLS : ANNOTATE_TOOLS).map(({ tool, icon: Icon, key }) => {
             const active = currentTool === tool;
+            const label = t(`canvas.drawing.tools.${key}`);
             return (
               <HoverInfo key={tool} content={label}><button
                 onClick={() => {
@@ -752,7 +755,7 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
               {COLORS.map((c) => {
                 const active = currentColor === c.solid;
                 return (
-                  <HoverInfo key={c.solid} content={`${c.label}色`}><button
+                  <HoverInfo key={c.solid} content={t(`canvas.drawing.colors.${c.key}`)}><button
                     aria-pressed={active}
                     onClick={() => setCurrentColor(c.solid)}
                     className="flex size-6 shrink-0 items-center justify-center rounded-full transition-colors"
@@ -813,7 +816,7 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
                 );
               }
             }}
-            thumbProps={{ "aria-label": currentTool === "text" ? "字号" : "画笔大小" }}
+            thumbProps={{ "aria-label": currentTool === "text" ? t("canvas.drawing.fontSize") : t("canvas.drawing.brushSize") }}
             className="w-[110px] [&>span:first-child]:h-1 [&>span:first-child]:bg-[var(--wf-control)] [&>span:first-child>span]:bg-[var(--wf-accent)]"
           />
         </div>
@@ -822,15 +825,15 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
 
         {/* 撤销 / 重做 / 清空 */}
         <div className="flex items-center gap-1.5">
-          <HoverInfo content="撤销 (Ctrl+Z)"><button aria-label="撤销" onClick={handleUndo} disabled={objects.length === 0} className={ICON_BTN}
+          <HoverInfo content={t("canvas.drawing.undoEsc")}><button aria-label={t("canvas.drawing.undo")} onClick={handleUndo} disabled={objects.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
             <Undo2 className="h-4 w-4" />
           </button></HoverInfo>
-          <HoverInfo content="重做 (Ctrl+Shift+Z)"><button aria-label="重做" onClick={handleRedo} disabled={redoStack.length === 0} className={ICON_BTN}
+          <HoverInfo content={t("canvas.drawing.redoEsc")}><button aria-label={t("canvas.drawing.redo")} onClick={handleRedo} disabled={redoStack.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
             <Redo2 className="h-4 w-4" />
           </button></HoverInfo>
-          <HoverInfo content="清空"><button aria-label="清空" onClick={handleClear} disabled={objects.length === 0} className={ICON_BTN}
+          <HoverInfo content={t("canvas.drawing.clear")}><button aria-label={t("canvas.drawing.clear")} onClick={handleClear} disabled={objects.length === 0} className={ICON_BTN}
             style={{ color: "rgba(255,255,255,0.65)" }} >
             <Trash2 className="h-4 w-4" />
           </button></HoverInfo>
@@ -843,7 +846,7 @@ export function DrawingOverlay({ imageUrl, itemName, mode, onConfirm, onCancel }
           onClick={onCancel}
           className="ui-button-sm h-8 bg-[var(--wf-control)] px-3 text-sm font-medium text-[var(--wf-ink)] transition-colors hover:bg-white/10"
         >
-          取消
+          {t("canvas.common.cancel")}
         </button>
         <button
           onClick={handleConfirm}

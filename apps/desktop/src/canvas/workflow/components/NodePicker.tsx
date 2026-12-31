@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useCanvasStore } from "../store/canvasStore";
 import { useCreativeStore } from "../store/creativeStore";
 import { useProfessionalStore } from "../store/professionalStore";
@@ -16,12 +17,13 @@ import { importCanvasMediaFile, type CanvasMediaKind } from "../utils/canvasMedi
 const ICON_COLOR = "var(--wf-muted)";
 
 const CREATIVE_PICKER_GROUPS = [
-  { label: "基础节点", keys: ["text", "image", "video", "camera", "director", "compare", "template", "character"] },
-  { label: "媒体节点", keys: ["audio", "storyboard"] },
-  { label: "添加资源", keys: ["upload"] },
+  { key: "basic", keys: ["text", "image", "video", "camera", "director", "compare", "template", "character"] },
+  { key: "media", keys: ["audio", "storyboard"] },
+  { key: "resources", keys: ["upload"] },
 ] as const;
 
 export function NodePicker() {
+  const { t } = useTranslation();
   const mode = useCanvasStore((s) => s.mode);
   const nodePicker = useCanvasStore((s) => s.nodePicker);
   const pickerWiring = useCanvasStore((s) => s.pickerWiring);
@@ -52,7 +54,7 @@ export function NodePicker() {
     const margin = 8;
     el.style.left = `${Math.max(margin, Math.min(nodePicker.x, window.innerWidth - width - margin))}px`;
     el.style.top = `${Math.max(margin, Math.min(nodePicker.y, window.innerHeight - height - margin))}px`;
-  }, [nodePicker, activeTab]);
+  }, [nodePicker, activeTab, t]);
 
   /** 新节点建好后按接线意图批量连线；框选批量接入与单点拖出走同一条链路。 */
   const wireNewNode = (newNodeId: string) => {
@@ -76,11 +78,12 @@ export function NodePicker() {
 
   const createCategoryNode = (category: CreativePickerCategory) => {
     if (!nodePicker) return;
+    const label = t(`canvas.picker.categories.${category.key}`);
     const newNodeId = useCreativeStore.getState().addNodeAt("category-picker", nodePicker.worldX, nodePicker.worldY, {
-      label: category.label,
-      creativeCategory: category.label,
+      label,
+      creativeCategory: label,
       creativeCategoryKey: category.key,
-      creativeAction: "选择具体类型",
+      creativeAction: t("canvas.picker.chooseType"),
       creativeActionKey: "category-picker",
     });
     wireNewNode(newNodeId);
@@ -98,7 +101,7 @@ export function NodePicker() {
 
   const handleFiles = async (files: FileList | null) => {
     if (!nodePicker || !files || files.length === 0) return;
-    const context = uploadContext ?? { category: "上传", action: "本地文件", actionKey: "upload" };
+    const context = uploadContext ?? { category: t("canvas.picker.categories.upload"), action: t("canvas.picker.localFile"), actionKey: "upload" };
     let connected = false;
     for (const [index, file] of Array.from(files).entries()) {
       const mime = file.type || "";
@@ -138,7 +141,7 @@ export function NodePicker() {
       if (mediaKind === "video") extraData.videoUrl = reference;
       if (mediaKind === "audio") extraData.audioReference = reference;
       if (mediaKind === "image") extraData.imageUrl = reference;
-      if (kind === "text-gen") extraData.prompt = `待解析文档：${file.name}`;
+      if (kind === "text-gen") extraData.prompt = t("canvas.picker.documentToParse", { name: file.name });
       const newNodeId = useCreativeStore.getState().addNode(kind, nodePicker.worldX + index * 264, nodePicker.worldY + index * 24);
       useCreativeStore.getState().updateNodeData(newNodeId, extraData);
       if (!connected) {
@@ -150,14 +153,15 @@ export function NodePicker() {
   };
 
   const handleCreativeCategory = (category: CreativePickerCategory) => {
+    const label = t(`canvas.picker.categories.${category.key}`);
     if (category.action === "upload") {
-      openUpload("image/*,video/*,audio/*", { category: category.label, action: category.label, actionKey: category.key });
+      openUpload("image/*,video/*,audio/*", { category: label, action: label, actionKey: category.key });
       return;
     }
     if (category.directKind) {
       createCreativeNode(category.directKind, {
-        creativeCategory: category.label,
-        creativeAction: category.label,
+        creativeCategory: label,
+        creativeAction: label,
         creativeActionKey: category.key,
       });
       return;
@@ -174,8 +178,8 @@ export function NodePicker() {
 
   if (!nodePicker) return null;
 
-  const panelTitle = "添加节点";
-  const panelSubtitle = "选择一个流程节点";
+  const panelTitle = t("canvas.picker.addNode");
+  const panelSubtitle = t("canvas.picker.chooseWorkflowNode");
 
   return (
     <>
@@ -209,9 +213,9 @@ export function NodePicker() {
         {mode === "creative" && (
           <div className="node-picker-scroll max-h-[min(582px,calc(100dvh-92px))] overflow-y-auto px-2.5 pt-1 pb-2.5">
             {CREATIVE_PICKER_GROUPS.map((group) => (
-              <section key={group.label} className="mb-0.5 last:mb-0">
+              <section key={group.key} className="mb-0.5 last:mb-0">
                 <div className="wf-picker-section">
-                  {group.label}
+                  {t(`canvas.picker.groups.${group.key}`)}
                 </div>
                 <div className="space-y-0.5">
                   {group.keys.map((key) => {
@@ -229,35 +233,35 @@ export function NodePicker() {
             <div className="wf-picker-tabs">
               {PROFESSIONAL_NODE_PICKER_TABS.map((tab, i) => (
                 <button
-                  key={tab.label}
+                  key={tab.key}
                   onClick={() => setActiveTab(i)}
                   aria-pressed={activeTab === i}
                 >
-                  {tab.label}
+                  {t(`canvas.picker.professional.${tab.key}`)}
                 </button>
               ))}
             </div>
-            <div className={`node-picker-scroll overflow-y-auto overscroll-contain px-2.5 pt-1 pb-2.5 ${activeTab === 3 ? "max-h-[min(424px,calc(100dvh-144px))]" : "max-h-[min(366px,calc(100dvh-144px))]"}`}>
+            <div className={`node-picker-scroll overflow-y-auto overscroll-contain px-2.5 pt-1 pb-2.5 ${PROFESSIONAL_NODE_PICKER_TABS[activeTab].key === "snippets" ? "max-h-[min(424px,calc(100dvh-144px))]" : "max-h-[min(366px,calc(100dvh-144px))]"}`}>
               {(() => {
                 const tab = PROFESSIONAL_NODE_PICKER_TABS[activeTab];
-                if (tab.label === "Snippets") return <SnippetsTab worldX={nodePicker.worldX} worldY={nodePicker.worldY} onInserted={closeNodePicker} />;
+                if (tab.key === "snippets") return <SnippetsTab worldX={nodePicker.worldX} worldY={nodePicker.worldY} onInserted={closeNodePicker} />;
                 if (!tab.groups.length) {
                   return (
                     <div className="flex flex-col items-center justify-center py-8">
                       <span className="text-xs" style={{ color: "rgba(248,248,248,0.3)" }}>
-                        {tab.label}
+                        {t(`canvas.picker.professional.${tab.key}`)}
                       </span>
                       <span className="mt-1 text-[10px]" style={{ color: "rgba(248,248,248,0.2)" }}>
-                        即将开放
+                        {t("canvas.picker.comingSoon")}
                       </span>
                     </div>
                   );
                 }
                 return tab.groups.map((group) => (
-                  <div key={group.label ?? "_"} className="grid gap-0.5 mb-0.5 last:mb-0">
-                    {group.label && (
+                  <div key={group.key ?? "_"} className="grid gap-0.5 mb-0.5 last:mb-0">
+                    {group.key && (
                       <div className="wf-picker-section">
-                        {group.label}
+                        {group.key === "ai" ? "AI" : t(`canvas.picker.professional.${group.key}`)}
                       </div>
                     )}
                     {group.items.map((item) => (
@@ -272,7 +276,7 @@ export function NodePicker() {
                         className="flex h-[30px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left transition-colors duration-100 hover:bg-white/10"
                       >
                         <PickerIcon name={item.icon} size={16} style={{ color: ICON_COLOR, width: 16 }} />
-                        <span className="text-sm">{item.label}</span>
+                        <span className="text-sm">{item.label ?? t(`canvas.picker.professional.${item.kind}`)}</span>
                       </button>
                     ))}
                   </div>
@@ -293,6 +297,7 @@ function PickerCategoryButton({
   category: CreativePickerCategory;
   onClick: () => void;
 }) {
+  const { t } = useTranslation();
   const hasChildren = Boolean(category.options?.length || category.optionGroups?.length);
   return (
     <button
@@ -307,8 +312,8 @@ function PickerCategoryButton({
         <PickerIcon name={category.icon} size={16} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{category.label}</span>
-        <span className="mt-0.5 block truncate text-xs" style={{ color: "var(--wf-muted)" }}>{category.description}</span>
+        <span className="block text-sm font-medium">{t(`canvas.picker.categories.${category.key}`)}</span>
+        <span className="mt-0.5 block truncate text-xs" style={{ color: "var(--wf-muted)" }}>{t(`canvas.picker.descriptions.${category.key}`)}</span>
       </span>
       {hasChildren && (
         <PickerIcon

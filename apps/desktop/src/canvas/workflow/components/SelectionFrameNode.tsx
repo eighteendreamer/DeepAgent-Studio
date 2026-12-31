@@ -2,6 +2,7 @@ import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent }
 import { continuousCornerStyle } from "../../../theme/continuousCorners";
 import type { NodeProps } from "@xyflow/react";
 import { Plus } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import type { WorkflowNode } from "../types";
 
 export const SELECTION_NODE_ID = "__selection-frame__";
@@ -107,6 +108,7 @@ function ConnectionButton({
 }
 
 export function SelectionFrameNode({ data }: NodeProps<WorkflowNode>) {
+  const { t } = useTranslation();
   // 该渲染节点是画布临时节点，不属于持久化的工作流数据联合类型。
   const connectionData = data as unknown as SelectionFrameNodeData;
   const nodeIds = connectionData.selectedNodeIds ?? [];
@@ -122,13 +124,13 @@ export function SelectionFrameNode({ data }: NodeProps<WorkflowNode>) {
     >
       <ConnectionButton
         side="left"
-        label="批量连接到选中节点"
+        label={t("canvas.selectionFrame.connectToSelected")}
         nodeIds={nodeIds}
         data={connectionData}
       />
       <ConnectionButton
         side="right"
-        label="批量连接选中节点"
+        label={t("canvas.selectionFrame.connectSelected")}
         nodeIds={nodeIds}
         data={connectionData}
       />

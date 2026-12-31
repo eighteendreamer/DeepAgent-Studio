@@ -380,6 +380,7 @@ test("embedding schema reaches the real model editor with embedding-only options
   const selections = [];
   const noop = () => null;
   const { SchemaObjectEditor } = loadTypeScript("../src/canvas/workflow/components/SchemaConfigForm.tsx", {
+    "react-i18next": require("./test-i18n.cjs"),
     "../utils/nodeRegistry": registry,
     "../utils/configSchema": configSchema,
     "../store/canvasSettingsStore": { scenarioModelOptions, useCanvasSettingsStore: (select) => select({ providers }) },
@@ -604,7 +605,31 @@ test("the text category's 文生图 entry produces an image node, not a text car
   const textCategory = canvasTypes.CREATIVE_NODE_PICKER_CATEGORIES.find((item) => item.key === "text");
   const option = textCategory.options.find((item) => item.key === "text-to-image");
   assert.equal(option.kind, "image-gen");
-  assert.equal(option.label, "文生图");
+  const { t } = require("./test-i18n.cjs");
+  assert.equal(t(option.labelKey ?? `canvas.picker.options.${option.key}`), "文生图");
+});
+
+test("node picker translations cover every creative option and professional tab", () => {
+  const { default: i18n } = require("./test-i18n.cjs");
+  const exists = key => assert.ok(i18n.exists(key), key);
+  for (const category of canvasTypes.CREATIVE_NODE_PICKER_CATEGORIES) {
+    exists(`canvas.picker.categories.${category.key}`);
+    exists(`canvas.picker.descriptions.${category.key}`);
+    const groups = category.optionGroups ?? [];
+    for (const group of groups) exists(`canvas.picker.options.${group.key}`);
+    for (const option of [...(category.options ?? []), ...groups.flatMap(group => group.options)]) {
+      exists(option.labelKey ?? `canvas.picker.options.${option.key}`);
+    }
+  }
+  for (const tab of canvasTypes.PROFESSIONAL_NODE_PICKER_TABS) {
+    exists(`canvas.picker.professional.${tab.key}`);
+    for (const group of tab.groups) {
+      if (group.key && group.key !== "ai") exists(`canvas.picker.professional.${group.key}`);
+      for (const item of group.items) {
+        if (!item.label) exists(`canvas.picker.professional.${item.kind}`);
+      }
+    }
+  }
 });
 
 /**

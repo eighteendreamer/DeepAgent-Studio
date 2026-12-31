@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useTranslation } from "react-i18next";
 import { Check, Crop, X } from "lucide-react";
 import { Input } from "../../../components/shadcn/input";
 import { cropImageToRect } from "../utils/gridCrop";
@@ -25,9 +26,9 @@ interface Rect {
 const MIN_CROP = 40;
 const PADDING = 40;
 
-const RATIOS: Array<{ key: string; label: string; value: number | null }> = [
-  { key: "free", label: "自由", value: null },
-  { key: "original", label: "原图", value: null },
+const RATIOS: Array<{ key: string; labelKey?: string; label?: string; value: number | null }> = [
+  { key: "free", labelKey: "canvas.crop.free", value: null },
+  { key: "original", labelKey: "canvas.crop.original", value: null },
   { key: "1:1", label: "1:1", value: 1 },
   { key: "4:5", label: "4:5", value: 4 / 5 },
   { key: "3:4", label: "3:4", value: 3 / 4 },
@@ -47,6 +48,7 @@ function clamp(v: number, min: number, max: number) {
 }
 
 export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCancel }: Props) {
+  const { t } = useTranslation();
   const [source, setSource] = useState("");
 
   useEffect(() => {
@@ -270,12 +272,12 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
         <div className="flex items-center gap-2">
           <Crop className="h-4 w-4" style={{ color: "var(--wf-accent)" }} />
           <span className="text-sm font-medium" style={{ color: "rgba(255,255,255,0.85)" }}>
-            裁剪 · {itemName}
+            {t("canvas.crop.title", { name: itemName })}
           </span>
         </div>
         <button
           onClick={onCancel}
-          aria-label="关闭裁剪" className="ui-icon-button flex size-8"
+          aria-label={t("canvas.crop.close")} className="ui-icon-button flex size-8"
         >
           <X className="h-4 w-4" style={{ color: "rgba(255,255,255,0.7)" }} />
         </button>
@@ -303,7 +305,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
 
         {!ready && (
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-sm" style={{ color: "rgba(255,255,255,0.5)" }}>加载中...</span>
+            <span className="text-sm" style={{ color: "rgba(255,255,255,0.5)" }}>{t("canvas.common.loading")}</span>
           </div>
         )}
 
@@ -396,7 +398,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
                 color: ratioKey === r.key ? "var(--wf-accent-text)" : "rgba(255,255,255,0.6)",
               }}
             >
-              {r.label}
+              {r.labelKey ? t(r.labelKey) : r.label}
             </button>
           ))}
           <div className="h-[18px] w-px" style={{ background: "rgba(255,255,255,0.12)" }} />
@@ -408,8 +410,8 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
           <Input
             type="number"
             min={1}
-            aria-label="裁剪宽度"
-            placeholder="宽"
+            aria-label={t("canvas.crop.width")}
+            placeholder={t("canvas.crop.widthShort")}
             value={customW}
             onChange={(e) => setCustomW(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
@@ -418,8 +420,8 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
           <Input
             type="number"
             min={1}
-            aria-label="裁剪高度"
-            placeholder="高"
+            aria-label={t("canvas.crop.height")}
+            placeholder={t("canvas.crop.heightShort")}
             value={customH}
             onChange={(e) => setCustomH(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && applyCustomSize()}
@@ -430,7 +432,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
             className="h-8 rounded-[10px] px-[9px] text-[13px] transition-colors hover:bg-white/10"
             style={{ color: "var(--wf-muted)" }}
           >
-            应用
+            {t("canvas.common.apply")}
           </button>
           {crop && imgRect && imgRef.current && (
             <span className="ml-2 text-xs tabular-nums" style={{ color: "rgba(255,255,255,0.35)" }}>
@@ -446,7 +448,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
             className="rounded-full px-4 py-2 text-sm font-medium transition-colors hover:bg-white/10"
             style={{ color: "rgba(255,255,255,0.7)" }}
           >
-            取消
+            {t("canvas.common.cancel")}
           </button>
           <button
             onClick={handleConfirm}
@@ -455,7 +457,7 @@ export function CropOverlay({ imageUrl, itemName, initialRatio, onConfirm, onCan
             style={{ background: "var(--wf-accent)", color: "white" }}
           >
             <Check className="h-4 w-4" />
-            {confirming ? "处理中..." : "确认裁剪"}
+            {confirming ? t("canvas.common.processing") : t("canvas.crop.confirm")}
           </button>
         </div>
       </div>

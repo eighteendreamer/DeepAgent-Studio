@@ -1,4 +1,5 @@
 import { HoverInfo } from "../../../components/ui/HoverInfo";
+import { useTranslation } from "react-i18next";
 import type { CreativeNodeKind } from "../types";
 import { promptFieldOf, useDefaultUserPrompt } from "../utils/canvasPromptProfile";
 
@@ -15,20 +16,21 @@ export function PromptRestoreButton({
   value: string;
   onUpdate: (patch: Record<string, unknown>) => void;
 }) {
+  const { t } = useTranslation();
   const defaultPrompt = useDefaultUserPrompt(kind);
   const field = kind ? promptFieldOf(kind) : undefined;
   if (!field || !defaultPrompt.trim()) return null;
   if (value.trim() === defaultPrompt.trim()) return null;
 
   return (
-    <HoverInfo content="恢复为该节点提示词档案的默认内容"><button
+    <HoverInfo content={t("canvas.prompt.restoreHint")}><button
       type="button"
 
       onClick={() => onUpdate({ [field]: defaultPrompt })}
       className="self-start text-[10px] transition-colors hover:underline"
       style={{ color: "rgba(248,248,248,0.45)" }}
     >
-      恢复默认提示词
+      {t("canvas.prompt.restoreDefault")}
     </button></HoverInfo>
   );
 }

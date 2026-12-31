@@ -443,7 +443,7 @@ test("closing waits for both graph and preferences, and save failure keeps the w
   assert.equal(handler, undefined);
 });
 
-const output = load(`${base}components/NodeTextOutput.tsx`);
+const output = load(`${base}components/NodeTextOutput.tsx`, { "react-i18next": require("./test-i18n.cjs") });
 const outputUtils = load(`${base}utils/nodeOutput.ts`);
 for (const [filename, exported, kind] of [
   ["creative/TextGenNode", "TextGenContent", "text-gen"],
@@ -462,8 +462,10 @@ for (const [filename, exported, kind] of [
     assert.ok(!html.includes("USER_INPUT") && !html.includes("SYSTEM_INPUT"));
     assert.ok(!html.includes("nodrag"), "正文不能禁用 React Flow 节点拖动");
     const empty = renderToStaticMarkup(React.createElement(component, { data: { ...data, output: undefined, result: undefined } }));
-    assert.ok(empty.includes("运行后显示输出"));
     assert.ok(!empty.includes("USER_INPUT"));
+    assert.ok(!empty.includes("SYSTEM_INPUT"));
+    assert.ok(!empty.includes("AI_OUTPUT"));
+    assert.ok(empty.includes("运行后显示输出"));
   });
 }
 
