@@ -630,6 +630,7 @@ struct SandboxManifestHelper {
     required: bool,
     bundled: bool,
     sha256: Option<String>,
+    signature: Option<String>,
 }
 
 #[cfg(windows)]
@@ -643,6 +644,15 @@ struct SandboxManifestVerification {
 
 #[cfg(windows)]
 fn verify_windows_helper(helper: &Path) -> std::result::Result<(), String> {
+    verify_windows_package(helper, option_env!("DEEPAGENT_SANDBOX_PUBLIC_KEY"))
+}
+
+#[cfg(windows)]
+fn verify_windows_package(
+    helper: &Path,
+    pinned_key: Option<&str>,
+) -> std::result::Result<(), String> {
+    use base64::{engine::general_purpose, Engine};
     let manifest_path = helper
         .parent()
         .map(|parent| parent.join("manifest.json"))
@@ -657,9 +667,11 @@ fn verify_windows_helper(helper: &Path) -> std::result::Result<(), String> {
                 manifest_path.display()
             )
         })?;
-    if manifest.verification.protocol_compatibility_required
-        && manifest.protocol != "native-sandbox-v1"
-    {
+    let policy = &manifest.verification;
+    if !policy.protocol_compatibility_required || !policy.digest_required {
+        return Err("sandbox manifest must require protocol and digest checks".into());
+    }
+    if manifest.protocol != "native-sandbox-v1" {
         return Err(format!(
             "sandbox manifest protocol mismatch: {}",
             manifest.protocol
@@ -671,28 +683,83 @@ fn verify_windows_helper(helper: &Path) -> std::result::Result<(), String> {
         .into_iter()
         .find(|entry| entry.id == "deepagent-command-runner")
         .ok_or_else(|| "sandbox manifest does not declare deepagent-command-runner".to_string())?;
-    if entry.required && !entry.bundled {
+    if !entry.required || !entry.bundled {
         return Err("required Windows sandbox helper is not bundled".to_string());
     }
-    if manifest.verification.digest_required {
-        let expected = entry
-            .sha256
-            .filter(|digest| {
-                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
-            })
-            .ok_or_else(|| "sandbox manifest has no valid helper SHA-256".to_string())?;
-        let actual = crate::runtime_service::sha256_file(helper)
-            .map_err(|error| format!("hash Windows sandbox helper: {error}"))?;
-        if !actual.eq_ignore_ascii_case(&expected) {
-            return Err(format!(
-                "Windows sandbox helper digest mismatch: expected {expected}, got {actual}"
-            ));
-        }
+    let expected = entry.sha256.ok_or("sandbox manifest missing SHA-256")?;
+    let actual = crate::runtime_service::sha256_file(helper)
+        .map_err(|error| format!("hash Windows sandbox helper: {error}"))?;
+    if !actual.eq_ignore_ascii_case(&expected) {
+        return Err(format!(
+            "Windows sandbox helper digest mismatch: expected {expected}, got {actual}"
+        ));
     }
-    if manifest.verification.signature_required {
+    // Trust the build-time pin only. A writable manifest cannot change the key,
+    // select a different verifier, or opt a packaged binary out of verification.
+    if let Some(pin) = pinned_key {
+        if !policy.signature_required {
+            return Err("packaged sandbox requires a signed helper".into());
+        }
+        let public_key = general_purpose::URL_SAFE_NO_PAD
+            .decode(pin)
+            .map_err(|_| "invalid compiled sandbox public key")?;
+        let signature = general_purpose::STANDARD
+            .decode(entry.signature.ok_or("missing sandbox helper signature")?)
+            .map_err(|_| "invalid sandbox helper signature encoding")?;
+        let message = format!("native-sandbox-v1:deepagent-command-runner:{actual}");
+        ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
+            .verify(message.as_bytes(), &signature)
+            .map_err(|_| "Windows sandbox helper signature verification failed")?;
+    } else if !cfg!(debug_assertions) || policy.signature_required {
+        // Standalone release binaries without a package pin retain OS trust.
         verify_windows_authenticode(helper)?;
     }
     Ok(())
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn pinned_sandbox_checks_the_actual_binary_and_rejects_policy_downgrades() {
+    use base64::{engine::general_purpose, Engine};
+    use ring::signature::{Ed25519KeyPair, KeyPair};
+    let dir = tempfile::tempdir().unwrap();
+    let helper = dir.path().join("deepagent-command-runner.exe");
+    let manifest = dir.path().join("manifest.json");
+    std::fs::write(&helper, b"fixture").unwrap();
+    let hash = crate::runtime_service::sha256_file(&helper).unwrap();
+    let pair = Ed25519KeyPair::from_seed_unchecked(&[42; 32]).unwrap();
+    let pin = general_purpose::URL_SAFE_NO_PAD.encode(pair.public_key());
+    let message = format!("native-sandbox-v1:deepagent-command-runner:{hash}");
+    let sig = general_purpose::STANDARD.encode(pair.sign(message.as_bytes()));
+    let mut meta = serde_json::json!({
+        "protocol":"native-sandbox-v1",
+        "helpers":{"windows":[{"id":"deepagent-command-runner","bundled":true,
+            "required":true,"sha256":hash,"signature":sig}]},
+        "verification":{"signatureRequired":true,"digestRequired":true,
+            "protocolCompatibilityRequired":true}
+    });
+    let verify = |data: &serde_json::Value, key: &str| {
+        std::fs::write(&manifest, data.to_string()).unwrap();
+        verify_windows_package(&helper, Some(key))
+    };
+    verify(&meta, &pin).unwrap();
+    assert!(verify(&meta, &general_purpose::URL_SAFE_NO_PAD.encode([0; 32])).is_err());
+    for flag in [
+        "signatureRequired",
+        "digestRequired",
+        "protocolCompatibilityRequired",
+    ] {
+        meta["verification"][flag] = false.into();
+        assert!(verify(&meta, &pin).is_err());
+        meta["verification"][flag] = true.into();
+    }
+    std::fs::write(&helper, b"changed").unwrap();
+    assert!(verify(&meta, &pin).unwrap_err().contains("digest mismatch"));
+    meta["helpers"]["windows"][0]["sha256"] =
+        crate::runtime_service::sha256_file(&helper).unwrap().into();
+    assert!(verify(&meta, &pin)
+        .unwrap_err()
+        .contains("signature verification failed"));
 }
 
 #[cfg(windows)]

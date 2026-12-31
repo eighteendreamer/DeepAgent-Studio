@@ -16,36 +16,23 @@ if (!$version -or $ui.version -cne $version -or $package.version -cne $version -
 if ($Development -and $version -cnotmatch '^\d+\.\d+\.\d+-dev\.\d+$') {
     throw 'Development packaging requires an explicit x.y.z-dev.N version'
 }
-if (!$Development -and !$env:WINDOWS_CERTIFICATE) {
-    throw 'Windows release builds require WINDOWS_CERTIFICATE for the sandbox helper'
+if (!$Development -and $version -cnotmatch '^\d+\.\d+\.\d+$') {
+    throw 'Release packaging requires a stable x.y.z version'
 }
 if ((rustc -vV) -notcontains 'host: x86_64-pc-windows-msvc') { throw 'Expected a Windows x64 MSVC host' }
 
 $previousKey = $env:TAURI_SIGNING_PRIVATE_KEY
-$override = $null
 Push-Location $desktop
 try {
     if (!$previousKey) { $env:TAURI_SIGNING_PRIVATE_KEY = (Resolve-Path '.tmp/deepagent-studio-updater.key').Path }
     $options = @('build', '--bundles', 'nsis', '--ci')
-    if ($Development) {
-        # Use the project's dev helper builder. Do not reuse stale sandbox resources.
-        $hook = $config.build.beforeBuildCommand
-        $expected = 'node scripts/prepare-sandbox-helper.cjs build'
-        if (!$hook.Contains($expected)) { throw 'Sandbox build hook has changed. Review the development configuration.' }
-        $devHook = $hook.Replace($expected, 'node scripts/prepare-sandbox-helper.cjs dev')
-        # Pass a file so pnpm.cmd does not reinterpret JSON quotes or shell operators.
-        $override = Join-Path ([IO.Path]::GetTempPath()) ("deepagent-{0}.json" -f [guid]::NewGuid())
-        @{ build = @{ beforeBuildCommand = $devHook } } | ConvertTo-Json | Set-Content -LiteralPath $override -Encoding utf8
-        $options += @('--config', $override)
-        Write-Warning 'Local development only. The sandbox helper uses development signing policy.'
-    }
+    if ($Development) { Write-Warning 'Local development package only.' }
     $started = [DateTime]::UtcNow
     '' | pnpm tauri @options
     if ($LASTEXITCODE) { throw 'Desktop build failed. Do not reuse existing installers.' }
 } finally {
     $env:TAURI_SIGNING_PRIVATE_KEY = $previousKey
     Pop-Location
-    if ($override -and (Test-Path -LiteralPath $override)) { Remove-Item -LiteralPath $override }
 }
 
 $release = Join-Path $desktop 'src-tauri/target/release'

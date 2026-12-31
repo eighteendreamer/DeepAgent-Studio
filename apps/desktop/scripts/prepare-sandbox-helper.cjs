@@ -117,18 +117,43 @@ function signWindowsHelper(file, env = process.env) {
   }
 }
 
+// One signing key per package. Only the public half leaves this process, via
+// the compiler environment, never via the installed, replaceable manifest.
+function signedMessage(digest) {
+  return Buffer.from("native-sandbox-v1:deepagent-command-runner:" + digest);
+}
+
 function writeRuntimeManifest(source, destination, helperDigest, { signatureRequired }) {
   const manifest = JSON.parse(fs.readFileSync(source, "utf8"));
   const windowsHelper = manifest.helpers?.windows?.find(
     (helper) => helper.id === "deepagent-command-runner",
   );
-  if (windowsHelper) {
-    windowsHelper.bundled = true;
-    windowsHelper.sha256 = helperDigest;
+  if (!windowsHelper) throw new Error("Missing Windows sandbox helper declaration");
+  windowsHelper.bundled = true;
+  windowsHelper.sha256 = helperDigest;
+  let publicKey;
+  if (signatureRequired) {
+    const pair = crypto.generateKeyPairSync("ed25519");
+    windowsHelper.signature = crypto.sign(null, signedMessage(helperDigest), pair.privateKey).toString("base64");
+    publicKey = pair.publicKey.export({ format: "jwk" }).x;
   }
   manifest.verification.signatureRequired = signatureRequired;
   fs.mkdirSync(path.dirname(destination), { recursive: true });
   fs.writeFileSync(destination, `${JSON.stringify(manifest, null, 2)}\n`);
+  return publicKey;
+}
+
+function verifyPreparedHelper(root, publicKey) {
+  const dir = path.join(root, "apps/desktop/src-tauri/resources/sandbox");
+  const manifest = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8"));
+  const helper = manifest.helpers.windows.find(item => item.id === "deepagent-command-runner");
+  const digest = sha256(path.join(dir, "deepagent-command-runner.exe"));
+  const key = crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: publicKey }, format: "jwk" });
+  if (!manifest.verification.signatureRequired || !manifest.verification.digestRequired ||
+      manifest.protocol !== "native-sandbox-v1" || helper?.sha256 !== digest ||
+      !crypto.verify(null, signedMessage(digest), key, Buffer.from(helper.signature, "base64"))) {
+    throw new Error("Packaged Windows sandbox helper verification failed");
+  }
 }
 
 async function prepareSandboxHelper({
@@ -160,7 +185,7 @@ async function prepareSandboxHelper({
   const targetResource = path.join(root, "target", profile, "resources/sandbox/deepagent-command-runner.exe");
   const runtimeManifest = path.join(root, "target", profile, "resources/sandbox/manifest.json");
   const required = [manifest, targetResource, runtimeManifest];
-  if (isFresh({ cacheFile, key, inputs, artifact: destination, required })) {
+  if (!plan.release && isFresh({ cacheFile, key, inputs, artifact: destination, required })) {
     console.log(`[prepare-sandbox-helper] cached: ${destination}`);
     return { ...plan, skipped: false, executable: destination, destination, cached: true };
   }
@@ -171,13 +196,10 @@ async function prepareSandboxHelper({
   const stat = fs.statSync(executable);
   if (!stat.isFile() || stat.size === 0) throw new Error("sandbox helper executable is missing or empty");
 
-  if (plan.release && !env.WINDOWS_CERTIFICATE) {
-    throw new Error("WINDOWS_CERTIFICATE is required for a release Windows sandbox helper");
-  }
   const copied = copyIfChanged(executable, destination);
   if (env.WINDOWS_CERTIFICATE) signWindowsHelper(destination, env);
   const targetCopied = copyIfChanged(destination, targetResource);
-  writeRuntimeManifest(template, manifest, sha256(destination), {
+  const publicKey = writeRuntimeManifest(template, manifest, sha256(destination), {
     signatureRequired: plan.release,
   });
   copyIfChanged(manifest, runtimeManifest);
@@ -190,14 +212,23 @@ async function prepareSandboxHelper({
     destination,
     targetResource,
     runtimeManifest,
+    publicKey,
     copied: copied || targetCopied,
   };
 }
 
-module.exports = { buildPlan, prepareSandboxHelper, runCargo };
+module.exports = { buildPlan, prepareSandboxHelper, verifyPreparedHelper, runCargo };
 
 if (require.main === module) {
-  prepareSandboxHelper({ mode: process.argv[2] || "dev" }).catch((error) => {
+  const mode = process.argv[2] || "dev";
+  const run = async () => {
+    if (mode === "build" && buildPlan(mode, process.env, rustHost()).target.includes("-windows-")) {
+      if (!process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY) throw new Error("Run pnpm tauri build to prepare the signed Windows helper");
+      return verifyPreparedHelper(repoRoot, process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY);
+    }
+    await prepareSandboxHelper({ mode });
+  };
+  run().catch((error) => {
     console.error(`[prepare-sandbox-helper] ${error.message}`);
     process.exitCode = 1;
   });

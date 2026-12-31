@@ -101,16 +101,21 @@ test("the native Tauri entry inherits Perl and restores its process environment 
   const result = spawnSync(process.execPath, ["-e", `
     const assert = require("node:assert/strict");
     const cli = require.resolve("@tauri-apps/cli");
+    const sandbox = require.resolve("./prepare-sandbox-helper.cjs");
+    require.cache[sandbox] = { exports: { prepareSandboxHelper: async () => ({ publicKey: "package-public-key" }) } };
+    delete process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY;
     require.cache[cli] = { exports: { run: async () => {
       assert.equal(process.env.OPENSSL_SRC_PERL, "prepared/perl.exe");
+      assert.equal(process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY, "package-public-key");
       throw new Error("synthetic Tauri failure");
     } } };
     process.env.OPENSSL_SRC_PERL = "original/perl.exe";
-    require("./prepare-sidecar.cjs").runTauri(["build"], {
+    require("./prepare-sidecar.cjs").runTauri(["build", "--target", "x86_64-pc-windows-msvc"], {
       prepareEnv: async ({env}) => ({...env, OPENSSL_SRC_PERL:"prepared/perl.exe"}),
     }).then(() => { throw new Error("expected failure"); }, error => {
       assert.match(error.message, /synthetic Tauri failure/);
       assert.equal(process.env.OPENSSL_SRC_PERL, "original/perl.exe");
+      assert.equal(process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY, undefined);
     }).catch(error => { console.error(error); process.exitCode = 1; });
   `], { cwd: __dirname, encoding: "utf8", windowsHide: true });
   assert.equal(result.status, 0, result.stderr);
@@ -221,10 +226,24 @@ test("the Cargo JSON reader accepts only the CLI bin and preserves subprocess fa
 
 
 test("Tauri and CLI use the same verified sandbox helper and manifest", async (t) => {
-  const { prepareSandboxHelper } = require("./prepare-sandbox-helper.cjs");
+  const { prepareSandboxHelper, verifyPreparedHelper } = require("./prepare-sandbox-helper.cjs");
   const { root, executable } = fixture(t);
   const options = { root, host, env: {}, prepareEnv: unchangedEnv, build: async () => executable };
-  await assert.rejects(prepareSandboxHelper({ ...options, mode: "build" }), /WINDOWS_CERTIFICATE/);
+  const release = await prepareSandboxHelper({ ...options, mode: "build" });
+  const signed = JSON.parse(fs.readFileSync(release.runtimeManifest, "utf8"));
+  assert.equal(signed.verification.signatureRequired, true);
+  const crypto = require("node:crypto");
+  const key = crypto.createPublicKey({ key: { kty: "OKP", crv: "Ed25519", x: release.publicKey }, format: "jwk" });
+  const entry = signed.helpers.windows[0];
+  const message = Buffer.from("native-sandbox-v1:deepagent-command-runner:" + entry.sha256);
+  assert.ok(crypto.verify(null, message, key, Buffer.from(entry.signature, "base64")));
+  verifyPreparedHelper(root, release.publicKey);
+  const rebuilt = await prepareSandboxHelper({ ...options, mode: "build" });
+  assert.notEqual(rebuilt.publicKey, release.publicKey);
+  assert.throws(() => verifyPreparedHelper(root, release.publicKey), /verification failed/);
+  fs.appendFileSync(rebuilt.destination, "changed");
+  assert.throws(() => verifyPreparedHelper(root, rebuilt.publicKey), /verification failed/);
+  assert.equal(fs.readFileSync(release.runtimeManifest, "utf8").includes(release.publicKey), false);
   const result = await prepareSandboxHelper(options);
   const bundled = path.join(path.dirname(result.destination), "manifest.json");
   const manifest = JSON.parse(fs.readFileSync(bundled, "utf8"));

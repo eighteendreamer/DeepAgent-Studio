@@ -76,7 +76,7 @@ async function prepareSidecar({
   const destination = path.join(root, "apps/desktop/src-tauri/binaries", `deepagent-${plan.target}${plan.target.includes("-windows-") ? ".exe" : ""}`);
   const cacheFile = path.join(root, "target", ".deepagent-sidecar-cache.json");
   const inputs = [path.join(root, "Cargo.toml"), path.join(root, "Cargo.lock"), path.join(root, "apps/cli"), path.join(root, "crates")];
-  const key = `${plan.target}:${plan.release ? "release" : "debug"}`;
+  const key = `${plan.target}:${plan.release ? "release" : "debug"}:${env.DEEPAGENT_SANDBOX_PUBLIC_KEY || ""}`;
   if (isFresh({ cacheFile, key, inputs, artifact: destination })) {
     console.log(`[prepare-sidecar] cached: ${destination}`);
     return { ...plan, executable: destination, destination, copied: false, cached: true };
@@ -108,12 +108,23 @@ async function prepareSidecar({
   return { ...plan, executable, destination, copied };
 }
 
-async function runTauriCli(args, env) {
+async function runTauriCli(args, env, packaging) {
   // The native Tauri CLI inherits this process environment for its own Cargo
   // build and beforeBuildCommand; both must use the same Perl as the sidecar.
   const previous = process.env.OPENSSL_SRC_PERL;
+  const previousKey = process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY;
+  if (packaging && (env.TAURI_ENV_TARGET_TRIPLE?.includes("-windows-") ?? process.platform === "win32")) {
+    const { prepareSandboxHelper } = require("./prepare-sandbox-helper.cjs");
+    const { publicKey } = await prepareSandboxHelper({ mode: "build", env: { ...env, TAURI_ENV_DEBUG: "false" } });
+    if (!publicKey) throw new Error("Missing Windows sandbox public key");
+    // Tauri's beforeBuildCommand builds the CLI, then Tauri builds the desktop.
+    // Both compile the same trust anchor into AppCore.
+    process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY = publicKey;
+  }
   if (env.OPENSSL_SRC_PERL) process.env.OPENSSL_SRC_PERL = env.OPENSSL_SRC_PERL;
   try { await require("@tauri-apps/cli").run(args); } finally {
+    if (previousKey === undefined) delete process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY;
+    else process.env.DEEPAGENT_SANDBOX_PUBLIC_KEY = previousKey;
     if (previous === undefined) delete process.env.OPENSSL_SRC_PERL;
     else process.env.OPENSSL_SRC_PERL = previous;
   }
@@ -144,7 +155,7 @@ async function runTauri(args, {
       TAURI_ENV_DEBUG: options.includes("--release") ? "false" : "true",
     }, envIsPrepared: true });
   }
-  await run(args, env);
+  await run(args, env, builds && options[0] === "build");
 }
 
 module.exports = { buildPlan, prepareSidecar, runCargo, runTauri };

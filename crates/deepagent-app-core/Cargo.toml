@@ -122,6 +122,7 @@ portable-pty = "0.8"
 # ships no backend by default, so we must enable one explicitly or `set` becomes
 # a no-op that never persists. These are additive features on the same crate.
 [target.'cfg(windows)'.dependencies]
+ring = "0.17.14"
 xcap = { version = "=0.9.10", features = ["wgc"], optional = true }
 keyring = { version = "3", optional = true, features = ["windows-native"] }
 # The confined SDK profile uses the already-locked Win32 bindings, not shell

@@ -93,9 +93,10 @@ pnpm -C apps/installer install --frozen-lockfile
 ./apps/installer/scripts/package-windows.ps1 -Development
 ```
 
-`-Development` 仅支持 `x.y.z-dev.N` 本地测试，重新编译开发模式沙箱助手，保留完整前端构建和
-updater 签名。正式打包去掉该开关，需为沙箱助手提供 `WINDOWS_CERTIFICATE` 和对应密码。
-签名密钥从 `TAURI_SIGNING_PRIVATE_KEY` 或桌面端 `.tmp/deepagent-studio-updater.key` 读取。
+`-Development` 仅支持 `x.y.z-dev.N` 本地测试。正式包使用稳定版本 `x.y.z`，去掉该开关。
+两种安装包均通过 `pnpm tauri build` 构建。每次封装生成独立的临时 Ed25519 密钥对，给沙箱助手的协议、标识和 SHA-256 签名。私钥仅用于本次构建，桌面端和 CLI 编译时固定同一公钥。不要混用不同构建的二进制与资源。验证失败时 MXC 不可用，不能降级为直接执行。
+可选的 `WINDOWS_CERTIFICATE` 和密码用于额外的 Authenticode 签名。应用内验签不改变 Windows 对发布者的信任。
+updater 签名密钥从 `TAURI_SIGNING_PRIVATE_KEY` 或桌面端 `.tmp/deepagent-studio-updater.key` 读取。
 手动安装请交付 `target/installer-package/output/<版本>/DeepAgent-Studio-Setup-x64.exe`。
 本地脚本不发布，也不为外层 Setup 签署 Authenticode。
 
