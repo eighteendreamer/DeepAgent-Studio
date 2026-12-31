@@ -95,6 +95,16 @@ function signWindowsHelper(file, env = process.env) {
   const certificate = env.WINDOWS_CERTIFICATE;
   if (!certificate) throw new Error("WINDOWS_CERTIFICATE is required to sign the Windows sandbox helper");
   const password = env.WINDOWS_CERTIFICATE_PASSWORD || "";
+  // Windows SDK 10.0.26100's SignTool rejects the HTTPS form of DigiCert's
+  // RFC 3161 endpoint with "Invalid Timestamp URL" before it makes a request.
+  // Keep the documented HTTP endpoint as the default. The timestamp response
+  // is signed, and callers with a compatible SDK can override it explicitly.
+  const timestampUrl = env.WINDOWS_TIMESTAMP_URL || "http://timestamp.digicert.com";
+  let parsedTimestamp;
+  try { parsedTimestamp = new URL(timestampUrl); } catch { throw new Error("WINDOWS_TIMESTAMP_URL must be an absolute http(s) URL"); }
+  if (!(["http:", "https:"].includes(parsedTimestamp.protocol))) {
+    throw new Error("WINDOWS_TIMESTAMP_URL must use http or https");
+  }
   const pfx = path.join(os.tmpdir(), `deepagent-sandbox-${process.pid}.pfx`);
   try {
     fs.writeFileSync(pfx, Buffer.from(certificate, "base64"));
@@ -107,7 +117,7 @@ function signWindowsHelper(file, env = process.env) {
     }
     const signtool = lookup.stdout.trim();
     const signed = spawnSync(signtool, [
-      "sign", "/fd", "SHA256", "/td", "SHA256", "/tr", "https://timestamp.digicert.com",
+      "sign", "/fd", "SHA256", "/td", "SHA256", "/tr", timestampUrl,
       "/f", pfx, "/p", password, file,
     ], { stdio: "inherit", windowsHide: true });
     if (signed.error) throw signed.error;
