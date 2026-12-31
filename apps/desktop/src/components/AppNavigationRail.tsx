@@ -1,4 +1,4 @@
-import { Blocks, BookOpen, Clock, Database, Ellipsis, House, MessageCircle, MonitorUp, Search, Server, SquarePen, type LucideIcon } from "lucide-react";
+import { Blocks, BookOpen, Clock, Database, Ellipsis, House, MessageCircle, Search, Server, SquarePen, type LucideIcon } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useState } from "react";
 import { useKeyboardBindings } from "../keyboardShortcuts";
@@ -28,7 +28,6 @@ interface Props {
   onOpenAutomation: () => void;
   onOpenRemote: () => void;
   onOpenDatabase: () => void;
-  onOpenSkydive?: () => void;
   onFeedback: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -108,12 +107,6 @@ export function AppNavigationRail(props: Props) {
       </DropdownMenu>
     </div>
     <div className="app-navigation-bottom">
-      <HoverInfo content="DAS-Skydive" side="right">
-        <Button variant="ghost" size="icon" className="app-navigation-button" aria-label="DAS-Skydive"
-          data-skydive-open onClick={() => props.onOpenSkydive?.()}>
-          <MonitorUp aria-hidden="true" />
-        </Button>
-      </HoverInfo>
       <HoverInfo content={t("feedback.title")} side="right">
         <Button variant="ghost" size="icon" className="app-navigation-button" aria-label={t("feedback.title")}
           data-feedback-open onClick={props.onFeedback}><MessageCircle /></Button>

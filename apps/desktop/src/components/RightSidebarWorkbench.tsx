@@ -16,21 +16,8 @@ import {
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
-import { openStudioCanvasWindow } from "../api";
 import { message } from "./message";
 import { Button } from "./shadcn/button";
-
-const STUDIO_CANVAS_CARD: ToolLauncherCard = {
-  type: "canvas",
-  title: "Studio Canvas",
-  desc: "Open extensible workspace",
-};
-
-const MOBILE_PREVIEW_CARD: ToolLauncherCard = {
-  type: "mobile_preview",
-  title: "Mobile preview",
-  desc: "Preview the mobile app",
-};
 
 interface RightSidebarWorkbenchProps {
   open: boolean;
@@ -88,7 +75,8 @@ export function RightSidebarWorkbench({
 
   const visibleTabs = useMemo(
     () => tabs.filter((tab) => getPluginDefinition(tab.type) != null
-      && (tab.type !== "utilities" || pluginAppCards.some(card => card.type === "utilities"))
+      && tab.type !== "mobile_preview"
+      && ((tab.type !== "utilities" && tab.type !== "recording") || pluginAppCards.some(card => card.type === tab.type))
       && (tab.type !== "browser" || pluginAppCards.some(card => card.type === "browser" && card.pluginId === "browser@builtin"))),
     [tabs, pluginAppCards],
   );
@@ -128,12 +116,7 @@ export function RightSidebarWorkbench({
   }, [activeTab, showPluginContent]);
 
   const workspaceWidth = Math.max(400, sidebarMinWidth);
-  const availablePluginCards = pluginAppCards;
-  const launcherCards: ToolLauncherCard[] = useMemo(
-    () => [...availablePluginCards, MOBILE_PREVIEW_CARD, STUDIO_CANVAS_CARD],
-    [availablePluginCards],
-  );
-
+  const launcherCards = pluginAppCards;
   const showHeader = visibleTabs.length > 0;
 
   useEffect(() => {
@@ -142,12 +125,6 @@ export function RightSidebarWorkbench({
 
   const handleLauncherSelect = (card: ToolLauncherCard, request?: PluginRenderContext["toolRequest"]) => {
     ++pending.current;
-    if (card.type === STUDIO_CANVAS_CARD.type) {
-      void openStudioCanvasWindow().catch((error) => {
-        message.error(t("chatView.canvasOpenFailed", { error: String(error) }));
-      });
-      return;
-    }
     if (card.type === "terminal" && onToggleTerminal) {
       onToggleTerminal();
       return;
@@ -180,10 +157,7 @@ export function RightSidebarWorkbench({
     toggleTerminal: onToggleTerminal,
     openSideChat: () => launch("chat"),
     openProjectMap: () => launch("project_map"),
-    openRecording: () => launch("recording"),
     openFilePreview: () => launch("file_preview"),
-    openUtilities: () => launch("utilities"),
-    openCanvas: () => handleLauncherSelect(STUDIO_CANVAS_CARD),
     searchFiles: () => launch("files", "search"),
     toggleFileTree: () => launch("files", open && activeTab?.type === "files" ? "toggleTree" : "showTree"),
     openBrowserTab: () => launch("browser", "address"),

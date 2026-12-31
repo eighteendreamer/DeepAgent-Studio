@@ -5,6 +5,28 @@ const path = require('node:path');
 const { loadTypeScript } = require('./audit-workflow-contract.cjs');
 const read = name => fs.readFileSync(path.join(__dirname, '..', name), 'utf8');
 
+test('hidden built-ins stay out of catalog and launchers without hiding same-name local plugins', async t => {
+  const previous = global.window;
+  global.window = { __TAURI_INTERNALS__: {} };
+  t.after(() => { global.window = previous; });
+  const ids = ['meeting-recorder@builtin', 'subagent-manager@builtin', 'utilities@builtin',
+    'utilities@local', 'side-chat@builtin', 'files@builtin'];
+  const api = loadTypeScript('../src/api.ts', {
+    './queryDispatcher': { invoke: async command => ids.map(id =>
+      command === 'list_plugins' ? { id, enabled: true } : { plugin_id: id }) },
+  });
+  assert.deepEqual((await api.listPlugins()).map(p => p.id), ids.slice(3));
+  assert.deepEqual((await api.listPluginApps()).map(a => a.plugin_id), ids.slice(3));
+});
+
+test('hidden workspaces have no rail, launcher or keyboard entry', () => {
+  const { APP_SHORTCUT_IDS } = loadTypeScript('../src/keyboardShortcutDefaults.ts');
+  for (const id of ['openRecording', 'openUtilities', 'openCanvas']) assert.ok(!APP_SHORTCUT_IDS.includes(id));
+  assert.ok(APP_SHORTCUT_IDS.includes('openFilePreview'));
+  assert.doesNotMatch(read('src/components/AppNavigationRail.tsx'), /data-skydive-open/);
+  assert.doesNotMatch(read('src/components/RightSidebarWorkbench.tsx'), /MOBILE_PREVIEW_CARD|STUDIO_CANVAS_CARD/);
+});
+
 test('operations opens the remote workspace and only the database retains a placeholder', () => {
   const rail = read('src/components/AppNavigationRail.tsx');
   const app = read('src/App.tsx');
