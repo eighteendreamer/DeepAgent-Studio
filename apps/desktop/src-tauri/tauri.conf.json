@@ -77,6 +77,9 @@
       "resources/pets/dsh-pet/ai-pet-7in1/SOURCE.json"
     ],
     "externalBin": ["binaries/deepagent"],
+    "macOS": {
+      "entitlements": "Entitlements.plist"
+    },
     "windows": {
       "nsis": {
         "installerIcon": "icons/icon.ico",

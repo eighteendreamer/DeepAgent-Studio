@@ -9000,6 +9000,7 @@ pub fn run() {
         .manage(startup_timeline.clone())
         .on_page_load(|webview, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                webview.state::<composer_voice::VoiceInput>().cancel_window(webview.label());
                 skydive::stop_owner(webview.app_handle(), Some(webview.label()));
             }
         })

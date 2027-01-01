@@ -33,7 +33,9 @@ export function ComposerVoice({ onEnd, streamerMode }: {
 
   useLayoutEffect(() => {
     const frame = controls.current?.closest(".composer-frame");
-    const id = crypto.randomUUID();
+    // Custom-protocol WebViews may not expose the secure-context randomUUID API.
+    const id = crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)),
+      byte => byte.toString(16).padStart(2, "0")).join("");
     let active = true;
     let listening = false;
     let signal: ((discard: boolean) => Promise<void>) | undefined;

@@ -597,105 +597,28 @@ mod cpal_impl {
             .map_err(|e| CoreError::Other(format!("create wav: {e}")))?;
         let writer: SharedWriter = Arc::new(Mutex::new(writer));
 
-        let err_fn = |e| eprintln!("[recording] stream error: {e}");
-        let stream = match config.sample_format() {
-            cpal::SampleFormat::F32 => {
-                let w = writer.clone();
-                let p = paused.clone();
-                let l = listener.clone();
-                let id = session_id.clone();
-                device.build_input_stream(
-                    &config.into(),
-                    move |data: &[f32], _: &_| {
-                        if p.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        if let Ok(mut guard) = w.lock() {
-                            if guard.is_some() || l.is_some() {
-                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
-                                for frame in data.chunks(channels) {
-                                    let avg =
-                                        frame.iter().copied().sum::<f32>() / channels.max(1) as f32;
-                                    let s = (avg.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
-                                    if let Some(wr) = guard.as_mut() {
-                                        let _ = wr.write_sample(s);
-                                    }
-                                    chunk.push(s);
-                                }
-                                if let Some(listener) = l.as_ref() {
-                                    listener(&id, &chunk, sample_rate);
-                                }
-                            }
-                        }
-                    },
-                    err_fn,
-                    None,
-                )
-            }
-            cpal::SampleFormat::I16 => {
-                let w = writer.clone();
-                let p = paused.clone();
-                let l = listener.clone();
-                let id = session_id.clone();
-                device.build_input_stream(
-                    &config.into(),
-                    move |data: &[i16], _: &_| {
-                        if p.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        if let Ok(mut guard) = w.lock() {
-                            if guard.is_some() || l.is_some() {
-                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
-                                for frame in data.chunks(channels) {
-                                    let sum: i32 = frame.iter().map(|&s| s as i32).sum();
-                                    let avg = (sum / channels.max(1) as i32) as i16;
-                                    if let Some(wr) = guard.as_mut() {
-                                        let _ = wr.write_sample(avg);
-                                    }
-                                    chunk.push(avg);
-                                }
-                                if let Some(listener) = l.as_ref() {
-                                    listener(&id, &chunk, sample_rate);
-                                }
-                            }
-                        }
-                    },
-                    err_fn,
-                    None,
-                )
-            }
-            cpal::SampleFormat::U16 => {
-                let w = writer.clone();
-                let p = paused.clone();
-                let l = listener.clone();
-                let id = session_id.clone();
-                device.build_input_stream(
-                    &config.into(),
-                    move |data: &[u16], _: &_| {
-                        if p.load(Ordering::SeqCst) {
-                            return;
-                        }
-                        if let Ok(mut guard) = w.lock() {
-                            if guard.is_some() || l.is_some() {
-                                let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
-                                for frame in data.chunks(channels) {
-                                    let sum: i32 = frame.iter().map(|&s| s as i32 - 32768).sum();
-                                    let avg = (sum / channels.max(1) as i32) as i16;
-                                    if let Some(wr) = guard.as_mut() {
-                                        let _ = wr.write_sample(avg);
-                                    }
-                                    chunk.push(avg);
-                                }
-                                if let Some(listener) = l.as_ref() {
-                                    listener(&id, &chunk, sample_rate);
-                                }
-                            }
-                        }
-                    },
-                    err_fn,
-                    None,
-                )
-            }
+        if channels == 0 || sample_rate == 0 {
+            return Err(CoreError::Other("invalid microphone configuration".into()));
+        }
+        let format = config.sample_format();
+        let config = config.config();
+        let sink = CaptureSink {
+            writer: writer.clone(),
+            paused,
+            listener,
+            session_id,
+        };
+        let stream = match format {
+            cpal::SampleFormat::I8 => sink.open::<i8>(&device, &config),
+            cpal::SampleFormat::I16 => sink.open::<i16>(&device, &config),
+            cpal::SampleFormat::I32 => sink.open::<i32>(&device, &config),
+            cpal::SampleFormat::I64 => sink.open::<i64>(&device, &config),
+            cpal::SampleFormat::U8 => sink.open::<u8>(&device, &config),
+            cpal::SampleFormat::U16 => sink.open::<u16>(&device, &config),
+            cpal::SampleFormat::U32 => sink.open::<u32>(&device, &config),
+            cpal::SampleFormat::U64 => sink.open::<u64>(&device, &config),
+            cpal::SampleFormat::F32 => sink.open::<f32>(&device, &config),
+            cpal::SampleFormat::F64 => sink.open::<f64>(&device, &config),
             other => {
                 return Err(CoreError::Other(format!(
                     "unsupported sample format: {other:?}"
@@ -707,9 +630,78 @@ mod cpal_impl {
         Ok((stream, writer))
     }
 
+    // Accept the native CoreAudio, ALSA or WASAPI format. Downmix before
+    // quantizing so the WAV, waveform and live recognizer all see the same PCM.
+    fn mono_pcm<T: Copy>(data: &[T], channels: usize) -> Vec<i16>
+    where
+        f32: cpal::FromSample<T>,
+    {
+        use cpal::Sample;
+        data.chunks_exact(channels)
+            .map(|frame| {
+                let mean =
+                    frame.iter().copied().map(f32::from_sample).sum::<f32>() / channels as f32;
+                (mean * 32768.0).round() as i16
+            })
+            .collect()
+    }
+
+    struct CaptureSink {
+        writer: SharedWriter,
+        paused: Arc<AtomicBool>,
+        listener: Option<AudioChunkListener>,
+        session_id: String,
+    }
+
+    impl CaptureSink {
+        fn open<T: cpal::SizedSample>(
+            self,
+            device: &cpal::Device,
+            config: &cpal::StreamConfig,
+        ) -> std::result::Result<cpal::Stream, cpal::BuildStreamError>
+        where
+            f32: cpal::FromSample<T>,
+        {
+            let channels = usize::from(config.channels);
+            let rate = config.sample_rate.0;
+            device.build_input_stream(
+                config,
+                move |data: &[T], _| {
+                    if self.paused.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    let pcm = mono_pcm(data, channels);
+                    if let Ok(mut guard) = self.writer.lock() {
+                        if let Some(writer) = guard.as_mut() {
+                            for &sample in &pcm {
+                                let _ = writer.write_sample(sample);
+                            }
+                        }
+                    }
+                    if let Some(listener) = &self.listener {
+                        listener(&self.session_id, &pcm, rate);
+                    }
+                },
+                |error| eprintln!("[recording] stream error: {error}"),
+                None,
+            )
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
+        #[test]
+        fn native_pcm_formats_mix_to_the_same_mono_signal() {
+            let expected = [i16::MIN, 0, 16384, i16::MAX];
+            assert_eq!(mono_pcm(&[-1_f32, 0., 0.5, 1.], 1), expected);
+            assert_eq!(mono_pcm(&[-1_f64, 0., 0.5, 1.], 1), expected);
+            assert_eq!(mono_pcm(&[0_u16, 32768, 49152, 65535], 1), expected);
+            assert_eq!(mono_pcm(&[i32::MIN, 0, 1 << 30, i32::MAX], 1), expected);
+            assert_eq!(mono_pcm(&expected, 1), expected);
+            assert_eq!(mono_pcm(&[-100_i16, 100, 1000, 3000], 2), [0, 2000]);
+        }
+
         #[test]
         fn stop_waits_for_wav_finalization_and_reports_worker_errors() {
             let dir = tempfile::tempdir().unwrap();

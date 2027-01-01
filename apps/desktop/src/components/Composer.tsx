@@ -335,7 +335,7 @@ export function Composer({
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [draftValue, setDraftValue] = useState(inlineEdit?.draft ?? value);
   const [dictation, setDictation] = useState<{
-    scope: typeof submissionScope; project: typeof activeProjectPath; draft: string; caret: number;
+    scope: typeof submissionScope; project: typeof activeProjectPath; draft: string; selection: SelectionRange;
   } | null>(null);
   const voiceEnabled = fullControls && !inlineEdit && !queueEdit;
   const recording = voiceEnabled && !busy && dictation && dictation.scope === submissionScope &&
@@ -591,13 +591,13 @@ export function Composer({
   const committedSlash = fullControls ? findCommittedSlash(draftValue, slashTitles) : null;
   const slashPrefix = committedSlash?.prefix ?? "";
   const editorValue = projectSlashDraft(draftValue, slashPrefix);
-  const voiceCaret = useRef<number | null>(null);
+  const voiceSelection = useRef<SelectionRange | null>(null);
   useLayoutEffect(() => {
-    if (recording || voiceCaret.current === null) return;
-    const caret = toSlashEditorOffset(voiceCaret.current, slashPrefix);
-    voiceCaret.current = null;
+    if (recording || !voiceSelection.current) return;
+    const { start, end } = voiceSelection.current;
+    voiceSelection.current = null;
     textareaRef.current?.focus();
-    textareaRef.current?.setSelectionRange(caret, caret);
+    textareaRef.current?.setSelectionRange(toSlashEditorOffset(start, slashPrefix), toSlashEditorOffset(end, slashPrefix));
   }, [recording, slashPrefix, textareaRef]);
 
   // Only adjust the native selection when the editor switches between the raw
@@ -1084,10 +1084,11 @@ export function Composer({
   const startVoice = () => {
     const editor = textareaRef.current;
     if (!editor || dictation || submittingFollowUp) return;
-    const caret = restoreSlashDraft(editor.value, slashPrefix).offset(editor.selectionEnd);
+    const { offset } = restoreSlashDraft(editor.value, slashPrefix);
+    const selection = { start: offset(editor.selectionStart), end: offset(editor.selectionEnd) };
     setPreview(false);
     navigateTools(null);
-    setDictation({ scope: submissionScope, project: activeProjectPath, draft: draftValue, caret });
+    setDictation({ scope: submissionScope, project: activeProjectPath, draft: draftValue, selection });
     editor.focus();
   };
   const finishVoice = (text: string, error?: VoiceError) => {
@@ -1100,16 +1101,15 @@ export function Composer({
         return;
       }
     }
-    const { draft, caret } = recording;
-    const next = draft.slice(0, caret) + text + draft.slice(caret);
-    if (text) {
-      pendingDraftValueRef.current = stripSkillMarkers(next);
-      setDraftValue(next);
-      setCursorPos(caret + text.length);
-      setSelectionRange(null);
-      onChange(pendingDraftValueRef.current);
+    const { draft, selection } = recording;
+    if (!text) {
+      voiceSelection.current = selection;
+      return;
     }
-    voiceCaret.current = caret + text.length;
+    const next = draft.slice(0, selection.start) + text + draft.slice(selection.end);
+    const caret = selection.start + text.length;
+    voiceSelection.current = { start: caret, end: caret };
+    applyEditorChange(next, caret, caret);
   };
 
   const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
@@ -1460,17 +1460,16 @@ export function Composer({
     // Native undo can reinsert the one-character token after it was deleted.
     const prefix = slashPrefix || (isHistoryEdit ? lastCommittedSlashPrefix.current : "");
     const { draft: next, offset } = restoreSlashDraft(textarea.value, prefix);
+    applyEditorChange(next, offset(textarea.selectionStart), offset(textarea.selectionEnd));
+  };
+
+  // Keyboard edits and dictation must reconcile removed inline tokens identically.
+  const applyEditorChange = (next: string, caret: number, end: number) => {
     const stripped = stripSkillMarkers(next);
-    const caret = offset(textarea.selectionStart ?? textarea.value.length);
     const previousDraft = draftValue;
     setDraftValue(next);
     setCursorPos(caret);
-    setSelectionRange(
-      normalizeSelectionRange(
-        caret,
-        offset(textarea.selectionEnd ?? textarea.value.length),
-      ),
-    );
+    setSelectionRange(normalizeSelectionRange(caret, end));
     const previousMarkerCount = countSkillMarkers(previousDraft);
     const nextMarkerCount = countSkillMarkers(next);
     if (nextMarkerCount !== previousMarkerCount) {

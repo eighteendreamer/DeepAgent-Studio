@@ -2972,6 +2972,12 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
          "27efaed17a64a40fd3059ac24195dcf4ec0521c999906d288cc5107cbbf4cedc",
          "speech/sherpa-onnx", "sherpa-onnx-win-x64.tar.bz2", ArchiveKind::TarBz2,
          "sherpa-onnx-v1.13.6-win-x64-shared-MD-Release/bin/sherpa-onnx-offline.exe"),
+        (Platform::WindowsArm64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-win-arm64-shared-MD-Release.tar.bz2",
+         &[],
+         "833488fec6fbdcc221b600d2304d0af1ebd8bb7dbbeebd111e00da6a8da4cf4d",
+         "speech/sherpa-onnx", "sherpa-onnx-win-arm64.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-win-arm64-shared-MD-Release/bin/sherpa-onnx-offline.exe"),
         (Platform::MacOsX64,
          "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-osx-universal2-shared.tar.bz2",
          &[] as &[&str],
@@ -2990,7 +2996,13 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
          "58cc7d360fdedf9702954e8b585eb400bbee8668484bf25e4461d5d22ba439d8",
          "speech/sherpa-onnx", "sherpa-onnx-linux-x64.tar.bz2", ArchiveKind::TarBz2,
          "sherpa-onnx-v1.13.6-linux-x64-shared/bin/sherpa-onnx-offline"),
-    ]); // Pinned from https://nodejs.org/dist/v24.21.0/SHASUMS256.txt.
+        (Platform::LinuxArm64,
+         "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.6/sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu.tar.bz2",
+         &[],
+         "3a11e89b5a12cd1f8809e385087df7194e8463ab240cf530e5d7cc6d7b27fae7",
+         "speech/sherpa-onnx", "sherpa-onnx-linux-arm64.tar.bz2", ArchiveKind::TarBz2,
+         "sherpa-onnx-v1.13.6-linux-aarch64-shared-cpu/bin/sherpa-onnx-offline"),
+    ]);
     let node_artifacts = per_platform_pinned([
         (
             Platform::WindowsX64,
@@ -3294,15 +3306,9 @@ pub fn default_registry() -> Vec<RuntimeEntry> {
             version: "1.13.6".to_string(),
             capability: "speech-engine".to_string(),
             size_bytes: 42 * 1024 * 1024,
+            probe: sherpa_artifacts[&Platform::current()]
+                .probe.clone().expect("each Sherpa build has an executable probe"),
             artifacts: sherpa_artifacts,
-            probe: if cfg!(target_os = "windows") {
-                "sherpa-onnx-v1.13.6-win-x64-shared-MD-Release/bin/sherpa-onnx-offline.exe"
-            } else if cfg!(target_os = "macos") {
-                "sherpa-onnx-v1.13.6-osx-universal2-shared/bin/sherpa-onnx-offline"
-            } else {
-                "sherpa-onnx-v1.13.6-linux-x64-shared/bin/sherpa-onnx-offline"
-            }
-            .to_string(),
             system_probe_paths: vec![],
         },
         RuntimeEntry {
@@ -4476,6 +4482,65 @@ fn main() {{
             .is_err());
         assert_eq!(std::fs::read(&probe).unwrap(), b"existing runtime");
         assert!(service.is_installed("libreoffice"));
+    }
+
+    #[test]
+    fn sherpa_has_a_pinned_native_cli_for_every_desktop_target() {
+        let registry = default_registry();
+        let engine = registry
+            .iter()
+            .find(|r| r.id == "speech-sherpa-onnx")
+            .unwrap();
+        let model = registry
+            .iter()
+            .find(|r| r.id == "speech-sensevoice-small")
+            .unwrap();
+        for (platform, suffix, exe) in [
+            (
+                Platform::WindowsX64,
+                "win-x64-shared-MD-Release",
+                "sherpa-onnx-offline.exe",
+            ),
+            (
+                Platform::WindowsArm64,
+                "win-arm64-shared-MD-Release",
+                "sherpa-onnx-offline.exe",
+            ),
+            (
+                Platform::MacOsX64,
+                "osx-universal2-shared",
+                "sherpa-onnx-offline",
+            ),
+            (
+                Platform::MacOsArm64,
+                "osx-universal2-shared",
+                "sherpa-onnx-offline",
+            ),
+            (
+                Platform::LinuxX64,
+                "linux-x64-shared",
+                "sherpa-onnx-offline",
+            ),
+            (
+                Platform::LinuxArm64,
+                "linux-aarch64-shared-cpu",
+                "sherpa-onnx-offline",
+            ),
+        ] {
+            let asset = &engine.artifacts[&platform];
+            let root = format!("sherpa-onnx-v{}-{suffix}", engine.version);
+            assert!(asset.url.ends_with(&format!("/{root}.tar.bz2")));
+            assert_eq!(asset.probe.as_ref().unwrap(), &format!("{root}/bin/{exe}"));
+            for file in [asset, &model.artifacts[&platform]] {
+                let digest = file.sha256.as_ref().unwrap();
+                assert_eq!(digest.len(), 64);
+                assert!(digest.bytes().all(|b| b.is_ascii_hexdigit()));
+            }
+        }
+        assert_eq!(
+            engine.artifact().unwrap().probe.as_ref(),
+            Some(&engine.probe)
+        );
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{mpsc, Arc};
+use tokio_util::sync::CancellationToken;
 
 use deepagent_core::error::{CoreError, Result};
 use deepagent_models::ReasoningEffort;
@@ -336,6 +337,22 @@ impl SpeechService {
             .transcribe(wav_path, &model_dir, engine_dir.as_deref())
     }
 
+    /// The offline CLI needs a seekable WAV on all platforms. Reap it before
+    /// returning so a cancelled draft can immediately remove its temporary file.
+    pub async fn transcribe_draft_wav(
+        &self,
+        path: &Path,
+        cancel: &CancellationToken,
+    ) -> Result<Vec<TranscriptSegmentDto>> {
+        let model = self
+            .runtime
+            .resolve(SPEECH_MODEL_CAPABILITY)
+            .ok_or_else(|| CoreError::Other("speech model missing".into()))?;
+        let engine = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
+        let command = sherpa_command(path, &model, engine.as_deref())?;
+        run_draft_recognizer(command, cancel).await
+    }
+
     /// Feed a one-shot local recognizer without creating recording or transcript files.
     #[cfg(feature = "audio")]
     pub async fn transcribe_private(
@@ -564,12 +581,38 @@ impl LiveTranscriptionWorker {
         speech: Arc<SpeechService>,
         on_update: Arc<dyn Fn(LiveTranscriptUpdateDto) + Send + Sync>,
     ) -> Self {
+        Self::spawn(on_update, CancellationToken::new(), move |path| {
+            speech.transcribe_wav_segments(path)
+        })
+    }
+
+    /// Stop preview inference when finishing a draft, even if there are still
+    /// microphone chunks queued. Meetings keep their existing engine.
+    pub fn for_draft(
+        speech: Arc<SpeechService>,
+        cancel: CancellationToken,
+        on_update: Arc<dyn Fn(LiveTranscriptUpdateDto) + Send + Sync>,
+    ) -> Self {
+        let runtime = tokio::runtime::Handle::current();
+        Self::spawn(on_update, cancel.clone(), move |path| {
+            runtime.block_on(speech.transcribe_draft_wav(path, &cancel))
+        })
+    }
+
+    fn spawn(
+        on_update: Arc<dyn Fn(LiveTranscriptUpdateDto) + Send + Sync>,
+        cancel: CancellationToken,
+        recognize: impl Fn(&Path) -> Result<Vec<TranscriptSegmentDto>> + Send + 'static,
+    ) -> Self {
         let (tx, rx) = mpsc::channel::<LiveChunk>();
         std::thread::Builder::new()
             .name("deepagent-live-transcription".to_string())
             .spawn(move || {
                 let mut buffers: HashMap<String, LiveBuffer> = HashMap::new();
                 while let Ok(chunk) = rx.recv() {
+                    if cancel.is_cancelled() {
+                        break;
+                    }
                     let buffer =
                         buffers
                             .entry(chunk.session_id.clone())
@@ -581,7 +624,7 @@ impl LiveTranscriptionWorker {
                     buffer.sample_rate = chunk.sample_rate;
                     buffer.samples.extend(chunk.samples);
                     if buffer.last_flush.elapsed() >= std::time::Duration::from_secs(3) {
-                        if let Ok(segments) = transcribe_live_buffer(&speech, buffer) {
+                        if let Ok(segments) = transcribe_live_buffer(&recognize, buffer) {
                             on_update(LiveTranscriptUpdateDto {
                                 session_id: chunk.session_id,
                                 segments,
@@ -614,25 +657,57 @@ struct LiveBuffer {
 }
 
 fn transcribe_live_buffer(
-    speech: &SpeechService,
+    recognize: impl FnOnce(&Path) -> Result<Vec<TranscriptSegmentDto>>,
     buffer: &LiveBuffer,
 ) -> Result<Vec<TranscriptSegmentDto>> {
     if buffer.samples.is_empty() {
         return Ok(Vec::new());
     }
-    let path = std::env::temp_dir().join(format!(
-        "deepagent-live-{}-{}.wav",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or_default()
-    ));
+    let dir = tempfile::tempdir()
+        .map_err(|e| CoreError::Other(format!("create speech preview directory: {e}")))?;
+    let path = dir.path().join("preview.wav");
     let samples = resample_to_16k(&buffer.samples, buffer.sample_rate);
     write_pcm_wav(&path, &samples, 16_000)?;
-    let result = speech.transcribe_wav_segments(&path);
-    let _ = std::fs::remove_file(path);
-    result
+    recognize(&path)
+}
+
+async fn run_draft_recognizer(
+    command: Command,
+    cancel: &CancellationToken,
+) -> Result<Vec<TranscriptSegmentDto>> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+    let cancelled = || CoreError::Other("dictation cancelled".into());
+    if cancel.is_cancelled() {
+        return Err(cancelled());
+    }
+    let mut child = tokio::process::Command::from(command)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|e| CoreError::Other(format!("start local recognizer: {e}")))?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    let mut bytes = Vec::new();
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(cancelled()),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(90)) =>
+            Err(CoreError::Other("dictation timed out".into())),
+        result = async { tokio::try_join!(child.wait(), stdout.read_to_end(&mut bytes)) } =>
+            result.map_err(|e| CoreError::Other(format!("read local recognizer: {e}"))),
+    };
+    match result {
+        Ok((status, _)) if status.success() => {
+            parse_sherpa_output(&String::from_utf8_lossy(&bytes))
+        }
+        Ok(_) => Err(CoreError::Other("local recognizer failed".into())),
+        Err(error) => {
+            let _ = child.kill().await;
+            Err(error)
+        }
+    }
 }
 
 fn resample_to_16k(samples: &[i16], sample_rate: u32) -> Vec<i16> {
@@ -733,7 +808,9 @@ async fn run_private_speech(
 fn write_pcm_wav(path: &Path, samples: &[i16], sample_rate: u32) -> Result<()> {
     let file = std::fs::File::create(path)
         .map_err(|e| CoreError::Other(format!("create live wav: {e}")))?;
-    write_pcm(file, samples, sample_rate)
+    let mut writer = std::io::BufWriter::new(file);
+    write_pcm(&mut writer, samples, sample_rate)?;
+    std::io::Write::flush(&mut writer).map_err(|e| CoreError::Other(format!("flush live wav: {e}")))
 }
 
 pub(crate) fn write_pcm(
@@ -1231,6 +1308,48 @@ mod tests {
     }
 
     // Run this very test executable as a local CLI with a synthetic WAV.
+    #[cfg(feature = "audio")]
+    #[tokio::test]
+    async fn draft_recognizer_reads_a_seekable_preview_and_leaves_no_files() {
+        let buffer = LiveBuffer {
+            samples: vec![42; 32768],
+            sample_rate: 16000,
+            last_flush: std::time::Instant::now(),
+        };
+        let runtime = tokio::runtime::Handle::current();
+        tokio::task::spawn_blocking(move || {
+            let mut preview = None;
+            let result = transcribe_live_buffer(
+                |path| {
+                    preview = Some(path.to_owned());
+                    let mut cmd = Command::new(std::env::current_exe().unwrap());
+                    cmd.args([
+                        "--exact",
+                        "speech_service::tests::private_speech_reader",
+                        "--ignored",
+                        "--nocapture",
+                    ])
+                    .env("DAS_TEST_WAV", path);
+                    runtime.block_on(run_draft_recognizer(cmd, &CancellationToken::new()))
+                },
+                &buffer,
+            )
+            .unwrap();
+            assert_eq!(result[0].text, "synthetic");
+            assert!(!preview.unwrap().exists());
+        })
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn draft_recognizer_skips_cancelled_requests() {
+        let cancel = CancellationToken::new();
+        cancel.cancel();
+        let result = run_draft_recognizer(Command::new("must-not-start"), &cancel).await;
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
+    }
+
     #[cfg(feature = "audio")]
     #[test]
     #[ignore = "child of the private transport test"]

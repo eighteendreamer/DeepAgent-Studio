@@ -14,6 +14,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tauri::{ipc::Channel, Manager, State, WebviewWindow};
+use tokio_util::sync::CancellationToken;
 
 const LIMIT: Duration = Duration::from_secs(120);
 
@@ -23,21 +24,43 @@ struct Owner {
     window: String,
     id: String,
     control: mpsc::Sender<bool>,
+    cancel: CancellationToken,
+    released: CancellationToken,
 }
 
 struct Lease {
     input: VoiceInput,
     control: mpsc::Receiver<bool>,
+    cancel: CancellationToken,
 }
 impl Drop for Lease {
     fn drop(&mut self) {
         if let Ok(mut slot) = self.input.0.lock() {
-            *slot = None;
+            if let Some(owner) = slot.take() {
+                owner.released.cancel();
+            }
         }
     }
 }
 
 impl VoiceInput {
+    pub(crate) fn cancel_window(&self, window: &str) {
+        self.signal(window, None, true);
+    }
+
+    // The UI can start a new draft before the OS has released the previous
+    // device. Only wait for our own cancelled capture, never steal another one.
+    async fn wait_for_release(&self, window: &str) {
+        let pending = self.0.lock().ok().and_then(|slot| {
+            slot.as_ref()
+                .filter(|owner| owner.window == window && owner.cancel.is_cancelled())
+                .map(|owner| owner.released.clone())
+        });
+        if let Some(released) = pending {
+            let _ = tokio::time::timeout(Duration::from_secs(2), released.cancelled()).await;
+        }
+    }
+
     fn acquire(&self, window: &str, id: String) -> Result<Lease, String> {
         if !(window == "main" || window.starts_with("session-")) || id.is_empty() || id.len() > 64 {
             return Err("unavailable".into());
@@ -47,14 +70,18 @@ impl VoiceInput {
             return Err("busy".into());
         }
         let (tx, control) = mpsc::channel();
+        let cancel = CancellationToken::new();
         *slot = Some(Owner {
             window: window.into(),
             id,
             control: tx,
+            cancel: cancel.clone(),
+            released: CancellationToken::new(),
         });
         Ok(Lease {
             input: self.clone(),
             control,
+            cancel,
         })
     }
 
@@ -64,6 +91,9 @@ impl VoiceInput {
                 .as_ref()
                 .filter(|owner| owner.window == window && id.is_none_or(|id| id == owner.id))
             {
+                if discard {
+                    owner.cancel.cancel();
+                }
                 let _ = owner.control.send(discard);
             }
         }
@@ -75,9 +105,7 @@ pub(crate) fn window_event(window: &tauri::Window, event: &tauri::WindowEvent) {
         event,
         tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed
     ) {
-        window
-            .state::<VoiceInput>()
-            .signal(window.label(), None, true);
+        window.state::<VoiceInput>().cancel_window(window.label());
     }
 }
 
@@ -149,6 +177,7 @@ pub(crate) async fn composer_voice_start(
     id: String,
     updates: Channel<Update>,
 ) -> Result<String, String> {
+    input.wait_for_release(window.label()).await;
     let lease = input.acquire(window.label(), id)?;
     let speech = state.speech.clone();
     run_blocking(move || dictate(lease, speech, updates)).await
@@ -168,8 +197,11 @@ fn dictate(
     let peak = Arc::new(AtomicU16::new(0));
     let meter = peak.clone();
     let (tx, preview) = mpsc::channel();
-    let live = LiveTranscriptionWorker::new(
+    let preview_cancel = lease.cancel.child_token();
+    let _preview_guard = preview_cancel.clone().drop_guard();
+    let live = LiveTranscriptionWorker::for_draft(
         speech.clone(),
+        preview_cancel.clone(),
         Arc::new(move |update| {
             let _ = tx.send(transcript(update.segments));
         }),
@@ -191,25 +223,25 @@ fn dictate(
         |update| updates.send(update).is_ok(),
         LIMIT,
     )?;
+    preview_cancel.cancel();
     drop(recorder);
     drop(live);
-    if !keep || lease.control.try_iter().any(|discard| discard) {
+    if !keep || lease.cancel.is_cancelled() {
         return Ok(String::new());
     }
     // This entry point does not save a transcript or register a meeting.
-    let text = speech
-        .transcribe_wav_segments(&path)
-        .map(transcript)
-        .map_err(|error| {
-            if error.to_string().contains("no transcript segments") {
-                "empty"
-            } else {
-                "failed"
-            }
-        })?;
-    if lease.control.try_iter().any(|discard| discard) {
+    let result = tokio::runtime::Handle::current()
+        .block_on(speech.transcribe_draft_wav(&path, &lease.cancel));
+    if lease.cancel.is_cancelled() {
         return Ok(String::new());
     }
+    let text = result.map(transcript).map_err(|error| {
+        if error.to_string().contains("no transcript segments") {
+            "empty"
+        } else {
+            "failed"
+        }
+    })?;
     if text.is_empty() {
         return Err("empty".into());
     }
@@ -264,10 +296,33 @@ mod tests {
         input.signal("main", Some("stale"), false);
         input.signal("session-b", Some("a"), true);
         assert!(lease.control.try_recv().is_err());
+        assert!(!lease.cancel.is_cancelled());
         input.signal("main", None, true);
         assert!(lease.control.recv().unwrap());
+        assert!(lease.cancel.is_cancelled());
         drop(lease);
         assert!(input.acquire("session-b", "b".into()).is_ok());
+    }
+
+    #[tokio::test]
+    async fn reload_cancels_preview_and_allows_immediate_retry() {
+        let input = VoiceInput::default();
+        let lease = input.acquire("main", "first".into()).unwrap();
+        let preview = lease.cancel.child_token();
+        input.signal("main", Some("first"), false);
+        assert!(!lease.cancel.is_cancelled());
+        input.cancel_window("main");
+        assert!(preview.is_cancelled());
+        let retry = async {
+            input.wait_for_release("main").await;
+            input.acquire("main", "second".into()).unwrap()
+        };
+        let (next, ()) = tokio::join!(retry, async {
+            tokio::task::yield_now().await;
+            drop(lease)
+        });
+        input.signal("main", Some("first"), true);
+        assert!(!next.cancel.is_cancelled());
     }
 
     #[test]
