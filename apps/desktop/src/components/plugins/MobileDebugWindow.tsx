@@ -18,6 +18,7 @@ import {
 import { INITIAL_SNAPSHOT, type MobileDebugSnapshot } from "./mobileDebugTypes";
 import { MobileProjectFiles } from "./MobileProjectFiles";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "../arc/resizable-panels/layout-presets";
 import { Button } from "../arc/button/button";
 import { Select } from "../arc/select/select";
 import tokens from "../shadcn/arc/control-tokens.module.css";
@@ -150,7 +151,7 @@ export function MobileDebugWindow() {
         <ResizablePanel
           id="mobile-preview-pane"
           label={t("mobileDebug.previewMobile")}
-          defaultSize={57}
+          defaultSize={RESIZABLE_LAYOUT_PRESETS.mobileDebug.previewShare}
           minSize={320}
           className="bg-sidebar-bg"
         >
@@ -175,7 +176,7 @@ export function MobileDebugWindow() {
         <ResizablePanel
           id="mobile-debug-pane"
           label={t("mobileDebug.panel")}
-          defaultSize={43}
+          defaultSize={RESIZABLE_LAYOUT_PRESETS.mobileDebug.debugShare}
           minSize={350}
           className="bg-bg-base"
         >

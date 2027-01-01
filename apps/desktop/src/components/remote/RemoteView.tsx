@@ -10,6 +10,7 @@ import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/Terminal
 import { RemoteChatPanel } from "./RemoteChatPanel";
 import type { TerminalViewHandle } from "../terminal/terminalViewTypes";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "../arc/resizable-panels/layout-presets";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -213,7 +214,7 @@ export function RemoteView({ connection, chatOpen, onChatOpenChange, onCloseConn
 
   return (
     <ResizablePanels label={t("remoteView.workbench")} className="remote-workbench-split" overlayBelow={760}>
-      <ResizablePanel id="remote-workspace" label={t("remoteView.workspace")} defaultSize={68.5} minSize={360}>
+      <ResizablePanel id="remote-workspace" label={t("remoteView.workspace")} defaultSize={RESIZABLE_LAYOUT_PRESETS.remote.workspaceShare} minSize={360}>
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
           <div
             className="flex h-[38px] shrink-0 items-center gap-2 overflow-x-auto border-b border-border-theme px-3 [&_svg]:size-3.5 [&_svg]:stroke-[1.8]"
@@ -329,7 +330,7 @@ export function RemoteView({ connection, chatOpen, onChatOpenChange, onCloseConn
           {fileAction && <FileOperationDialog key={JSON.stringify(fileAction)} action={fileAction} onClose={() => setFileAction(null)} />}
         </div>
       </ResizablePanel>
-      <ResizablePanel id="remote-assistant" label={t("remoteView.chat")} defaultSize={31.5} minSize={320} overlaySize={420}
+      <ResizablePanel id="remote-assistant" label={t("remoteView.chat")} defaultSize={RESIZABLE_LAYOUT_PRESETS.remote.assistantShare} minSize={320} overlaySize={420}
         collapsible collapsed={!effectiveChatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
         <RemoteChatPanel key={connection.id} connectionId={connection.id} connected terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>

@@ -24,6 +24,7 @@ import { loadGitUiSettings } from "./components/git/gitSettings";
 import { listHarnessProviders } from "./harnessModelsApi";
 import { DEFAULT_SETTINGS_CATEGORY, SettingsSidebar } from "./components/SettingsSidebar";
 import { ResizablePanel, ResizablePanels } from "./components/arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "./components/arc/resizable-panels/layout-presets";
 import { MessageSendMotionContext, useMessageSendMotionController } from "./components/ui/MessageSendMotionContext";
 import { OpenModelSettingsContext } from "./components/ModelSettingsContext";
 import { ProcessStoreContext } from "./components/chat-timeline/ProcessDisclosureContext";
@@ -224,12 +225,11 @@ interface DirectoryControl {
 }
 
 /** Owns the directory collapse so toggling it does not re-render the session list or the chat. */
-function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, mainRef, sidebarRef }: {
+function DirectoryFrame({ control, customizing, sidebar, main, mainRef, sidebarRef }: {
   control: RefObject<DirectoryControl>;
   customizing: boolean;
   sidebar: ReactNode;
   main: ReactNode;
-  overlaySize: number;
   mainRef: RefObject<HTMLElement | null>;
   sidebarRef: RefObject<HTMLDivElement | null>;
 }) {
@@ -309,14 +309,15 @@ function DirectoryFrame({ control, customizing, sidebar, main, overlaySize, main
     if (!isCompactLayout) window.localStorage.setItem(LEFT_SIDEBAR_OPEN_KEY, String(directoryOpen));
   }, [directoryOpen, isCompactLayout]);
 
+  const directoryWidth = RESIZABLE_LAYOUT_PRESETS.app.directoryWidth;
   return <ResizablePanels className={sidebar === null ? "app-content-frame app-full-width" : "app-content-frame"} label={t("appNotice.panels")} overlay={isCompactLayout ? 0 : undefined}
-    initialPaneWidth={sidebar === null ? undefined : overlaySize}>
-    <ResizablePanel id="app-directory-panel" label={t("appNotice.directory")} defaultSize={overlaySize} minSize={200} maxSize={360}
-      overlaySize={overlaySize} collapsible collapsed={!isSidebarOpen}
+    initialPaneWidth={sidebar === null ? undefined : directoryWidth}>
+    <ResizablePanel id="app-directory-panel" label={t("appNotice.directory")} defaultSize={directoryWidth} minSize={200} maxSize={360}
+      overlaySize={directoryWidth} collapsible collapsed={!isSidebarOpen}
       onCollapsedChange={collapsed => { if (sidebar === null) return; if (collapsed) dismiss(); else setIsSidebarOpen(true); }} className="app-sidebar-panel">
       {sidebar}
     </ResizablePanel>
-    <ResizablePanel id="app-main-panel" label={t("appNotice.main")} defaultSize={Math.max(360, window.innerWidth - 56 - overlaySize)} minSize={360} className="app-main-panel">
+    <ResizablePanel id="app-main-panel" label={t("appNotice.main")} defaultSize={Math.max(360, window.innerWidth - 56 - directoryWidth)} minSize={360} className="app-main-panel">
       {main}
     </ResizablePanel>
   </ResizablePanels>;
@@ -3468,7 +3469,6 @@ export function App() {
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}
-          overlaySize={view === "settings" ? 232 : view === "remote" ? 330 : view === "automation" ? 304 : 240}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
           sidebar={view === "knowledge" ? null : <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
           {customizeView && <CustomizeSidebar active={customizeView}

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { Maximize2, Minimize2, X } from "lucide-react";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "./arc/resizable-panels/layout-presets";
 import { SidebarPluginHeader } from "./SidebarPluginHeader";
 import { ToolLauncherPanel } from "./ToolLauncherPanel";
 import { renderPluginTab, type PluginRenderContext, type PluginTab, type PluginToolCard } from "./plugins/pluginRegistry";
@@ -53,10 +54,10 @@ export function BottomPanelWorkbench({ open, onOpenChange, tabs, activeTabId, on
   const resizeLabel = expanded ? t("chatView.bottomPanel.restore") : t("chatView.bottomPanel.maximize");
   const ResizeIcon = expanded ? Minimize2 : Maximize2;
   return <ResizablePanels direction="vertical" label={t("chatView.bottomPanel.workspaceAndTerminal")} className="bottom-workbench-split" overlay={expanded && open ? 1 : undefined}>
-    <ResizablePanel id={`${id}-main`} label={t("chatView.bottomPanel.workspace")} defaultSize={71} minSize={160}>
+    <ResizablePanel id={`${id}-main`} label={t("chatView.bottomPanel.workspace")} defaultSize={RESIZABLE_LAYOUT_PRESETS.bottom.mainShare} minSize={160}>
       {children}
     </ResizablePanel>
-    <ResizablePanel id={`${id}-bottom`} label={t("chatView.bottomPanel.terminal")} defaultSize={29} minSize={160} overlaySize={246}
+    <ResizablePanel id={`${id}-bottom`} label={t("chatView.bottomPanel.terminal")} defaultSize={RESIZABLE_LAYOUT_PRESETS.bottom.terminalShare} minSize={160} overlaySize={246}
       collapsible collapsed={!open} className="bottom-panel-workbench"
       onCollapsedChange={collapsed => {
         if (collapsed) setExpanded(false);

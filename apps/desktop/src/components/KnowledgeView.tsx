@@ -3,6 +3,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { Brain, Notebook, Terminal, TriangleAlert, Wrench, type LucideIcon, Inbox, List, Network, Pencil, Plus, RotateCw, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "./arc/resizable-panels/layout-presets";
 import type { KnowledgeEntry, KnowledgeDraft, KnowledgeSummary } from "../types";
 import {
   kbSummaries,
@@ -419,7 +420,7 @@ export function KnowledgeView() {
       </header>
       <div ref={setDrawerContainer} className="knowledge-body relative min-h-0 min-w-0 flex-1 overflow-hidden">
         <ResizablePanels label={t("knowledgeView.title")} overlayBelow={720}>
-          <ResizablePanel id="knowledge-index" label={t("knowledgeView.listView")} defaultSize={26.32} minSize={260}>
+          <ResizablePanel id="knowledge-index" label={t("knowledgeView.listView")} defaultSize={RESIZABLE_LAYOUT_PRESETS.knowledge.indexShare} minSize={260}>
             <div className="h-full min-h-0 min-w-0 overflow-hidden">
               {loading && entries.length === 0 ? (
                 <p className="py-10 text-center text-sm text-text-secondary" role="status">{t("knowledgeView.loading")}</p>
@@ -472,7 +473,7 @@ export function KnowledgeView() {
             </div>
           </ResizablePanel>
           <ResizablePanel id="knowledge-reader" label={detailEntry?.title || t("knowledgeView.fieldBody")}
-            defaultSize={73.68} minSize={420} overlaySize={1019} collapsible collapsed={!selected || editing}
+            defaultSize={RESIZABLE_LAYOUT_PRESETS.knowledge.readerShare} minSize={420} overlaySize={1019} collapsible collapsed={!selected || editing}
             onCollapsedChange={collapsed => { if (collapsed && selected && !editing) dismissPanel(); }}>
             <div ref={setReader} className="knowledge-reader relative h-full w-full" />
           </ResizablePanel>

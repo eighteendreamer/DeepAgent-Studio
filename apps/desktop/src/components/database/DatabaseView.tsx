@@ -11,6 +11,7 @@ import { HoverInfo } from "../ui/HoverInfo";
 import { SurfaceVisibility } from "../ui/SurfaceVisibility";
 import { cn } from "../shadcn/utils";
 import { ResizablePanel, ResizablePanels } from "../arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "../arc/resizable-panels/layout-presets";
 import { TagInput } from "../arc/tag-input/tag-input";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { message } from "../message";
@@ -136,7 +137,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
       onNew={() => setPopup({ action: "new" })} onAction={act} />, sidebar)}
     <section className={cn(tokens.tokens, "database-view h-full min-w-0 text-sm text-text-base")} aria-label={t("sidebar.database")}>
       <ResizablePanels label={t("sidebar.database")}>
-        <ResizablePanel id="database-data-pane" label={t("database.tables")} defaultSize={85} minSize={300}>
+        <ResizablePanel id="database-data-pane" label={t("database.tables")} defaultSize={RESIZABLE_LAYOUT_PRESETS.database.dataShare} minSize={300}>
           <header className="database-toolbar flex shrink-0 items-center gap-2 border-b border-border-theme">
             <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
               {[false, true].map(mode => <Button key={String(mode)} variant="ghost" disabled={!table}
@@ -180,7 +181,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
               </div>}
           </section>
         </ResizablePanel>
-        <ResizablePanel id="database-info-pane" label={t("database.info")} defaultSize={15} minSize={166} maxSize={520}
+        <ResizablePanel id="database-info-pane" label={t("database.info")} defaultSize={RESIZABLE_LAYOUT_PRESETS.database.infoShare} minSize={166} maxSize={520}
           collapsible collapsed={!showInfo} onCollapsedChange={collapsed => setShowInfo(!collapsed)}>
           <div className="database-toolbar flex shrink-0 items-center justify-end border-b border-border-theme">{showInfo && toggle}</div>
           <aside className="database-info min-h-0 flex-1 overflow-y-auto" aria-label={t("database.info")}>

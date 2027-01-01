@@ -16,6 +16,7 @@ import {
 } from "./plugins/pluginRegistry";
 import { usePluginAppCards } from "./plugins/usePluginAppCards";
 import { ResizablePanel, ResizablePanels } from "./arc/resizable-panels/resizable-panels";
+import { RESIZABLE_LAYOUT_PRESETS } from "./arc/resizable-panels/layout-presets";
 import { openStudioCanvasWindow } from "../api";
 import { message } from "./message";
 import { Button } from "./shadcn/button";
@@ -248,10 +249,10 @@ export function RightSidebarWorkbench({
     <ResizablePanels label={t("chatView.splitWorkspace")} className={`workbench-panel-split ${isMaximized ? "is-maximized" : ""}`}
       initialPaneIndex={1} initialPaneWidth={workspaceWidth}
       overlay={isMaximized ? 1 : undefined} overlayBelow={MIN_CHAT_WIDTH + sidebarMinWidth}>
-      <ResizablePanel id={`${panelId}-conversation`} label={t("chatView.chat")} defaultSize={65} minSize={MIN_CHAT_WIDTH}>
+      <ResizablePanel id={`${panelId}-conversation`} label={t("chatView.chat")} defaultSize={RESIZABLE_LAYOUT_PRESETS.workbench.conversationShare} minSize={MIN_CHAT_WIDTH}>
         {children}
       </ResizablePanel>
-      <ResizablePanel id={`${panelId}-workspace`} label={t("chatView.bottomPanel.workspace")} defaultSize={35} minSize={sidebarMinWidth}
+      <ResizablePanel id={`${panelId}-workspace`} label={t("chatView.bottomPanel.workspace")} defaultSize={RESIZABLE_LAYOUT_PRESETS.workbench.workspaceShare} minSize={sidebarMinWidth}
         overlaySize={workspaceWidth} collapsible collapsed={!open}
         onCollapsedChange={(collapsed) => {
           onOpenChange(!collapsed);
