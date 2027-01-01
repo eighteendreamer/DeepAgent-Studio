@@ -207,10 +207,7 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-theme-accent/15 text-theme-accent">
               <MonitorUp className="h-5 w-5" />
             </div>
-            <div>
-              <h2 id="skydive-permission-title" className="text-base font-semibold">{t("skydive.permissionTitle")}</h2>
-              <p className="mt-1 text-xs text-text-secondary">{t("skydive.permissionDescription")}</p>
-            </div>
+            <h2 id="skydive-permission-title" className="text-base font-semibold">{t("skydive.permissionTitle")}</h2>
           </div>
           <div className="mt-4 space-y-2">
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-theme bg-sidebar-bg px-3 py-3">
