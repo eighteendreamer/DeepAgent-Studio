@@ -57,31 +57,32 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
   const [structure, setStructure] = useState(false);
   const [reset, setReset] = useState(0);
   const [popup, setPopup] = useState<Popup | null>(null);
-  const [showInfo, setShowInfo] = useState(true);
+  const [showInfo, setShowInfo] = useState(false);
   const [record, setRecord] = useState<(string | number)[] | null>(null);
   const [selectedNode, setSelectedNode] = useState<ObjectNode | null>(null);
   const infoLabel = t(showInfo ? "database.hideInfo" : "database.showInfo");
 
   useEffect(() => { if (!visible) setPopup(null); }, [visible]);
 
-  function select(connection: Connection) {
+  function select(connection: Connection, revealInfo = true) {
     setSelected(connection.id);
     setStructure(false);
     setRecord(null);
     setSelectedNode(null);
+    if (revealInfo) setShowInfo(true);
   }
   function save(connection: Connection) {
     setConnections(list => list.some(item => item.id === connection.id)
       ? list.map(item => item.id === connection.id ? connection : item) : [...list, connection]);
     setPopup(null);
-    select(connection);
+    select(connection, false);
   }
   function act(action: Action, connection: Connection) {
     if (action === "open" || action === "disconnect") {
       save({ ...connection, opened: action === "open" });
       if (action === "disconnect") clearView(connection.id);
     } else if (action === "refresh") {
-      select(connection);
+      select(connection, false);
       setReset(n => n + 1);
       message.info(t("database.refreshed"));
     } else setPopup({ action, connection });
@@ -117,6 +118,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
   function openObject(c: Connection, node: ObjectNode) {
     if (c.id !== selected || node.table) select(c);
     setSelectedNode(node);
+    setShowInfo(true);
     setViews(old => {
       const prior = old[c.id] ?? { tags: [] };
       const tags = node.table && !prior.tags.includes(node.id) ? [...prior.tags, node.id] : prior.tags;
