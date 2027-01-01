@@ -165,11 +165,6 @@ pub(crate) fn checkpoint_resume_metadata(
     records.sort_unstable_by_key(|e| e.sequence);
     let meta = serde_json::json!({"schema":3, "source":"deepagent", "strategy":strategy,
         "session_state":state, "turn_records":records, "latest_user_sequence":last_user});
-    // A large task or skill catalog must not turn the checkpoint into another
-    // transcript. The full log is always the authoritative fallback.
-    if serde_json::to_vec(&meta)?.len() > 256 * 1024 {
-        return Ok(serde_json::json!({"schema":2, "source":"deepagent", "strategy":strategy}));
-    }
     Ok(meta)
 }
 
@@ -1214,7 +1209,21 @@ fn replay_items(
             }
         }
     }
-    plan.apply(items)
+    let mut items = plan.apply(items);
+    // A newly pinned item may already have been retired by the last cut.
+    // Earlier pins are in the replacement itself and need no second replay.
+    if tail
+        .iter()
+        .any(|e| matches!(e.payload, EventPayload::ContextPinChanged { .. }))
+    {
+        let pins = deepagent_session::SessionState::replay(
+            tail[0].session_id,
+            tail.iter().map(|e| &e.payload),
+        )
+        .pinned_items;
+        crate::pin_history::retain(&mut items, &pins);
+    }
+    items
 }
 
 fn route_owned(item: &ResponseItem) -> bool {

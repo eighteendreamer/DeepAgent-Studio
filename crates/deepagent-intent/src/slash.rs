@@ -20,6 +20,18 @@ pub enum SlashAction {
     ExitPlanMode,
     /// Trigger context compaction for the current session.
     Compact,
+    /// Page backwards through original conversation items.
+    ListPins {
+        /// Exclusive upper bound in the session event log.
+        before: u64,
+    },
+    /// Retain or release an original conversation item across compaction.
+    Pin {
+        /// Original session event sequence.
+        sequence: u64,
+        /// Release an existing pin.
+        remove: bool,
+    },
     /// Show cost summary.
     Cost,
     /// Run environment diagnostics.
@@ -186,6 +198,16 @@ impl SlashRegistry {
                 "compact",
                 "压缩当前会话上下文，降低后续请求的上下文体积",
                 StaticHandler::new(SlashActionTemplate::Compact),
+            ))
+            .register_command(SlashCommand::new(
+                "pin",
+                "列出可固定的消息，或用 /pin <序号> 在压缩时保留原文",
+                StaticHandler::new(SlashActionTemplate::Pin),
+            ))
+            .register_command(SlashCommand::new(
+                "unpin",
+                "用 /unpin <序号> 取消固定消息",
+                StaticHandler::new(SlashActionTemplate::Unpin),
             ))
             .register_command(SlashCommand::new(
                 "cost",
@@ -399,6 +421,8 @@ impl SlashRegistry {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SlashActionTemplate {
+    Pin,
+    Unpin,
     EnterPlanMode,
     ExitPlanMode,
     Compact,
@@ -455,6 +479,29 @@ impl SlashHandler for StaticHandler {
                 SlashAction::ExitPlanMode,
                 "Exited Plan mode. Normal tool permissions are restored.",
             ),
+            SlashActionTemplate::Pin | SlashActionTemplate::Unpin => {
+                let remove = self.action == SlashActionTemplate::Unpin;
+                let sequence = |s: &str| {
+                    s.trim().parse::<u64>().map_err(|_| {
+                        CoreError::invalid(
+                            "usage: /pin [sequence | before sequence] or /unpin <sequence>",
+                        )
+                    })
+                };
+                let action = if !remove && args.is_empty() {
+                    SlashAction::ListPins { before: u64::MAX }
+                } else if let Some(before) = args.strip_prefix("before ").filter(|_| !remove) {
+                    SlashAction::ListPins {
+                        before: sequence(before)?,
+                    }
+                } else {
+                    SlashAction::Pin {
+                        sequence: sequence(args)?,
+                        remove,
+                    }
+                };
+                CommandResult::new(action, "")
+            }
             SlashActionTemplate::Compact => {
                 CommandResult::new(SlashAction::Compact, "Compacted current session context.")
             }
@@ -627,6 +674,33 @@ mod tests {
         ] {
             assert!(names.contains(&expected.to_string()), "missing {expected}");
         }
+    }
+
+    #[test]
+    fn message_pin_commands_require_a_valid_sequence() {
+        let reg = SlashRegistry::with_builtins();
+        let run = |s| {
+            reg.execute_line(s, &mut CommandContext::default())
+                .unwrap()
+                .map(|r| r.action)
+        };
+        assert_eq!(
+            run("/pin").unwrap(),
+            SlashAction::ListPins { before: u64::MAX }
+        );
+        assert_eq!(
+            run("/unpin 23").unwrap(),
+            SlashAction::Pin {
+                sequence: 23,
+                remove: true
+            }
+        );
+        assert_eq!(
+            run("/pin before 42").unwrap(),
+            SlashAction::ListPins { before: 42 }
+        );
+        assert!(run("/unpin").is_err());
+        assert!(run("/pin 1 2").is_err());
     }
 
     #[test]

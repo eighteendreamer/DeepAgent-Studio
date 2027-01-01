@@ -275,6 +275,14 @@ pub enum EventPayload {
     /// readers can continue to consume `ContextCompacted` unchanged.
     CompactionCheckpoint { checkpoint: CompactionCheckpoint },
 
+    /// Session-local user choice. An empty group releases the pin.
+    ContextPinChanged {
+        /// Original message or tool request in this session.
+        source_sequence: Sequence,
+        /// Portable items preserved together, without private provider state.
+        items: Vec<ResponseItem>,
+    },
+
     /// Earlier conversation segments were snipped (model-invoked history-snip).
     /// Records the `[id:uN]` tags of the removed segments so history rebuild
     /// after a restart re-applies the snip (Claude Code `removedUuids` parity).
@@ -471,6 +479,7 @@ impl EventPayload {
             EventPayload::ToolCallCompleted { .. } => "tool_call_completed",
             EventPayload::ContextCompacted { .. } => "context_compacted",
             EventPayload::CompactionCheckpoint { .. } => "compaction_checkpoint",
+            EventPayload::ContextPinChanged { .. } => "context_pin_changed",
             EventPayload::ContextSnipped { .. } => "context_snipped",
             EventPayload::ContextSurfacePatched { .. } => "context_surface_patched",
             EventPayload::RunTerminal { .. } => "run_terminal",

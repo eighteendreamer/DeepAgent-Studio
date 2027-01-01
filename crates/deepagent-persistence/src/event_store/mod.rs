@@ -16,6 +16,8 @@
 //!    while one stable per-session OS lock covers file and projection commits
 //!    across processes.
 
+mod resume_cache;
+
 use deepagent_core::clock::Timestamp;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::{Event, EventPayload, Sequence};
@@ -276,7 +278,11 @@ impl<'db> EventStore<'db> {
     pub fn load_model_window(&self, session_id: SessionId) -> Result<Vec<Event>> {
         let root = self.db.session_files_root();
         let _lock = session_files::lock_session(&root, session_id)?;
-        self.model_window_locked(session_id)
+        let mut events = self.model_window_locked(session_id)?;
+        if let Some(event) = events.first_mut() {
+            resume_cache::restore(&root, event);
+        }
+        Ok(events)
     }
 
     fn model_window_locked(&self, session_id: SessionId) -> Result<Vec<Event>> {
@@ -354,6 +360,12 @@ impl<'db> EventStore<'db> {
         let current = self.version_locked(session_id)?;
         if current != expected {
             return Ok(None);
+        }
+        // Publish the rebuildable projection only after winning the CAS. The
+        // durable reference is committed by the same frame as the replacement.
+        let mut payload = payload;
+        if let EventPayload::CompactionCheckpoint { checkpoint } = &mut payload {
+            resume_cache::publish(&self.db.session_files_root(), checkpoint)?;
         }
         self.append_group(session_id, payload, None, now, companion)
             .map(|mut events| Some(events.remove(0)))

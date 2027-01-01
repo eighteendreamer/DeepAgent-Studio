@@ -165,6 +165,8 @@ pub mod nested_instructions;
 pub mod office_service;
 #[path = "execution/permissions_prompt.rs"]
 pub mod permissions_prompt;
+#[path = "execution/pin_history.rs"]
+mod pin_history;
 #[path = "execution/plan_mode_reminder.rs"]
 pub mod plan_mode_reminder;
 pub mod plugin;

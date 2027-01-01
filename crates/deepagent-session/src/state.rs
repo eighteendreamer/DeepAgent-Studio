@@ -38,6 +38,9 @@ pub struct SessionState {
     pub tool_calls_requested: usize,
     /// Number of tool calls completed.
     pub tool_calls_completed: usize,
+    /// Explicit pins in transcript order. Requests and outputs form one group.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pinned_items: BTreeMap<u64, Vec<deepagent_core::response_item::ResponseItem>>,
     /// Tasks keyed by id (BTreeMap keeps a stable iteration order).
     tasks: BTreeMap<TaskId, TaskView>,
 }
@@ -53,6 +56,7 @@ impl SessionState {
             message_count: 0,
             tool_calls_requested: 0,
             tool_calls_completed: 0,
+            pinned_items: BTreeMap::new(),
             tasks: BTreeMap::new(),
         }
     }
@@ -130,6 +134,16 @@ impl SessionState {
             }
             EventPayload::MessageAppended { .. } => {
                 self.message_count += 1;
+            }
+            EventPayload::ContextPinChanged {
+                source_sequence,
+                items,
+            } => {
+                if items.is_empty() {
+                    self.pinned_items.remove(source_sequence);
+                } else {
+                    self.pinned_items.insert(*source_sequence, items.clone());
+                }
             }
             EventPayload::ResponseItemAppended { .. } => {}
             EventPayload::ToolCallRequested { .. } => {

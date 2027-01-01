@@ -482,8 +482,15 @@ impl HookedReactiveContextCompactor {
                 custom.as_deref(),
             )
             .await?;
-        let (compacted_items, tokens_after) =
-            measured_window(items, split, &summary_block, tokens_before, count);
+        let (compacted_items, tokens_after) = measured_window(
+            items,
+            split,
+            &summary_block,
+            tokens_before,
+            count,
+            &crate::pin_history::load(&self.db, self.session_id)
+                .map_err(|error| CompactionFailure::new(error, summary_usage))?,
+        );
         if tokens_after >= tokens_before {
             self.breaker
                 .lock()
@@ -671,6 +678,8 @@ impl HookedReactiveContextCompactor {
             &summary,
             tokens_before,
             |candidate| self.measure_native_items(instructions, candidate),
+            &crate::pin_history::load(&self.db, self.session_id)
+                .map_err(|error| CompactionFailure::new(error, usage))?,
         );
         if tokens_after >= tokens_before {
             return Ok(CompactionOutcome::observed(usage));
@@ -981,16 +990,17 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         };
         let tokens_before = count(messages);
 
+        let pins = crate::pin_history::load(&self.db, self.session_id)?;
         // Stage 1 — micro-compact (Claude parity): clear the BODIES of
         // historical tool results inside the compacted zone while keeping
         // the conversation and tool-call pairing intact. Cheap (no model
         // call) and reversible in spirit — the model can re-run a tool if it
         // really needs the data again. Only when this alone does not free
         // enough space do we pay for a full summary.
-        if let Some((micro_messages, cleared)) = custom
-            .is_none()
-            .then(|| micro_compact_tool_results(messages, system_end, split))
-            .flatten()
+        if let Some((micro_messages, cleared)) = (custom.is_none()
+            && pins.values().all(|group| group.len() == 1))
+        .then(|| micro_compact_tool_results(messages, system_end, split))
+        .flatten()
         {
             let tokens_after = count(&micro_messages);
             // Accept when it frees at least ~20% of the estimate.
@@ -1034,6 +1044,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             "[Earlier conversation compacted to summary]\n{summary_block}"
         )));
         compacted.extend_from_slice(&body[split..]);
+        crate::pin_history::retain_legacy(&mut compacted, system_end, &pins);
 
         let tokens_after = count(&compacted);
         if tokens_after >= tokens_before {
@@ -1253,6 +1264,8 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             "[Earlier conversation compacted to summary]\n{summary}"
         )));
         compacted.extend_from_slice(tail);
+        let pins = crate::pin_history::load(&self.db, self.session_id)?;
+        crate::pin_history::retain_legacy(&mut compacted, system_end, &pins);
 
         let tokens_after = count(&compacted);
         if tokens_after >= tokens_before {
@@ -1479,13 +1492,14 @@ fn measured_window(
     summary: &str,
     before: u64,
     measure: impl Fn(&[ResponseInputItem]) -> u64,
+    pins: &crate::pin_history::Pins,
 ) -> (Vec<ResponseInputItem>, u64) {
-    let mut result = replacement_window(items, split, summary);
+    let mut result = replacement_with_budget(items, split, summary, USER_HISTORY_TOKENS, pins);
     let mut after = measure(&result);
     if after >= before {
         // A provider tokenizer may disagree with the estimate. Reuse the same
         // summary, intact pairs and live suffix before declaring it ineffective.
-        result = replacement_with_budget(items, split, summary, 0);
+        result = replacement_with_budget(items, split, summary, 0, pins);
         after = measure(&result);
     }
     (result, after)
@@ -1498,7 +1512,13 @@ pub(crate) fn replacement_window(
     split: usize,
     summary: &str,
 ) -> Vec<ResponseInputItem> {
-    replacement_with_budget(items, split, summary, USER_HISTORY_TOKENS)
+    replacement_with_budget(
+        items,
+        split,
+        summary,
+        USER_HISTORY_TOKENS,
+        &Default::default(),
+    )
 }
 
 fn replacement_with_budget(
@@ -1506,15 +1526,23 @@ fn replacement_with_budget(
     split: usize,
     summary: &str,
     user_budget: usize,
+    pins: &crate::pin_history::Pins,
 ) -> Vec<ResponseInputItem> {
     use deepagent_context::TokenCounter;
     use deepagent_core::response_item::ResponseItem::*;
     let counter = HeuristicTokenizer::new();
     let cost = |item: &ResponseInputItem| counter.count(&render_response_item_for_compaction(item));
     let (prefix, tail) = items.split_at(split);
+    let reserved = pins
+        .values()
+        .flatten()
+        .filter(|item| !tail.contains(item))
+        .map(cost)
+        .sum::<usize>();
     let remaining = ContextPolicy::KEEP_WINDOW
         .max_tokens
-        .saturating_sub(tail.iter().map(cost).sum::<usize>());
+        .saturating_sub(tail.iter().map(cost).sum::<usize>())
+        .saturating_sub(reserved);
     let (mut selected, pinned) = retained_pairs(prefix, tail, remaining);
     let summary = Message {
         role: "user".into(),
@@ -1563,6 +1591,11 @@ fn replacement_with_budget(
                 }
                 _ => continue,
             };
+            // The explicit group will preserve the full native item, including
+            // attachments. Do not also insert a lossy text preview.
+            if pins.values().any(|group| group.first() == Some(item)) {
+                continue;
+            }
             let Some((text, used)) = retained_user_text(content, budget) else {
                 break;
             };
@@ -1583,6 +1616,7 @@ fn replacement_with_budget(
     let mut result: Vec<_> = selected.into_values().collect();
     result.push(summary);
     result.extend_from_slice(tail);
+    crate::pin_history::retain(&mut result, pins);
     deepagent_core::runtime_snapshot::retain_latest_snapshot(items, &mut result);
     // Keep the approved live input byte-for-byte, including an untagged user turn.
     result
@@ -2787,6 +2821,41 @@ mod tests {
             matches!(&result[0],Message{content,..} if content.ends_with("[id:u7]") && content.len() < long.len())
         );
         assert!(matches!(&result[3],Message{content,..} if content.ends_with("summary")));
+    }
+
+    #[test]
+    fn explicit_pin_keeps_one_native_attachment_even_on_budget_retry() {
+        let original = ResponseInputItem::InputMessage {
+            role: "user".into(),
+            content: "retain this exact message".into(),
+            attachments: vec![deepagent_core::message::MessageAttachment {
+                id: "asset".into(),
+                kind: "image".into(),
+                media_type: None,
+                path: None,
+                sha256: None,
+            }],
+        };
+        let tail = ResponseInputItem::Message {
+            role: "user".into(),
+            content: "live turn".into(),
+        };
+        let items = vec![
+            original.clone(),
+            ResponseInputItem::Message {
+                role: "assistant".into(),
+                content: "old".repeat(100),
+            },
+            tail.clone(),
+        ];
+        let pins = crate::pin_history::Pins::from([(7, vec![original.clone()])]);
+        for before in [0, 10000] {
+            let (window, measured) =
+                measured_window(&items, 2, "summary", before, |w| w.len() as u64, &pins);
+            assert_eq!(measured, 3);
+            assert_eq!(window.first(), Some(&original));
+            assert_eq!(window.last(), Some(&tail));
+        }
     }
 
     #[test]

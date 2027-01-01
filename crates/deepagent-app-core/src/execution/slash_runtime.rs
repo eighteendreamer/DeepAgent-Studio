@@ -112,6 +112,10 @@ impl<'a> SlashRuntime<'a> {
                 self.set_plan_mode(session_id, false)?;
                 result.message
             }
+            SlashAction::ListPins { before } => crate::pin_history::list(self.db, session.id(), before)?,
+            SlashAction::Pin { sequence, remove } => {
+                crate::pin_history::command(self.db, session.id(), sequence, remove)?
+            }
             SlashAction::Compact => {
                 let (tokens_before, tokens_after, _) = append_heuristic_compaction(
                     self.db, session,
@@ -1013,12 +1017,20 @@ where
     };
 
     let session_id = session.id().to_string();
+    // A local control (especially a page of message previews) must not become
+    // a second conversation turn or reintroduce retired content to the model.
+    let local_control = matches!(
+        result.action,
+        SlashAction::ListPins { .. } | SlashAction::Pin { .. }
+    );
     let reply = rt
         .apply_slash_action(&session_id, &mut session, result)
         .await?;
-    session.append(EventPayload::MessageAppended {
-        message: Message::user(prompt),
-    })?;
+    if !local_control {
+        session.append(EventPayload::MessageAppended {
+            message: Message::user(prompt),
+        })?;
+    }
     let task = session.create_task(prompt)?;
     session.transition_task(task, deepagent_core::task::TaskState::Running)?;
 
@@ -1034,9 +1046,11 @@ where
         text: reply.clone(),
     });
 
-    session.append(EventPayload::MessageAppended {
-        message: Message::assistant(&reply),
-    })?;
+    if !local_control {
+        session.append(EventPayload::MessageAppended {
+            message: Message::assistant(&reply),
+        })?;
+    }
     session.transition_task(task, deepagent_core::task::TaskState::Completed)?;
     on_event(RuntimeEvent::RunCompleted {
         message: reply,
@@ -1281,8 +1295,10 @@ pub(crate) fn append_heuristic_compaction(
         &session.transcript_dir(),
     );
     let original = crate::input_runtime::response_items_from_events(&events);
-    let replacement =
+    let mut replacement =
         crate::context_runtime::replacement_window(&original, original.len(), &summary_block);
+    let pins = crate::pin_history::for_window(db, session.id(), &events)?;
+    crate::pin_history::retain(&mut replacement, &pins);
     let tokens_after = replacement
         .iter()
         .map(|item| {
