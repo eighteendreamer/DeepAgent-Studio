@@ -2,21 +2,21 @@
 
 ## v4.1 修复测试时重复写入公钥的问题
 
-仅当 prepare-sidecar.cjs 作为命令行入口执行 tauri build 时才记录公钥。测试通过 require 导入模块时不会写入 sandbox-pin.txt。保留独占创建、打包前验签与原项目测试。与 v4 相比，只需更新 store-msix/layout.cjs，PowerShell 启动脚本仍显示 v4。
+仅当 prepare-sidecar.cjs 作为命令行入口执行 tauri build 时才记录公钥。测试通过 require 导入模块时不会写入 sandbox-pin.txt。保留独占创建、打包前验签与原项目测试。
 
 适配提交 `bd0048ea44d3d7241c5f138d3a0d64610390af2a` 的 Windows x64 桌面端，商店产品名为 DeepAgent-Studio。此工具只生成 MSIX，不会上传或发布，不修改原仓库的应用源码和现有发布工作流。
 
 ## 解决时间戳报错
 
-旧版 Trial 注入测试 PFX，触发了项目中可选的 SignTool 调用。v4 在构建期间移除继承的证书、旧沙箱公钥及易冲突的构建环境变量，结束后恢复。保留跨盘 Git 克隆和 PowerShell 7.5 以上的空变量修复。无需修改时间戳网址、安装根证书或清理 Cargo 目录。
+Store 和 Trial 默认均无需 PFX。构建前脚本清除旧沙箱公钥及易冲突的环境变量，结束后恢复。若设置了 `WINDOWS_CERTIFICATE`，脚本会将证书、`WINDOWS_CERTIFICATE_PASSWORD` 和 `WINDOWS_TIMESTAMP_URL` 传给构建进程，为沙箱助手额外执行 Authenticode 签名。签名或时间戳失败会中止构建。
 
 项目在 release 构建时生成 Ed25519 密钥对，签署包含助手文件 SHA-256 的消息，把公钥传给 CLI 和桌面端的编译进程。v4 编译前检查这套接口，在隔离副本中额外记录本次构建的公钥，打包时用它验证待封装的助手及其清单。原项目的签名生成、校验与运行时策略保持不变。若项目以后变更了接口，请复核后更新工具。
 
-此流程限 Microsoft Store 的 MSIX 提交。项目内部签名只用于沙箱助手完整性检查。MSIX 外层交给商店在认证通过后签名。独立 EXE、网站分发和本机旁加载需要另行处理签名。v4 不使用已有的 Authenticode PFX，也不包含证书。
+此流程限 Microsoft Store 的 MSIX 提交。项目内部签名只用于沙箱助手完整性检查。MSIX 外层交给商店签名。独立 EXE、网站分发和本机旁加载需要另行处理签名。
 
 ## 在 Windows 上运行
 
-使用 PowerShell 7.2 以上版本，Git、Node.js 24、项目兼容的 pnpm、Rust stable x86_64-pc-windows-msvc、Visual Studio C++ 构建工具、含 MakeAppx 的 Windows SDK 和 WebView2。请给系统临时盘预留源码、依赖和 Rust 编译所需空间。只对你信任的源码运行此工具。
+使用 PowerShell 7.2 以上版本，Git、Node.js 24、项目兼容的 pnpm、Rust stable x86_64-pc-windows-msvc、Visual Studio C++ 构建工具、含 MakeAppx 的 Windows SDK 和 WebView2。隔离副本放在仓库所在盘的短路径下（例如 `M:\d\da-…`），请确保有写权限和足够空间。只对你信任的源码运行此工具。
 
 可解压到独立目录并用 `-Repo` 指向项目。也可把完整的 store-msix 目录放到项目根目录，先备份原来的同名目录。请勿混用不同版本的 build.ps1 和 layout.cjs。在解压目录运行以下命令。
 
@@ -27,10 +27,10 @@ $repo = 'M:\Code-StoreHouse\DeepAgent-Studio'
 ```
 
 - Check 只检查当前工作区的源码结构和资源。实际构建会重新检查 Git HEAD 的隔离副本，未提交的源码修改不进入包。
-- Store 和 Trial 都执行相同的签名验证和打包流程。Store 直接生成提交候选文件，无需先运行 Trial。Trial 输出在 target/store-msix/Trial，文件名带 DO-NOT-SUBMIT，供流程测试。
+- Store 和 Trial 都执行相同的签名验证和打包流程。Store 直接生成提交候选文件，无需先运行 Trial。默认输出在仓库同级的 `DeepAgent-Studio-MSIX` 目录下，按模式分为 `Store` 和 `Trial`。Trial 文件名带 DO-NOT-SUBMIT，供流程测试。
 - 请等到脚本打印 MSIX 路径和 SHA-256 再确认成功。若输出已存在，脚本会停止，避免覆盖。
 
-目标为 target/store-msix/Store/DeepAgent-Studio_1.0.0.0_x64.msix。重复构建同一版本时用 -OutDir 指定新的输出目录。包版本第一段为 1–65535，中间两段为 0–65535，末段固定为 0。下一次更新可用 1.0.1.0。此参数只控制 MSIX 版本，原项目应用版本独立维护。核对桌面应用的预发布标记后再正式送审。
+上述示例生成 `M:\Code-StoreHouse\DeepAgent-Studio-MSIX\Store\DeepAgent-Studio_1.0.0.0_x64.msix`。重复构建同一版本时用 `-OutDir` 指定新的输出目录。GitHub Actions 显式指定工作区内的 `target/store-msix/<模式>` 供后续步骤收集。包版本第一段为 1–65535，中间两段为 0–65535，末段固定为 0。下一次更新可用 1.0.1.0。此参数只控制 MSIX 版本，原项目应用版本独立维护。核对桌面应用的预发布标记后再正式送审。
 
 ## 用 GitHub Actions 试跑
 

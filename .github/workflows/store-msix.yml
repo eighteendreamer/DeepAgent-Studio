@@ -37,7 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build in clean copy
         shell: pwsh
-        run: ./store-msix/build.ps1 -Mode $env:MODE -Version $env:PACKAGE_VERSION
+        run: ./store-msix/build.ps1 -Mode $env:MODE -Version $env:PACKAGE_VERSION -OutDir "target/store-msix/$env:MODE"
       - uses: actions/upload-artifact@v4
         if: inputs.mode != 'Check'
         with:
