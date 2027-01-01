@@ -61,6 +61,15 @@ pub struct EventStore<'db> {
     db: &'db Database,
 }
 
+/// Immutable version observed before a potentially long compaction request.
+/// Appending a new event changes `last_sequence`, so it is sufficient for a
+/// compare-and-swap install even when the session file generation is unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionVersion {
+    pub generation: u64,
+    pub last_sequence: Option<u64>,
+}
+
 /// Shared, process-scoped permission to use a session's current history.
 /// Keep this guard through the last session write, including terminal/failure
 /// projection. It does not schedule inputs; InputLeaseRegistry still does that.
@@ -204,6 +213,36 @@ pub enum SessionSearchScope<'a> {
 }
 
 impl<'db> EventStore<'db> {
+    /// Capture the current append-only session version for a later CAS write.
+    pub fn session_version(&self, session_id: SessionId) -> Result<SessionVersion> {
+        let loaded = session_files::load(&self.db.session_files_root(), session_id)?
+            .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
+        Ok(SessionVersion {
+            generation: loaded.generation,
+            last_sequence: loaded.events.last().map(|event| event.sequence),
+        })
+    }
+
+    /// Append only when the session still has the version captured before a
+    /// compaction request. A changed history returns `Ok(None)` and the caller
+    /// must discard the candidate instead of replacing newer live context.
+    pub fn append_if_current(
+        &self,
+        session_id: SessionId,
+        expected: SessionVersion,
+        payload: EventPayload,
+        now: Timestamp,
+    ) -> Result<Option<Event>> {
+        let _activity = self.acquire_activity(session_id)?;
+        let _io = self.db.lock_session_io()?;
+        let _file_lock = session_files::lock_session(&self.db.session_files_root(), session_id)?;
+        let current = self.session_version(session_id)?;
+        if current != expected {
+            return Ok(None);
+        }
+        self.append_locked(session_id, payload, now).map(Some)
+    }
+
     /// Wrap a database handle.
     pub fn new(db: &'db Database) -> Self {
         Self { db }
@@ -2197,6 +2236,34 @@ mod tests {
         assert_eq!(e0.sequence, 0);
         assert_eq!(e1.sequence, 1);
         assert_eq!(store.event_count(sid).unwrap(), 2);
+    }
+
+    #[test]
+    fn append_if_current_rejects_a_stale_compaction_candidate() {
+        let (db, sid, clock) = store_with_session();
+        let store = EventStore::new(&db);
+        let expected = store.session_version(sid).unwrap();
+        store
+            .append(
+                sid,
+                EventPayload::MessageAppended {
+                    message: Message::user("newer input"),
+                },
+                clock.now(),
+            )
+            .unwrap();
+        let candidate = store
+            .append_if_current(
+                sid,
+                expected,
+                EventPayload::Note {
+                    text: "stale checkpoint".into(),
+                },
+                clock.now(),
+            )
+            .unwrap();
+        assert!(candidate.is_none());
+        assert_eq!(store.event_count(sid).unwrap(), 1);
     }
 
     #[test]

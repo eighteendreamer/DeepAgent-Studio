@@ -30,6 +30,39 @@ pub struct ToolResultReplacement {
     pub replacement_output: String,
 }
 
+/// A model-facing history checkpoint written after a successful compaction.
+/// The raw event log remains append-only, while this record lets a resumed
+/// session load the exact replacement history and append only newer events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CompactionCheckpoint {
+    pub generation_before: u64,
+    pub generation_after: u64,
+    pub source_last_sequence: Option<Sequence>,
+    pub summary: String,
+    pub replacement_history: Vec<ResponseItem>,
+    pub first_kept_sequence: Sequence,
+    pub retained_context: RetainedContext,
+    pub window_number: u64,
+    pub window_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction_response_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latest_token_usage: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_metadata: Option<serde_json::Value>,
+}
+
+/// Retention rules that produced a checkpoint. Persisting the policy alongside
+/// the replacement history makes a resumed window auditable and prevents a
+/// later reader from guessing why an item survived.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RetainedContext {
+    pub retain_across_windows: bool,
+    pub retain_in_children: bool,
+    pub max_tokens: usize,
+    pub keep_tool_pair: bool,
+}
+
 /// Immutable attribution of a model-produced item. Contains no endpoint or secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ModelOrigin {
@@ -212,6 +245,11 @@ pub enum EventPayload {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         first_kept_sequence: Option<Sequence>,
     },
+
+    /// Complete replacement history for a durable model-context checkpoint.
+    /// This is separate from the UI-oriented compaction metric above so older
+    /// readers can continue to consume `ContextCompacted` unchanged.
+    CompactionCheckpoint { checkpoint: CompactionCheckpoint },
 
     /// Earlier conversation segments were snipped (model-invoked history-snip).
     /// Records the `[id:uN]` tags of the removed segments so history rebuild
@@ -408,6 +446,7 @@ impl EventPayload {
             EventPayload::ToolCallRequested { .. } => "tool_call_requested",
             EventPayload::ToolCallCompleted { .. } => "tool_call_completed",
             EventPayload::ContextCompacted { .. } => "context_compacted",
+            EventPayload::CompactionCheckpoint { .. } => "compaction_checkpoint",
             EventPayload::ContextSnipped { .. } => "context_snipped",
             EventPayload::ContextSurfacePatched { .. } => "context_surface_patched",
             EventPayload::RunTerminal { .. } => "run_terminal",
@@ -569,6 +608,40 @@ mod tests {
             }
             other => panic!("unexpected payload: {other:?}"),
         }
+    }
+
+    #[test]
+    fn compaction_checkpoint_round_trips_replacement_history_and_retention() {
+        let payload = EventPayload::CompactionCheckpoint {
+            checkpoint: CompactionCheckpoint {
+                generation_before: 3,
+                generation_after: 3,
+                source_last_sequence: Some(41),
+                summary: "summary".into(),
+                replacement_history: vec![ResponseItem::Message {
+                    role: "user".into(),
+                    content: "summary".into(),
+                }],
+                first_kept_sequence: 42,
+                retained_context: RetainedContext {
+                    retain_across_windows: true,
+                    retain_in_children: true,
+                    max_tokens: 40_000,
+                    keep_tool_pair: true,
+                },
+                window_number: 2,
+                window_id: "window-2".into(),
+                compaction_response_id: Some("resp-2".into()),
+                latest_token_usage: Some(serde_json::json!({"input_tokens": 123})),
+                resume_metadata: Some(serde_json::json!({"schema": 1})),
+            },
+        };
+        let json = serde_json::to_value(&payload).unwrap();
+        assert_eq!(payload.kind(), "compaction_checkpoint");
+        assert_eq!(
+            serde_json::from_value::<EventPayload>(json).unwrap(),
+            payload
+        );
     }
 
     fn sample_event(seq: Sequence) -> Event {

@@ -54,8 +54,9 @@ Return ONLY a single JSON object (no markdown fence, no prose outside any <analy
 }
 Each array holds short strings (max ~12 items). If a section is empty, use []."#;
 
-/// Retries after a compaction request is rejected as too long (Claude Code
-/// `MAX_PTL_RETRIES`). Each retry drops the oldest half of the remaining turns.
+/// Retries after a compaction request is rejected as too long (Codex-style
+/// bounded retry). Each retry drops one oldest safe turn, preserving as much
+/// historical context and provider cache prefix as possible.
 const MAX_PTL_RETRIES: usize = 3;
 
 /// A failed/cancelled summary attempt may still have incurred provider usage.
@@ -174,11 +175,10 @@ impl ModelCompactor {
 
     /// Attempt the model-backed summary; `None` on any failure.
     ///
-    /// PTL-aware retry (Claude Code `truncateHeadForPTLRetry`): if the compaction
-    /// request itself is rejected as too long, drop the OLDEST half of the
-    /// remaining turns and retry, up to [`MAX_PTL_RETRIES`]. Turns are already
-    /// pre-rendered strings, so truncating the head cannot split a tool-call /
-    /// result pair.
+    /// PTL-aware retry: if the compaction request itself is rejected as too
+    /// long, drop one OLDEST safe turn and retry, up to [`MAX_PTL_RETRIES`].
+    /// Turns are already pre-rendered strings, so truncating the head cannot
+    /// split a tool-call / result pair.
     async fn try_model_summary(
         &self,
         goal: &str,
@@ -299,12 +299,12 @@ impl ModelCompactor {
                     if failure != ModelFailureKind::ContextOverflow || attempt == MAX_PTL_RETRIES {
                         return Ok((None, spent));
                     }
-                    let remaining = older_turns.len() - keep_from;
-                    keep_from += (remaining / 2).max(1);
+                    keep_from += 1;
                     tracing::warn!(
                         attempt = attempt + 1,
-                        dropped = keep_from,
-                        "compaction request hit context overflow; retrying with truncated head"
+                        dropped = 1,
+                        total_dropped = keep_from,
+                        "compaction request hit context overflow; retrying after dropping the oldest safe turn"
                     );
                 }
             }
@@ -903,7 +903,8 @@ mod tests {
                 &["a".into(), "b".into(), "c".into(), "d".into()],
             )
             .await;
-        // The PTL retry dropped the oldest half and succeeded on the second call.
+        // The PTL retry dropped only the oldest safe turn and succeeded on the
+        // second call.
         assert_eq!(summary.goal, "g");
         assert!(summary.completed_steps.iter().any(|s| s.contains("ok")));
     }
@@ -958,5 +959,7 @@ mod tests {
         }
         assert!(requests[0].contains("OLD_HEAD"));
         assert!(!requests[1].contains("OLD_HEAD"));
+        assert!(requests[1].contains("b"));
+        assert!(requests[1].contains("c"));
     }
 }

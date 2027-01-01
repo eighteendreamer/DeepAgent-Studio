@@ -270,13 +270,15 @@ pub(crate) fn with_transcript_pointer(summary: String, transcript_dir: &std::pat
 }
 
 /// Where the model-facing view starts, and what replaces everything before it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 struct CompactionBoundary {
     event_sequence: deepagent_core::event::Sequence,
     /// Text injected in place of the compacted prefix (header included).
     rendered: String,
     /// First event sequence still visible verbatim.
     first_kept_sequence: deepagent_core::event::Sequence,
+    /// Exact model history installed by Codex-style compaction checkpoints.
+    replacement_history: Option<Vec<ResponseInputItem>>,
 }
 
 /// Resolve the newest compaction boundary in a session log.
@@ -290,12 +292,24 @@ struct CompactionBoundary {
 /// - A persisted message starting with [`COMPACTED_SUMMARY_HEADER`] — how a
 ///   session compacted by an older build recorded it.
 fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary> {
+    if let Some((event, checkpoint)) = events.iter().rev().find_map(|event| match &event.payload {
+        EventPayload::CompactionCheckpoint { checkpoint } => Some((event, checkpoint)),
+        _ => None,
+    }) {
+        return Some(CompactionBoundary {
+            event_sequence: event.sequence,
+            rendered: format!("{COMPACTED_SUMMARY_HEADER}\n{}", checkpoint.summary),
+            first_kept_sequence: checkpoint.first_kept_sequence,
+            replacement_history: Some(checkpoint.replacement_history.clone()),
+        });
+    }
     events.iter().rev().find_map(|event| {
         let keep_after = |rendered: String| {
             Some(CompactionBoundary {
                 event_sequence: event.sequence,
                 rendered,
                 first_kept_sequence: event.sequence.saturating_add(1),
+                replacement_history: None,
             })
         };
         match &event.payload {
@@ -307,6 +321,7 @@ fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary> {
                 event_sequence: event.sequence,
                 rendered: format!("{COMPACTED_SUMMARY_HEADER}\n{summary}"),
                 first_kept_sequence: first_kept_sequence.unwrap_or(event.sequence),
+                replacement_history: None,
             }),
             EventPayload::MessageAppended { message }
                 if message.content.starts_with(COMPACTED_SUMMARY_HEADER) =>
@@ -734,6 +749,7 @@ pub(crate) fn model_history_from_events(events: &[Event]) -> Vec<Message> {
             EventPayload::ResponseItemAppended { .. }
                 | EventPayload::ContextSurfacePatched { .. }
                 | EventPayload::ContextSnipped { .. }
+                | EventPayload::CompactionCheckpoint { .. }
         )
     }) {
         return history_messages(&response_items_from_events(events));
@@ -861,6 +877,7 @@ fn replay_items(
             EventPayload::ResponseItemAppended { .. }
                 | EventPayload::ContextSurfacePatched { .. }
                 | EventPayload::ContextSnipped { .. }
+                | EventPayload::CompactionCheckpoint { .. }
         )
     }) {
         let history = model_history_from_events(events);
@@ -868,6 +885,26 @@ fn replay_items(
     }
     let boundary = compaction_boundary(events);
     let mut indexed = indexed_response_items(events);
+    if let Some(boundary) = boundary.as_ref() {
+        if let Some(replacement) = boundary.replacement_history.as_ref() {
+            let base_start = boundary
+                .event_sequence
+                .saturating_sub(replacement.len() as u64);
+            let mut restored = replacement
+                .iter()
+                .cloned()
+                .enumerate()
+                .map(|(index, item)| (base_start.saturating_add(index as u64), item))
+                .collect::<Vec<_>>();
+            restored.extend(
+                indexed
+                    .iter()
+                    .filter(|(sequence, _)| *sequence > boundary.event_sequence)
+                    .cloned(),
+            );
+            indexed = restored;
+        }
+    }
     let snapshots: Vec<_> = indexed
         .iter()
         .filter(|(sequence, _)| {
@@ -880,7 +917,12 @@ fn replay_items(
         })
         .collect();
     if let Some(boundary) = &boundary {
-        indexed.retain(|(seq, _)| *seq >= boundary.first_kept_sequence);
+        if boundary.replacement_history.is_some() {
+            // The checkpoint already contains the complete replacement
+            // history. Only events appended after the checkpoint are new.
+        } else {
+            indexed.retain(|(seq, _)| *seq >= boundary.first_kept_sequence);
+        }
     }
     for event in events {
         if let EventPayload::ContextSurfacePatched {
@@ -893,10 +935,15 @@ fn replay_items(
                 if replacement.source_sequence >= event.sequence {
                     continue;
                 }
-                if let Some((_, item)) = indexed
-                    .iter_mut()
-                    .find(|(seq, _)| *seq == replacement.source_sequence)
-                {
+                if let Some((_, item)) = indexed.iter_mut().find(|(seq, candidate)| {
+                    *seq == replacement.source_sequence
+                        || matches!(
+                            candidate,
+                            ResponseInputItem::FunctionCallOutput { call_id, .. }
+                                | ResponseInputItem::CustomToolCallOutput { call_id, .. }
+                                if *call_id == replacement.call_id
+                        )
+                }) {
                     match item {
                         ResponseInputItem::FunctionCallOutput { call_id, output }
                         | ResponseInputItem::CustomToolCallOutput { call_id, output }
@@ -929,7 +976,7 @@ fn replay_items(
         deepagent_core::runtime_snapshot::retain_latest_snapshot(&snapshots, &mut items);
         items.append(&mut later);
     }
-    if let Some(boundary) = boundary {
+    if let Some(boundary) = boundary.filter(|boundary| boundary.replacement_history.is_none()) {
         items.insert(
             0,
             ResponseInputItem::Message {
@@ -1931,6 +1978,76 @@ mod tests {
             history[0].content
         );
         assert_eq!(history[1].content, "later question");
+    }
+
+    #[test]
+    fn model_history_restores_checkpoint_then_appends_new_events() {
+        let sid = SessionId::nil();
+        let replacement = vec![
+            ResponseInputItem::Message {
+                role: "user".into(),
+                content: "checkpoint summary".into(),
+            },
+            ResponseInputItem::Message {
+                role: "assistant".into(),
+                content: "retained answer".into(),
+            },
+        ];
+        let mut events = vec![event(
+            sid,
+            10,
+            EventPayload::CompactionCheckpoint {
+                checkpoint: deepagent_core::event::CompactionCheckpoint {
+                    generation_before: 1,
+                    generation_after: 1,
+                    source_last_sequence: Some(9),
+                    summary: "checkpoint summary".into(),
+                    replacement_history: replacement,
+                    first_kept_sequence: 10,
+                    retained_context: deepagent_core::event::RetainedContext {
+                        retain_across_windows: true,
+                        retain_in_children: true,
+                        max_tokens: 40_000,
+                        keep_tool_pair: true,
+                    },
+                    window_number: 1,
+                    window_id: "window-1".into(),
+                    compaction_response_id: None,
+                    latest_token_usage: None,
+                    resume_metadata: None,
+                },
+            },
+        )];
+        events.push(event(
+            sid,
+            11,
+            EventPayload::ResponseItemAppended {
+                item: ResponseInputItem::Message {
+                    role: "user".into(),
+                    content: "new question".into(),
+                },
+                origin: None,
+            },
+        ));
+        let history = response_items_from_events(&events);
+        assert!(history.iter().any(|item| matches!(
+            item,
+            ResponseInputItem::Message { content, .. } if content == "retained answer"
+        )));
+        assert!(history.iter().any(|item| matches!(
+            item,
+            ResponseInputItem::Message { content, .. } if content == "new question"
+        )));
+        assert_eq!(
+            history
+                .iter()
+                .filter(|item| matches!(
+                    item,
+                    ResponseInputItem::Message { content, .. } if content == "checkpoint summary"
+                ))
+                .count(),
+            1
+        );
     }
 
     #[test]

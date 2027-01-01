@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use deepagent_context::{CompactionKeepWindow, ContextManifest, ContextPolicy, HeuristicTokenizer};
+use deepagent_core::clock::Clock;
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::{Event, EventPayload};
 use deepagent_core::id::SessionId;
@@ -16,6 +17,7 @@ use deepagent_hooks::{
     HookContext, HookData, HookOutcome, HookPoint, HookRegistry, PermissionRules,
 };
 use deepagent_models::{ModelClient, ToolSchema};
+use deepagent_persistence::event_store::SessionVersion;
 use deepagent_persistence::Database;
 use deepagent_runtime::{
     CompactionFailure, CompactionOutcome, CompactionTrigger, PrefireNote, ReactiveCompaction,
@@ -435,6 +437,9 @@ impl HookedReactiveContextCompactor {
         let Some(mut split) = pairing_safe_response_item_compaction_split(items) else {
             return Ok(CompactionOutcome::none());
         };
+        let expected_version = deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_version(self.session_id)
+            .map_err(|error| CompactionFailure::new(error, deepagent_models::Usage::default()))?;
         if approve.is_some() {
             // Keep the live user boundary and therefore the tool round following it.
             if let Some(user) = items.iter().rposition(|item| {
@@ -538,12 +543,16 @@ impl HookedReactiveContextCompactor {
                 summary_usage,
             ));
         }
+        let replacement_history = compacted.response_items.as_deref().unwrap_or_default();
         self.record_native_boundary(
             Self::boundary_strategy(trigger),
             tokens_before,
             tokens_after,
             &summary_block,
             &items[split..],
+            replacement_history,
+            expected_version,
+            summary_usage,
         )
         .map_err(|error| CompactionFailure::new(error, summary_usage))?;
         self.breaker
@@ -612,6 +621,9 @@ impl HookedReactiveContextCompactor {
         {
             return Ok(CompactionOutcome::observed(note.usage));
         }
+        let expected_version = deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_version(self.session_id)
+            .map_err(|error| CompactionFailure::new(error, note.usage))?;
         let before = self
             .dispatch_compaction_report(
                 HookContext::new(
@@ -699,6 +711,9 @@ impl HookedReactiveContextCompactor {
             tokens_after,
             &summary,
             tail,
+            &compacted_items,
+            expected_version,
+            usage,
         )
         .map_err(|error| CompactionFailure::new(error, usage))?;
         let messages =
@@ -750,6 +765,9 @@ impl HookedReactiveContextCompactor {
         after: u64,
         summary: &str,
         tail: &[ResponseInputItem],
+        replacement_history: &[ResponseInputItem],
+        expected: SessionVersion,
+        usage: deepagent_models::Usage,
     ) -> Result<()> {
         let events = deepagent_persistence::event_store::EventStore::new(&self.db)
             .load_session(self.session_id)?;
@@ -758,15 +776,52 @@ impl HookedReactiveContextCompactor {
             .ok_or_else(|| {
                 CoreError::invalid("cannot resolve native compaction tail in durable session log")
             })?;
+        let store = deepagent_persistence::event_store::EventStore::new(&self.db);
+        let checkpoint = deepagent_core::event::CompactionCheckpoint {
+            generation_before: expected.generation,
+            generation_after: expected.generation,
+            source_last_sequence: expected.last_sequence,
+            summary: summary.to_string(),
+            replacement_history: replacement_history.to_vec(),
+            first_kept_sequence: cut,
+            retained_context: deepagent_core::event::RetainedContext {
+                retain_across_windows: true,
+                retain_in_children: true,
+                max_tokens: ContextPolicy::KEEP_WINDOW.max_tokens,
+                keep_tool_pair: true,
+            },
+            window_number: expected.last_sequence.map_or(0, |sequence| sequence + 1),
+            window_id: format!(
+                "{}-{}",
+                self.session_id,
+                expected.last_sequence.unwrap_or(0)
+            ),
+            compaction_response_id: None,
+            latest_token_usage: serde_json::to_value(usage).ok(),
+            resume_metadata: Some(serde_json::json!({"schema": 1, "source": "deepagent"})),
+        };
+        let Some(_) = store.append_if_current(
+            self.session_id,
+            expected,
+            EventPayload::CompactionCheckpoint { checkpoint },
+            deepagent_core::clock::SystemClock.now(),
+        )?
+        else {
+            return Err(CoreError::other(
+                "compaction candidate was stale because session history changed",
+            ));
+        };
         let clock = deepagent_core::clock::SystemClock;
         let mut session = deepagent_session::Session::recover(&self.db, &clock, self.session_id)?;
-        session.append(EventPayload::ContextCompacted {
+        if let Err(error) = session.append(EventPayload::ContextCompacted {
             tokens_before: before,
             tokens_after: after,
             strategy: strategy.into(),
             summary: Some(summary.into()),
             first_kept_sequence: Some(cut),
-        })?;
+        }) {
+            tracing::warn!(%error, "compaction checkpoint persisted but metric boundary append failed");
+        }
         Ok(())
     }
 
@@ -778,9 +833,9 @@ impl HookedReactiveContextCompactor {
     /// Deliberately conservative: with no resolvable cut point (the first history
     /// entry that survived verbatim) nothing is written, because a boundary without
     /// one would also drop the surviving tail from the replayed view, and the
-    /// summary only describes what was dropped. The live `ContextCompacted` event
-    /// keeps `summary: None` on purpose — runtime logs must not carry prompt
-    /// content; the session log already stores model text.
+    /// summary only describes what was dropped. The checkpoint carries the exact
+    /// replacement history. The companion `ContextCompacted` event remains a
+    /// compact metric boundary for older readers and timeline projections.
     fn record_durable_boundary(
         &self,
         strategy: &str,
@@ -788,6 +843,9 @@ impl HookedReactiveContextCompactor {
         tokens_after: u64,
         summary: &str,
         first_kept: Option<&Message>,
+        replacement_messages: &[Message],
+        expected: SessionVersion,
+        usage: deepagent_models::Usage,
     ) {
         let store = deepagent_persistence::event_store::EventStore::new(&self.db);
         let events = match store.load_session(self.session_id) {
@@ -811,6 +869,48 @@ impl HookedReactiveContextCompactor {
             );
             return;
         };
+        let (_, replacement_history) =
+            deepagent_models::response_items_from_messages(replacement_messages);
+        let store = deepagent_persistence::event_store::EventStore::new(&self.db);
+        let checkpoint = deepagent_core::event::CompactionCheckpoint {
+            generation_before: expected.generation,
+            generation_after: expected.generation,
+            source_last_sequence: expected.last_sequence,
+            summary: summary.to_string(),
+            replacement_history,
+            first_kept_sequence: cut,
+            retained_context: deepagent_core::event::RetainedContext {
+                retain_across_windows: true,
+                retain_in_children: true,
+                max_tokens: ContextPolicy::KEEP_WINDOW.max_tokens,
+                keep_tool_pair: true,
+            },
+            window_number: expected.last_sequence.map_or(0, |sequence| sequence + 1),
+            window_id: format!(
+                "{}-{}",
+                self.session_id,
+                expected.last_sequence.unwrap_or(0)
+            ),
+            compaction_response_id: None,
+            latest_token_usage: serde_json::to_value(usage).ok(),
+            resume_metadata: Some(serde_json::json!({"schema": 1, "source": "deepagent"})),
+        };
+        let installed = match store.append_if_current(
+            self.session_id,
+            expected,
+            EventPayload::CompactionCheckpoint { checkpoint },
+            deepagent_core::clock::SystemClock.now(),
+        ) {
+            Ok(installed) => installed,
+            Err(error) => {
+                tracing::warn!(%error, "failed to record the compaction checkpoint");
+                return;
+            }
+        };
+        if installed.is_none() {
+            tracing::info!("discarded stale compaction candidate after session history changed");
+            return;
+        }
         let clock = deepagent_core::clock::SystemClock;
         let mut session = match deepagent_session::Session::recover(
             &self.db,
@@ -894,6 +994,15 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         let body = &messages[system_end..];
         let Some(split) = pairing_safe_compaction_split(body) else {
             return Ok(None);
+        };
+        let expected_version = match deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_version(self.session_id)
+        {
+            Ok(version) => version,
+            Err(error) => {
+                tracing::warn!(%error, "cannot capture session version before compaction");
+                return Ok(None);
+            }
         };
 
         let before = self
@@ -1013,6 +1122,9 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             tokens_after,
             &summary_block,
             body.get(split),
+            &compacted,
+            expected_version,
+            summary_usage,
         );
 
         Ok(Some(ReactiveCompaction {
@@ -1126,6 +1238,15 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         if fingerprint_prefix(&messages[..note.prefix_end]) != note.fingerprint {
             return Ok(None);
         }
+        let expected_version = match deepagent_persistence::event_store::EventStore::new(&self.db)
+            .session_version(self.session_id)
+        {
+            Ok(version) => version,
+            Err(error) => {
+                tracing::warn!(%error, "cannot capture session version before prefire compaction");
+                return Ok(None);
+            }
+        };
         let system_end = messages
             .iter()
             .take_while(|m| m.role == deepagent_core::message::Role::System)
@@ -1205,6 +1326,9 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             tokens_after,
             &summary,
             tail.first(),
+            &compacted,
+            expected_version,
+            usage,
         );
         Ok(Some(ReactiveCompaction {
             messages: compacted,
