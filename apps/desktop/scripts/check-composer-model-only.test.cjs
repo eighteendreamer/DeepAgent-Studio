@@ -81,6 +81,24 @@ test("only an idle conversation offers its compact action", () => {
   }
 });
 
+test("full composers keep one microphone with or without text and preserve stop and keyboard follow-ups", async () => {
+  for (const value of ["", "draft"]) {
+    const { nodes } = mount("full", true, { value });
+    assert.equal(nodes.filter(node => node.props["aria-label"] === "composer.voice.start" && !node.props.disabled).length, 1);
+    assert.ok(!nodes.some(node => node.props["aria-label"] === "composer.send"));
+  }
+  const queued = [];
+  const { nodes } = mount("full", true, {
+    value: "next", busy: true, onStop() {},
+    onFollowUp: async (behavior, _a, _s, _m, text) => { queued.push([behavior, text]); return true; },
+  });
+  assert.equal(nodes.filter(node => node.props["aria-label"] === "composer.stop").length, 1);
+  assert.ok(!nodes.some(node => node.props["aria-label"] === "composer.voice.start"));
+  const editor = nodes.find(node => node.type === "textarea");
+  editor.props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault() {} });
+  assert.deepEqual(queued, [["queue", "next"]]);
+});
+
 test("model-only Composer retains the main editor, model picker and submit but no local tools or scans", () => {
   const { calls, nodes } = mount("model-only");
   assert.deepEqual(calls, [], "remote input must not load local skills, permission menus, plugins or file search");

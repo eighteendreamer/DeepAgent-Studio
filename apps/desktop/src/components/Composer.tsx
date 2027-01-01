@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "
 import { GoalTarget } from "./GoalTarget";
 import { createElement, useState, useRef, useEffect, useCallback, useLayoutEffect, useMemo, useId } from "react";
 import { mentionIcons, MentionIcon } from "../icons";
-import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, CodeXml, Eye, Feather, Flame, Globe, Hand, Layers, Lightbulb, ListChecks, Loader2, Paperclip, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, Terminal, X } from "lucide-react";
+import { ArrowUp, Brain, BrainCircuit, Check, ChevronDown, CircleAlert, CodeXml, Eye, Feather, Flame, Globe, Hand, Layers, Lightbulb, ListChecks, Loader2, Mic, Paperclip, Pencil, Plus, Puzzle, ShieldHalf, Sparkles, Square, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { ContextCapacityIndicator } from "./ContextCapacityIndicator";
 import { ComposerGarden } from "./composer-garden/GardenCanvas";
@@ -15,6 +15,7 @@ import { useComposerModelSettings, type ThinkingSelection } from "../hooks/useCo
 import { InputSurface } from "./ui/InputSurface";
 import { useMessageSendMotion } from "./ui/MessageSendMotionContext";
 import { ComposerAttachButton, composerActionIconProps } from "./ComposerAttachButton";
+import { ComposerVoice, type VoiceError } from "./ComposerVoice";
 import { ComposerToolsMenu, type ToolsPage } from "./ComposerToolsMenu";
 import { ComposerAttachmentList } from "./ComposerAttachmentList";
 import { FullAccessDialog } from "./FullAccessDialog";
@@ -333,6 +334,16 @@ export function Composer({
   const canChooseGoal = mode !== "plan" && planMode !== null;
   const [plugins, setPlugins] = useState<PluginSummary[]>([]);
   const [draftValue, setDraftValue] = useState(inlineEdit?.draft ?? value);
+  const [dictation, setDictation] = useState<{
+    scope: typeof submissionScope; project: typeof activeProjectPath; draft: string; caret: number;
+  } | null>(null);
+  const voiceEnabled = fullControls && !inlineEdit && !queueEdit;
+  const recording = voiceEnabled && !busy && dictation && dictation.scope === submissionScope &&
+    dictation.project === activeProjectPath && dictation.draft === draftValue && stripSkillMarkers(draftValue) === value
+    ? dictation : null;
+  useLayoutEffect(() => {
+    if (dictation && !recording) setDictation(null);
+  }, [dictation, recording]);
   const [preview, setPreview] = useState(false);
   const [longPaste, setLongPaste] = useState<{text:string; start:number; end:number}>();
   const canPreview = fullControls && !queueEdit && hasUserMarkdown(draftValue);
@@ -580,6 +591,14 @@ export function Composer({
   const committedSlash = fullControls ? findCommittedSlash(draftValue, slashTitles) : null;
   const slashPrefix = committedSlash?.prefix ?? "";
   const editorValue = projectSlashDraft(draftValue, slashPrefix);
+  const voiceCaret = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (recording || voiceCaret.current === null) return;
+    const caret = toSlashEditorOffset(voiceCaret.current, slashPrefix);
+    voiceCaret.current = null;
+    textareaRef.current?.focus();
+    textareaRef.current?.setSelectionRange(caret, caret);
+  }, [recording, slashPrefix, textareaRef]);
 
   // Only adjust the native selection when the editor switches between the raw
   // command and its one-character representation. Ordinary text edits stay native.
@@ -612,7 +631,7 @@ export function Composer({
     [cursorPos, typedAt, dismissedAt, toolsPage, toolsQuery],
   );
 
-  const showSuggestions = !toolsPage && !isModelDropdownOpen && !isApprovalDropdownOpen && !isContextPopoverOpen && editorFocused;
+  const showSuggestions = !recording && !toolsPage && !isModelDropdownOpen && !isApprovalDropdownOpen && !isContextPopoverOpen && editorFocused;
   const slashOpen = fullControls && showSuggestions && Boolean((draftValue.startsWith("/") || activeSlashToken) && slashEntries.length > 0);
   const atOpen = Boolean(showSuggestions && !slashOpen && activeAtToken && atEntries.length > 0);
   const hasAtToken = activeAtToken !== null;
@@ -1061,10 +1080,40 @@ export function Composer({
   const hasComposerContent = mode === "goal"
     ? Boolean(draftText)
     : Boolean(draftText || attachments.length || selectedSkills.length || selectedMentions.length);
-  const showStop = !queueEdit && busy && !hasComposerContent;
+  const showStop = !queueEdit && busy && (voiceEnabled || !hasComposerContent);
+  const startVoice = () => {
+    const editor = textareaRef.current;
+    if (!editor || dictation || submittingFollowUp) return;
+    const caret = restoreSlashDraft(editor.value, slashPrefix).offset(editor.selectionEnd);
+    setPreview(false);
+    navigateTools(null);
+    setDictation({ scope: submissionScope, project: activeProjectPath, draft: draftValue, caret });
+    editor.focus();
+  };
+  const finishVoice = (text: string, error?: VoiceError) => {
+    if (!recording) return;
+    setDictation(null);
+    if (error) {
+      message.warning(t(`composer.voice.${error}`));
+      if (error === "resources") {
+        window.dispatchEvent(new CustomEvent("deepagent:open-resources"));
+        return;
+      }
+    }
+    const { draft, caret } = recording;
+    const next = draft.slice(0, caret) + text + draft.slice(caret);
+    if (text) {
+      pendingDraftValueRef.current = stripSkillMarkers(next);
+      setDraftValue(next);
+      setCursorPos(caret + text.length);
+      setSelectionRange(null);
+      onChange(pendingDraftValueRef.current);
+    }
+    voiceCaret.current = caret + text.length;
+  };
 
   const submitWithAttachments = async (delivery?: FollowUpBehavior) => {
-    if (appearancePreview) return;
+    if (appearancePreview || recording) return;
     if (queueEdit) {
       if (!queueEdit.pending && queueEdit.text.trim()) await queueEdit.onSave(queueEdit.text);
       return;
@@ -1640,6 +1689,11 @@ export function Composer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (recording) return;
+    if (e.key === "Enter" && e.repeat && !e.shiftKey && !e.nativeEvent.isComposing) {
+      e.preventDefault();
+      return;
+    }
     if (queueEdit) {
       if (e.nativeEvent.isComposing) return;
       if (e.key === "Escape") { e.preventDefault(); void queueEdit.onCancel(); return; }
@@ -1736,7 +1790,7 @@ export function Composer({
           ? "flex flex-col overflow-visible rounded-2xl border border-border-theme bg-elevated-bg shadow-none focus-within:shadow-sm"
           : "studio-composer flex flex-col overflow-visible rounded-[24px] border border-border-theme"}
         onDragOver={(event) => event.preventDefault()}
-        onDrop={queueEdit || inlineEdit || appearancePreview ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
+        onDrop={recording || queueEdit || inlineEdit || appearancePreview ? (event) => event.preventDefault() : fullControls ? onDrop : undefined}
       >
         <div className={cn("relative flex w-full flex-col", inlineEdit ? "" : remote ? "p-2" : "studio-composer-body")}>
       {kimi && <ComposerToolsMenu
@@ -1866,7 +1920,7 @@ export function Composer({
           </DialogFooter>
         </DialogContent>
       </Dialog>}
-      {canPreview && <HoverInfo content={t(showingPreview ? "composer.showSource" : "composer.showPreview")}>
+      {canPreview && !recording && <HoverInfo content={t(showingPreview ? "composer.showSource" : "composer.showPreview")}>
         <button type="button" className="absolute right-3 top-2 z-20 rounded-lg p-1 text-text-secondary transition-colors duration-100 ease-out hover:bg-hover-bg"
           onClick={()=>showingPreview ? editSource() : setPreview(true)}>
           {showingPreview ? <CodeXml size={16} strokeWidth={1.8}/> : <Eye size={16} strokeWidth={1.8}/>}
@@ -1895,7 +1949,8 @@ export function Composer({
         <textarea
           ref={textareaRef}
           data-queue-edit={queueEdit ? "true" : undefined}
-          readOnly={submittingFollowUp || queueEdit?.pending}
+          data-follow-up-behavior={busy && onFollowUp && composerPreferences.ready ? composerPreferences.preferences.follow_up_behavior : undefined}
+          readOnly={!!recording || submittingFollowUp || queueEdit?.pending}
           aria-label={inlineEdit ? t("composer.editMessage") : committedSlash ? `${editorPlaceholder} (${committedSlash.prefix.trimEnd()})` : editorPlaceholder}
           aria-autocomplete="list"
           aria-controls={atOpen ? `${suggestId}-at` : slashOpen ? `${suggestId}-slash` : undefined}
@@ -1914,9 +1969,9 @@ export function Composer({
           spellCheck={spellCheck}
           value={queueEdit ? queueEdit.text : editorValue}
           onChange={queueEdit ? event => queueEdit.onChange(event.target.value) : handleEditorChange}
-          onPaste={queueEdit || appearancePreview ? undefined : onPaste}
+          onPaste={recording || queueEdit || appearancePreview ? undefined : onPaste}
           onCopy={queueEdit ? undefined : handleCopy}
-          onCut={queueEdit ? undefined : handleCut}
+          onCut={recording || queueEdit ? undefined : handleCut}
           onKeyDown={appearancePreview ? undefined : onKeyDown}
           onSelect={queueEdit ? undefined : syncCursorFromTextarea}
           onClick={queueEdit ? undefined : syncCursorFromTextarea}
@@ -1939,7 +1994,7 @@ export function Composer({
 
       {composerPreferences.ready && isProtectedLongPrompt(queueEdit ? queueEdit.text : draftText, composerPreferences.preferences.long_text_protection) &&
         <div role="status" className="mt-1 text-xs text-text-secondary">{t("composer.longTextSendHint")}</div>}
-      {inlineEdit ? <div className="mt-3 flex items-center justify-end gap-2">
+      {recording ? <ComposerVoice onEnd={finishVoice} streamerMode={streamerMode} /> : inlineEdit ? <div className="mt-3 flex items-center justify-end gap-2">
         <Button data-edit-action type="button" variant="ghost" size="sm" onClick={inlineEdit.cancel}>{t("composer.editCancel")}</Button>
         <Button data-edit-action type="button" size="sm" disabled={!hasComposerContent || busy} onClick={() => void submitWithAttachments()}>{t("composer.resend")}</Button>
       </div> : <div className="composer-toolbar mt-2.5 flex h-8 items-center gap-3">
@@ -2148,7 +2203,13 @@ export function Composer({
               }) : chooseThinking}
             />
           </div>
-          <HoverInfo content={queueEdit ? t("composer.commands.sendAtPosition") : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? t("composer.commands.queue") : t("composer.commands.steer") : undefined}><button
+          {voiceEnabled && !showStop ? <HoverInfo content={t("composer.voice.hint")}>
+            <button type="button" aria-label={t("composer.voice.start")} disabled={submittingFollowUp}
+              className="composer-send-btn bg-hover-bg text-text-base hover:bg-ui-tint-strong focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)]"
+              onClick={startVoice}>
+              <Mic {...composerActionIconProps} />
+            </button>
+          </HoverInfo> : <HoverInfo content={queueEdit ? t("composer.commands.sendAtPosition") : showStop ? t(stopping ? "composer.stopping" : "composer.stop") : busy && onFollowUp ? composerPreferences.preferences.follow_up_behavior === "queue" ? t("composer.commands.queue") : t("composer.commands.steer") : undefined}><button
             onClick={() => {
               if (showStop) {
                 onStop?.();
@@ -2175,7 +2236,7 @@ export function Composer({
             {submittingFollowUp || queueEdit?.pending || (showStop && stopping)
               ? <Loader2 className="size-4 animate-spin" />
               : showStop ? <Square size={16} fill="currentColor" /> : <ArrowUp {...composerActionIconProps} />}
-          </button></HoverInfo>
+          </button></HoverInfo>}
         </div>
       </div>}
         </div>

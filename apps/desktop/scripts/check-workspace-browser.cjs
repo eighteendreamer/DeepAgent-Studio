@@ -245,7 +245,7 @@ server.listen(0,'127.0.0.1',async()=>{
   await page.getByText(model,{exact:true}).first().waitFor();
   async function send(text) {
     await editor.fill(text);
-    await page.locator('.composer-send-btn--ready').click();
+    await editor.press('Enter');
   }
   await send('Open a conversation for the right browser fixture.');
   await page.locator('span.whitespace-pre-wrap').getByText('Fixture seed.',{exact:true}).waitFor({timeout:60000});

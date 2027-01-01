@@ -2836,6 +2836,20 @@
     "asAttachment": "转为附件",
     "editCancel": "取消",
     "resend": "重新发送",
+    "voice": {
+      "start": "语音输入",
+      "hint": "语音输入 · Enter 发送消息",
+      "starting": "正在启动麦克风…",
+      "listening": "正在聆听…",
+      "transcribing": "正在转写…",
+      "cancel": "取消语音输入",
+      "finish": "结束录音并转写",
+      "resources": "请先安装 Sherpa-ONNX 和 SenseVoiceSmall。",
+      "microphone": "无法使用麦克风，请检查设备和系统权限。",
+      "busy": "另一个输入框正在使用语音输入。",
+      "empty": "未识别到语音，请重试。",
+      "failed": "语音转写失败，请重试。"
+    },
     "longTextSendHint": "Ctrl＋Enter 发送 · Shift＋Enter 换行",
     "attachments": {
       "captureImage": "截取图像",

@@ -2836,6 +2836,20 @@
     "asAttachment": "Attach as file",
     "editCancel": "Cancel",
     "resend": "Resend",
+    "voice": {
+      "start": "Voice input",
+      "hint": "Voice input · Enter to send a message",
+      "starting": "Starting microphone…",
+      "listening": "Listening…",
+      "transcribing": "Transcribing…",
+      "cancel": "Cancel voice input",
+      "finish": "Stop and transcribe",
+      "resources": "Install Sherpa-ONNX and SenseVoiceSmall first.",
+      "microphone": "Check your microphone and system permissions.",
+      "busy": "Another composer is using voice input.",
+      "empty": "No speech detected. Try again.",
+      "failed": "Transcription failed. Try again."
+    },
     "longTextSendHint": "Ctrl+Enter to send · Shift+Enter for a newline",
     "attachments": {
       "captureImage": "Capture screenshot",

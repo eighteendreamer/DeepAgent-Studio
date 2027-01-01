@@ -74,11 +74,11 @@ async function openSession() {
   await row.waitFor({ timeout: 30000 }); await row.click();
   await page.locator('.composer-textarea').waitFor();
 }
-async function send(text, button) {
+async function send(text, duringRun = false) {
   const editor = page.locator('.composer-textarea');
   await editor.fill(text);
-  if (button) await page.getByRole('button', { name: button, exact: true }).click();
-  else await editor.press('Enter');
+  if (duringRun) await page.getByRole('button', { name: '停止', exact: true }).waitFor();
+  await editor.press('Enter');
 }
 async function queue() { return invoke('follow_up_list', { sessionId: session }); }
 async function noActive() { return (await invoke('list_active_runs')).every(run => run.session_id !== session); }
@@ -103,7 +103,7 @@ server.listen(0, '127.0.0.1', async () => {
       await page.getByText('重启应用以启用队列', { exact: true }).waitFor();
       assert.equal(await page.getByRole('region', { name: '待发送消息' }).count(), 0);
       assert.equal(await page.getByText(/Command .* not found/).count(), 0);
-      await until(() => page.locator('.composer-send-btn[aria-label="发送"]').isVisible());
+      await until(() => page.locator('.composer-send-btn[aria-label="语音输入"]').isVisible());
       await send('hold-old-host'); await until(() => holds.has('hold-old-host'));
       await page.getByRole('button', { name: '停止', exact: true }).click();
       await until(() => !holds.has('hold-old-host'));
@@ -117,9 +117,9 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal(baseline.protocol_version, 1);
     await send('hold-queue'); await until(() => holds.has('hold-queue'));
     session = (await invoke('list_active_runs'))[0].session_id;
-    await send('queued-one', '排队发送');
+    await send('queued-one', true);
     await until(async () => (await queue()).items.some(item => item.request.prompt === 'queued-one'));
-    await send('queued-two', '排队发送');
+    await send('queued-two', true);
     await until(async () => (await queue()).items.length === 2);
     const panel = page.getByRole('region', { name: '待发送消息' });
     const editor = page.locator('.composer-textarea');
@@ -156,14 +156,14 @@ server.listen(0, '127.0.0.1', async () => {
     assert(seen.indexOf('queued-edited') < seen.indexOf('queued-two'));
     console.log('PASS durable queue, edit, pause, reload and ordered single execution');
 
-    await page.locator('.composer-send-btn[aria-label="发送"]').waitFor();
+    await page.locator('.composer-send-btn[aria-label="语音输入"]').waitFor();
     await send('hold-capacity'); await until(() => holds.has('hold-capacity'));
     assert.equal((await queue()).items.length, 0, 'sending after completion must start a normal turn, without a stale pending entry');
     await invoke('follow_up_control', { sessionId: session, action: { type: 'pause' } });
     const list = panel.locator('.follow-up-rows');
     const rows = panel.locator('[data-follow-up-id]');
     for (let count = 1; count <= 32; count++) {
-      await send(`queued-ui-${count}`, '排队发送');
+      await send(`queued-ui-${count}`, true);
       await until(async () => (await queue()).items.length === count && await rows.count() === count);
       if ([1, 4, 8, 32].includes(count)) {
         const bounds = await list.evaluate(node => ({ height: node.clientHeight, scrollHeight: node.scrollHeight, width: node.clientWidth, scrollWidth: node.scrollWidth }));
@@ -186,7 +186,7 @@ server.listen(0, '127.0.0.1', async () => {
         await panel.screenshot({ path: path.join(root, 'queue-8-scrolled.png') });
       }
     }
-    await send('queue-overflow', '排队发送');
+    await send('queue-overflow', true);
     await until(async () => await editor.inputValue() === 'queue-overflow' && await page.locator('.composer-send-btn').isEnabled());
     assert.equal((await queue()).items.length, 32);
     await page.getByText(/pending input queue is full/).first().waitFor();
@@ -200,7 +200,7 @@ server.listen(0, '127.0.0.1', async () => {
     assert.equal((await queue()).items[15].request.prompt, 'edited-ui-middle');
     await rows.first().getByRole('button', { name: '移除这条消息', exact: true }).click();
     await until(async () => (await queue()).items.length === 31);
-    await send('queue-overflow', '排队发送');
+    await send('queue-overflow', true);
     await until(async () => (await queue()).items.length === 32 && await editor.inputValue() === '');
     assert.equal((await queue()).items.at(-1).request.prompt, 'queue-overflow');
     await panel.getByRole('button', { name: '收起待发送消息', exact: true }).click();
@@ -223,8 +223,8 @@ server.listen(0, '127.0.0.1', async () => {
     await send('hold-guide'); await until(() => holds.has('hold-guide'));
     const oldRun = (await invoke('list_active_runs')).find(run => run.session_id === session).run_id;
     await invoke('update_composer_settings', { patch: { follow_up_behavior: 'guide' } });
-    await page.getByRole('button', { name: '引导当前任务', exact: true }).waitFor();
-    await send('guided-message', '引导当前任务');
+    await page.locator('.composer-textarea[data-follow-up-behavior="guide"]').waitFor();
+    await send('guided-message', true);
     await until(() => seen.includes('guided-message')); await until(noActive); await until(async () => !(await queue()).items.length);
     const events = await invoke('run_events', { runId: oldRun });
     assert(events.some(event => event.event_type === 'run_terminal' && event.data.kind === 'cancelled'));
@@ -232,8 +232,8 @@ server.listen(0, '127.0.0.1', async () => {
 
     await send('hold-restart'); await until(() => holds.has('hold-restart'));
     await invoke('update_composer_settings', { patch: { follow_up_behavior: 'queue' } });
-    await page.getByRole('button', { name: '排队发送', exact: true }).waitFor();
-    await send('after-restart', '排队发送'); await until(async () => (await queue()).items.some(item => item.request.prompt === 'after-restart'));
+    await page.locator('.composer-textarea[data-follow-up-behavior="queue"]').waitFor();
+    await send('after-restart', true); await until(async () => (await queue()).items.some(item => item.request.prompt === 'after-restart'));
     await panel.getByRole('button', { name: '编辑这条消息', exact: true }).click();
     await until(async () => (await queue()).items.some(item => item.state === 'editing'));
     await invoke('update_composer_settings', { patch: { follow_up_behavior: 'guide' } });

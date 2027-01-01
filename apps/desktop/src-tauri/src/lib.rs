@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 mod chat_update;
+mod composer_voice;
 mod computer_control;
 mod cron_lifecycle;
 mod desktop_notifications;
@@ -9080,6 +9081,8 @@ pub fn run() {
         }).build())
         .plugin(tauri_plugin_decorum::init())
         .manage(workspace_browser::WorkspaceBrowser::default())
+        .manage(composer_voice::VoiceInput::default())
+        .on_window_event(composer_voice::window_event)
         .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
         .manage(startup_timeline.clone())
@@ -10371,6 +10374,8 @@ pub fn run() {
             runtime_uninstall,
             speech_transcribe_file,
             speech_export_transcript,
+            composer_voice::composer_voice_start,
+            composer_voice::composer_voice_stop,
             dictation::dictation_snapshot,
             dictation::dictation_save,
             dictation::dictation_clear_history,

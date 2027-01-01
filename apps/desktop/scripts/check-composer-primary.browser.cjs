@@ -4,6 +4,92 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { chromium } = require(process.env.DEEPAGENT_TEST_PLAYWRIGHT || "playwright");
 
+async function checkVoice(page, input, output) {
+  const mic = page.getByRole("button", { name: "语音输入", exact: true });
+  await mic.waitFor();
+  await page.evaluate(() => {
+    const host = window.__TAURI_INTERNALS__, invoke = host.invoke;
+    const check = window.check;
+    check.voiceStops = [];
+    host.transformCallback = () => 1;
+    host.invoke = async (command, args) => {
+      if (command === "composer_voice_start") {
+        if (check.missing) throw "resources";
+        check.voiceId = args.id;
+        args.updates.onmessage({ kind: "listening" });
+        for (let i = 0; i < 55; i++)
+          args.updates.onmessage({ kind: "level", peak: (i * 5111) % 20000, seconds: 4 });
+        args.updates.onmessage({ kind: "preview", text: "临时预览" });
+        return new Promise(resolve => { check.finishVoice = resolve; });
+      }
+      if (command === "composer_voice_stop") {
+        check.voiceStops.push([args.id === check.voiceId, args.discard]);
+        return;
+      }
+      return invoke(command, args);
+    };
+    window.addEventListener("deepagent:open-resources", () => { check.resources = true; });
+  });
+  await input.fill("前后");
+  assert.equal(await page.locator(".composer-send-btn").count(), 1);
+  await page.locator(".composer-frame").screenshot({ path: path.join(output, "voice-idle.png") });
+  await input.evaluate(el => el.setSelectionRange(1, 1));
+  await mic.click();
+  const listening = page.locator('[data-voice-phase="listening"]');
+  await listening.getByText("临时预览").waitFor();
+  assert.equal(await input.inputValue(), "前后");
+  assert.ok(await input.evaluate(el => el.readOnly));
+  assert.ok(await listening.locator('[aria-hidden="true"] span').evaluateAll(bars => bars.some(bar => bar.clientHeight > 4)));
+  await page.locator(".composer-frame").screenshot({ path: path.join(output, "voice-recording.png") });
+  await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
+  await page.evaluate(async () => (await import("/src/theme/themeBootstrap.ts")).bootstrapTheme());
+  assert.ok(await page.evaluate(() => document.documentElement.classList.contains("dark")));
+  await page.setViewportSize({ width: 430, height: 700 });
+  assert.ok(await listening.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await page.locator(".composer-frame").screenshot({ path: path.join(output, "voice-dark-narrow.png") });
+  await page.setViewportSize({ width: 1200, height: 700 });
+  await page.emulateMedia({ colorScheme: "light", reducedMotion: "no-preference" });
+  await page.evaluate(async () => (await import("/src/theme/themeBootstrap.ts")).bootstrapTheme());
+  await page.keyboard.press("Enter");
+  await page.locator('[data-voice-phase="transcribing"]').waitFor();
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => window.check.finishVoice("  你好  "));
+  await mic.waitFor();
+  assert.equal(await input.inputValue(), "前你好后");
+  await page.waitForFunction(() => document.activeElement.selectionStart === 3);
+  assert.deepEqual(await page.evaluate(() => window.check.sent), []);
+  await mic.click();
+  await listening.waitFor();
+  await page.getByRole("button", { name: "取消语音输入" }).click();
+  await mic.waitFor();
+  await page.evaluate(() => window.check.finishVoice("丢弃"));
+  await mic.click();
+  await listening.waitFor();
+  await page.keyboard.press("Escape");
+  await mic.waitFor();
+  await page.evaluate(() => window.check.finishVoice("丢弃"));
+  await mic.click();
+  await listening.waitFor();
+  await page.getByRole("button", { name: "结束录音并转写" }).click();
+  await page.locator('[data-voice-phase="transcribing"]').waitFor();
+  await page.evaluate(() => window.check.setScope("b"));
+  await mic.waitFor();
+  await page.evaluate(() => window.check.finishVoice("旧会话"));
+  assert.deepEqual(await page.evaluate(() => window.check.voiceStops), [[true,false],[true,true],[true,true],[true,false],[true,true]]);
+  assert.equal(await input.inputValue(), "前你好后");
+  await page.evaluate(() => { window.check.missing = true; });
+  await mic.click();
+  await page.waitForFunction(() => window.check.resources);
+  assert.equal(await input.inputValue(), "前你好后");
+  await input.press("End");
+  await input.press("Shift+Enter");
+  assert.equal(await input.inputValue(), "前你好后\n");
+  await input.press("Enter");
+  await page.waitForFunction(() => window.check.sent.length === 1);
+  assert.deepEqual(await page.evaluate(() => window.check.sent), ["前你好后\n"]);
+  console.log("PASS draft-only voice preview, caret, stop, cancel, stale transcript, missing resources and Enter");
+}
+
 async function checkChoiceHover(page, selected, other) {
   const background = row => row.evaluate(async button => {
     await Promise.all(button.getAnimations().map(animation => animation.finished));
@@ -67,12 +153,13 @@ async function checkChoiceHover(page, selected, other) {
       import '/src/i18n.ts'; import '/src/icons.ts'; import '/src/styles.css';
       import { bootstrapTheme } from '/src/theme/themeBootstrap.ts';
       bootstrapTheme();
-      window.check={queued:[],stopped:0};
+      window.check={queued:[],stopped:0,sent:[]};
       function Harness(){const [value,setValue]=React.useState('');const [busy,setBusy]=React.useState(true);
         const [controls,setControls]=React.useState('model-only');window.check.setControls=setControls;
-        return React.createElement(Composer,{value,onChange:setValue,busy,onStop(){window.check.stopped++;setBusy(false)},
+        const [scope,setScope]=React.useState('a');window.check.setScope=setScope;
+        return React.createElement(Composer,{value,onChange:setValue,busy,submissionScope:scope,onStop(){window.check.stopped++;setBusy(false)},
           onFollowUp:async(behavior,attachments,skills,mentions,text)=>{window.check.queued.push({behavior,text});return true},
-          onSubmit(){},controls});}
+          onSubmit(a,s,m,text){window.check.sent.push(text);setValue('')},controls});}
       ReactDOM.createRoot(document.getElementById('root')).render(React.createElement(Harness));
       </script></body></html>
     ` }));
@@ -128,6 +215,7 @@ async function checkChoiceHover(page, selected, other) {
     const full = page.getByRole('button', { name:'完全访问权限', exact:true });
     await page.evaluate(() => window.check.resolvePreset());
     await full.waitFor();
+    await checkVoice(page, input, output);
     const fullColor = await full.evaluate(button => getComputedStyle(button).color);
     const warningColor = await full.locator('svg').first().evaluate(el => getComputedStyle(el).color);
     assert.notEqual(fullColor, warningColor, 'only the warning glyph should use an accent');

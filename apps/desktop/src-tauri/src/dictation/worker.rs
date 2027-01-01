@@ -68,7 +68,7 @@ pub(super) fn run(
                 state.set_status(
                     &app,
                     "error",
-                    Some("请先在「按需加载」安装语音引擎 whisper-cli 和模型 whisper-base。".into()),
+                    Some("请先在「按需加载」安装 Sherpa-ONNX 语音引擎和 SenseVoiceSmall 模型。".into()),
                 );
                 continue;
             }

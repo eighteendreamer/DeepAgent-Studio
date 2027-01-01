@@ -13,7 +13,7 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   const surface = {}, editor = {}, mirror = {};
   let complete, rejected = true, sequence = 0;
   const context = {
-    appearancePreview: true,
+    appearancePreview: true, recording: null,
     queueEdit: undefined, includeWeb: false, setWebRequested(value) { context.includeWeb = value; },
     composerPreferences: { ready: true, preferences: { follow_up_behavior: 'queue' } },
     followUpLock: { current: false }, pendingFollowUp: { current: null },
@@ -35,6 +35,11 @@ test('a rejected queue write keeps the draft and attachments; retry retains its 
   assert.deepEqual(ids, [], 'an appearance preview cannot enqueue a draft');
   assert.deepEqual(clears, []);
   context.appearancePreview = false;
+  context.recording = { draft: 'hello' };
+  await fn();
+  assert.deepEqual(ids, [], 'recording cannot enqueue or clear the draft');
+  assert.deepEqual(clears, []);
+  context.recording = null;
   const first = fn(); await fn(); assert.equal(ids.length, 1);
   assert.deepEqual(sends, [], 'a pending queue write does not clone the editor');
   complete(); await first; assert.equal(clears.length, 0);
