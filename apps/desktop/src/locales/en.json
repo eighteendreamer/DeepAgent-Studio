@@ -501,6 +501,8 @@
   "database": {
     "new": "New connection",
     "all": "All connections",
+    "tables": "Tables",
+    "reset": "Reset view",
     "edit": "Edit connection",
     "sample": "Sample data",
     "offline": "Offline",

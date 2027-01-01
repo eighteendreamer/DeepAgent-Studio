@@ -501,6 +501,8 @@
   "database": {
     "new": "新建连接",
     "all": "所有连接",
+    "tables": "数据表",
+    "reset": "重置视图",
     "edit": "编辑连接",
     "sample": "示例数据",
     "offline": "未连接",

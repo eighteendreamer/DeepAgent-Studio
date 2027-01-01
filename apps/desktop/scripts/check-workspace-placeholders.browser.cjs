@@ -72,6 +72,26 @@ async function checkDatabase(page) {
   const rows = page.locator('.database-grid tbody tr');
   await sidebar.getByText('数据库管理', { exact: true }).waitFor();
   await page.getByRole('table', { name: 'users' }).waitFor();
+  const connections = sidebar.getByRole('region', { name: '所有连接' });
+  const toolbar = page.locator('.database-toolbar');
+  const data = page.locator('.database-table-panel');
+  await connections.getByRole('button', { name: 'Studio Demo' }).waitFor({ timeout: 3000 });
+  assert.equal(await connections.getByRole('button').count(), 1);
+  assert.equal(await toolbar.getByRole('searchbox').count(), 0);
+  await toolbar.getByRole('button', { name: '结构' }).waitFor();
+  await data.getByRole('button', { name: 'projects' }).waitFor();
+  await data.getByRole('searchbox').waitFor();
+  const checkRegions = async () => {
+    const [create, list, tools, grid, details] = await Promise.all(
+      [button('新建连接'), connections, toolbar, data, info].map(item => item.boundingBox()));
+    assert.ok(create.y + create.height < list.y && create.width > list.width * 0.85);
+    assert.ok(tools.y + tools.height < grid.y && tools.x <= grid.x);
+    assert.ok(tools.x + tools.width >= details.x + details.width - 1);
+    assert.ok(grid.x + grid.width < details.x && Math.abs(grid.y - details.y) < 1);
+    assert.ok(Math.abs(grid.height - details.height) < 1 && details.width < grid.width);
+    assert.ok(details.y + details.height <= page.viewportSize().height);
+  };
+  await checkRegions();
   await page.screenshot({ path: path.join(output, 'database.png') });
   await button('下一页').click();
   assert.equal(await rows.count(), 4);
@@ -86,6 +106,10 @@ async function checkDatabase(page) {
   await info.getByText('lin.chen@example.com').waitFor();
   await search.fill('no-match');
   await page.getByText('没有匹配的记录').waitFor();
+  await button('重置视图').click();
+  assert.equal(await search.inputValue(), '');
+  assert.match(await rows.first().innerText(), /1001/);
+  await search.fill('lin.chen');
   await button('projects').click();
   assert.equal(await search.inputValue(), '');
   await button('结构').click();
@@ -107,13 +131,19 @@ async function checkDatabase(page) {
   await button('编辑连接').click();
   await dialog.getByLabel('连接名称').fill('Renamed');
   await button('保存').click();
-  await button('Renamed').waitFor();
-  assert.equal(await button('Preview').count(), 0);
+  await connections.getByRole('button', { name: /Renamed/ }).waitFor();
+  assert.equal(await connections.getByRole('button', { name: /Preview/ }).count(), 0);
+  await connections.getByRole('button', { name: /Studio Demo/ }).click();
   await button('users').click();
   await page.setViewportSize({ width: 890, height: 660 });
-  const bounds = await info.boundingBox();
-  assert.ok(bounds.height > 0 && bounds.y + bounds.height <= 661);
-  assert.ok((await button('下一页').boundingBox()).y < bounds.y);
+  await checkRegions();
+  const fixed = await Promise.all([toolbar, connections, info].map(item => item.boundingBox()));
+  const scrolled = await page.locator('.database-grid').evaluate(grid => {
+    grid.scrollTo(120, 100);
+    return grid.scrollLeft > 0 && grid.scrollTop > 0;
+  });
+  assert.ok(scrolled);
+  assert.deepEqual(await Promise.all([toolbar, connections, info].map(item => item.boundingBox())), fixed);
   await page.setViewportSize({ width: 1280, height: 850 });
   await sidebar.getByRole('button', { name: '收起侧边栏', exact: true }).click();
   assert.equal(await page.evaluate(() => window.fixture.collapsed), true);
