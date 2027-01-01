@@ -2545,15 +2545,51 @@ export function openDraftWindow(compact = false): Promise<void> {
   return openWorkspaceWindow(window.location.origin + window.location.pathname, compact);
 }
 
+type LogicalWindowBounds = {
+  width: number;
+  height: number;
+  minWidth: number;
+  minHeight: number;
+};
+
+/**
+ * Tauri window sizes are logical CSS pixels. Keep the requested design size on
+ * a normal display, but fit it to the current display's available logical
+ * area when Windows scaling or a smaller resolution leaves less room.
+ */
+function fitWindowToDisplay(bounds: LogicalWindowBounds): LogicalWindowBounds {
+  const displayWidth = Number(window.screen?.availWidth);
+  const displayHeight = Number(window.screen?.availHeight);
+  if (!Number.isFinite(displayWidth) || !Number.isFinite(displayHeight) || displayWidth <= 0 || displayHeight <= 0) {
+    return bounds;
+  }
+
+  const horizontalMargin = Math.max(32, Math.round(displayWidth * 0.02));
+  const verticalMargin = Math.max(48, Math.round(displayHeight * 0.08));
+  const maxWidth = Math.max(1, displayWidth - horizontalMargin);
+  const maxHeight = Math.max(1, displayHeight - verticalMargin);
+  const minWidth = Math.min(bounds.minWidth, maxWidth);
+  const minHeight = Math.min(bounds.minHeight, maxHeight);
+  return {
+    width: Math.max(minWidth, Math.min(bounds.width, maxWidth)),
+    height: Math.max(minHeight, Math.min(bounds.height, maxHeight)),
+    minWidth,
+    minHeight,
+  };
+}
+
 async function openWorkspaceWindow(url: string, compact = false): Promise<void> {
   if (typeof window !== "undefined" && (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__) {
     const { WebviewWindow } = await import("@tauri-apps/api/webviewWindow");
     const label = `session-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const bounds = fitWindowToDisplay(compact
+      ? { width: 680, height: 540, minWidth: 560, minHeight: 420 }
+      : { width: 1280, height: 860, minWidth: 900, minHeight: 600 });
     const webview = new WebviewWindow(label, {
       url,
       title: "DeepAgent Studio",
-      width: compact ? 680 : 1280,
-      height: compact ? 540 : 860,
+      ...bounds,
+      center: true,
       focus: true,
     });
     await new Promise<void>((resolve, reject) => {
@@ -2587,13 +2623,12 @@ export async function openStudioCanvasWindow(): Promise<void> {
       return;
     }
 
+    const bounds = fitWindowToDisplay({ width: 1280, height: 820, minWidth: 840, minHeight: 560 });
     const webview = new WebviewWindow(label, {
       url,
       title: `DeepAgent Studio · ${i18n.t("chatView.tools.canvas")}`,
-      width: 1280,
-      height: 820,
-      minWidth: 840,
-      minHeight: 560,
+      ...bounds,
+      center: true,
       decorations: true,
       shadow: true,
       focus: true,
@@ -2647,13 +2682,12 @@ export async function openMobileDebugWindow(snapshot?: MobileDebugSnapshot): Pro
     const stop = await listen("mobile-debug:ready", markReady);
     let timer: number | undefined;
     try {
+      const bounds = fitWindowToDisplay({ width: 1120, height: 760, minWidth: 820, minHeight: 560 });
       const webview = new WebviewWindow(label, {
         url,
         title: `DeepAgent Studio · ${i18n.t("chatView.tools.mobile_preview")}`,
-        width: 1120,
-        height: 760,
-        minWidth: 820,
-        minHeight: 560,
+        ...bounds,
+        center: true,
         decorations: true,
         shadow: true,
         focus: true,
