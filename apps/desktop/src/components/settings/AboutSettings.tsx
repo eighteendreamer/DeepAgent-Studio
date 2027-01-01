@@ -50,6 +50,7 @@ const OPEN_SOURCE_GROUPS = [
       ["claude-mem", "thedotmack/claude-mem", "https://github.com/thedotmack/claude-mem"],
       ["Navop", "feigeCode/navop", "https://github.com/feigeCode/navop"],
       ["AnySearch", "anysearch.com", "https://www.anysearch.com/"],
+      ["Xboard", "mars-factory/Xboard", "https://github.com/mars-factory/Xboard"],
     ],
   },
   {
@@ -76,6 +77,7 @@ const OPEN_SOURCE_GROUPS = [
       ["async-openai", "64bit/async-openai", "https://github.com/64bit/async-openai"],
       ["anthropic-sdk-rs", "Haleclipse/anthropic-sdk-rs", "https://github.com/Haleclipse/anthropic-sdk-rs"],
       ["ai-pet-7in1", "Houraiji9/ai-pet-7in1", "https://github.com/Houraiji9/ai-pet-7in1"],
+      ["dbx", "t8y2/dbx", "https://github.com/t8y2/dbx"],
     ],
   },
 ] as const;
