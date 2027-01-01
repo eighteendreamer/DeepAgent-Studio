@@ -75,7 +75,6 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
       ? list.map(item => item.id === connection.id ? connection : item) : [...list, connection]);
     setPopup(null);
     select(connection);
-    setShowInfo(true);
   }
   function act(action: Action, connection: Connection) {
     if (action === "open" || action === "disconnect") {
@@ -170,7 +169,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
                 }))} />
             </nav>}
             {table ? <TableBrowser key={active!.id + reset} table={table} structure={structure} record={record}
-              onRecord={row => { setRecord(row); if (row) setShowInfo(true); }} /> :
+              onRecord={row => { setRecord(row); }} /> :
               <div className="m-auto flex min-w-0 max-w-full flex-col items-center gap-3 px-6 text-center">
                 <DatabaseZap size={30} className="text-text-secondary" />
                 <strong className="max-w-full truncate text-base">{current?.name}</strong>
