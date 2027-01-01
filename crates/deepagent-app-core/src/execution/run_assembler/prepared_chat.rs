@@ -48,6 +48,7 @@ pub(super) enum PreparedChatContents {
     Model(Box<PreparedChatModel>),
     Control {
         result: deepagent_intent::CommandResult,
+        compaction_model: Option<Box<crate::model_runtime::RunModelPlan>>,
         capabilities: PreparedCapabilitySnapshot,
     },
 }
@@ -95,6 +96,20 @@ impl PreparedChatRun {
 }
 
 impl RunAssembler<'_> {
+    pub(super) fn compaction_model_plan(
+        &self,
+        root: &Path,
+        overrides: &HarnessRunOverrides,
+    ) -> Result<crate::model_runtime::RunModelPlan> {
+        self.resolve_execution_config(root, overrides, None, None, None)?
+            .model_plan?
+            .ok_or_else(|| {
+                CoreError::invalid(
+                    "manual compaction requires a configured model; history unchanged",
+                )
+            })
+    }
+
     pub(crate) fn prepare_chat_input(
         self,
         run_id: &str,
@@ -133,6 +148,11 @@ impl RunAssembler<'_> {
                 ));
             }
         }
+        let compaction_model = if matches!(result.action, deepagent_intent::SlashAction::Compact) {
+            Some(Box::new(self.compaction_model_plan(&root, &overrides)?))
+        } else {
+            None
+        };
         let registry = ToolRegistry::new();
         let capabilities = ResolvedRunCapabilities::resolve(serde_json::json!({
             "executionDomain":"builtin_control", "workspace":std::fs::canonicalize(&root)
@@ -147,6 +167,7 @@ impl RunAssembler<'_> {
             input: Some(normalized.effective_text),
             contents: PreparedChatContents::Control {
                 result,
+                compaction_model,
                 capabilities,
             },
             overrides,

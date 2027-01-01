@@ -265,54 +265,15 @@ impl HookedReactiveContextCompactor {
     ///
     /// Returns the block plus what the summary call cost: the run loop never
     /// sees that request, so this is the only place its tokens can be captured.
-    async fn summarize_response_item_zone(
-        &self,
-        zone: &[ResponseInputItem],
-        custom: Option<&str>,
-    ) -> (String, deepagent_models::Usage, Option<String>) {
-        let store = crate::session_memory::SessionMemoryStore::new(self.db.clone());
-        if let Some(note) = custom
-            .is_none()
-            .then(|| crate::session_memory::note_for_response_zone(&store, self.session_id, zone))
-            .flatten()
-        {
-            let summary = crate::input_runtime::with_transcript_pointer(
-                format!("Session notes maintained during this conversation:\n{note}"),
-                &self.db.session_transcript_dir(self.session_id),
-            );
-            return (summary, deepagent_models::Usage::default(), None);
-        }
-        let rendered = render_summary_groups(zone);
-        let goal = latest_user_content_from_response_items(zone).unwrap_or_default();
-        let (summary, usage, response_id) = self
-            .model_compactor(custom)
-            .summarize_with_id(&goal, &deepagent_context::TaskSummary::default(), &rendered)
-            .await;
-        let mut summary_block = summary.to_context_block();
-        // Post-compaction re-injection (Phase E): modified files, failed checks
-        // and invoked skills from the compacted zone survive the summary so the
-        // model keeps its working set.
-        if let Some(reinjection) = compaction_reinjection_block_from_items(zone) {
-            summary_block.push_str("\n\n");
-            summary_block.push_str(&reinjection);
-        }
-        (
-            crate::input_runtime::with_transcript_pointer(
-                summary_block,
-                &self.db.session_transcript_dir(self.session_id),
-            ),
-            usage,
-            response_id,
-        )
-    }
-
     async fn summarize_zone(
         &self,
         zone: &[Message],
         custom: Option<&str>,
-    ) -> (String, deepagent_models::Usage, Option<String>) {
+    ) -> Result<(String, deepagent_models::Usage, Option<String>)> {
         let (_, items) = deepagent_models::response_items_from_messages(zone);
-        self.summarize_response_item_zone(&items, custom).await
+        self.summarize_response_item_zone_cancelled(&items, None, custom)
+            .await
+            .map_err(|failure| failure.error)
     }
 
     async fn dispatch_compaction_hook(
@@ -374,7 +335,7 @@ impl HookedReactiveContextCompactor {
         let goal = latest_user_content_from_response_items(zone).unwrap_or_default();
         let (summary, usage, response_id) = self
             .model_compactor(custom)
-            .summarize_with_id_cancelled(
+            .summarize_checkpoint(
                 &goal,
                 &deepagent_context::TaskSummary::default(),
                 &rendered,
@@ -451,13 +412,70 @@ impl HookedReactiveContextCompactor {
                 return Ok(CompactionOutcome::none());
             }
         }
+        self.compact_native_cut(
+            instructions,
+            items,
+            split,
+            trigger.as_str(),
+            Self::boundary_strategy(trigger),
+            expected_version,
+            cancel,
+            approve,
+        )
+        .await
+    }
+
+    /// Read the version before the window: a concurrent append must invalidate
+    /// the candidate even when it races the model request or a hook.
+    pub(crate) async fn compact_manual(
+        &self,
+        cancel: Arc<AtomicBool>,
+    ) -> Result<Option<ReactiveCompaction>> {
+        let store = deepagent_persistence::event_store::EventStore::new(&self.db);
+        let expected = store.session_version(self.session_id)?;
+        let events = store.load_model_window(self.session_id)?;
+        let origin = self
+            .client
+            .model_origin(&self.model)
+            .ok_or_else(|| CoreError::invalid("missing compaction model attribution"))?;
+        let items = crate::input_runtime::compaction_items_for_route(&events, &origin);
+        let Some(split) = manual_cut(&items) else {
+            return Ok(None);
+        };
+        self.compact_native_cut(
+            None,
+            &items,
+            split,
+            "manual",
+            deepagent_core::compaction_strategy::MANUAL,
+            expected,
+            Some(cancel),
+            None,
+        )
+        .await
+        .map(|outcome| outcome.compaction)
+        .map_err(|failure| failure.error)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn compact_native_cut(
+        &self,
+        instructions: Option<&str>,
+        items: &[ResponseInputItem],
+        split: usize,
+        trigger: &str,
+        strategy: &str,
+        expected_version: SessionVersion,
+        cancel: Option<Arc<AtomicBool>>,
+        approve: Option<&(dyn for<'candidate> Fn(&'candidate ReactiveCompaction) -> bool + Sync)>,
+    ) -> std::result::Result<CompactionOutcome, CompactionFailure> {
         let before = self
             .dispatch_compaction_report(
                 HookContext::new(
                     self.session_id,
                     HookPoint::BeforeCompact,
                     HookData::Compact {
-                        trigger: trigger.as_str().to_string(),
+                        trigger: trigger.to_string(),
                         summary: None,
                     },
                 ),
@@ -521,7 +539,7 @@ impl HookedReactiveContextCompactor {
                     self.session_id,
                     HookPoint::PostCompact,
                     HookData::Compact {
-                        trigger: trigger.as_str().to_string(),
+                        trigger: trigger.to_string(),
                         summary: Some(summary_block.clone()),
                     },
                 ),
@@ -544,7 +562,7 @@ impl HookedReactiveContextCompactor {
         let replacement_history = compacted.response_items.as_deref().unwrap_or_default();
         if !self
             .record_native_boundary(
-                Self::boundary_strategy(trigger),
+                strategy,
                 tokens_before,
                 tokens_after,
                 &summary_block,
@@ -1035,8 +1053,9 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         }
 
         // Stage 2 — full structured summary of the compacted zone.
-        let (summary_block, summary_usage, compaction_response_id) =
-            self.summarize_zone(&body[..split], custom.as_deref()).await;
+        let (summary_block, summary_usage, compaction_response_id) = self
+            .summarize_zone(&body[..split], custom.as_deref())
+            .await?;
 
         let mut compacted = Vec::with_capacity(system_end + 1 + body.len() - split);
         compacted.extend_from_slice(&messages[..system_end]);
@@ -1154,7 +1173,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         };
         let prefix_end = system_end + split;
         let (summary_block, summary_usage, compaction_response_id) =
-            self.summarize_zone(&body[..split], None).await;
+            self.summarize_zone(&body[..split], None).await?;
         Ok(Some(PrefireNote {
             compaction_response_id,
             note: summary_block,
@@ -1235,7 +1254,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         let (summary, compaction_response_id) = if custom.is_some() {
             let (summary, spent, response_id) = self
                 .summarize_zone(&messages[system_end..note.prefix_end], custom.as_deref())
-                .await;
+                .await?;
             usage.absorb(spent);
             (summary, response_id)
         } else {
@@ -1507,6 +1526,7 @@ fn measured_window(
 
 /// Prefer explicitly retained tool receipts to ordinary prefix traffic. Keep
 /// the request and output together, without reviving other calls or media.
+#[cfg(test)]
 pub(crate) fn replacement_window(
     items: &[ResponseInputItem],
     split: usize,
@@ -1749,6 +1769,54 @@ fn pairing_safe_response_item_compaction_split(items: &[ResponseInputItem]) -> O
             }
         }
     }
+    // Protect the complete most recent exchange when the budgeted boundary
+    // lands inside it. Never move a cut forward through a live tool batch.
+    if let Some(user) = items.iter().rposition(is_conversation_user) {
+        if user > 0 {
+            split = split.min(user);
+        }
+    }
+    whole_response_cut(items, split)
+}
+
+fn is_conversation_user(item: &ResponseInputItem) -> bool {
+    matches!(item,
+        ResponseInputItem::Message{role,content}|ResponseInputItem::InputMessage{role,content,..}
+        if role=="user"
+            && !content.starts_with(crate::input_runtime::COMPACTED_SUMMARY_HEADER)
+            && !content.starts_with(deepagent_core::response_item::HOOK_CONTEXT_PREFIX)
+            && !content.starts_with("<system-reminder>"))
+}
+
+/// Keep the newest exchange intact. With a single exchange there is no
+/// earlier turn to cut, but we can summarize completed tool traffic before
+/// the final answer. The user text is retained by the ordinary window budget.
+fn manual_cut(items: &[ResponseInputItem]) -> Option<usize> {
+    let mut turns = items
+        .iter()
+        .enumerate()
+        .rev()
+        .filter_map(|(i, item)| is_conversation_user(item).then_some(i));
+    let last = turns.next()?;
+    let split = if turns.next().is_some() {
+        last
+    } else {
+        let answer = items
+            .iter()
+            .rposition(|i| matches!(i,ResponseInputItem::Message{role,..} if role=="assistant"))?;
+        if answer <= last
+            || !items[last..answer]
+                .iter()
+                .any(|item| item.client_tool_output_call_id().is_some())
+        {
+            return None;
+        }
+        answer
+    };
+    whole_response_cut(items, split)
+}
+
+fn whole_response_cut(items: &[ResponseInputItem], mut split: usize) -> Option<usize> {
     // Parallel calls can have results on either side of the proposed cut.
     // Pull the boundary back to the earliest requesting item for every kept result.
     loop {
@@ -2982,7 +3050,10 @@ mod tests {
         let history = crate::input_runtime::model_history_from_events(&events);
         let (_, items) = deepagent_models::response_items_from_messages(&history);
         let compactor = make_compactor(unreachable_client());
-        let (text, usage, _) = compactor.summarize_response_item_zone(&items, None).await;
+        let (text, usage, _) = compactor
+            .summarize_response_item_zone_cancelled(&items, None, None)
+            .await
+            .unwrap();
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
         let (text, usage, _) = compactor
@@ -2991,7 +3062,7 @@ mod tests {
             .unwrap();
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
-        let (text, usage, _) = compactor.summarize_zone(&history, None).await;
+        let (text, usage, _) = compactor.summarize_zone(&history, None).await.unwrap();
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
 
@@ -3017,7 +3088,10 @@ mod tests {
             )]);
             let compactor = make_compactor(client);
             let (summary, usage, _) = match path {
-                "native" => compactor.summarize_response_item_zone(&items, None).await,
+                "native" => compactor
+                    .summarize_response_item_zone_cancelled(&items, None, None)
+                    .await
+                    .unwrap(),
                 "cancelled_native" => compactor
                     .summarize_response_item_zone_cancelled(
                         &items,
@@ -3026,7 +3100,7 @@ mod tests {
                     )
                     .await
                     .unwrap(),
-                _ => compactor.summarize_zone(&history, None).await,
+                _ => compactor.summarize_zone(&history, None).await.unwrap(),
             };
             assert!(summary.contains("BLUE"), "{path}: {summary}");
             assert!(!summary.contains("RED"), "{path}: {summary}");

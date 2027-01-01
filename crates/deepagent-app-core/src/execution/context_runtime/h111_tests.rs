@@ -354,7 +354,10 @@ async fn h111_existing_session_note_cannot_bypass_new_summary_instructions() {
         )
         .unwrap();
     let (c, wire) = f.compactor(&[(FIRST, 0)], vec![answer("new instructed summary")]);
-    let (cached, usage, _) = c.summarize_response_item_zone(&f.items, None).await;
+    let (cached, usage, _) = c
+        .summarize_response_item_zone_cancelled(&f.items, None, None)
+        .await
+        .unwrap();
     assert!(cached.contains("cached note"));
     assert_eq!(usage, deepagent_models::Usage::default());
     assert!(wire.last_prompt().is_empty());

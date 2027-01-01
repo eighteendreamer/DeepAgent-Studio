@@ -10,7 +10,15 @@ async fn check_summary_adoption(label: &str, model_summary: &str) {
     check_summary_adoption_for_fact(label, model_summary, FACT).await;
 }
 
+async fn check_summary_rejection(label: &str, model_summary: &str) {
+    check_summary_outcome(label, model_summary, FACT, false).await;
+}
+
 async fn check_summary_adoption_for_fact(label: &str, model_summary: &str, fact: &str) {
+    check_summary_outcome(label, model_summary, fact, true).await;
+}
+
+async fn check_summary_outcome(label: &str, model_summary: &str, fact: &str, adopt: bool) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("summary.sqlite3");
     let db = Arc::new(Database::open(&path).unwrap());
@@ -99,6 +107,20 @@ async fn check_summary_adoption_for_fact(label: &str, model_summary: &str, fact:
             _ => None,
         })
         .collect();
+    if !adopt {
+        assert!(boundaries.is_empty(), "{label}");
+        assert!(!events
+            .iter()
+            .any(|e| matches!(e.payload, EventPayload::CompactionCheckpoint { .. })));
+        let replay = crate::input_runtime::response_items_from_events(&events);
+        assert_eq!(sent.len(), expected.len(), "{label}");
+        assert!(
+            sent == replay,
+            "{label}: failed compaction must leave the live and reopened history intact"
+        );
+        assert!(request.to_string().contains(fact));
+        return;
+    }
     assert_eq!(boundaries.len(), 1);
     let (before, after, summary) = &boundaries[0];
     assert!(after < before);
@@ -147,23 +169,23 @@ async fn valid_structured_summary_preserves_fact() {
 }
 
 #[tokio::test]
-async fn non_json_summary_uses_existing_heuristic_fallback() {
-    check_summary_adoption("non-json-fallback", "not a JSON summary").await;
+async fn non_json_summary_preserves_original_history() {
+    check_summary_rejection("non-json-fallback", "not a JSON summary").await;
 }
 
 #[tokio::test]
 async fn audit_empty_object_does_not_shadow_history() {
-    check_summary_adoption("empty-object", "{}").await;
+    check_summary_rejection("empty-object", "{}").await;
 }
 
 #[tokio::test]
 async fn audit_unrelated_object_does_not_shadow_history() {
-    check_summary_adoption("unrelated-object", r#"{"unrelated":"not a checkpoint"}"#).await;
+    check_summary_rejection("unrelated-object", r#"{"unrelated":"not a checkpoint"}"#).await;
 }
 
 #[tokio::test]
 async fn audit_empty_sections_do_not_shadow_history() {
-    check_summary_adoption(
+    check_summary_rejection(
         "empty-sections",
         r#"{"goal":"","completed":[],"pending":[],"decisions":[],"failures":[]}"#,
     )
@@ -171,7 +193,7 @@ async fn audit_empty_sections_do_not_shadow_history() {
 }
 
 #[tokio::test]
-async fn h268_goal_only_whitespace_missing_state_and_wrong_types_use_fallback() {
+async fn h268_goal_only_whitespace_missing_state_and_wrong_types_preserve_history() {
     for (label, body) in [
         ("goal-only", r#"{"goal":"continue audit"}"#),
         (
@@ -185,7 +207,7 @@ async fn h268_goal_only_whitespace_missing_state_and_wrong_types_use_fallback() 
         ("null", r#"{"goal":"continue audit","pending":null}"#),
         ("fenced-empty", "```json\n{}\n```"),
     ] {
-        check_summary_adoption(label, body).await;
+        check_summary_rejection(label, body).await;
     }
 }
 
@@ -259,7 +281,7 @@ fn seed_history_for_fact(
 }
 
 #[tokio::test]
-async fn h268_fallback_is_shared_by_native_compatibility_and_prefire_with_cold_reopen() {
+async fn h268_invalid_summary_never_installs_a_boundary_in_any_mode() {
     for mode in [
         "native",
         "compatibility",
@@ -303,6 +325,47 @@ async fn check_compaction_mode(
         sid,
         db.clone(),
     );
+    if model_marker.is_none() {
+        let original = deepagent_persistence::event_store::EventStore::new(&db)
+            .load_session(sid)
+            .unwrap();
+        let error = match mode {
+            "native" => compactor
+                .compact_response_items(
+                    Some("protected rules"),
+                    &items,
+                    CompactionTrigger::ContextOverflow,
+                )
+                .await
+                .unwrap_err(),
+            "compatibility" => compactor
+                .compact(&messages, CompactionTrigger::ContextOverflow)
+                .await
+                .unwrap_err(),
+            "prefire-native" => compactor
+                .prefire_pass1_response_items(Some("protected rules"), &items)
+                .await
+                .unwrap_err(),
+            "prefire-compatibility" => compactor.prefire_pass1(&messages).await.unwrap_err(),
+            _ => panic!("unexpected mode"),
+        };
+        assert!(
+            error.to_string().contains("no valid compaction summary"),
+            "{mode}: {error}"
+        );
+        assert!(summary_wire.last_prompt().contains(fact));
+        drop(compactor);
+        drop(db);
+        let reopened = Database::open(&path).unwrap();
+        let events = deepagent_persistence::event_store::EventStore::new(&reopened)
+            .load_session(sid)
+            .unwrap();
+        assert!(
+            original == events,
+            "{mode}: rejected summary changed the log"
+        );
+        return;
+    }
     let result = match mode {
         "native" => compactor
             .compact_response_items(
@@ -735,4 +798,166 @@ async fn audit_literal_summary_analysis_tag_does_not_erase_fact() {
         LITERAL_FACT,
     )
     .await;
+}
+
+fn manual_compactor(
+    db: Arc<Database>,
+    id: SessionId,
+    responses: &[&str],
+) -> (HookedReactiveContextCompactor, Arc<ScriptedTransport>) {
+    let (client, wire) = scripted_client_with_transport(
+        responses
+            .iter()
+            .map(|reply| ScriptedTransport::text(reply))
+            .collect(),
+    );
+    let client = Arc::try_unwrap(client).ok().unwrap().with_model_origin(
+        deepagent_core::event::ModelOrigin {
+            model_name: "deepseek-flash".into(),
+            provider_id: "synthetic".into(),
+            protocol: "responses".into(),
+            deployment_fingerprint: Some("test".into()),
+        },
+    );
+    (
+        HookedReactiveContextCompactor::new(
+            Arc::new(client),
+            "deepseek-flash".into(),
+            Arc::new(HookRegistry::new()),
+            id,
+            db,
+        ),
+        wire,
+    )
+}
+
+#[tokio::test]
+async fn manual_compaction_keeps_answer_across_two_cold_reopens_without_pin() {
+    use deepagent_persistence::event_store::EventStore;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("manual.sqlite");
+    let clock = deepagent_core::clock::SystemClock;
+    let answer = ResponseInputItem::Message {
+        role: "assistant".into(),
+        content: "NEBULA-27|3|365".into(),
+    };
+    let user = ResponseInputItem::Message {
+        role: "user".into(),
+        content: "Compute the total".into(),
+    };
+    let sid = {
+        let db = Arc::new(Database::open(&path).unwrap());
+        let mut session = deepagent_session::Session::create(&db, &clock, None).unwrap();
+        for item in [
+            user.clone(),
+            ResponseInputItem::FunctionCall {
+                call_id: "read".into(),
+                name: "read_file".into(),
+                arguments: "{}".into(),
+            },
+            ResponseInputItem::FunctionCallOutput {
+                call_id: "read".into(),
+                output: "historical rows ".repeat(1500).into(),
+            },
+            answer.clone(),
+        ] {
+            session.append_response_item(item).unwrap();
+        }
+        let sid = session.id();
+        let (compactor, wire) =
+            manual_compactor(db.clone(), sid, &[r#"{"completed":["computed ledger"]}"#]);
+        let cut = compactor
+            .compact_manual(Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(cut.tokens_after < cut.tokens_before);
+        assert!(wire.last_prompt().contains("historical rows"));
+        assert!(!wire.last_prompt().contains("NEBULA-27"));
+        assert_eq!(cut.response_items.unwrap().last(), Some(&answer));
+        sid
+    };
+    let last = ResponseInputItem::Message {
+        role: "assistant".into(),
+        content: "SECOND-RESULT".into(),
+    };
+    {
+        let db = Arc::new(Database::open(&path).unwrap());
+        let (mut session, events) =
+            deepagent_session::Session::recover_window(&db, &clock, sid).unwrap();
+        assert!(session.state().pinned_items.is_empty());
+        assert_eq!(
+            crate::input_runtime::response_items_from_events(&events).last(),
+            Some(&answer)
+        );
+        for item in [
+            ResponseInputItem::Message {
+                role: "user".into(),
+                content: "middle question".into(),
+            },
+            ResponseInputItem::Message {
+                role: "assistant".into(),
+                content: "long body ".repeat(1500),
+            },
+            ResponseInputItem::Message {
+                role: "user".into(),
+                content: "last question".into(),
+            },
+            ResponseInputItem::FunctionCall {
+                call_id: "check".into(),
+                name: "read_file".into(),
+                arguments: "{}".into(),
+            },
+            ResponseInputItem::FunctionCallOutput {
+                call_id: "check".into(),
+                output: "result body".into(),
+            },
+            last.clone(),
+        ] {
+            session.append_response_item(item).unwrap();
+        }
+        let (compactor, wire) = manual_compactor(
+            db.clone(),
+            sid,
+            &[r#"{"completed":["NEBULA-27|3|365","processed the middle question"]}"#],
+        );
+        let cut = compactor
+            .compact_manual(Arc::new(AtomicBool::new(false)))
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(wire.last_prompt().contains("NEBULA-27"));
+        assert!(!wire.last_prompt().contains("last question"));
+        let history = cut.response_items.unwrap();
+        assert!(
+            matches!(&history[history.len()-4..],[ResponseInputItem::Message{role,..},ResponseInputItem::FunctionCall{..},ResponseInputItem::FunctionCallOutput{..},ResponseInputItem::Message{..}] if role=="user")
+        );
+    }
+    let db = Database::open(&path).unwrap();
+    let events = EventStore::new(&db).load_session_for_model(sid).unwrap();
+    assert_eq!(events.iter().filter(|e|matches!(&e.payload,EventPayload::CompactionCheckpoint{checkpoint} if checkpoint.compaction_response_id.as_deref()==Some("fixture-response"))).count(),2);
+    let history = crate::input_runtime::response_items_from_events(&events);
+    assert_eq!(history.last(), Some(&last));
+    assert!(serde_json::to_string(&history)
+        .unwrap()
+        .contains("NEBULA-27|3|365"));
+}
+
+#[tokio::test]
+async fn manual_rejection_and_cancellation_keep_durable_history_byte_for_byte() {
+    let (_dir, _path, db, sid, _) = h268_seed_history(false);
+    let store = deepagent_persistence::event_store::EventStore::new(&db);
+    let original = store.load_session(sid).unwrap();
+    let (compactor, wire) = manual_compactor(db.clone(), sid, &["{}"]);
+    assert!(compactor
+        .compact_manual(Arc::new(AtomicBool::new(true)))
+        .await
+        .is_err());
+    let error = compactor
+        .compact_manual(Arc::new(AtomicBool::new(false)))
+        .await
+        .unwrap_err();
+    assert!(wire.last_prompt().contains(FACT));
+    assert!(error.to_string().contains("no valid compaction summary"));
+    assert!(original == store.load_session(sid).unwrap());
 }

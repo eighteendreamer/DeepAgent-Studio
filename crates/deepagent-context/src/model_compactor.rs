@@ -69,7 +69,7 @@ pub struct ModelCompactor {
 }
 
 /// The compaction system prompt: instructs the model to emit ONLY JSON.
-const COMPACT_SYSTEM: &str = r#"You compress an agent's older conversation turns into a compact, structured progress summary so the agent can keep working without the full transcript. Preserve intent and hard-won facts; drop chatter.
+const COMPACT_SYSTEM: &str = r#"You compress an agent's older conversation turns into a compact, structured progress summary so the agent can keep working without the full transcript. Preserve intent, concrete results and exact identifiers needed to resume the task. Keep final answers verbatim when short.
 
 Do NOT call any tools — respond with text only. You MAY precede the JSON with a short <analysis>...</analysis> scratch block; it is stripped before parsing.
 
@@ -211,7 +211,7 @@ impl ModelCompactor {
         cancel: Option<Arc<AtomicBool>>,
     ) -> std::result::Result<(TaskSummary, Usage, Option<String>), ModelCompactionError> {
         let (summary, spent, id) = self
-            .try_model_summary(goal, prior, older_turns, cancel)
+            .try_model_summary(goal, prior, older_turns, cancel, false)
             .await?;
         match summary {
             Some(summary) => Ok((summary, spent, id)),
@@ -226,7 +226,32 @@ impl ModelCompactor {
         }
     }
 
-    /// Attempt the model-backed summary; `None` on any failure.
+    /// Durable replacement must cover the entire prefix. An invalid summary
+    /// or an oversized request leaves the original history authoritative.
+    pub async fn summarize_checkpoint(
+        &self,
+        goal: &str,
+        prior: &TaskSummary,
+        older_turns: &[String],
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> std::result::Result<(TaskSummary, Usage, Option<String>), ModelCompactionError> {
+        let (summary, usage, id) = self
+            .try_model_summary(goal, prior, older_turns, cancel, true)
+            .await?;
+        let summary =
+            summary
+                .filter(|_| !older_turns.is_empty())
+                .ok_or_else(|| ModelCompactionError {
+                    error: CoreError::invalid(
+                        "model returned no valid compaction summary; history unchanged",
+                    ),
+                    usage,
+                })?;
+        Ok((summary, usage, id))
+    }
+
+    /// Attempt the model-backed summary. Only the best-effort API can
+    /// shorten the source or fall back to a heuristic preview.
     ///
     /// PTL-aware retry: if the compaction request itself is rejected as too
     /// long, drop one OLDEST safe turn and retry, up to [`MAX_PTL_RETRIES`].
@@ -238,6 +263,7 @@ impl ModelCompactor {
         prior: &TaskSummary,
         older_turns: &[String],
         cancel: Option<Arc<AtomicBool>>,
+        require_full_prefix: bool,
     ) -> std::result::Result<(Option<TaskSummary>, Usage, Option<String>), ModelCompactionError>
     {
         let mut spent = Usage::default();
@@ -341,6 +367,12 @@ impl ModelCompactor {
                     ));
                 }
                 Err(error) => {
+                    if require_full_prefix {
+                        return Err(ModelCompactionError {
+                            error,
+                            usage: spent,
+                        });
+                    }
                     let failure = classify_model_error(&error);
                     if cancel.is_some()
                         && (failure == ModelFailureKind::Cancelled
@@ -935,6 +967,34 @@ mod tests {
         ) -> deepagent_core::error::Result<()> {
             panic!("compaction fixture must use SDK HTTP, never the legacy stream")
         }
+    }
+
+    #[tokio::test]
+    async fn durable_summary_never_retries_with_an_incomplete_source() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let transport = Arc::new(PtlThenOkTransport {
+            calls: calls.clone(),
+            requests: Arc::new(std::sync::Mutex::new(Vec::new())),
+            events: usage_events(),
+        });
+        let client = Arc::new(ModelClient::new(
+            transport,
+            ModelConfig::deepseek("synthetic"),
+        ));
+        let failure = ModelCompactor::new(client, "deepseek-flash")
+            .summarize_checkpoint(
+                "goal",
+                &TaskSummary::default(),
+                &["irreplaceable".into(), "last".into()],
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert_eq!(
+            classify_model_error(&failure.error),
+            ModelFailureKind::ContextOverflow
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]

@@ -46,7 +46,7 @@ impl Agent for SessionEndAgent {
 /// Uses precisely the existing host action executor/policy when a configured
 /// model/MCP hook actually needs it. Command/HTTP-only closing never reads a key
 /// or selects/samples the main chat model.
-struct EndHookHost {
+struct ControlHookHost {
     service: ChatService,
     session_id: String,
     run_id: String,
@@ -55,7 +55,7 @@ struct EndHookHost {
 }
 
 #[async_trait::async_trait]
-impl HookActionExecutor for EndHookHost {
+impl HookActionExecutor for ControlHookHost {
     async fn execute(
         &self,
         action: &HookAction,
@@ -168,42 +168,7 @@ impl RunAssembler<'_> {
         .with_cancellation(cancellation.cancellation());
         let durable_sink = kernel.event_sink();
         let result = async {
-            let host: Arc<dyn HookActionExecutor> = Arc::new(EndHookHost {
-                service: self.service.clone(),
-                session_id: session_id.to_owned(),
-                run_id: run_id.to_owned(),
-                sink: durable_sink.clone(),
-                executor: tokio::sync::OnceCell::new(),
-            });
-            let trust = Arc::new(ProjectHookTrust::new(self.projects.clone(), root.clone()));
-            let run_config = RunConfigOverlay::load(&root, serde_json::json!({}));
-            let projection = self
-                .plugins
-                .as_ref()
-                .map(|plugins| plugins.ready_snapshot().0);
-            let mut hooks = HookRegistry::new();
-            crate::hook_assembly::register_extension_hooks(
-                &mut hooks,
-                crate::hook_assembly::ExtensionHookRequest {
-                    input_scope: Some(crate::hook_input::HookInputScope::new(
-                        self.db.clone(),
-                        root.clone(),
-                    )),
-                    settings: self.settings,
-                    run_config: &run_config,
-                    project_hooks: self.project_hook_definitions(&root, &trust)?,
-                    plugin_projection: projection.as_ref(),
-                    root: &root,
-                    sink: durable_sink.clone(),
-                    project_hook_trust: trust,
-                    runtime_environment: self
-                        .runtime_broker
-                        .as_ref()
-                        .map(|broker| broker.build_process_environment(Some(&root)))
-                        .unwrap_or_default(),
-                },
-                &host,
-            )?;
+            let hooks = self.control_hooks(&root, session_id, run_id, durable_sink.clone())?;
             let control = cancellation.cancellation();
             let mut agent = SessionEndAgent {
                 db: self.db.clone(),
@@ -227,6 +192,55 @@ impl RunAssembler<'_> {
         drop(sink);
         let _ = pump.await;
         result.map(|_| session_id.to_owned())
+    }
+
+    pub(super) fn control_hooks(
+        &self,
+        root: &Path,
+        session_id: &str,
+        run_id: &str,
+        durable_sink: Arc<dyn RuntimeEventSink>,
+    ) -> Result<HookRegistry> {
+        let host: Arc<dyn HookActionExecutor> = Arc::new(ControlHookHost {
+            service: self.service.clone(),
+            session_id: session_id.to_owned(),
+            run_id: run_id.to_owned(),
+            sink: durable_sink.clone(),
+            executor: tokio::sync::OnceCell::new(),
+        });
+        let trust = Arc::new(ProjectHookTrust::new(
+            self.projects.clone(),
+            root.to_path_buf(),
+        ));
+        let run_config = RunConfigOverlay::load(root, serde_json::json!({}));
+        let projection = self
+            .plugins
+            .as_ref()
+            .map(|plugins| plugins.ready_snapshot().0);
+        let mut hooks = HookRegistry::new();
+        crate::hook_assembly::register_extension_hooks(
+            &mut hooks,
+            crate::hook_assembly::ExtensionHookRequest {
+                input_scope: Some(crate::hook_input::HookInputScope::new(
+                    self.db.clone(),
+                    root.to_path_buf(),
+                )),
+                settings: self.settings,
+                run_config: &run_config,
+                project_hooks: self.project_hook_definitions(root, &trust)?,
+                plugin_projection: projection.as_ref(),
+                root,
+                sink: durable_sink.clone(),
+                project_hook_trust: trust,
+                runtime_environment: self
+                    .runtime_broker
+                    .as_ref()
+                    .map(|broker| broker.build_process_environment(Some(root)))
+                    .unwrap_or_default(),
+            },
+            &host,
+        )?;
+        Ok(hooks)
     }
 
     fn end_hook_executor(

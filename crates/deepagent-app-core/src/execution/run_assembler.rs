@@ -532,9 +532,22 @@ impl<'a> RunAssembler<'a> {
             Some(prepared) => match prepared.contents {
                 PreparedChatContents::Control {
                     result,
+                    compaction_model,
                     capabilities,
                 } => {
                     capabilities.consume(self.db.clone())?;
+                    if let Some(plan) = compaction_model {
+                        return self
+                            .execute_manual_compaction(
+                                *plan,
+                                &root,
+                                bound_session_id,
+                                &prepared.run_id,
+                                cancellation,
+                                on_event,
+                            )
+                            .await;
+                    }
                     if matches!(result.action, deepagent_intent::SlashAction::End) {
                         return self
                             .execute_session_end(
@@ -565,6 +578,22 @@ impl<'a> RunAssembler<'a> {
         };
 
         if prepared_run.is_none() && self.confirmed_plan_id.is_none() {
+            if crate::slash_runtime::parse_builtin_slash_command(prompt, continue_session)?
+                .is_some_and(|r| matches!(r.action, deepagent_intent::SlashAction::Compact))
+            {
+                return self
+                    .execute_manual_compaction(
+                        self.compaction_model_plan(&root, &overrides)?,
+                        &root,
+                        bound_session_id,
+                        diagnostic_run_id.ok_or_else(|| {
+                            CoreError::invalid("manual compaction requires a run owner")
+                        })?,
+                        cancellation,
+                        on_event,
+                    )
+                    .await;
+            }
             if let Some(session_id) = self
                 .maybe_handle_slash_command(prompt, continue_session, &on_event)
                 .await?
@@ -2255,6 +2284,64 @@ impl<'a> RunAssembler<'a> {
             tool_results_dir: self.tool_results_dir,
             plugins: self.plugins.as_deref(),
         }
+    }
+
+    async fn execute_manual_compaction<F>(
+        &self,
+        plan: crate::model_runtime::RunModelPlan,
+        root: &Path,
+        session_id: &str,
+        run_id: &str,
+        cancellation: &crate::run_coordinator::ActiveRunRegistration,
+        on_event: F,
+    ) -> Result<String>
+    where
+        F: Fn(RuntimeEvent) + Send + 'static,
+    {
+        let id = session_id.parse()?;
+        let selected = plan.bind(self.settings, self.transport.clone())?;
+        let (channel, receiver) = ChannelSink::new();
+        let sink: Arc<dyn RuntimeEventSink> = Arc::new(channel);
+        let pump = spawn_runtime_event_pump(
+            receiver,
+            self.runtime_logs.clone(),
+            run_id.to_owned(),
+            session_id.to_owned(),
+            on_event,
+        );
+        let outcome = async {
+            let hooks = self.control_hooks(root, session_id, run_id, sink.clone())?;
+            let owner = crate::call_usage::RunCallUsageOwner {
+                db: self.db.clone(),
+                cost: self.cost.clone(),
+                session_id: session_id.to_owned(),
+                run_id: run_id.to_owned(),
+                events: Arc::downgrade(&sink),
+            };
+            let compactor = HookedReactiveContextCompactor::new(
+                selected.client, selected.model, Arc::new(hooks), id, self.db.clone(),
+            ).with_call_usage_sink(owner.invocation(run_id.to_owned(), "compaction"));
+            let reply = match compactor.compact_manual(cancellation.flag()).await? {
+                Some(cut) => {
+                    sink.emit(RuntimeEvent::ContextCompacted {
+                        tokens_before: cut.tokens_before,
+                        tokens_after: cut.tokens_after,
+                        strategy: deepagent_core::compaction_strategy::MANUAL.to_string(),
+                        summary: Some(cut.summary),
+                    });
+                    format!(
+                        "Compacted current session context. Estimated tokens reduced from {} to {}.",
+                        cut.tokens_before, cut.tokens_after
+                    )
+                }
+                None => "No smaller safe context was installed. Original history preserved.".to_owned(),
+            };
+            let mut session = deepagent_session::Session::recover(self.db, &SystemClock, id)?;
+            crate::slash_runtime::finish_control(&mut session, "/compact", reply, true, &|event| sink.emit(event))
+        }.await;
+        drop(sink);
+        let _ = pump.await;
+        outcome
     }
 
     /// Delegate to [`crate::slash_runtime::maybe_handle_slash_command`].

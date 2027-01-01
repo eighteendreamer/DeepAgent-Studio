@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 
-use deepagent_context::{
-    HeuristicSummarizer, HeuristicTokenizer, Summarizer, TaskSummary, TokenCounter,
-};
+#[cfg(test)]
+use deepagent_context::{HeuristicSummarizer, Summarizer, TaskSummary};
+use deepagent_context::{HeuristicTokenizer, TokenCounter};
 use deepagent_core::clock::{Clock, SystemClock};
 use deepagent_core::error::{CoreError, Result};
 use deepagent_core::event::EventPayload;
@@ -116,15 +116,7 @@ impl<'a> SlashRuntime<'a> {
             SlashAction::Pin { sequence, remove } => {
                 crate::pin_history::command(self.db, session.id(), sequence, remove)?
             }
-            SlashAction::Compact => {
-                let (tokens_before, tokens_after, _) = append_heuristic_compaction(
-                    self.db, session,
-                    deepagent_core::compaction_strategy::MANUAL,
-                )?;
-                format!(
-                    "Compacted current session context. Tokens before: {tokens_before}; now summarized to about {tokens_after}."
-                )
-            }
+            SlashAction::Compact => return Err(CoreError::invalid("manual compaction requires an admitted model and run owner")),
             SlashAction::Cost => match self.cost {
                 Some(cost) => {
                     let s = cost.summary(session_id)?;
@@ -522,15 +514,7 @@ impl<'a> SlashRuntime<'a> {
                     )
                 }
             },
-            SlashAction::Resume { session_id: _ } => {
-                let (tokens_before, tokens_after, loaded) = append_heuristic_compaction(
-                    self.db, session,
-                    deepagent_core::compaction_strategy::RESUME,
-                )?;
-                format!(
-                    "Resumed session {session_id}. Loaded {loaded} event(s), compacted recovered context from {tokens_before} to about {tokens_after} estimated tokens. Continue with your next prompt."
-                )
-            }
+            SlashAction::Resume { .. } => format!("Resumed session {session_id}. Existing context preserved."),
             SlashAction::Model { model_id } => match model_id {
                 Some(model_id) => {
                     let model = self.settings.harness_models().select_model_by_name(&model_id)?;
@@ -1021,11 +1005,22 @@ where
     // a second conversation turn or reintroduce retired content to the model.
     let local_control = matches!(
         result.action,
-        SlashAction::ListPins { .. } | SlashAction::Pin { .. }
+        SlashAction::ListPins { .. } | SlashAction::Pin { .. } | SlashAction::Resume { .. }
     );
     let reply = rt
         .apply_slash_action(&session_id, &mut session, result)
         .await?;
+    finish_control(&mut session, prompt, reply, local_control, on_event)
+}
+
+pub(crate) fn finish_control(
+    session: &mut Session<'_, SystemClock>,
+    prompt: &str,
+    reply: String,
+    local_control: bool,
+    on_event: &impl Fn(RuntimeEvent),
+) -> Result<String> {
+    let session_id = session.id().to_string();
     if !local_control {
         session.append(EventPayload::MessageAppended {
             message: Message::user(prompt),
@@ -1260,13 +1255,8 @@ fn collect_verifiable_files(root: &std::path::Path, out: &mut Vec<PathBuf>, cap:
     }
 }
 
-/// Summarize the recovered history with the deterministic summarizer and record
-/// a durable compaction boundary, so `/compact` and a resumed session actually
-/// cut what the model is shown instead of only noting that compaction happened.
-///
-/// The replacement keeps the summary, pinned receipts and latest snapshot.
-/// The raw transcript stays intact for export, search and replay.
-/// Returns both token estimates and the number of events actually loaded.
+/// Builds old-format deterministic fixtures for storage and migration tests.
+#[cfg(test)]
 pub(crate) fn append_heuristic_compaction(
     db: &deepagent_persistence::Database,
     session: &Session<'_, SystemClock>,

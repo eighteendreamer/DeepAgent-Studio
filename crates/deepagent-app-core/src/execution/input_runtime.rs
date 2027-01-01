@@ -878,6 +878,14 @@ fn history_messages(items: &[ResponseInputItem]) -> Vec<Message> {
     messages
 }
 
+pub(crate) fn compaction_items_for_route(
+    events: &[Event],
+    target: &ModelOrigin,
+) -> Vec<ResponseInputItem> {
+    // Transient cancellation reminders belong only to the next live prompt.
+    replay_items(events, Some(target), &mut 0)
+}
+
 /// Project both views once, after binding the admitted route. The event log,
 /// transcript, and any later run returning to the original route stay intact.
 pub(crate) fn history_for_route(
