@@ -42,7 +42,9 @@ if ($Mode -eq 'Check') {
 if (!$IsWindows -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') {throw 'Use x64 Windows.'}
 foreach ($tool in @('git','pnpm.cmd','cargo','rustc')) { [void](Get-Command $tool) }
 $make=Get-MakeAppx
-if (!$OutDir) {$OutDir=Join-Path $repoPath "target/store-msix/$Mode"}
+# Keep the distributable outside ignored build directories. Some workspace
+# cleanup jobs remove files under target after a successful build.
+if (!$OutDir) {$OutDir=Join-Path (Split-Path -Parent $repoPath) "DeepAgent-Studio-MSIX/$Mode"}
 $OutDir=[IO.Path]::GetFullPath($OutDir)
 $prefix=if ($Mode -eq 'Trial') {'DO-NOT-SUBMIT-Trial-'} else {''}
 $output=Join-Path $OutDir "${prefix}DeepAgent-Studio_${Version}_x64.msix"
