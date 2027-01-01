@@ -134,7 +134,6 @@ import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
 import { RemoteEmptyState } from "./components/remote/RemoteEmptyState";
 import { RemoteSidebar } from "./components/remote/RemoteSidebarShell";
-import { WorkspacePlaceholder } from "./components/WorkspacePlaceholder";
 import { CustomizeSidebar, WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { pluginMoreMenuPages, renderPluginMenuPage } from "./components/plugins/pluginRegistry";
 import type { PluginPageId } from "./components/plugins/pluginTypes";
@@ -147,9 +146,12 @@ const SkillsView = deferredPage<object>(() => import("./components/SkillsView").
 const KnowledgeView = deferredPage<object>(() => import("./components/KnowledgeView").then(module => ({ default: module.KnowledgeView })), "sidebar.knowledge");
 const PluginsView = deferredPage<NonNullable<React.ComponentProps<typeof import("./components/PluginsView").PluginsView>>>(() => import("./components/PluginsView").then(module => ({ default: module.PluginsView })), "sidebar.plugins");
 const AutomationView = deferredPage<import("./components/AutomationView").AutomationProps>(() => import("./components/AutomationView").then(module => ({ default: module.AutomationView })), "sidebar.automation");
+const DatabaseView = deferredPage<import("./components/database/DatabaseView").DatabaseProps>(
+  () => import("./components/database/DatabaseView"), "sidebar.database",
+);
 const auxiliaryViewLoaders: Record<string, () => Promise<unknown>> = {
   skills: SkillsView.preload, knowledge: KnowledgeView.preload,
-  plugins: PluginsView.preload, automation: AutomationView.preload,
+  plugins: PluginsView.preload, automation: AutomationView.preload, database: DatabaseView.preload,
 };
 function preloadSurface(id: string) {
   void auxiliaryViewLoaders[id]?.().catch(() => {});
@@ -721,6 +723,7 @@ export function App() {
   const [view, setView] = useState<View>("start");
   const [visitedViews, setVisitedViews] = useState<View[]>([]);
   const [automationSlot, setAutomationSlot] = useState<HTMLDivElement | null>(null);
+  const [databaseSlot, setDatabaseSlot] = useState<HTMLDivElement | null>(null);
   const [recentTasks, setRecentTasks] = useState<{ id: string; title: string }[]>([]);
   const [taskRequest, setTaskRequest] = useState<{ id: string; run?: import("./api").ScheduledRun } | null>(null);
   const taskChats = useRef(new Map<string, string>());
@@ -791,7 +794,7 @@ export function App() {
   const chatVisible = view === "chat" || taskChatReady;
 
   useEffect(() => {
-    if (["skills", "knowledge", "plugins", "automation", "settings"].includes(view)) {
+    if (["skills", "knowledge", "plugins", "automation", "settings", "database"].includes(view)) {
       setVisitedViews(current => current.includes(view) ? current : [...current, view]);
     }
   }, [view]);
@@ -3461,7 +3464,9 @@ export function App() {
             onCollapse={() => directoryControl.current.dismiss()} />}
           {view === "database" && <WorkspaceSidebar
             title={t("sidebar.database")}
-            onCollapse={() => directoryControl.current.dismiss()} />}
+            onCollapse={() => directoryControl.current.dismiss()}>
+            <div className="flex min-h-0 flex-1 flex-col" ref={setDatabaseSlot} />
+          </WorkspaceSidebar>}
           {view === "automation" && <div className="h-full w-full min-w-0" ref={setAutomationSlot} />}
           {view !== "settings" && view !== "remote" && view !== "automation" && view !== "database" && !customizeView && (
             <div className="flex h-full w-full flex-shrink-0 overflow-hidden">
@@ -3600,7 +3605,13 @@ export function App() {
                   : <RemoteEmptyState connection={remoteConnection} />}
               </div>
             )}
-            {view === "database" && <div key={viewFrameKey} data-surface="database" className="view-frame"><WorkspacePlaceholder title={t("sidebar.database")} showTitle={false} /></div>}
+            {(view === "database" || visitedViews.includes("database")) && (
+              <div key="database" data-surface="database" hidden={view !== "database"} className={view === "database" ? "view-frame" : "hidden"}>
+                <SurfaceVisibility.Provider value={view === "database"}>
+                  <DatabaseView sidebar={databaseSlot} onSelect={closeCompactSidebar} />
+                </SurfaceVisibility.Provider>
+              </div>
+            )}
             {isPluginMenuView && (
               <div key={viewFrameKey} data-surface={view} className="view-frame">
                 {activePluginPage ? (

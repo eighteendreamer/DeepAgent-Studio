@@ -31,7 +31,7 @@ test('workbench shortcuts, Skydive and standalone windows remain available in pr
   assert.match(main, /windowKind === "mobile-debug"/);
 });
 
-test('operations opens the remote workspace and only the database retains a placeholder', () => {
+test('operations and database open their dedicated workspaces', () => {
   const rail = read('src/components/AppNavigationRail.tsx');
   const app = read('src/App.tsx');
   for (const [locale, title] of [['zh', '运维面板'], ['en', 'Operations Panel']]) {
@@ -41,6 +41,8 @@ test('operations opens the remote workspace and only the database retains a plac
   }
   assert.doesNotMatch(rail + app, /onOpenOperations|"operations"/);
   assert.match(app, /<RemoteView key=\{remoteConnection.id\}/);
+  assert.match(app, /<DatabaseView sidebar=\{databaseSlot\}/);
+  assert.doesNotMatch(app, /<WorkspacePlaceholder/);
   for (const id of ['database', 'remote']) {
     assert.match(rail, new RegExp(`id: "${id}"`));
     assert.match(app, new RegExp(`navigateFromRail\\("${id}"\\)`));

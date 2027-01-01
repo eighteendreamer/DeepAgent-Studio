@@ -17,7 +17,7 @@ import {bootstrapTheme} from '/src/theme/themeBootstrap';
 window.applyTheme=bootstrapTheme;
 bootstrapTheme();
 import {AppNavigationRail} from '/src/components/AppNavigationRail';
-import {WorkspacePlaceholder} from '/src/components/WorkspacePlaceholder';
+import DatabaseView from '/src/components/database/DatabaseView';
 import {WorkspaceSidebar} from '/src/components/WorkspaceSidebar';
 import {RemoteSidebar} from '/src/components/remote/RemoteSidebarShell';
 import {PluginsView} from '/src/components/PluginsView';
@@ -51,16 +51,73 @@ mockIPC(async(command,args)=>{
 });
 function Fixture(){
   const [view,setView]=useState('start'),[tabs,setTabs]=useState([]),[active,setActive]=useState('new');
+  const [databaseSlot,setDatabaseSlot]=useState(null);
   const noop=()=>{};
   return <div className="flex h-screen bg-bg-base text-text-base">
     <AppNavigationRail activeSurface={view} onHome={()=>setView('start')} onNewChat={noop} onOpenSearch={noop} onOpenCustomize={()=>setView('plugins')} onOpenKnowledge={noop} onOpenAutomation={noop} onOpenRemote={()=>setView('remote')} onOpenSkydive={()=>fixture.skydiveCalls++} onOpenSettings={noop} onLogout={noop} onOpenDatabase={()=>setView('database')}/>
-    {view==='database'&&<div className="w-64 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}/></div>}
+    {view==='database'&&<div className="w-60 shrink-0"><WorkspaceSidebar title="数据库管理" onCollapse={()=>{fixture.collapsed=true}}><div className="flex min-h-0 flex-1 flex-col" ref={setDatabaseSlot}/></WorkspaceSidebar></div>}
     {view==='remote'&&<div className="w-60 shrink-0"><RemoteSidebar selected={null} connectRequestId={null} onSelect={noop} onConnectRequestHandled={noop}/></div>}
-    <main className="min-w-0 flex-1">{view==='plugins'?<PluginsView/>:view==='database'?<WorkspacePlaceholder showTitle={false} title="数据库管理"/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type, {}, {title:card.title});setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
+    <main className="min-w-0 flex-1">{view==='plugins'?<PluginsView/>:view==='database'?<DatabaseView sidebar={databaseSlot} onSelect={noop}/>:view==='remote'?null:view==='recording'?<RecordingPlugin/>:<RightSidebarWorkbench open onOpenChange={noop} tabs={tabs} activeTabId={active} onSelectTab={setActive} onCloseTab={()=>{setTabs([]);setActive('new')}} onShowLauncher={()=>setActive('new')} onSelectPlugin={card=>{const tab=createPluginTab(card.type, {}, {title:card.title});setTabs([tab]);setActive(tab.id)}}><div className="p-8"><button onClick={()=>{fixture.enabled=!fixture.enabled;window.dispatchEvent(new Event(PLUGINS_CHANGED_EVENT))}}>切换测试插件</button><button onClick={()=>setView('recording')}>录音测试</button></div></RightSidebarWorkbench>}</main>
   </div>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `);
+
+async function checkDatabase(page) {
+  const button = name => page.getByRole('button', { name, exact: true });
+  await page.locator('[data-nav="other"]').click();
+  await page.locator('[data-nav-surface="database"]').click();
+  const sidebar = page.getByRole('complementary', { name: '数据库管理侧边栏' });
+  const info = page.getByRole('complementary', { name: '信息侧栏' });
+  const rows = page.locator('.database-grid tbody tr');
+  await sidebar.getByText('数据库管理', { exact: true }).waitFor();
+  await page.getByRole('table', { name: 'users' }).waitFor();
+  await page.screenshot({ path: path.join(output, 'database.png') });
+  await button('下一页').click();
+  assert.equal(await rows.count(), 4);
+  await button('上一页').click();
+  await button('id').click();
+  await button('id').click();
+  assert.match(await rows.first().innerText(), /1024/);
+  const search = page.getByRole('searchbox', { name: '搜索表数据' });
+  await search.fill('lin.chen');
+  assert.equal(await rows.count(), 1);
+  await rows.first().press('Enter');
+  await info.getByText('lin.chen@example.com').waitFor();
+  await search.fill('no-match');
+  await page.getByText('没有匹配的记录').waitFor();
+  await button('projects').click();
+  assert.equal(await search.inputValue(), '');
+  await button('结构').click();
+  assert.equal(await rows.count(), 4);
+  await button('收起信息栏').click();
+  await info.waitFor({ state: 'hidden' });
+  await button('展开信息栏').click();
+  await button('新建连接').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('连接名称').fill('Studio Demo');
+  assert.equal(await button('保存').isDisabled(), true);
+  await dialog.getByRole('textbox').first().fill('Preview');
+  await dialog.getByLabel('数据库类型').click();
+  await page.getByRole('menuitem', { name: 'MySQL', exact: true }).click();
+  assert.equal(await dialog.getByLabel('端口').inputValue(), '3306');
+  await dialog.getByLabel('数据库', { exact: true }).fill('preview_db');
+  await button('保存').click();
+  await info.getByText('localhost:3306').waitFor();
+  await button('编辑连接').click();
+  await dialog.getByLabel('连接名称').fill('Renamed');
+  await button('保存').click();
+  await button('Renamed').waitFor();
+  assert.equal(await button('Preview').count(), 0);
+  await button('users').click();
+  await page.setViewportSize({ width: 890, height: 660 });
+  const bounds = await info.boundingBox();
+  assert.ok(bounds.height > 0 && bounds.y + bounds.height <= 661);
+  assert.ok((await button('下一页').boundingBox()).y < bounds.y);
+  await page.setViewportSize({ width: 1280, height: 850 });
+  await sidebar.getByRole('button', { name: '收起侧边栏', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.fixture.collapsed), true);
+}
 
 async function main() {
   const browser = await chromium.launch({ headless: true, channel: 'msedge' });
@@ -70,6 +127,12 @@ async function main() {
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto((process.env.DESKTOP_UI_URL || 'http://127.0.0.1:1420') + '/target/workspace-placeholders-ui/fixture.html');
     await page.getByRole('button', { name: '切换测试插件' }).waitFor();
+    if (process.argv.includes('--database-only')) {
+      await checkDatabase(page);
+      assert.deepEqual(errors, []);
+      console.log('Database browsing, connection preview and compact layout passed');
+      return;
+    }
     for (const theme of ['dark', 'light']) {
       await page.emulateMedia({ colorScheme: theme });
       await page.evaluate(() => window.applyTheme());
@@ -138,14 +201,7 @@ async function main() {
     await panel.click();
     await page.getByRole('heading', { name: '运维面板' }).waitFor();
     await page.getByRole('button', { name: '选择连接' }).waitFor();
-    await more.click();
-    await page.locator('[data-nav-surface="database"]').click();
-    const sidebar = page.getByRole('complementary', { name: '数据库管理侧边栏' });
-    await sidebar.getByText('数据库管理', { exact: true }).waitFor();
-    assert.equal(await page.getByRole('main').getByRole('heading').count(), 0);
-    await sidebar.getByRole('button', { name: '收起侧边栏', exact: true }).click();
-    assert.equal(await page.evaluate(() => window.fixture.collapsed), true);
-    await page.screenshot({ path: path.join(output, 'database.png') });
+    await checkDatabase(page);
     await page.getByRole('button', { name: '首页', exact: true }).click();
     await page.getByRole('button', { name: '录音测试', exact: true }).click();
     const start = page.getByRole('button', { name: '开始', exact: true });

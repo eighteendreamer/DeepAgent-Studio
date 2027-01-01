@@ -1,0 +1,86 @@
+.database-view {
+  container: database / inline-size;
+}
+
+.database-tree {
+  position: relative;
+}
+
+.database-tree::before {
+  content: "";
+  position: absolute;
+  inset: 4px auto 4px 18px;
+  width: 1px;
+  background: var(--theme-border);
+  pointer-events: none;
+}
+
+.database-actions { max-width: 52%; }
+.database-actions input { width: clamp(136px, 17cqw, 240px); max-width: 100%; }
+.database-actions:empty { display: none; }
+
+.database-grid table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  white-space: nowrap;
+  text-align: left;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.database-grid :is(th, td) {
+  height: 36px;
+  padding-inline: 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--theme-border) 66%, transparent);
+}
+
+.database-grid :is(th, td):not(:last-child) {
+  border-right: 1px solid color-mix(in srgb, var(--theme-border) 55%, transparent);
+}
+
+.database-grid th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--theme-fg) 3%, var(--theme-bg));
+  font-weight: 500;
+}
+
+.database-grid th:has(button) { padding: 0; }
+.database-grid th button { padding-inline: 14px; }
+.database-grid :is(th, td):first-child {
+  width: 44px;
+  text-align: center;
+  color: var(--theme-text-secondary);
+  font-size: 12px;
+}
+.database-grid tr[tabindex] { cursor: pointer; }
+.database-grid tr[tabindex]:hover, .database-grid th button:hover { background: var(--theme-hover); }
+.database-grid tr[aria-selected="true"] { background: color-mix(in srgb, var(--theme-accent) 10%, transparent); }
+.database-grid :is(tr, button):focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
+
+.database-info { width: clamp(220px, 20cqw, 280px); }
+.database-info section { padding: 18px 16px; }
+.database-info section + section { border-top: 1px solid var(--theme-border); }
+.database-info h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.database-info h3 svg { color: var(--theme-text-secondary); }
+.database-info dl { margin-top: 14px; display: grid; gap: 10px; font-size: 13px; }
+.database-info dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.database-info dt { color: var(--theme-text-secondary); flex: none; }
+.database-info dd { text-align: right; overflow-wrap: anywhere; }
+
+@container database (max-width: 720px) {
+  .database-toolbar { flex-wrap: wrap; gap: 6px; padding: 8px 12px; }
+  .database-actions { order: 1; width: 100%; max-width: none; justify-content: flex-end; }
+  .database-actions input { width: 100%; }
+  .database-body { flex-direction: column; }
+  .database-info { width: 100%; max-height: 34%; border-left: none; border-top: 1px solid var(--theme-border); }
+  .database-info section { padding: 12px 16px; }
+  .database-info dl { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); column-gap: 24px; }
+}
