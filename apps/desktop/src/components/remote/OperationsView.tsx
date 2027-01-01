@@ -45,7 +45,7 @@ export function OperationsView({
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base">
       <nav
-        className="flex h-[56px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme px-4"
+        className="flex h-[44px] shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border-theme px-3"
         aria-label="运维功能"
       >
         {OPERATIONS_TABS.map((tab) => {
@@ -56,15 +56,15 @@ export function OperationsView({
               type="button"
               aria-current={active ? "page" : undefined}
               onClick={() => setActiveTab(tab.id)}
-              className={`relative flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-[14px] transition-colors ${
+              className={`relative flex h-8 shrink-0 items-center gap-1.5 rounded-md px-2 text-[13px] transition-colors ${
                 active
                   ? "font-semibold text-text-base"
                   : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
               }`}
             >
-              <tab.icon className="size-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              <tab.icon className="size-[15px]" strokeWidth={1.8} aria-hidden="true" />
               {tab.label}
-              {active && <span className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full bg-text-base" />}
+              {active && <span className="absolute inset-x-2 -bottom-[6px] h-0.5 rounded-full bg-text-base" />}
             </button>
           );
         })}
