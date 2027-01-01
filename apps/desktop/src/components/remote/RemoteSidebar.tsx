@@ -212,7 +212,7 @@ export function RemoteConnectionManager({
       }
       setForm(emptyForm);
       setEditingConn(null);
-      setManagerMode("list");
+      setManagerOpen(false);
       loadConnections();
     } catch (error) {
       const displayError = normalizeSshError(
@@ -396,13 +396,13 @@ export function RemoteConnectionManager({
           editing={managerMode === "edit"}
           onChange={(change) => setForm((previous) => ({ ...previous, ...change }))}
           onSave={handleSave}
-          onClose={() => { setForm(emptyForm); setEditingConn(null); setManagerMode("list"); }}
+          onClose={() => { setForm(emptyForm); setEditingConn(null); setManagerOpen(false); }}
         />
       )}
       {managerOpen && managerMode === "import" && (
         <SshImportDialog
           onApply={(value) => { setForm(value); setManagerMode("create"); }}
-          onClose={() => setManagerMode("list")}
+          onClose={() => setManagerOpen(false)}
         />
       )}
     </>
