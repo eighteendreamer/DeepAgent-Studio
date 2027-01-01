@@ -69,7 +69,11 @@ fn user_content(item: &ResponseInputItem) -> Option<&str> {
 /// Assign stable tags before any model-view cuts are applied. Existing tags
 /// are preserved; callers restoring events must tag the complete item log.
 pub fn tag_response_user_items(items: &mut [ResponseInputItem]) {
-    let mut next_id = items
+    tag_response_user_items_after(items, 0);
+}
+
+pub fn user_tag_high_water(items: &[ResponseInputItem]) -> usize {
+    items
         .iter()
         .filter_map(user_content)
         .filter_map(|content| {
@@ -79,7 +83,11 @@ pub fn tag_response_user_items(items: &mut [ResponseInputItem]) {
                 .and_then(|id| id.parse::<usize>().ok())
         })
         .max()
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+pub fn tag_response_user_items_after(items: &mut [ResponseInputItem], previous: usize) {
+    let mut next_id = previous.max(user_tag_high_water(items));
     for item in items {
         let content = match item {
             ResponseInputItem::Message { role, content }
@@ -96,7 +104,10 @@ pub fn tag_response_user_items(items: &mut [ResponseInputItem]) {
         {
             continue;
         }
-        next_id += 1;
+        let Some(next) = next_id.checked_add(1) else {
+            break;
+        };
+        next_id = next;
         content.push_str(&format!("\n[id:u{next_id}]"));
     }
 }

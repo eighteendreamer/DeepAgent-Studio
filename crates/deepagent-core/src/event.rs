@@ -35,9 +35,25 @@ pub struct ToolResultReplacement {
 /// session load the exact replacement history and append only newer events.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CompactionCheckpoint {
+    #[serde(default)]
+    pub checkpoint_id: String,
+    #[serde(default = "SessionId::nil")]
+    pub session_id: SessionId,
+    #[serde(default)]
     pub generation_before: u64,
+    #[serde(default)]
     pub generation_after: u64,
+    #[serde(default)]
     pub source_last_sequence: Option<Sequence>,
+    #[serde(default)]
+    pub source_event_count: u64,
+    #[serde(default)]
+    pub source_history_digest: String,
+    /// Stable user numbering and ownership travel with the installed window.
+    #[serde(default)]
+    pub user_tag_high_water: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<ModelOrigin>,
     pub summary: String,
     pub replacement_history: Vec<ResponseItem>,
     pub first_kept_sequence: Sequence,
@@ -50,6 +66,14 @@ pub struct CompactionCheckpoint {
     pub latest_token_usage: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_metadata: Option<serde_json::Value>,
+}
+
+impl CompactionCheckpoint {
+    pub fn is_complete(&self) -> bool {
+        !self.replacement_history.is_empty()
+            && !self.window_id.trim().is_empty()
+            && !self.summary.trim().is_empty()
+    }
 }
 
 /// Retention rules that produced a checkpoint. Persisting the policy alongside
@@ -614,9 +638,15 @@ mod tests {
     fn compaction_checkpoint_round_trips_replacement_history_and_retention() {
         let payload = EventPayload::CompactionCheckpoint {
             checkpoint: CompactionCheckpoint {
+                user_tag_high_water: 0,
+                origin: None,
+                checkpoint_id: "checkpoint-2".into(),
+                session_id: SessionId::nil(),
                 generation_before: 3,
                 generation_after: 3,
                 source_last_sequence: Some(41),
+                source_event_count: 42,
+                source_history_digest: "sha256:fixture".into(),
                 summary: "summary".into(),
                 replacement_history: vec![ResponseItem::Message {
                     role: "user".into(),
@@ -642,6 +672,34 @@ mod tests {
             serde_json::from_value::<EventPayload>(json).unwrap(),
             payload
         );
+    }
+
+    #[test]
+    fn compaction_checkpoint_accepts_events_written_before_source_cas_metadata() {
+        let checkpoint = serde_json::json!({
+            "generation_before": 1,
+            "generation_after": 1,
+            "source_last_sequence": 4,
+            "summary": "legacy summary",
+            "replacement_history": [],
+            "first_kept_sequence": 5,
+            "retained_context": {
+                "retain_across_windows": true,
+                "retain_in_children": true,
+                "max_tokens": 128,
+                "keep_tool_pair": true
+            },
+            "window_number": 1,
+            "window_id": "legacy-window",
+            "compaction_response_id": null,
+            "latest_token_usage": null,
+            "resume_metadata": null
+        });
+        let decoded: CompactionCheckpoint = serde_json::from_value(checkpoint).unwrap();
+        assert_eq!(decoded.checkpoint_id, "");
+        assert_eq!(decoded.session_id, SessionId::nil());
+        assert_eq!(decoded.source_event_count, 0);
+        assert_eq!(decoded.source_history_digest, "");
     }
 
     fn sample_event(seq: Sequence) -> Event {

@@ -62,12 +62,23 @@ pub struct EventStore<'db> {
 }
 
 /// Immutable version observed before a potentially long compaction request.
-/// Appending a new event changes `last_sequence`, so it is sufficient for a
-/// compare-and-swap install even when the session file generation is unchanged.
+/// The sequence, count and content digest together cover append and rewrite
+/// races even when the session file generation is unchanged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionVersion {
     pub generation: u64,
     pub last_sequence: Option<u64>,
+    pub event_count: u64,
+    pub history_digest: [u8; 32],
+    pub window_number: u64,
+    mode: SessionMode,
+    session_id: SessionId,
+}
+
+impl SessionVersion {
+    pub fn digest_label(&self) -> String {
+        format_history_digest(&self.history_digest)
+    }
 }
 
 /// Shared, process-scoped permission to use a session's current history.
@@ -215,12 +226,49 @@ pub enum SessionSearchScope<'a> {
 impl<'db> EventStore<'db> {
     /// Capture the current append-only session version for a later CAS write.
     pub fn session_version(&self, session_id: SessionId) -> Result<SessionVersion> {
+        let _io = self.db.lock_session_io()?;
+        let _lock = session_files::lock_session(&self.db.session_files_root(), session_id)?;
+        self.version_locked(session_id)
+    }
+
+    fn version_locked(&self, session_id: SessionId) -> Result<SessionVersion> {
         let loaded = session_files::load(&self.db.session_files_root(), session_id)?
+            .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
+        let record = self
+            .get_session(session_id)?
             .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
         Ok(SessionVersion {
             generation: loaded.generation,
             last_sequence: loaded.events.last().map(|event| event.sequence),
+            event_count: loaded.events.len() as u64,
+            history_digest: history_digest(&loaded.events)?,
+            window_number: loaded
+                .events
+                .iter()
+                .rev()
+                .find_map(|event| match &event.payload {
+                    EventPayload::CompactionCheckpoint { checkpoint }
+                        if checkpoint.is_complete() =>
+                    {
+                        Some(checkpoint.window_number)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(0),
+            mode: record.mode,
+            session_id,
         })
+    }
+
+    /// Model-only projection. Lifecycle, export and audit keep using the full log.
+    pub fn load_model_window(&self, session_id: SessionId) -> Result<Vec<Event>> {
+        let root = self.db.session_files_root();
+        let _lock = session_files::lock_session(&root, session_id)?;
+        let hint = self.db.with_conn(|c| c.query_row(
+            "SELECT generation,frame_offset,sequence,event_id FROM session_model_cursors WHERE session_id=?1",
+            [session_id.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
+        ).optional().map_err(map_sqlite))?;
+        Ok(session_files::model_window(&root, session_id, hint)?.unwrap_or_default())
     }
 
     /// Append only when the session still has the version captured before a
@@ -233,14 +281,55 @@ impl<'db> EventStore<'db> {
         payload: EventPayload,
         now: Timestamp,
     ) -> Result<Option<Event>> {
+        self.append_checked(session_id, expected, payload, now, None)
+    }
+
+    /// Install the checkpoint and its timeline metric in one checksummed frame.
+    pub fn install_compaction(
+        &self,
+        expected: SessionVersion,
+        checkpoint: deepagent_core::event::CompactionCheckpoint,
+        before: u64,
+        after: u64,
+        strategy: &str,
+        now: Timestamp,
+    ) -> Result<bool> {
+        let metric = EventPayload::ContextCompacted {
+            tokens_before: before,
+            tokens_after: after,
+            strategy: strategy.into(),
+            summary: Some(checkpoint.summary.clone()),
+            first_kept_sequence: Some(checkpoint.first_kept_sequence),
+        };
+        Ok(self
+            .append_checked(
+                checkpoint.session_id,
+                expected,
+                EventPayload::CompactionCheckpoint { checkpoint },
+                now,
+                Some(metric),
+            )?
+            .is_some())
+    }
+
+    fn append_checked(
+        &self,
+        session_id: SessionId,
+        expected: SessionVersion,
+        payload: EventPayload,
+        now: Timestamp,
+        companion: Option<EventPayload>,
+    ) -> Result<Option<Event>> {
+        validate_compaction_candidate(session_id, expected, &payload)?;
         let _activity = self.acquire_activity(session_id)?;
         let _io = self.db.lock_session_io()?;
         let _file_lock = session_files::lock_session(&self.db.session_files_root(), session_id)?;
-        let current = self.session_version(session_id)?;
+        let current = self.version_locked(session_id)?;
         if current != expected {
             return Ok(None);
         }
-        self.append_locked(session_id, payload, now).map(Some)
+        self.append_group(session_id, payload, None, now, companion)
+            .map(|mut events| Some(events.remove(0)))
     }
 
     /// Wrap a database handle.
@@ -626,6 +715,17 @@ impl<'db> EventStore<'db> {
         items: Option<Vec<deepagent_core::response_item::ResponseItem>>,
         now: Timestamp,
     ) -> Result<Vec<Event>> {
+        self.append_group(session_id, payload, items, now, None)
+    }
+
+    fn append_group(
+        &self,
+        session_id: SessionId,
+        payload: EventPayload,
+        items: Option<Vec<deepagent_core::response_item::ResponseItem>>,
+        now: Timestamp,
+        companion: Option<EventPayload>,
+    ) -> Result<Vec<Event>> {
         if self
             .get_session(session_id)
             .map_err(|error| CoreError::Persistence(format!("read session metadata: {error}")))?
@@ -670,12 +770,13 @@ impl<'db> EventStore<'db> {
             timestamp: now,
             payload,
         };
-        let committed = session_files::append_projection(
+        let committed = session_files::append_frame(
             &self.db.session_files_root(),
             session_id,
             event,
             items,
             cursor,
+            companion,
         )
         .map_err(|error| CoreError::Persistence(format!("append session file: {error}")))?;
         self.advance_call_index(session_id, cursor, &committed);
@@ -744,6 +845,10 @@ impl<'db> EventStore<'db> {
                 ],
             )
             .map_err(map_sqlite)?;
+            if matches!(&event.payload,EventPayload::CompactionCheckpoint{checkpoint} if checkpoint.is_complete()) {
+                tx.execute("INSERT OR REPLACE INTO session_model_cursors(session_id,generation,frame_offset,sequence,event_id,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?6)",
+                    params![session_id.to_string(),committed.generation,committed.frame_offset,event.sequence,event.id.to_string(),now.as_millis()]).map_err(map_sqlite)?;
+            }
             if let Some(events) = rebuild_events.as_deref() {
                 replace_search_index(&tx, session_id, events)?;
             } else {
@@ -968,6 +1073,7 @@ impl<'db> EventStore<'db> {
     /// Keep the current interactive environment separate from the immutable
     /// creation mode recorded by SessionStarted. Never convert special sessions.
     pub fn set_remote_execution(&self, session_id: SessionId, remote: bool) -> Result<()> {
+        let _lock = session_files::lock_session(&self.db.session_files_root(), session_id)?;
         let mode = if remote {
             SessionMode::Remote
         } else {
@@ -1799,6 +1905,62 @@ impl<'db> EventStore<'db> {
     }
 }
 
+fn history_digest(events: &[Event]) -> Result<[u8; 32]> {
+    let mut digest = Sha256::new();
+    for event in events {
+        let bytes = serde_json::to_vec(event)?;
+        digest.update((bytes.len() as u64).to_le_bytes());
+        digest.update(bytes);
+    }
+    Ok(digest.finalize().into())
+}
+
+fn validate_compaction_candidate(
+    session_id: SessionId,
+    expected: SessionVersion,
+    payload: &EventPayload,
+) -> Result<()> {
+    let EventPayload::CompactionCheckpoint { checkpoint } = payload else {
+        return Ok(());
+    };
+    if checkpoint.checkpoint_id.trim().is_empty() {
+        return Err(CoreError::invalid("compaction checkpoint id is empty"));
+    }
+    if checkpoint.session_id != session_id || expected.session_id != session_id {
+        return Err(CoreError::invalid(
+            "compaction checkpoint belongs to a different session",
+        ));
+    }
+    if checkpoint.generation_before != expected.generation
+        || checkpoint.generation_after != expected.generation
+        || checkpoint.source_last_sequence != expected.last_sequence
+        || checkpoint.source_event_count != expected.event_count
+        || checkpoint.source_history_digest != format_history_digest(&expected.history_digest)
+    {
+        return Err(CoreError::invalid(
+            "compaction checkpoint source version does not match the captured session version",
+        ));
+    }
+    if !checkpoint.is_complete()
+        || checkpoint.window_number != expected.window_number.saturating_add(1)
+        || checkpoint.first_kept_sequence > expected.event_count
+    {
+        return Err(CoreError::invalid(
+            "incomplete compaction checkpoint or invalid window",
+        ));
+    }
+    Ok(())
+}
+
+fn format_history_digest(digest: &[u8; 32]) -> String {
+    let mut text = String::from("sha256:");
+    for byte in digest {
+        use std::fmt::Write;
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
 fn replace_search_index(
     connection: &rusqlite::Connection,
     session_id: SessionId,
@@ -2264,6 +2426,164 @@ mod tests {
             .unwrap();
         assert!(candidate.is_none());
         assert_eq!(store.event_count(sid).unwrap(), 1);
+    }
+
+    #[test]
+    fn append_if_current_rejects_a_candidate_with_a_changed_history_digest() {
+        let (db, sid, clock) = store_with_session();
+        let store = EventStore::new(&db);
+        let mut expected = store.session_version(sid).unwrap();
+        expected.history_digest[0] ^= 0xff;
+        let candidate = store
+            .append_if_current(
+                sid,
+                expected,
+                EventPayload::Note {
+                    text: "candidate with forged source version".into(),
+                },
+                clock.now(),
+            )
+            .unwrap();
+        assert!(candidate.is_none());
+        assert!(store.load_session(sid).unwrap().is_empty());
+    }
+
+    #[test]
+    fn compaction_checkpoint_source_metadata_must_match_captured_version() {
+        let (db, sid, clock) = store_with_session();
+        let store = EventStore::new(&db);
+        let expected = store.session_version(sid).unwrap();
+        let error = store
+            .append_if_current(
+                sid,
+                expected,
+                EventPayload::CompactionCheckpoint {
+                    checkpoint: deepagent_core::event::CompactionCheckpoint {
+                        user_tag_high_water: 0,
+                        origin: None,
+                        checkpoint_id: "checkpoint".into(),
+                        session_id: sid,
+                        generation_before: expected.generation,
+                        generation_after: expected.generation,
+                        source_last_sequence: expected.last_sequence,
+                        source_event_count: expected.event_count + 1,
+                        source_history_digest: format_history_digest(&expected.history_digest),
+                        summary: "summary".into(),
+                        replacement_history: Vec::new(),
+                        first_kept_sequence: 0,
+                        retained_context: deepagent_core::event::RetainedContext {
+                            retain_across_windows: true,
+                            retain_in_children: true,
+                            max_tokens: 1,
+                            keep_tool_pair: true,
+                        },
+                        window_number: 0,
+                        window_id: "window".into(),
+                        compaction_response_id: None,
+                        latest_token_usage: None,
+                        resume_metadata: None,
+                    },
+                },
+                clock.now(),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("source version"));
+        assert!(store.load_session(sid).unwrap().is_empty());
+    }
+
+    #[test]
+    fn checkpoint_window_seeks_after_reopen_and_rejects_environment_races() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("checkpoint.sqlite");
+        let sid = SessionId::new();
+        let now = Timestamp::from_millis(1);
+        {
+            let db = Database::open(&path).unwrap();
+            let store = EventStore::new(&db);
+            store.create_session(sid, None, now).unwrap();
+            store
+                .append(
+                    sid,
+                    EventPayload::Note {
+                        text: "raw prefix".into(),
+                    },
+                    now,
+                )
+                .unwrap();
+            let expected = store.session_version(sid).unwrap();
+            let checkpoint = deepagent_core::event::CompactionCheckpoint {
+                checkpoint_id: "checkpoint".into(),
+                session_id: sid,
+                generation_before: expected.generation,
+                generation_after: expected.generation,
+                source_last_sequence: expected.last_sequence,
+                source_event_count: expected.event_count,
+                source_history_digest: expected.digest_label(),
+                user_tag_high_water: 3,
+                origin: None,
+                summary: "summary".into(),
+                replacement_history: vec![deepagent_core::response_item::ResponseItem::Message {
+                    role: "user".into(),
+                    content: "summary".into(),
+                }],
+                first_kept_sequence: 1,
+                retained_context: deepagent_core::event::RetainedContext {
+                    retain_across_windows: true,
+                    retain_in_children: true,
+                    max_tokens: 100,
+                    keep_tool_pair: true,
+                },
+                window_number: 1,
+                window_id: "window".into(),
+                compaction_response_id: None,
+                latest_token_usage: None,
+                resume_metadata: None,
+            };
+            store.set_remote_execution(sid, true).unwrap();
+            assert!(!store
+                .install_compaction(expected, checkpoint.clone(), 10, 3, "test", now)
+                .unwrap());
+            assert_eq!(store.event_count(sid).unwrap(), 1);
+            let expected = store.session_version(sid).unwrap();
+            assert!(store
+                .install_compaction(expected, checkpoint, 10, 3, "test", now)
+                .unwrap());
+            store
+                .append_with_response_projection(
+                    sid,
+                    EventPayload::MessageAppended {
+                        message: Message::user("next"),
+                    },
+                    true,
+                    now,
+                )
+                .unwrap();
+        }
+        let db = Database::open(path).unwrap();
+        let store = EventStore::new(&db);
+        let full = store.load_session(sid).unwrap();
+        assert_eq!(full.len(), 5);
+        assert!(matches!(
+            full[1].payload,
+            EventPayload::CompactionCheckpoint { .. }
+        ));
+        assert!(matches!(
+            full[2].payload,
+            EventPayload::ContextCompacted { .. }
+        ));
+        assert_eq!(store.load_model_window(sid).unwrap(), full[1..]);
+        db.with_conn(|c| {
+            assert_eq!(
+                c.execute("UPDATE session_model_cursors SET frame_offset=1", [])
+                    .map_err(map_sqlite)?,
+                1
+            );
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(store.load_model_window(sid).unwrap(), full[1..]);
+        store.truncate_after(sid, 0).unwrap();
+        assert_eq!(store.load_model_window(sid).unwrap(), full[..1]);
     }
 
     #[test]

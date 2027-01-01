@@ -182,12 +182,7 @@ where
     }
     let (mut session, prior_events) = match created_session {
         Some(session) => (session, Vec::new()),
-        None => {
-            let session = Session::recover(db, clock, session_identity)?;
-            let prior_events = deepagent_persistence::event_store::EventStore::new(db)
-                .load_session(session_identity)?;
-            (session, prior_events)
-        }
+        None => Session::recover_with_events(db, clock, session_identity)?,
     };
     if cancel_flag.load(std::sync::atomic::Ordering::Acquire) {
         return Err(CoreError::other(
@@ -271,14 +266,14 @@ pub(crate) fn with_transcript_pointer(summary: String, transcript_dir: &std::pat
 
 /// Where the model-facing view starts, and what replaces everything before it.
 #[derive(Debug, Clone, PartialEq)]
-struct CompactionBoundary {
+struct CompactionBoundary<'a> {
     event_sequence: deepagent_core::event::Sequence,
     /// Text injected in place of the compacted prefix (header included).
     rendered: String,
     /// First event sequence still visible verbatim.
     first_kept_sequence: deepagent_core::event::Sequence,
     /// Exact model history installed by Codex-style compaction checkpoints.
-    replacement_history: Option<Vec<ResponseInputItem>>,
+    checkpoint: Option<&'a deepagent_core::event::CompactionCheckpoint>,
 }
 
 /// Resolve the newest compaction boundary in a session log.
@@ -291,16 +286,24 @@ struct CompactionBoundary {
 ///   append-only transcript plus `getMessagesAfterCompactBoundary`).
 /// - A persisted message starting with [`COMPACTED_SUMMARY_HEADER`] — how a
 ///   session compacted by an older build recorded it.
-fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary> {
-    if let Some((event, checkpoint)) = events.iter().rev().find_map(|event| match &event.payload {
-        EventPayload::CompactionCheckpoint { checkpoint } => Some((event, checkpoint)),
+fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary<'_>> {
+    if let Some((event, checkpoint)) = events.iter().rev().take_while(|event| {
+        !matches!(&event.payload, EventPayload::ContextCompacted{summary:Some(_),first_kept_sequence:None,..})
+            && !matches!(&event.payload,EventPayload::MessageAppended{message} if message.content.starts_with(COMPACTED_SUMMARY_HEADER))
+    }).find_map(|event| match &event.payload {
+        EventPayload::CompactionCheckpoint { checkpoint }
+            if checkpoint.is_complete() =>
+        {
+            // A subsequent manual /compact or /resume supersedes an older model window.
+            Some((event, checkpoint))
+        }
         _ => None,
     }) {
         return Some(CompactionBoundary {
             event_sequence: event.sequence,
             rendered: format!("{COMPACTED_SUMMARY_HEADER}\n{}", checkpoint.summary),
             first_kept_sequence: checkpoint.first_kept_sequence,
-            replacement_history: Some(checkpoint.replacement_history.clone()),
+            checkpoint: Some(checkpoint),
         });
     }
     events.iter().rev().find_map(|event| {
@@ -309,7 +312,7 @@ fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary> {
                 event_sequence: event.sequence,
                 rendered,
                 first_kept_sequence: event.sequence.saturating_add(1),
-                replacement_history: None,
+                checkpoint: None,
             })
         };
         match &event.payload {
@@ -321,7 +324,7 @@ fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary> {
                 event_sequence: event.sequence,
                 rendered: format!("{COMPACTED_SUMMARY_HEADER}\n{summary}"),
                 first_kept_sequence: first_kept_sequence.unwrap_or(event.sequence),
-                replacement_history: None,
+                checkpoint: None,
             }),
             EventPayload::MessageAppended { message }
                 if message.content.starts_with(COMPACTED_SUMMARY_HEADER) =>
@@ -391,6 +394,13 @@ pub(crate) fn sequence_of_message(
 pub(crate) fn indexed_response_items(
     events: &[Event],
 ) -> Vec<(deepagent_core::event::Sequence, ResponseInputItem)> {
+    indexed_response_items_after(events, 0)
+}
+
+fn indexed_response_items_after(
+    events: &[Event],
+    high_water: usize,
+) -> Vec<(u64, ResponseInputItem)> {
     let first_native = events
         .iter()
         .position(|event| matches!(event.payload, EventPayload::ResponseItemAppended { .. }))
@@ -493,7 +503,7 @@ pub(crate) fn indexed_response_items(
         }
     }
     let mut items: Vec<_> = out.iter().map(|(_, item)| item.clone()).collect();
-    deepagent_runtime::tag_response_user_items(&mut items);
+    deepagent_runtime::snip::tag_response_user_items_after(&mut items, high_water);
     for ((_, item), tagged) in out.iter_mut().zip(items) {
         *item = tagged;
     }
@@ -553,7 +563,7 @@ pub(crate) fn sequence_of_route_tail(
     if tail.is_empty() {
         return None;
     }
-    let mut indexed = indexed_response_items(events);
+    let mut indexed = indexed_model_window(events, compaction_boundary(events).as_ref());
     indexed.retain_mut(|(seq, item)| {
         !is_snapshot(item)
             && (!route_owned(item)
@@ -866,6 +876,45 @@ pub(crate) fn response_items_from_events(events: &[Event]) -> Vec<ResponseInputI
     replay_items(events, None, &mut 0)
 }
 
+pub(crate) fn model_user_high_water(events: &[Event]) -> usize {
+    let boundary = compaction_boundary(events);
+    let previous = boundary
+        .as_ref()
+        .and_then(|b| b.checkpoint)
+        .map_or(0, |c| c.user_tag_high_water);
+    let items: Vec<_> = indexed_model_window(events, boundary.as_ref())
+        .into_iter()
+        .map(|(_, item)| item)
+        .collect();
+    previous.max(deepagent_runtime::snip::user_tag_high_water(&items))
+}
+
+fn indexed_model_window(
+    events: &[Event],
+    boundary: Option<&CompactionBoundary<'_>>,
+) -> Vec<(u64, ResponseInputItem)> {
+    let Some((seq, checkpoint)) =
+        boundary.and_then(|b| b.checkpoint.map(|c| (b.event_sequence, c)))
+    else {
+        return indexed_response_items(events);
+    };
+    let tail = &events[events.partition_point(|event| event.sequence <= seq)..];
+    let high_water =
+        checkpoint
+            .user_tag_high_water
+            .max(deepagent_runtime::snip::user_tag_high_water(
+                &checkpoint.replacement_history,
+            ));
+    let mut restored: Vec<_> = checkpoint
+        .replacement_history
+        .iter()
+        .cloned()
+        .map(|item| (seq, item))
+        .collect();
+    restored.extend(indexed_response_items_after(tail, high_water));
+    restored
+}
+
 fn replay_items(
     events: &[Event],
     target: Option<&ModelOrigin>,
@@ -884,27 +933,13 @@ fn replay_items(
         return deepagent_models::response_items_from_legacy_messages(&history).1;
     }
     let boundary = compaction_boundary(events);
-    let mut indexed = indexed_response_items(events);
-    if let Some(boundary) = boundary.as_ref() {
-        if let Some(replacement) = boundary.replacement_history.as_ref() {
-            let base_start = boundary
-                .event_sequence
-                .saturating_sub(replacement.len() as u64);
-            let mut restored = replacement
-                .iter()
-                .cloned()
-                .enumerate()
-                .map(|(index, item)| (base_start.saturating_add(index as u64), item))
-                .collect::<Vec<_>>();
-            restored.extend(
-                indexed
-                    .iter()
-                    .filter(|(sequence, _)| *sequence > boundary.event_sequence)
-                    .cloned(),
-            );
-            indexed = restored;
-        }
-    }
+    // Treat the installed replacement as immutable input. Earlier patches and
+    // snips already contributed to it and must not run a second time.
+    let checkpoint = boundary.as_ref().filter(|b| b.checkpoint.is_some());
+    let tail = checkpoint.map_or(events, |b| {
+        &events[events.partition_point(|e| e.sequence <= b.event_sequence)..]
+    });
+    let mut indexed = indexed_model_window(events, boundary.as_ref());
     let snapshots: Vec<_> = indexed
         .iter()
         .filter(|(sequence, _)| {
@@ -916,15 +951,10 @@ fn replay_items(
             deepagent_core::runtime_snapshot::RuntimeSnapshot::from_item(item).map(|_| item.clone())
         })
         .collect();
-    if let Some(boundary) = &boundary {
-        if boundary.replacement_history.is_some() {
-            // The checkpoint already contains the complete replacement
-            // history. Only events appended after the checkpoint are new.
-        } else {
-            indexed.retain(|(seq, _)| *seq >= boundary.first_kept_sequence);
-        }
+    if let Some(b) = boundary.as_ref().filter(|b| b.checkpoint.is_none()) {
+        indexed.retain(|(seq, _)| *seq >= b.first_kept_sequence);
     }
-    for event in events {
+    for event in tail {
         if let EventPayload::ContextSurfacePatched {
             version: 1,
             replacements,
@@ -935,15 +965,30 @@ fn replay_items(
                 if replacement.source_sequence >= event.sequence {
                     continue;
                 }
-                if let Some((_, item)) = indexed.iter_mut().find(|(seq, candidate)| {
-                    *seq == replacement.source_sequence
-                        || matches!(
-                            candidate,
-                            ResponseInputItem::FunctionCallOutput { call_id, .. }
-                                | ResponseInputItem::CustomToolCallOutput { call_id, .. }
-                                if *call_id == replacement.call_id
-                        )
-                }) {
+                let matches_call = |item: &ResponseInputItem| {
+                    matches!(item,
+                    ResponseInputItem::FunctionCallOutput { call_id, .. } | ResponseInputItem::CustomToolCallOutput { call_id, .. }
+                    if call_id == &replacement.call_id)
+                };
+                let position = indexed
+                    .iter()
+                    .position(|(seq, item)| {
+                        *seq == replacement.source_sequence && matches_call(item)
+                    })
+                    .or_else(|| {
+                        let b = checkpoint?;
+                        if replacement.source_sequence >= b.event_sequence {
+                            return None;
+                        }
+                        let mut candidates =
+                            indexed.iter().enumerate().filter(|(_, (seq, item))| {
+                                *seq == b.event_sequence && matches_call(item)
+                            });
+                        let (index, _) = candidates.next()?;
+                        candidates.next().is_none().then_some(index)
+                    });
+                if let Some(index) = position {
+                    let item = &mut indexed[index].1;
                     match item {
                         ResponseInputItem::FunctionCallOutput { call_id, output }
                         | ResponseInputItem::CustomToolCallOutput { call_id, output }
@@ -976,7 +1021,7 @@ fn replay_items(
         deepagent_core::runtime_snapshot::retain_latest_snapshot(&snapshots, &mut items);
         items.append(&mut later);
     }
-    if let Some(boundary) = boundary.filter(|boundary| boundary.replacement_history.is_none()) {
+    if let Some(boundary) = boundary.filter(|boundary| boundary.checkpoint.is_none()) {
         items.insert(
             0,
             ResponseInputItem::Message {
@@ -989,7 +1034,7 @@ fn replay_items(
     // shorten the protected tail and resurrect a previously removed segment.
     let mut plan = deepagent_runtime::plan_response_item_snip(
         &items,
-        &persisted_snipped_tags(events),
+        &persisted_snipped_tags(tail),
         deepagent_runtime::SNIP_PROTECTED_RECENT_MESSAGES,
     );
     if let Some(target) = target {
@@ -1033,7 +1078,7 @@ fn project_for_route(
             .is_ok_and(|index| {
                 matches!(&events[index].payload, EventPayload::ResponseItemAppended {
                 origin: Some(origin), ..
-            } if origin == target)
+            } | EventPayload::CompactionCheckpoint { checkpoint: deepagent_core::event::CompactionCheckpoint { origin: Some(origin), .. } } if origin == target)
             });
     if same {
         return true;
@@ -1384,8 +1429,12 @@ mod tests {
             .unwrap()
             .expect("valid summary must be adopted");
         assert!(compacted.tokens_after < compacted.tokens_before);
-        let mut expected = compacted.response_items.unwrap();
-        deepagent_runtime::tag_response_user_items(&mut expected);
+        let expected = compacted.response_items.unwrap();
+        assert_eq!(
+            expected.last(),
+            live.last(),
+            "checkpoint must preserve untagged current input exactly"
+        );
         let after = store.load_session(sid).unwrap();
         assert!(after.iter().any(|event| matches!(
             event.payload,
@@ -1998,9 +2047,15 @@ mod tests {
             10,
             EventPayload::CompactionCheckpoint {
                 checkpoint: deepagent_core::event::CompactionCheckpoint {
+                    user_tag_high_water: 4,
+                    origin: None,
+                    checkpoint_id: "checkpoint-1".into(),
+                    session_id: sid,
                     generation_before: 1,
                     generation_after: 1,
                     source_last_sequence: Some(9),
+                    source_event_count: 10,
+                    source_history_digest: "sha256:test".into(),
                     summary: "checkpoint summary".into(),
                     replacement_history: replacement,
                     first_kept_sequence: 10,
@@ -2036,7 +2091,7 @@ mod tests {
         )));
         assert!(history.iter().any(|item| matches!(
             item,
-            ResponseInputItem::Message { content, .. } if content == "new question"
+            ResponseInputItem::Message { content, .. } if content == "new question\n[id:u5]"
         )));
         assert_eq!(
             history
@@ -2269,6 +2324,15 @@ mod tests {
         let db = Database::open_in_memory().unwrap();
         let clock = deepagent_core::clock::SystemClock;
         let mut session = Session::create(&db, &clock, Some("compact-me")).expect("create session");
+        assert_eq!(
+            crate::slash_runtime::append_heuristic_compaction(
+                &db,
+                &session,
+                deepagent_core::compaction_strategy::RESUME,
+            )
+            .unwrap(),
+            (0, 0, 1), // Only SessionStarted exists. No checkpoint is installed.
+        );
         for turn in 0..8 {
             session
                 .append(EventPayload::MessageAppended {
@@ -2288,12 +2352,13 @@ mod tests {
         assert_eq!(history.len(), 16, "precondition: nothing compacted yet");
 
         let transcript_dir = session.transcript_dir();
-        let (before, after) = crate::slash_runtime::append_heuristic_compaction(
-            &mut session,
-            &history,
+        let (before, after, loaded) = crate::slash_runtime::append_heuristic_compaction(
+            &db,
+            &session,
             deepagent_core::compaction_strategy::MANUAL,
         )
         .expect("manual compaction");
+        assert_eq!(loaded, events.len());
         assert!(before > 0, "tokens counted from the real history");
         // The deterministic summarizer keeps the head turns and drops chatter;
         // it must never make the context bigger.
@@ -2378,8 +2443,8 @@ mod tests {
         let history = model_history_from_events(&events);
         let before = total(&history);
         crate::slash_runtime::append_heuristic_compaction(
-            &mut session,
-            &history,
+            &db,
+            &session,
             deepagent_core::compaction_strategy::MANUAL,
         )
         .expect("manual compaction");

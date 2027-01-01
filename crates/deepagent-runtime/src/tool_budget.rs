@@ -225,11 +225,8 @@ impl ToolResultSurface {
                 "artifact_id": receipt.artifact_id,
                 "head_preview": receipt.head_preview,
                 "tail_preview": receipt.tail_preview,
-                "note": if receipt.artifact_id.is_some() {
-                    "full output is retained as an artifact; read it by range when needed"
-                } else {
-                    "original output remains in durable session history; this is a bounded preview"
-                }
+                "recoverability": if receipt.artifact_id.is_some() {"artifact"} else {"transcript_only"},
+                "note": if receipt.artifact_id.is_some() {"full output is retained as an artifact"} else {"bounded preview of session history"}
             }))
             .unwrap_or_else(|_| "{\"surface\":\"execution_receipt\"}".to_string()),
             Self::ArtifactReference { artifact_id } => {
@@ -238,6 +235,12 @@ impl ToolResultSurface {
             }
         }
     }
+}
+
+// Pin only the receipt, never the raw blob or a child-session access grant.
+fn artifact_retention(id: &str) -> serde_json::Value {
+    serde_json::json!({"retain_across_windows":true,"retain_in_children":false,
+        "retained_source":id,"history_truncation_token_limit":1024})
 }
 
 /// Convert an old model-visible tool result into the shared receipt surface.
@@ -306,7 +309,37 @@ pub fn execution_receipt_text(tool_name: &str, call_id: &str, ok: bool, output: 
         receipt.exit_code = exit_code;
         receipt.timed_out = timed_out;
     }
-    surface.render()
+    let mut receipt: serde_json::Value =
+        serde_json::from_str(&surface.render()).unwrap_or_default();
+    receipt["original_bytes"] = output_bytes.into();
+    if let Some(policy) = facts.and_then(|v| v.get("retention")) {
+        if policy["retain_across_windows"] == true
+            && policy["retained_source"] == receipt["artifact_id"]
+            && receipt["artifact_id"].is_string()
+        {
+            receipt["retention"] =
+                artifact_retention(receipt["artifact_id"].as_str().unwrap_or_default());
+        }
+    }
+    if let Some(facts) = facts {
+        for key in ["sha256", "cwd"] {
+            if let Some(value) = facts
+                .get(key)
+                .or_else(|| facts.get("execution").and_then(|e| e.get(key)))
+                .and_then(|v| v.as_str())
+                .filter(|s| s.len() <= 1024)
+            {
+                receipt[key] = value.into();
+            }
+        }
+        if facts.get("persistence_error").is_some()
+            || (facts["truncated"] == true && receipt["artifact_id"].is_null())
+        {
+            receipt["recoverability"] = "unrecoverable".into();
+            receipt["note"] = "original output unavailable".into();
+        }
+    }
+    receipt.to_string()
 }
 
 /// One retirement rule used by age, pressure, compaction and legacy replay.
@@ -334,9 +367,10 @@ impl BudgetedToolResult {
         self.saved = None;
         self.output.value["saved_path"] = serde_json::Value::Null;
         self.output.value["artifact_id"] = serde_json::Value::Null;
+        self.output.value["retention"] = serde_json::Value::Null;
+        self.output.value["recoverability"] = "unrecoverable".into();
         self.output.value["persistence_error"] = error.into();
-        self.output.value["message"] =
-            "output truncated; full output could not be saved; do not repeat side-effecting tools merely to recover output".into();
+        self.output.value["message"] = "output truncated; full output could not be saved".into();
     }
 }
 
@@ -445,7 +479,11 @@ pub(crate) async fn budget_tool_result(
                     .remove("omitted_chars");
                 budgeted.output.value["saved_path"] = saved.path.to_string_lossy().as_ref().into();
                 budgeted.output.value["artifact_id"] = saved.id.clone().into();
-                budgeted.output.value["message"] = "Complete command output is saved; read the artifact by range. Do not repeat commands merely to recover output.".into();
+                budgeted.output.value["retention"] = artifact_retention(&saved.id);
+                budgeted.output.value["message"] = "Complete command output saved.".into();
+                budgeted.output.value["sha256"] = saved.digest.clone().into();
+                budgeted.output.value["original_bytes"] = saved.byte_size.into();
+                budgeted.output.value["recoverability"] = "artifact".into();
                 budgeted.saved = Some(saved);
             }
             Err(error) => budgeted.persistence_failed(&error.to_string()),
@@ -504,15 +542,17 @@ pub(crate) async fn budget_tool_result(
                 .to_owned();
             budgeted.output.value["saved_path"] = path.to_string_lossy().as_ref().into();
             budgeted.output.value["artifact_id"] = id.clone().into();
-            budgeted.output.value["message"] = format!(
-                "output truncated; full output saved to {}; do NOT draw conclusions (especially negative ones) from the preview alone -- read the saved file by range, or re-run with offset / a narrower query, before claiming anything is missing",
-                path.display()
-            ).into();
+            budgeted.output.value["retention"] = artifact_retention(&id);
+            budgeted.output.value["message"] = "output truncated. Complete result saved.".into();
+            let digest = format!("sha256:{:x}", Sha256::digest(serialized.as_bytes()));
+            budgeted.output.value["sha256"] = digest.clone().into();
+            budgeted.output.value["original_bytes"] = serialized.len().into();
+            budgeted.output.value["recoverability"] = "artifact".into();
             budgeted.saved = Some(SavedToolResult {
                 id,
                 path,
                 byte_size: serialized.len() as i64,
-                digest: format!("sha256:{:x}", Sha256::digest(serialized.as_bytes())),
+                digest,
             });
         }
         Err(error) => {
@@ -841,13 +881,9 @@ mod tests {
         let out = apply_tool_result_budget(&config, "ses_w", "read_file", "call_w", out).await;
         assert!(out.truncated);
         assert_eq!(out.value["max_tokens"], 32_768);
-        assert!(
-            out.value["message"]
-                .as_str()
-                .unwrap()
-                .contains("do NOT draw conclusions"),
-            "truncation hint must carry the partial-view warning"
-        );
+        assert_eq!(out.value["recoverability"], "artifact");
+        assert!(out.value["sha256"].as_str().unwrap().starts_with("sha256:"));
+        assert_eq!(out.value["original_bytes"], out.value["output_bytes"]);
     }
 
     #[tokio::test]

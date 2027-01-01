@@ -607,6 +607,13 @@ const MIGRATIONS: &[&str] = &[
     CREATE INDEX IF NOT EXISTS idx_meeting_minutes_updated_at
         ON meeting_minutes(updated_at DESC);
     "#,
+    // V35: only a seek hint. The authoritative checkpoint stays in JSONL.
+    "CREATE TABLE IF NOT EXISTS session_model_cursors (
+        session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
+        generation INTEGER NOT NULL, frame_offset INTEGER NOT NULL,
+        sequence INTEGER NOT NULL, event_id TEXT NOT NULL,
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+    );",
 ];
 
 #[path = "timestamps.rs"]

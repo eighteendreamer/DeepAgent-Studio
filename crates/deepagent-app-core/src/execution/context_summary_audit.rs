@@ -433,29 +433,7 @@ async fn check_compaction_mode(
         1
     );
     let replay = crate::input_runtime::response_items_from_events(&events);
-    if native {
-        assert!(
-            replay == sent,
-            "{mode}: native cold replay must equal live wire"
-        );
-    } else {
-        // Existing compatibility record_durable_boundary unconditionally
-        // adds one extra transcript pointer. Check that exact discrepancy,
-        // including the valid model control, rather than hiding differences
-        // with trim/field omission or mixing this independent formatter bug.
-        let mut expected = sent.clone();
-        let Some(ResponseInputItem::Message { content, .. }) = expected.first_mut() else {
-            panic!("summary message required")
-        };
-        *content = crate::input_runtime::with_transcript_pointer(
-            content.clone(),
-            &reopened.session_transcript_dir(sid),
-        );
-        assert!(
-            replay == expected,
-            "{mode}: only the known extra compatibility pointer may differ"
-        );
-    }
+    assert!(replay == sent, "{mode}: cold replay must equal live wire");
     let replay_text = serde_json::to_string(&replay).unwrap();
     assert!(replay_text.contains(fact));
     if let Some(marker) = model_marker {
@@ -464,7 +442,7 @@ async fn check_compaction_mode(
     if let Some(forbidden) = forbidden {
         assert!(!replay_text.contains(forbidden));
     }
-    eprintln!("checkpoint {mode}: fact, tool tail where applicable, 120+18 usage, one boundary; native exact replay / compatibility known extra pointer verified");
+    eprintln!("checkpoint {mode}: fact, tool tail where applicable, 120+18 usage, one boundary; exact replay verified");
 }
 
 #[tokio::test]
@@ -514,8 +492,8 @@ async fn h268_native_boundary_storage_failure_does_not_adopt_or_erase_usage() {
         "actual storage failure: {}",
         failure.error
     );
-    assert_eq!(failure.usage.prompt_tokens, 120);
-    assert_eq!(failure.usage.completion_tokens, 18);
+    // Version capture reads the authority before a paid request is made.
+    assert_eq!(failure.usage, deepagent_models::Usage::default());
     // Separately reach the real Session -> EventStore -> append_projection
     // writer with recovery already complete. This proves append rejection, not
     // an injected mock or a SQLite projection failure. The compactor case above

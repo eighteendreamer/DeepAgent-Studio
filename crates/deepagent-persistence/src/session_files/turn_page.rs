@@ -342,7 +342,7 @@ fn build(file: &mut File, session: SessionId, generation: u64, through: u64) -> 
     })
 }
 
-fn read_error(error: MaintenanceReadError) -> CoreError {
+pub(super) fn read_error(error: MaintenanceReadError) -> CoreError {
     match error {
         MaintenanceReadError::Source(e) | MaintenanceReadError::Projection(e) => e,
         MaintenanceReadError::Busy => CoreError::other("session history is busy"),

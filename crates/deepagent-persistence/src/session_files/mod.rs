@@ -91,6 +91,7 @@ pub(crate) struct SessionFileCursor {
 pub(crate) struct AppendedSessionEvent {
     pub(crate) event: Event,
     pub(crate) items: Vec<Event>,
+    pub(crate) frame_offset: u64,
     pub(crate) generation: u64,
     pub(crate) byte_len: u64,
     pub(crate) recovered_tail_bytes: u64,
@@ -128,6 +129,76 @@ pub(crate) fn create(root: &Path, header: SessionFileHeader) -> Result<LoadedSes
         byte_len,
         recovered_tail_bytes: 0,
     })
+}
+
+/// Seek directly to a previously committed checkpoint. A stale projection
+/// never authorizes a cut: verify the generation, event identity and CRC.
+pub(crate) fn model_window(
+    root: &Path,
+    id: SessionId,
+    hint: Option<(u64, u64, u64, String)>,
+) -> Result<Option<Vec<Event>>> {
+    use deepagent_core::event::EventPayload;
+    let Some((generation, path)) = current_generation(root, id)? else {
+        return Ok(None);
+    };
+    let mut file = open_session_file(&path, false)?;
+    let size = file.metadata().map_err(io_error)?.len();
+    let mut events = Vec::new();
+    let mut spans = Vec::new();
+    let latest = |event: &Event| matches!(&event.payload, EventPayload::CompactionCheckpoint{checkpoint} if checkpoint.is_complete());
+    let start = if let Some((g, offset, seq, _)) = &hint {
+        if *g == generation && *offset < size && *offset > 0 {
+            page::catalog_header(root, id)?.map(|h| {
+                (
+                    scan::RecordPosition {
+                        frame_offset: *offset,
+                        record_index: 0,
+                        next_sequence: *seq,
+                    },
+                    h,
+                )
+            })
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    lock_exclusive_with_timeout(&file)?;
+    let seeked = start.is_some();
+    let result = scan::read_with_positions(
+        &mut file,
+        generation,
+        id,
+        false,
+        &ReadControl::unbounded(),
+        &mut |group, span, _| {
+            spans.extend(span);
+            events.extend(group);
+            Ok(())
+        },
+        start,
+        None,
+        None,
+    );
+    if seeked
+        && (result.is_err()
+            || !events.first().is_some_and(|event| {
+                latest(event) && hint.as_ref().is_some_and(|h| h.3 == event.id.to_string())
+            }))
+    {
+        // Rewinds, rematerialized generations and damaged hints fall back to
+        // the strict full reader. Never silently skip a corrupt tail.
+        drop(file);
+        return model_window(root, id, None);
+    }
+    result.map_err(turn_page::read_error)?;
+    crate::event_projection::projection_spans(&events, &spans, None)?;
+    if let Some(index) = events.iter().rposition(latest) {
+        events.drain(..index);
+    }
+    Ok(Some(events))
 }
 
 pub(crate) fn load(root: &Path, session_id: SessionId) -> Result<Option<LoadedSessionFile>> {
@@ -320,12 +391,24 @@ pub(crate) fn append(
     append_projection(root, session_id, event, None, cursor)
 }
 
+#[cfg(test)]
 pub(crate) fn append_projection(
+    root: &Path,
+    session_id: SessionId,
+    event: Event,
+    projected_items: Option<Vec<deepagent_core::response_item::ResponseItem>>,
+    cursor: Option<SessionFileCursor>,
+) -> Result<AppendedSessionEvent> {
+    append_frame(root, session_id, event, projected_items, cursor, None)
+}
+
+pub(crate) fn append_frame(
     root: &Path,
     session_id: SessionId,
     mut event: Event,
     projected_items: Option<Vec<deepagent_core::response_item::ResponseItem>>,
     cursor: Option<SessionFileCursor>,
+    companion: Option<deepagent_core::event::EventPayload>,
 ) -> Result<AppendedSessionEvent> {
     let (generation, path) = current_generation(root, session_id)?.ok_or_else(|| {
         CoreError::EventLog(format!("session {session_id} has no persisted event file"))
@@ -352,7 +435,7 @@ pub(crate) fn append_projection(
         loaded.events.len() as u64
     };
 
-    let items: Vec<Event> = projected_items
+    let mut items: Vec<Event> = projected_items
         .as_deref()
         .unwrap_or_default()
         .iter()
@@ -380,7 +463,23 @@ pub(crate) fn append_projection(
             event: event.clone(),
         }
     };
-    let encoded = encode_records(std::slice::from_ref(&record))?;
+    let mut records = vec![record];
+    if let Some(payload) = companion {
+        let metric = Event {
+            id: deepagent_core::id::EventId::new(),
+            session_id,
+            timestamp: event.timestamp,
+            sequence: event.sequence + 1,
+            payload,
+        };
+        records.push(StoredRecord::Event {
+            schema: FORMAT_VERSION,
+            event: metric.clone(),
+        });
+        items.push(metric);
+    }
+    // Both records share the same checksummed frame and durability barrier.
+    let encoded = encode_records(&records)?;
     file.seek(SeekFrom::End(0))
         .map_err(|error| CoreError::Persistence(format!("seek session file: {error}")))?;
     file.write_all(&encoded)
@@ -399,6 +498,7 @@ pub(crate) fn append_projection(
     FileExt::unlock(&file)
         .map_err(|error| CoreError::Persistence(format!("unlock session file: {error}")))?;
     Ok(AppendedSessionEvent {
+        frame_offset: byte_len - encoded.len() as u64,
         event,
         items,
         generation,

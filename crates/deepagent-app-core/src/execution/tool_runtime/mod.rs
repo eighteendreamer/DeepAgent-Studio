@@ -12,6 +12,7 @@ use deepagent_tools::{
     ToolOutput, ToolProvenance, ToolRegistry,
 };
 
+mod artifact_read;
 mod capabilities;
 pub(crate) mod process;
 use crate::knowledge_service::KnowledgeService;
@@ -242,6 +243,7 @@ impl deepagent_builtins::bash_tool::CommandExecutor for RuntimeCommandExecutor {
 
 pub(crate) struct ToolRegistryBuildRequest<'a> {
     pub(crate) db: Arc<Database>,
+    pub(crate) tool_results_dir: PathBuf,
     pub(crate) worktree_session_id: Option<deepagent_core::id::SessionId>,
     pub(crate) root: &'a Path,
     pub(crate) project: Option<String>,
@@ -328,6 +330,14 @@ fn build_builtin_registry(
     if request.env_mode == Some("remote") {
         // A local batch must never interpret remote paths on the host.
         registry.unregister("artifact_task");
+    }
+    if let Some(session) = request.worktree_session_id {
+        registry.register(Arc::new(artifact_read::ArtifactRead {
+            db: request.db.clone(),
+            session,
+            project: request.project.clone(),
+            root: request.tool_results_dir,
+        }))?;
     }
     register_web_tools(&mut registry, request.settings.clone())?;
     registry.register(Arc::new(SessionSearchTool::new(

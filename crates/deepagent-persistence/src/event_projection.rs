@@ -39,7 +39,7 @@ pub(crate) fn projection_spans(
         {
             claimed.extend(span.start + 1..=span.end);
             spans.push(**span);
-            index = span.end as usize + 1;
+            index += (span.end - span.start) as usize + 1;
             explicit.next();
             continue;
         }

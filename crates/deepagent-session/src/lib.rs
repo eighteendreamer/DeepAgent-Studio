@@ -97,6 +97,16 @@ impl<'db, C: Clock> Session<'db, C> {
     /// This is the crash-recovery path: regardless of where execution stopped,
     /// folding the durable events reconstructs the exact prior state.
     pub fn recover(db: &'db Database, clock: &'db C, id: SessionId) -> Result<Self> {
+        Self::recover_with_events(db, clock, id).map(|(session, _)| session)
+    }
+
+    /// Return the exact validated cut used for the session fold. Consumers of
+    /// both lifecycle and model history must not race a second full read.
+    pub fn recover_with_events(
+        db: &'db Database,
+        clock: &'db C,
+        id: SessionId,
+    ) -> Result<(Self, Vec<Event>)> {
         let store = EventStore::new(db);
         let record = store
             .get_session(id)?
@@ -109,12 +119,15 @@ impl<'db, C: Clock> Session<'db, C> {
         // SessionStarted describes creation. The current environment is session metadata.
         state.mode = record.mode;
         tracing::info!(%id, events = events.len(), "recovered session");
-        Ok(Self {
-            db,
-            clock,
-            id,
-            state,
-        })
+        Ok((
+            Self {
+                db,
+                clock,
+                id,
+                state,
+            },
+            events,
+        ))
     }
 
     /// Switch an interactive session while holding its input lease.

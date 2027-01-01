@@ -113,12 +113,8 @@ impl<'a> SlashRuntime<'a> {
                 result.message
             }
             SlashAction::Compact => {
-                let store = deepagent_persistence::event_store::EventStore::new(self.db);
-                let events = store.load_session(session.id())?;
-                let history = model_history_from_events(&events);
-                let (tokens_before, tokens_after) = append_heuristic_compaction(
-                    session,
-                    &history,
+                let (tokens_before, tokens_after, _) = append_heuristic_compaction(
+                    self.db, session,
                     deepagent_core::compaction_strategy::MANUAL,
                 )?;
                 format!(
@@ -523,17 +519,12 @@ impl<'a> SlashRuntime<'a> {
                 }
             },
             SlashAction::Resume { session_id: _ } => {
-                let store = deepagent_persistence::event_store::EventStore::new(self.db);
-                let events = store.load_session(session.id())?;
-                let history = model_history_from_events(&events);
-                let (tokens_before, tokens_after) = append_heuristic_compaction(
-                    session,
-                    &history,
+                let (tokens_before, tokens_after, loaded) = append_heuristic_compaction(
+                    self.db, session,
                     deepagent_core::compaction_strategy::RESUME,
                 )?;
                 format!(
-                    "Resumed session {session_id}. Loaded {} event(s), compacted recovered context from {tokens_before} to about {tokens_after} estimated tokens. Continue with your next prompt.",
-                    events.len()
+                    "Resumed session {session_id}. Loaded {loaded} event(s), compacted recovered context from {tokens_before} to about {tokens_after} estimated tokens. Continue with your next prompt."
                 )
             }
             SlashAction::Model { model_id } => match model_id {
@@ -1259,17 +1250,18 @@ fn collect_verifiable_files(root: &std::path::Path, out: &mut Vec<PathBuf>, cap:
 /// a durable compaction boundary, so `/compact` and a resumed session actually
 /// cut what the model is shown instead of only noting that compaction happened.
 ///
-/// `first_kept_sequence: None` is deliberate for manual compaction: the
-/// model-facing view becomes the summary plus whatever is appended afterwards,
-/// which is exact — no message-index-to-event-sequence guessing. Raw events are
-/// never rewritten, so export, search and replay keep the whole transcript.
-///
-/// Returns the estimated tokens before and after for the user-facing line.
+/// The replacement keeps the summary, pinned receipts and latest snapshot.
+/// The raw transcript stays intact for export, search and replay.
+/// Returns both token estimates and the number of events actually loaded.
 pub(crate) fn append_heuristic_compaction(
-    session: &mut Session<'_, SystemClock>,
-    history: &[Message],
+    db: &deepagent_persistence::Database,
+    session: &Session<'_, SystemClock>,
     strategy: &str,
-) -> Result<(u64, u64)> {
+) -> Result<(u64, u64, usize)> {
+    let store = deepagent_persistence::event_store::EventStore::new(db);
+    let expected = store.session_version(session.id())?;
+    let events = store.load_model_window(session.id())?;
+    let history = model_history_from_events(&events);
     let rendered: Vec<String> = history
         .iter()
         .map(|message| format!("{:?}: {}", message.role, message.content))
@@ -1277,7 +1269,7 @@ pub(crate) fn append_heuristic_compaction(
     let counter = HeuristicTokenizer::new();
     let tokens_before: u64 = rendered.iter().map(|turn| counter.count(turn) as u64).sum();
     if rendered.is_empty() {
-        return Ok((0, 0));
+        return Ok((0, 0, events.len()));
     }
     let goal = history
         .first()
@@ -1288,13 +1280,30 @@ pub(crate) fn append_heuristic_compaction(
         summary.to_context_block(),
         &session.transcript_dir(),
     );
-    let tokens_after = counter.count(&summary_block) as u64;
-    session.append(EventPayload::ContextCompacted {
+    let original = crate::input_runtime::response_items_from_events(&events);
+    let replacement =
+        crate::context_runtime::replacement_window(&original, original.len(), &summary_block);
+    let tokens_after = replacement
+        .iter()
+        .map(|item| {
+            counter.count(&crate::context_runtime::render_response_item_for_compaction(item)) as u64
+        })
+        .sum();
+    if !crate::context_runtime::install_window(
+        db,
+        session.id(),
+        strategy,
         tokens_before,
         tokens_after,
-        strategy: strategy.to_string(),
-        summary: Some(summary_block),
-        first_kept_sequence: None,
-    })?;
-    Ok((tokens_before, tokens_after))
+        &summary_block,
+        expected.event_count,
+        replacement,
+        expected,
+        Default::default(),
+        None,
+        &events,
+    )? {
+        return Err(CoreError::other("session changed during compaction"));
+    }
+    Ok((tokens_before, tokens_after, events.len()))
 }

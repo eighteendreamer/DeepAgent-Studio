@@ -2407,6 +2407,7 @@ impl<'a> RunAssembler<'a> {
         };
         ToolRegistryBuildRequest {
             db: self.db.clone(),
+            tool_results_dir: self.tool_results_dir.to_owned(),
             worktree_session_id: None,
             root,
             project: Some(root.to_string_lossy().into_owned()),
