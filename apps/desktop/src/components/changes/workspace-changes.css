@@ -70,7 +70,7 @@
 
 /* A narrow workbench should keep the diff readable even when the user has
    left horizontal code scrolling enabled on a wider display. */
-@container workspace-changes (max-width: 760px) {
+@container workspace-changes (max-width: 620px) {
   .change-diff-scroll:not(.change-diff-wrap) .change-diff-content { width: 100%; }
   .change-diff-scroll:not(.change-diff-wrap) .change-diff-line { white-space: pre-wrap; }
   .change-diff-scroll:not(.change-diff-wrap) .change-diff-line code { min-width: 0; overflow-wrap: anywhere; flex: 1; }
