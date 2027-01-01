@@ -4,7 +4,6 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { VirtualList, type VirtualListPosition } from "./ui/VirtualList";
 import { Archive, ArrowDownToLine, CalendarPlus, Check, ChevronDown, Clock, Ellipsis, Folder, FolderClock, FolderOpen, FolderPlus, ListOrdered, LoaderCircle, PanelLeftClose, SquarePen } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { motion } from "framer-motion";
 import { SidebarProjectMenu } from "./SidebarProjectMenu";
 import { SidebarSectionGroup } from "./SidebarSectionGroup";
 import { EditProjectDialog, type EditingProject } from "./EditProjectDialog";
@@ -18,7 +17,6 @@ import { Panel } from "./ui/Panel";
 import { TintButton } from "./ui/TintButton";
 import { PinThumbtackIcon } from "./ui/PinThumbtackIcon";
 import { cn } from "./shadcn/utils";
-import { AnimatedFileTree } from "./ui/animated-file-tree";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -229,7 +227,6 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
   const [sessionMenu, setSessionMenu] = useState<{
     id: string; position: { left: number; top: number }; open: boolean;
   } | null>(null);
-  const [hoveredTreeId, setHoveredTreeId] = useState<string | null>(null);
   const menuSession = sessions.find((session) => session.id === sessionMenu?.id);
   const pinFocus = useRef<{ path: string; pinned: boolean } | null>(null);
   const [activeProjectMenu, setActiveProjectMenu] = useState<{
@@ -412,11 +409,7 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
         key={s.id}
         data-session-id={s.id}
         data-running={isRunning}
-        data-tree-node={!isTopLevel || undefined}
-        data-tree-active={!isTopLevel && active ? "true" : undefined}
         data-custom-contextmenu={sessionActions ? "1" : undefined}
-        onMouseEnter={() => !isTopLevel && setHoveredTreeId(s.id)}
-        onMouseLeave={() => !isTopLevel && setHoveredTreeId(null)}
         onContextMenu={(event) => {
           if (!sessionActions) return;
           event.preventDefault();
@@ -431,26 +424,6 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             : "text-text-base hover:bg-sidebar-highlight",
         )}
       >
-        {!isTopLevel && active && (
-          <motion.span
-            layoutId="sidebar-project-active-session"
-            className="sidebar-tree-active-pill"
-            initial={{ opacity: 0, scale: 0.96 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ type: "spring", stiffness: 480, damping: 34 }}
-            aria-hidden="true"
-          />
-        )}
-        {!isTopLevel && hoveredTreeId === s.id && !active && (
-          <motion.span
-            layoutId="sidebar-project-hover-session"
-            className="sidebar-tree-hover-pill"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.14 }}
-            aria-hidden="true"
-          />
-        )}
         <HoverInfo content={`${s.title?.trim() || t("sidebar.newChat")} · ${formatTimeAgo(s.updated_at, t)}`} side="right">
         <Button variant="ghost" onClick={() => onSelect(s.id)} aria-current={active ? "page" : undefined}
           onPointerDown={event => { if (event.button === 0) onPrepareSession?.(s); }}
@@ -529,8 +502,6 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
       <div key={proj} className="flex flex-col">
         <div
           data-custom-contextmenu="1"
-          data-tree-parent="true"
-          data-tree-expanded={isExpanded}
           className={`sidebar-project-row relative flex items-center px-2.5 py-1.5 cursor-pointer hover:bg-sidebar-highlight transition-colors group/proj ${activeProjectMenu?.project === proj ? 'bg-sidebar-highlight text-text-base' : 'text-text-secondary hover:text-text-base'}`}
           data-current-project={nameToPath[proj] === activeProjectPath || undefined}
           data-actions-visible={activeProjectMenu?.project === proj || isProjectPinned}
@@ -548,7 +519,6 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
             toggleProject(proj);
           }}
         >
-          <ChevronDown className={cn("sidebar-project-chevron mr-1.5 shrink-0", !isExpanded && "-rotate-90")} aria-hidden="true" />
           {isExpanded && projSessions.length > 0 ? <FolderOpen className="mr-2 shrink-0" /> : <Folder className="mr-2 shrink-0" />}
           <span className="sidebar-project-title truncate flex-1">{proj}</span>
 
@@ -621,28 +591,21 @@ export function Sidebar({ recentTasks = [], onOpenTask, sessions, projects, acti
           </div>
         </div>
         {isExpanded && (
-          <motion.div
-            initial={{ opacity: 0, height: 0, y: -4 }}
-            animate={{ opacity: 1, height: "auto", y: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="sidebar-project-tree-children"
-          >
-            <AnimatedFileTree>
-              {projSessions.length === 0 ? (
-                <div className="sidebar-project-tree-empty">{t("sidebar.noChats")}</div>
-              ) : (
-                renderSessionList(visibleSessions, `project:${proj}`)
-              )}
-              {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
-                <Button variant="ghost" size="sm"
-                  className="sidebar-project-tree-more h-7 w-full justify-start rounded-md pr-2.5 text-[13px] font-normal"
-                  aria-expanded={showAll}
-                  onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
-                  {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
-                </Button>
-              )}
-            </AnimatedFileTree>
-          </motion.div>
+          <div className="flex flex-col mt-1.5 space-y-1.5">
+            {projSessions.length === 0 ? (
+              <div className="flex h-8 items-center pl-[26px] text-[13px] text-text-secondary">{t("sidebar.noChats")}</div>
+            ) : (
+              renderSessionList(visibleSessions, `project:${proj}`)
+            )}
+            {projSessions.length > PROJECT_CHAT_PREVIEW_LIMIT && (
+              <Button variant="ghost" size="sm"
+                className="h-7 w-full justify-start rounded-md pl-[26px] pr-2.5 text-[13px] font-normal"
+                aria-expanded={showAll}
+                onClick={() => setShowAllProjectChats((prev) => ({ ...prev, [projectKey]: !prev[projectKey] }))}>
+                {showAll ? t("sidebar.showFewerChats") : t("sidebar.showAllChats")}
+              </Button>
+            )}
+          </div>
         )}
       </div>
     );
