@@ -524,3 +524,39 @@ fn snip_retains_authority_until_nonempty_plan_is_persisted() {
     agent.apply_snip_from_output(&serde_json::json!({"ids":["u1"]}));
     assert_eq!(resets.load(Ordering::Acquire), 1);
 }
+
+#[test]
+fn skydive_frame_only_appears_in_outgoing_turn() {
+    let client = Arc::new(ModelClient::new(
+        Arc::new(crate::test_sequence::mock(vec![])),
+        ModelConfig::deepseek("synthetic"),
+    ));
+    let agent = ModelAgent::new(client, "deepseek-flash", "rules", "dictation", vec![])
+        .with_transient_frame(Arc::from("data:image/png;base64,aW1hZ2U="))
+        .with_history(vec![Message::user("old"), Message::assistant("old answer")]);
+    let request = agent.request_for_current_history().unwrap();
+    assert_eq!(request.attachment_data_urls.len(), 1);
+    let image = &request.input.last().unwrap().image_attachments()[0];
+    assert!(image.path.is_none());
+    assert!(request.attachment_data_urls.contains_key(&image.id));
+    assert!(agent.context_request().attachment_data_urls.is_empty());
+    assert!(
+        agent
+            .prepare_request_measurement(&agent.context_request())
+            .1
+            .attachment_tokens
+            > 0
+    );
+    assert!(agent
+        .response_history
+        .request(agent.model.clone())
+        .input
+        .iter()
+        .all(|item| item.image_attachments().is_empty()));
+    let other = ResponseHistory::from_messages(&[Message::user("other")]);
+    assert!(agent
+        .request_for_history(&other)
+        .unwrap()
+        .attachment_data_urls
+        .is_empty());
+}

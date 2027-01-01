@@ -1655,6 +1655,7 @@ export async function runChat(
   abortSignal?: AbortSignal,
   confirmedPlanId?: string,
   goalInput?: GoalRunInput,
+  skydiveSession?: string,
 ): Promise<string> {
   const invoke = getInvoke();
   if (invoke) {
@@ -1726,7 +1727,9 @@ export async function runChat(
           }
         }, 100);
       });
+      if (skydiveSession && abortSignal?.aborted) throw new DOMException("Skydive closed", "AbortError");
       const ack = await invoke<StartChatV2Ack>("start_chat_v2", {
+        ...(skydiveSession ? { skydiveSession } : {}),
         prompt,
         sessionId: sessionId ?? null,
         envMode: envMode ?? null,
@@ -3754,30 +3757,17 @@ export async function attachmentIngest(input: AttachmentIngestInput): Promise<Pe
   };
 }
 
-/** Capture the primary display through the native desktop shell. */
-export async function skydiveCaptureScreen(): Promise<PersistedAttachment> {
+async function skydiveInvoke<T>(command: string, args: Record<string, unknown>): Promise<T> {
   const invoke = getInvoke();
-  if (invoke) return invoke<PersistedAttachment>("skydive_capture_screen");
-  throw new Error("native Skydive screen capture requires the desktop app");
+  if (!invoke) throw new Error("Skydive requires the desktop app");
+  return invoke<T>(command, args);
 }
 
-export async function skydiveVoiceStart(): Promise<void> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<void>("skydive_voice_start");
-  throw new Error("native Skydive voice capture requires the desktop app");
-}
-
-export async function skydiveVoiceStop(): Promise<string> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<string>("skydive_voice_stop");
-  throw new Error("native Skydive voice capture requires the desktop app");
-}
-
-export async function skydiveVoiceCancel(): Promise<void> {
-  const invoke = getInvoke();
-  if (invoke) return invoke<void>("skydive_voice_cancel");
-  throw new Error("native Skydive voice capture requires the desktop app");
-}
+export const skydiveOpen = (screen: boolean, microphone: boolean) =>
+  skydiveInvoke<string>("skydive_open", { screen, microphone });
+export const skydiveVoiceStart = (key: string) => skydiveInvoke<void>("skydive_voice_start", { key });
+export const skydiveVoiceStop = (key: string) => skydiveInvoke<string>("skydive_voice_stop", { key });
+export const skydiveClose = (key: string) => skydiveInvoke<void>("skydive_close", { key });
 
 export async function attachmentRemove(id: string, sessionId?: string | null): Promise<boolean> {
   const invoke = getInvoke();

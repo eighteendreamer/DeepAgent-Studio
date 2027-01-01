@@ -8,7 +8,6 @@
 //! a transcript into a structured document outline.
 
 use std::collections::HashMap;
-use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use std::sync::{mpsc, Arc};
@@ -96,6 +95,46 @@ impl Default for SherpaOnnxEngine {
     }
 }
 
+fn sherpa_command(
+    wav_path: &Path,
+    model_path: &Path,
+    engine_dir: Option<&Path>,
+) -> Result<Command> {
+    let engine_dir = engine_dir.ok_or_else(|| {
+        CoreError::Other(format!(
+            "speech engine not installed — download runtime '{DEFAULT_ENGINE_ID}' first"
+        ))
+    })?;
+    let exe = find_sherpa_cli(engine_dir).ok_or_else(|| {
+        CoreError::Other(format!(
+            "Sherpa-ONNX executable missing under {} — reinstall '{DEFAULT_ENGINE_ID}'",
+            engine_dir.display()
+        ))
+    })?;
+    let model_file = find_model_file(model_path).ok_or_else(|| {
+        CoreError::Other(format!(
+            "SenseVoice model file missing under {} — reinstall '{DEFAULT_MODEL_ID}'",
+            model_path.display()
+        ))
+    })?;
+    let tokens = model_file
+        .parent()
+        .and_then(|p| {
+            let candidate = p.join("tokens.txt");
+            candidate.is_file().then_some(candidate)
+        })
+        .ok_or_else(|| CoreError::Other("SenseVoice tokens.txt is missing".to_string()))?;
+    let mut cmd = Command::new(&exe);
+    cmd.arg(format!("--tokens={}", tokens.display()))
+        .arg(format!("--sense-voice-model={}", model_file.display()))
+        .arg("--num-threads=1")
+        .arg("--debug=0")
+        .arg(wav_path)
+        .current_dir(exe.parent().unwrap_or(engine_dir));
+    configure_hidden_process(&mut cmd);
+    Ok(cmd)
+}
+
 impl TranscriptionEngine for SherpaOnnxEngine {
     fn transcribe(
         &self,
@@ -103,38 +142,7 @@ impl TranscriptionEngine for SherpaOnnxEngine {
         model_path: &Path,
         engine_dir: Option<&Path>,
     ) -> Result<Vec<TranscriptSegmentDto>> {
-        let engine_dir = engine_dir.ok_or_else(|| {
-            CoreError::Other(format!(
-                "speech engine not installed — download runtime '{DEFAULT_ENGINE_ID}' first"
-            ))
-        })?;
-        let exe = find_sherpa_cli(engine_dir).ok_or_else(|| {
-            CoreError::Other(format!(
-                "Sherpa-ONNX executable missing under {} — reinstall '{DEFAULT_ENGINE_ID}'",
-                engine_dir.display()
-            ))
-        })?;
-        let model_file = find_model_file(model_path).ok_or_else(|| {
-            CoreError::Other(format!(
-                "SenseVoice model file missing under {} — reinstall '{DEFAULT_MODEL_ID}'",
-                model_path.display()
-            ))
-        })?;
-        let tokens = model_file
-            .parent()
-            .and_then(|p| {
-                let candidate = p.join("tokens.txt");
-                candidate.is_file().then_some(candidate)
-            })
-            .ok_or_else(|| CoreError::Other("SenseVoice tokens.txt is missing".to_string()))?;
-        let mut cmd = Command::new(&exe);
-        cmd.arg(format!("--tokens={}", tokens.display()))
-            .arg(format!("--sense-voice-model={}", model_file.display()))
-            .arg("--num-threads=1")
-            .arg("--debug=0")
-            .arg(wav_path)
-            .current_dir(exe.parent().unwrap_or(engine_dir));
-        configure_hidden_process(&mut cmd);
+        let mut cmd = sherpa_command(wav_path, model_path, engine_dir)?;
         let output = cmd
             .output()
             .map_err(|e| CoreError::Other(format!("run sherpa-onnx: {e}")))?;
@@ -326,6 +334,24 @@ impl SpeechService {
         let engine_dir = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
         self.engine
             .transcribe(wav_path, &model_dir, engine_dir.as_deref())
+    }
+
+    /// Feed a one-shot local recognizer without creating recording or transcript files.
+    #[cfg(feature = "audio")]
+    pub async fn transcribe_private(
+        &self,
+        wav: Vec<u8>,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<String> {
+        let model = self
+            .runtime
+            .resolve(SPEECH_MODEL_CAPABILITY)
+            .ok_or_else(|| CoreError::Other(format!("speech model missing: {DEFAULT_MODEL_ID}")))?;
+        let engine = self.runtime.resolve(SPEECH_ENGINE_CAPABILITY);
+        run_private_speech(wav, cancel, |path| {
+            sherpa_command(path, &model, engine.as_deref())
+        })
+        .await
     }
 
     /// Reuses the managed engine/model for short desktop dictation vocabulary.
@@ -625,10 +651,97 @@ fn resample_to_16k(samples: &[i16], sample_rate: u32) -> Vec<i16> {
         .collect()
 }
 
+#[cfg(feature = "audio")]
+async fn run_private_speech(
+    wav: Vec<u8>,
+    cancel: tokio_util::sync::CancellationToken,
+    command: impl FnOnce(&Path) -> Result<Command>,
+) -> Result<String> {
+    use std::process::Stdio;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    #[cfg(windows)]
+    let path = format!(r"\\.\pipe\das-skydive-{}.wav", uuid::Uuid::new_v4());
+    #[cfg(windows)]
+    let mut pipe = tokio::net::windows::named_pipe::ServerOptions::new()
+        .first_pipe_instance(true)
+        .reject_remote_clients(true)
+        .create(&path)
+        .map_err(|e| CoreError::Other(format!("speech pipe: {e}")))?;
+    #[cfg(not(windows))]
+    let path = "/dev/stdin";
+    let mut cmd = tokio::process::Command::from(command(Path::new(&path))?);
+    if cancel.is_cancelled() {
+        return Err(CoreError::Other("dictation cancelled".into()));
+    }
+    let mut child = cmd
+        .kill_on_drop(true)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| CoreError::Other(format!("start local recognizer: {e}")))?;
+    let mut stdout = child.stdout.take().expect("piped stdout");
+    #[cfg(windows)]
+    let pid = child.id();
+    #[cfg(not(windows))]
+    let mut pipe = child.stdin.take().expect("piped stdin");
+    let feed = async {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            pipe.connect().await?;
+            let mut client = 0;
+            // SAFETY: the server owns this open pipe and client is a writable DWORD.
+            let ok = unsafe {
+                windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId(
+                    pipe.as_raw_handle(),
+                    &mut client,
+                )
+            };
+            if ok == 0 || Some(client) != pid {
+                return Err(std::io::Error::other("unexpected speech pipe client"));
+            }
+        }
+        pipe.write_all(&wav).await?;
+        #[cfg(not(windows))]
+        pipe.shutdown().await?;
+        Ok::<_, std::io::Error>(())
+    };
+    let mut output = Vec::new();
+    let result = tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(std::io::Error::other("dictation cancelled")),
+        _ = tokio::time::sleep(std::time::Duration::from_secs(90)) => Err(std::io::Error::other("dictation timed out")),
+        result = async {tokio::try_join!(feed, stdout.read_to_end(&mut output), async {
+            if !child.wait().await?.success() {return Err(std::io::Error::other("local recognizer failed"));}
+            Ok(())
+        })} => result,
+    };
+    if let Err(error) = result {
+        let _ = child.kill().await;
+        return Err(CoreError::Other(error.to_string()));
+    }
+    Ok(parse_sherpa_output(&String::from_utf8_lossy(&output))?
+        .into_iter()
+        .map(|segment| segment.text)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .trim()
+        .to_owned())
+}
+
 fn write_pcm_wav(path: &Path, samples: &[i16], sample_rate: u32) -> Result<()> {
-    let data_len = (samples.len() * std::mem::size_of::<i16>()) as u32;
-    let mut file = std::fs::File::create(path)
+    let file = std::fs::File::create(path)
         .map_err(|e| CoreError::Other(format!("create live wav: {e}")))?;
+    write_pcm(file, samples, sample_rate)
+}
+
+pub(crate) fn write_pcm(
+    mut file: impl std::io::Write,
+    samples: &[i16],
+    sample_rate: u32,
+) -> Result<()> {
+    let data_len = std::mem::size_of_val(samples) as u32;
     file.write_all(b"RIFF")
         .and_then(|_| file.write_all(&(36 + data_len).to_le_bytes()))
         .and_then(|_| file.write_all(b"WAVEfmt "))
@@ -1115,6 +1228,56 @@ mod tests {
         assert_eq!(segments[0].start_ms, 0);
         assert_eq!(segments[0].end_ms, 1230);
         assert_eq!(segments[0].text, "hello");
+    }
+
+    // Run this very test executable as a local CLI with a synthetic WAV.
+    #[cfg(feature = "audio")]
+    #[test]
+    #[ignore = "child of the private transport test"]
+    fn private_speech_reader() {
+        use std::io::Read;
+        let mut input = std::fs::File::open(std::env::var_os("DAS_TEST_WAV").unwrap()).unwrap();
+        let mut bytes = vec![0; 44 + 65536];
+        input.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes[..4], b"RIFF");
+        assert_eq!(&bytes[44..48], &[42, 0, 42, 0]);
+        println!("\n0.000 -- 1.000: synthetic");
+    }
+
+    #[cfg(feature = "audio")]
+    #[tokio::test]
+    async fn skydive_private_speech_pipe_roundtrip_and_cancel() {
+        use tokio_util::sync::CancellationToken;
+        let mut wav = Vec::new();
+        write_pcm(&mut wav, &vec![42; 32768], 16000).unwrap();
+        let text = run_private_speech(wav, CancellationToken::new(), |path| {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "speech_service::tests::private_speech_reader",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("DAS_TEST_WAV", path);
+            Ok(cmd)
+        })
+        .await
+        .unwrap();
+        assert_eq!(text, "synthetic");
+        let cancel = CancellationToken::new();
+        let trigger = cancel.clone();
+        let result = run_private_speech(vec![0; 65536], cancel, |_| {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args([
+                "--exact",
+                "speech_service::tests::private_speech_reader",
+                "--ignored",
+            ]);
+            trigger.cancel();
+            Ok(cmd)
+        })
+        .await;
+        assert!(result.unwrap_err().to_string().contains("cancelled"));
     }
 
     #[test]

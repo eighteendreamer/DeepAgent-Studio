@@ -1,198 +1,139 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Mic, MicOff, MonitorUp, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
-import { skydiveCaptureScreen, skydiveVoiceCancel, skydiveVoiceStart, skydiveVoiceStop } from "../api";
-import type { ComposerAttachment, PersistedAttachment } from "../types";
+import { listen } from "@tauri-apps/api/event";
+import { skydiveOpen, skydiveClose, skydiveVoiceStart, skydiveVoiceStop } from "../api";
 import { Button } from "./shadcn/button";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  onSubmit: (prompt: string, attachments: ComposerAttachment[]) => Promise<boolean | void>;
+  onSubmit: (input: { skydiveSession: string; text: string; signal: AbortSignal }) => Promise<boolean | void>;
 }
 
-function attachmentFromPersisted(attachment: PersistedAttachment, dataUrl?: string): ComposerAttachment {
-  return {
-    id: attachment.id,
-    kind: "image",
-    name: attachment.name,
-    mime: attachment.mime,
-    size: attachment.size_bytes,
-    source: "picker",
-    dataUrl,
-    originalPath: attachment.original_path ?? undefined,
-    sha256: attachment.sha256 ?? undefined,
-    status: attachment.status === "ready" ? "ready" : "error",
-    error: attachment.message ?? undefined,
-  };
+type Phase = "permission" | "opening" | "recording" | "idle" | "starting" | "transcribing" | "running";
+type Session = { key?: string; controller: AbortController };
+
+function release(key: string) {
+  void skydiveClose(key).catch(() => console.error("[skydive] native session close failed"));
 }
 
-/**
- * Minimal Skydive island. Authorization starts whole-screen capture and voice
- * transcription. A final transcript is sent through the Harness factory.
- */
 export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   const { t } = useTranslation();
-  const voiceActiveRef = useRef(false);
-  const taskRef = useRef("");
+  const session = useRef<Session | null>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  const [phase, setPhase] = useState<Phase>("permission");
   const [task, setTask] = useState("");
-  const [interim, setInterim] = useState("");
-  const [capturing, setCapturing] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [permissionPrompt, setPermissionPrompt] = useState(false);
   const [screenPermission, setScreenPermission] = useState(true);
   const [voicePermission, setVoicePermission] = useState(true);
-  const [permissionBusy, setPermissionBusy] = useState(false);
-  const [permissionError, setPermissionError] = useState<string | null>(null);
 
-  const stopCapture = useCallback(() => {
-    setCapturing(false);
+  const dispose = useCallback(() => {
+    const previous = session.current;
+    session.current = null;
+    previous?.controller.abort();
+    if (previous?.key) release(previous.key);
   }, []);
 
-  const startCapture = useCallback(async () => {
-    try {
-      await skydiveCaptureScreen();
-      setCapturing(true);
-      return true;
-    } catch (cause) {
-      const message = t("skydive.nativeCaptureFailed", { error: String(cause) });
-      setError(message);
-      setPermissionError(message);
-      return false;
-    }
-  }, [t]);
-
-  const submitTask = useCallback(async (prompt: string) => {
-    if (!prompt || !capturing) {
-      setError(t("skydive.captureRequired"));
-      return;
-    }
-    if (busy) return;
-
-    setBusy(true);
-    setError(null);
-    try {
-      const persisted = await skydiveCaptureScreen();
-      const attachment = attachmentFromPersisted(persisted);
-      if (attachment.status !== "ready" || !attachment.originalPath) {
-        throw new Error(attachment.error || t("skydive.saveFrameFailed"));
-      }
-      await onSubmit("[DAS-Skydive] " + prompt, [attachment]);
-    } catch (cause) {
-      setError(t("skydive.testFailed", { error: String(cause) }));
-    } finally {
-      setBusy(false);
-    }
-  }, [capturing, busy, onSubmit, t]);
-
-  const startVoice = useCallback(async () => {
-    if (voiceActiveRef.current) return true;
-    try {
-      await skydiveVoiceStart();
-      voiceActiveRef.current = true;
-      setListening(true);
-      setInterim("正在录音…");
-      setError(null);
-      return true;
-    } catch (cause) {
-      const message = t("skydive.voiceStartFailed", { error: String(cause) });
-      setError(message);
-      setPermissionError(message);
-      return false;
-    }
-  }, [t]);
-
-  const stopVoice = useCallback(async () => {
-    if (!voiceActiveRef.current) {
-      setListening(false);
-      return;
-    }
-    voiceActiveRef.current = false;
-    setListening(false);
-    setInterim("");
-    try {
-      const text = (await skydiveVoiceStop()).trim();
-      if (!text) return;
-      const nextTask = taskRef.current + (taskRef.current ? " " : "") + text;
-      taskRef.current = nextTask;
-      setTask(nextTask);
-      void submitTask(nextTask);
-    } catch (cause) {
-      setError(t("skydive.voiceStopFailed", { error: String(cause) }));
-    }
-  }, [submitTask, t]);
-
-  const cancelVoice = useCallback(async () => {
-    if (!voiceActiveRef.current) return;
-    voiceActiveRef.current = false;
-    setListening(false);
-    setInterim("");
-    await skydiveVoiceCancel().catch(() => undefined);
-  }, []);
-
-  const toggleVoice = useCallback(() => {
-    if (listening) {
-      void stopVoice();
-      return;
-    }
-    if (!capturing) {
-      void startCapture().then(captureStarted => {
-        if (captureStarted) void startVoice();
-      });
-      return;
-    }
-    void startVoice();
-  }, [capturing, listening, startCapture, startVoice, stopVoice]);
-
-  const authorizeSession = useCallback(async () => {
-    setPermissionBusy(true);
-    setPermissionError(null);
-    const captureStarted = screenPermission ? await startCapture() : true;
-    const voiceStarted = voicePermission ? await startVoice() : true;
-    const allowed = captureStarted && voiceStarted;
-    if (allowed) {
-      setPermissionPrompt(false);
-    }
-    setPermissionBusy(false);
-  }, [screenPermission, startCapture, startVoice, voicePermission]);
-
-  const finishSession = useCallback(async () => {
-    await cancelVoice();
-    stopCapture();
-    onClose();
-  }, [cancelVoice, onClose, stopCapture]);
+  const finishSession = useCallback(() => {
+    dispose();
+    close.current();
+  }, [dispose]);
 
   useEffect(() => {
-    if (!open) {
-      void cancelVoice();
-      stopCapture();
-      return;
-    }
-
-    taskRef.current = "";
+    if (!open) return;
+    setPhase("permission");
     setTask("");
-    setInterim("");
     setError(null);
-    setPermissionError(null);
-    setPermissionPrompt(true);
     setScreenPermission(true);
     setVoicePermission(true);
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") void finishSession();
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") finishSession();
     };
-    window.addEventListener("keydown", handleEscape);
+    const unlisten = listen<string>("skydive://closed", ({ payload }) => {
+      if (payload && payload === session.current?.key) finishSession();
+    }).catch(() => undefined);
+    window.addEventListener("keydown", escape);
+    window.addEventListener("pagehide", finishSession);
     return () => {
-      window.removeEventListener("keydown", handleEscape);
-      void cancelVoice();
-      stopCapture();
+      window.removeEventListener("keydown", escape);
+      window.removeEventListener("pagehide", finishSession);
+      void unlisten.then(remove => remove?.());
+      dispose();
     };
-  }, [cancelVoice, finishSession, open, stopCapture]);
+  }, [open, dispose, finishSession]);
+
+  const authorizeSession = async () => {
+    if (session.current || !voicePermission) return;
+    const active: Session = { controller: new AbortController() };
+    session.current = active;
+    setPhase("opening");
+    setError(null);
+    try {
+      active.key = await skydiveOpen(screenPermission, voicePermission);
+      if (active !== session.current) {
+        release(active.key);
+        return;
+      }
+      await skydiveVoiceStart(active.key);
+      if (active === session.current) setPhase("recording");
+    } catch (cause) {
+      if (active !== session.current) return;
+      dispose();
+      setError(cause === "resources" ? t("composer.voice.resources") : t("skydive.voiceStartFailed", { error: String(cause) }));
+      setPhase("permission");
+    }
+  };
+
+  const toggleVoice = async () => {
+    const active = session.current;
+    if (!active?.key || (phase !== "recording" && phase !== "idle")) return;
+    setError(null);
+    const recording = phase === "recording";
+    setPhase(recording ? "transcribing" : "starting");
+    try {
+      if (!recording) {
+        await skydiveVoiceStart(active.key);
+        if (session.current === active) {
+          setTask("");
+          setPhase("recording");
+        }
+        return;
+      }
+      const text = (await skydiveVoiceStop(active.key)).trim();
+      if (session.current !== active) return;
+      setTask(text);
+      if (!text) setError(t("composer.voice.empty"));
+      if (text) {
+        setPhase("running");
+        const submitted = await onSubmit({
+          skydiveSession: active.key, text: "[DAS-Skydive] " + text, signal: active.controller.signal,
+        });
+        if (session.current !== active) return;
+        if (!submitted) setError(t("skydive.notSubmitted"));
+      }
+      setPhase("idle");
+    } catch (cause) {
+      if (session.current !== active) return;
+      setError(cause === "resources" ? t("composer.voice.resources") : t(recording ? "skydive.voiceStopFailed" : "skydive.voiceStartFailed", { error: String(cause) }));
+      setPhase("idle");
+    }
+  };
+
+  const listening = phase === "recording";
+  const busy = !listening && phase !== "idle";
+  const permissionBusy = phase === "opening";
+  const permissionPrompt = phase === "permission" || permissionBusy;
 
   if (!open) return null;
 
-  const displayText = error || interim || task || t("skydive.voicePlaceholder");
+  const displayText = error || task || (
+    listening ? t("composer.voice.listening")
+      : phase === "transcribing" ? t("composer.voice.transcribing")
+      : phase === "starting" ? t("composer.voice.starting")
+      : t("skydive.voicePlaceholder")
+  );
   const indicatorClass = listening
     ? "bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.9)] animate-pulse"
     : busy
@@ -202,33 +143,33 @@ export function DASSkydivePanel({ open, onClose, onSubmit }: Props) {
   if (permissionPrompt) {
     return (
       <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/35 px-4 backdrop-blur-sm" data-skydive-permissions>
-        <section role="dialog" aria-modal="true" aria-labelledby="skydive-permission-title" className="w-full max-w-[390px] rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl">
+        <section role="dialog" aria-modal="true" aria-labelledby="skydive-permission-title" aria-description={t("skydive.permissionDescription")} className="w-full max-w-[390px] rounded-2xl border border-border-theme bg-elevated-bg p-5 text-text-base shadow-2xl">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-theme-accent/15 text-theme-accent">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-theme-accent/15 text-theme-accent">
               <MonitorUp className="h-5 w-5" />
             </div>
             <h2 id="skydive-permission-title" className="text-base font-semibold">{t("skydive.permissionTitle")}</h2>
           </div>
           <div className="mt-4 space-y-2">
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-theme bg-sidebar-bg px-3 py-3">
-              <input type="checkbox" checked={screenPermission} onChange={event => setScreenPermission(event.target.checked)} className="sr-only" />
+              <input type="checkbox" disabled={permissionBusy} checked={screenPermission} onChange={event => setScreenPermission(event.target.checked)} className="sr-only" />
               <span className={`flex h-5 w-5 items-center justify-center rounded-md border ${screenPermission ? "border-theme-accent bg-theme-accent text-white" : "border-text-secondary"}`}>
                 {screenPermission && <Check className="h-3.5 w-3.5" />}
               </span>
               <span className="text-sm">{t("skydive.screenPermission")}</span>
             </label>
             <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border-theme bg-sidebar-bg px-3 py-3">
-              <input type="checkbox" checked={voicePermission} onChange={event => setVoicePermission(event.target.checked)} className="sr-only" />
+              <input type="checkbox" disabled={permissionBusy} checked={voicePermission} onChange={event => setVoicePermission(event.target.checked)} className="sr-only" />
               <span className={`flex h-5 w-5 items-center justify-center rounded-md border ${voicePermission ? "border-theme-accent bg-theme-accent text-white" : "border-text-secondary"}`}>
                 {voicePermission && <Check className="h-3.5 w-3.5" />}
               </span>
               <span className="text-sm">{t("skydive.voicePermission")}</span>
             </label>
           </div>
-          {permissionError && <p className="mt-3 text-xs text-red-500">{permissionError}</p>}
+          {error && <p className="mt-3 text-xs text-red-500">{error}</p>}
           <div className="mt-5 flex justify-end gap-2">
-            <Button variant="ghost" onClick={onClose} disabled={permissionBusy}>{t("skydive.cancel")}</Button>
-            <Button onClick={() => void authorizeSession()} disabled={permissionBusy || (!screenPermission && !voicePermission)}>
+            <Button variant="ghost" onClick={finishSession}>{t("skydive.cancel")}</Button>
+            <Button onClick={() => void authorizeSession()} disabled={permissionBusy || !voicePermission}>
               {permissionBusy ? t("skydive.requestingPermission") : t("skydive.allowAndStart")}
             </Button>
           </div>

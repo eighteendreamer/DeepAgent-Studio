@@ -1558,6 +1558,11 @@ impl<'a> RunAssembler<'a> {
         let attachment_resolver_started = std::time::Instant::now();
         agent = agent
             .with_attachment_resolver(Arc::new(crate::attachment_service::FileAttachmentResolver));
+        if let Some((id, frame)) = &self.service.transient_frame {
+            if id == &run_id {
+                agent = agent.with_transient_frame(frame.clone());
+            }
+        }
         append_run_preparation_phase(
             self.runtime_logs,
             &run_id,

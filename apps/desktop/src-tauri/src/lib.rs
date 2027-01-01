@@ -34,6 +34,7 @@ mod pet_store;
 mod pet_workflow;
 mod remote_shell;
 mod remote_terminal;
+mod skydive;
 mod ssh_lifecycle;
 mod subagent_manager;
 mod system_integration;
@@ -479,8 +480,8 @@ struct AppState {
     attachments: Arc<AttachmentService>,
     /// Microphone recording for the desktop recording panel (office-agent).
     recording: Arc<RecordingService>,
-    /// Transient native recording owned by the DAS-Skydive island.
-    skydive_voice_session: Arc<Mutex<Option<String>>>,
+    /// Window-scoped Skydive permissions, recording and admitted run ownership.
+    skydive: skydive::Sessions,
     /// Managed-runtime download/install manager (office-agent).
     runtime: Arc<RuntimeService>,
     agent_cli: Arc<deepagent_app_core::agent_cli::AgentCliService>,
@@ -2581,6 +2582,8 @@ struct StartChatV2Ack {
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 async fn start_chat_v2(
+    window: tauri::Webview,
+    skydive_session: Option<String>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
     prompt: String,
@@ -2612,6 +2615,31 @@ async fn start_chat_v2(
         return Err("Resuming a goal requires an existing session".into());
     }
     let run_id = run_id.unwrap_or_else(|| format!("run_{}", deepagent_core::id::EventId::new()));
+    let mut turn = if let Some(key) = skydive_session {
+        crate::desktop_preferences::require_desktop(&window)?;
+        if env_mode.as_deref().unwrap_or("local") != "local"
+            || connection_id.is_some()
+            || remote_terminal.is_some()
+            || goal_input.is_some()
+            || confirmed_plan_id.is_some()
+            || initial_plan_mode == Some(true)
+            || attachments.as_ref().is_some_and(|items| !items.is_empty())
+            || preflight_tools
+                .as_ref()
+                .is_some_and(|tools| !tools.is_empty())
+            || preflight_abort_message.is_some()
+        {
+            return Err("Skydive requires a local dictation turn".into());
+        }
+        Some(skydive::Turn::new(
+            state.skydive.clone(),
+            window.label(),
+            key,
+            run_id.clone(),
+        ))
+    } else {
+        None
+    };
     let terminal_audit = remote_terminal.as_ref().map(|binding| {
         serde_json::json!({
             "version": binding.version, "terminalSessionId": binding.session.session_id,
@@ -2649,22 +2677,44 @@ async fn start_chat_v2(
     let admission_input = prompt.clone();
     let confirming = confirmed_plan_id.is_some();
     let admission_logs = state.runtime_logs.clone();
-    let (session_id, prepared) = run_blocking(move || {
-        let id = match session_id {
-            Some(id) => id,
-            None => admission_chat
-                .create_session(admission_mode.as_deref())
-                .map_err(|error| error.to_string())?,
-        };
-        let prepared = if confirming {
-            admission_chat
-                .admit_run(&admission_run_id, &id)
-                .map_err(|error| error.to_string())?;
-            None
+    let (session_id, prepared, turn, frame) = run_blocking(move || {
+        let frame = if turn
+            .as_ref()
+            .map(|t| t.needs_frame(&admission_input))
+            .transpose()?
+            .unwrap_or(false)
+        {
+            let (png, _, _) =
+                deepagent_app_core::capture_primary_monitor_png().map_err(|e| e.to_string())?;
+            Some(Arc::<str>::from(format!(
+                "data:image/png;base64,{}",
+                base64::engine::general_purpose::STANDARD.encode(png)
+            )))
         } else {
-            admission_chat
-                .admit_run_input(&admission_run_id, &id, &admission_input)
-                .map_err(|error| error.to_string())?
+            None
+        };
+        let admit = || -> Result<_, String> {
+            let id = match session_id {
+                Some(id) => id,
+                None => admission_chat
+                    .create_session(admission_mode.as_deref())
+                    .map_err(|error| error.to_string())?,
+            };
+            let prepared = if confirming {
+                admission_chat
+                    .admit_run(&admission_run_id, &id)
+                    .map_err(|error| error.to_string())?;
+                None
+            } else {
+                admission_chat
+                    .admit_run_input(&admission_run_id, &id, &admission_input)
+                    .map_err(|error| error.to_string())?
+            };
+            Ok((id, prepared))
+        };
+        let (id, prepared) = match &mut turn {
+            Some(turn) => turn.admit(&admission_input, admit)?,
+            None => admit()?,
         };
         if let Err(error) = admission_logs.append(
             NewRuntimeLogEntry::info("ui", "ui_action")
@@ -2685,7 +2735,7 @@ async fn start_chat_v2(
                 eprintln!("remote terminal binding audit failed: {error}");
             }
         }
-        Ok((Some(id), prepared))
+        Ok((Some(id), prepared, turn, frame))
     })
     .await?;
     let acknowledgement = StartChatV2Ack {
@@ -2700,6 +2750,11 @@ async fn start_chat_v2(
             context,
         ),
         _ => (*state.chat).clone(),
+    };
+    let chat = if let Some(frame) = frame {
+        chat.with_transient_frame(run_id.clone(), frame)
+    } else {
+        chat
     };
     let requested_session_id = session_id.clone();
     let event_emitter = app.clone();
@@ -2804,6 +2859,7 @@ async fn start_chat_v2(
         // The terminal event is persisted by the core before this completion
         // projection. Wake followers even when the last live UI event was
         // missed during a WebView refresh.
+        drop(turn);
         run_events_notifier.bump();
         pet::notify_completion(&completion_emitter, &completed.status);
         desktop_notifications::completion(&completion_emitter, &completed.status);
@@ -7961,37 +8017,6 @@ fn attachment_ingest(
     state.attachments.ingest(input).map_err(|e| e.to_string())
 }
 
-/// Capture the primary display with the host-native screen API and persist it
-/// through the shared attachment store. DAS-Skydive uses this command instead
-/// of opening the browser's `getDisplayMedia` picker.
-#[tauri::command]
-fn skydive_capture_screen(
-    window: tauri::Webview,
-    state: State<'_, AppState>,
-) -> Result<AttachmentDto, String> {
-    crate::desktop_preferences::require_desktop(&window)?;
-    let (png, _width, _height) =
-        deepagent_app_core::capture_primary_monitor_png().map_err(|error| error.to_string())?;
-    let data_url = format!(
-        "data:image/png;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(png)
-    );
-    state
-        .attachments
-        .ingest(AttachmentIngestDto {
-            id: None,
-            session_id: Some("skydive-mvp".into()),
-            kind: "image".into(),
-            name: "skydive-frame.png".into(),
-            mime: "image/png".into(),
-            source: "picker".into(),
-            local_path: None,
-            data_url: Some(data_url),
-            text: None,
-        })
-        .map_err(|error| error.to_string())
-}
-
 #[tauri::command]
 fn attachment_remove(
     state: State<'_, AppState>,
@@ -8056,119 +8081,6 @@ fn audio_stop_recording(
         .recording
         .stop_recording(&session_id)
         .map_err(|e| e.to_string())
-}
-
-fn cleanup_skydive_recording(recording: &RecordingService, session_id: &str, audio_path: &str) {
-    let audio = Path::new(audio_path);
-    let transcript = audio.with_file_name(format!(
-        "{}_转写.json",
-        audio.file_stem().unwrap_or_default().to_string_lossy()
-    ));
-    for file in [audio, transcript.as_path()] {
-        if let Err(error) = std::fs::remove_file(file) {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                eprintln!("[skydive] transient audio cleanup failed: {error}");
-            }
-        }
-    }
-    if let Err(error) = recording.forget_finished(session_id) {
-        eprintln!("[skydive] transient recording cleanup failed: {error}");
-    }
-}
-
-#[tauri::command]
-fn skydive_voice_start(window: tauri::Webview, state: State<'_, AppState>) -> Result<(), String> {
-    crate::desktop_preferences::require_desktop(&window)?;
-    let mut active = state
-        .skydive_voice_session
-        .lock()
-        .map_err(|error| error.to_string())?;
-    if active.is_some() {
-        return Ok(());
-    }
-    let session = state
-        .recording
-        .start_recording("skydive-voice")
-        .map_err(|error| error.to_string())?;
-    *active = Some(session.id);
-    Ok(())
-}
-
-#[tauri::command]
-async fn skydive_voice_stop(
-    window: tauri::Webview,
-    state: State<'_, AppState>,
-) -> Result<String, String> {
-    crate::desktop_preferences::require_desktop(&window)?;
-    let session_id = state
-        .skydive_voice_session
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone()
-        .ok_or_else(|| "DAS-Skydive 当前没有正在录音的会话".to_string())?;
-    let session = state
-        .recording
-        .stop_recording(&session_id)
-        .map_err(|error| error.to_string())?;
-    let audio_path = session
-        .audio_path
-        .clone()
-        .ok_or_else(|| "DAS-Skydive 录音文件不存在".to_string())?;
-    let speech = state.speech.clone();
-    let transcription = tauri::async_runtime::spawn_blocking(move || {
-        speech
-            .transcribe_file_with_prompt(&audio_path, "")
-            .map(|segments| {
-                segments
-                    .into_iter()
-                    .map(|segment| segment.text)
-                    .collect::<Vec<_>>()
-                    .join(" ")
-                    .trim()
-                    .to_string()
-            })
-            .map_err(|error| error.to_string())
-    })
-    .await
-    .map_err(|error| error.to_string())
-    .and_then(|result| result);
-    cleanup_skydive_recording(
-        &state.recording,
-        &session_id,
-        session.audio_path.as_deref().unwrap_or_default(),
-    );
-    *state
-        .skydive_voice_session
-        .lock()
-        .map_err(|error| error.to_string())? = None;
-    transcription
-}
-
-#[tauri::command]
-fn skydive_voice_cancel(window: tauri::Webview, state: State<'_, AppState>) -> Result<(), String> {
-    crate::desktop_preferences::require_desktop(&window)?;
-    let session_id = state
-        .skydive_voice_session
-        .lock()
-        .map_err(|error| error.to_string())?
-        .clone();
-    let Some(session_id) = session_id else {
-        return Ok(());
-    };
-    let session = state
-        .recording
-        .stop_recording(&session_id)
-        .map_err(|error| error.to_string())?;
-    if let Some(audio_path) = session.audio_path.as_deref() {
-        cleanup_skydive_recording(&state.recording, &session_id, audio_path);
-    } else {
-        let _ = state.recording.forget_finished(&session_id);
-    }
-    *state
-        .skydive_voice_session
-        .lock()
-        .map_err(|error| error.to_string())? = None;
-    Ok(())
 }
 
 // ---- managed runtimes (office-agent: on-demand download into app data) ----
@@ -9086,7 +8998,17 @@ pub fn run() {
         .manage(follow_ups::FollowUps::default())
         .manage(Mutex::new(SplashGate::default()))
         .manage(startup_timeline.clone())
-        .on_window_event(system_tray::on_window_event)
+        .on_page_load(|webview, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                skydive::stop_owner(webview.app_handle(), Some(webview.label()));
+            }
+        })
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed) {
+                skydive::stop_owner(window.app_handle(), Some(window.label()));
+            }
+            system_tray::on_window_event(window, event);
+        })
         .setup(move |app| {
             startup_timeline.mark("setup_start");
             if let Err(error) = show_startup_splash(app.handle()) {
@@ -9872,7 +9794,7 @@ pub fn run() {
                 preview,
                 attachments,
                 recording,
-                skydive_voice_session: Arc::new(Mutex::new(None)),
+                skydive: Arc::new(Mutex::new(None)),
                 runtime,
                 agent_cli,
                 video_trim_operations: Arc::new(Mutex::new(HashMap::new())),
@@ -10340,16 +10262,16 @@ pub fn run() {
             preview_read_data_url,
             preview_render_pages,
             attachment_ingest,
-            skydive_capture_screen,
+            skydive::skydive_open,
             attachment_remove,
             audio_list_input_devices,
             audio_start_recording,
             audio_pause_recording,
             audio_resume_recording,
             audio_stop_recording,
-            skydive_voice_start,
-            skydive_voice_stop,
-            skydive_voice_cancel,
+            skydive::skydive_voice_start,
+            skydive::skydive_voice_stop,
+            skydive::skydive_close,
             runtime_prepare_for_update,
             runtime_list,
             workspace_tools::workspace_tools_status,
@@ -10413,6 +10335,9 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building DeepAgent Studio")
         .run(|app, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                skydive::stop_owner(app, None);
+            }
             pet::on_event(app, &event);
             cron_lifecycle::on_event(app, &event);
         });

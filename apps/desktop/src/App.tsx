@@ -1813,7 +1813,7 @@ export function App() {
 
   const onSubmit = useCallback(
     async (
-      input: string | { newChat: string },
+      input: string | { newChat: string } | { skydiveSession: string; text: string; signal: AbortSignal },
       attachments: ComposerAttachment[] = [],
       envMode?: "local" | "remote",
       connectionId?: string | null,
@@ -1825,8 +1825,9 @@ export function App() {
       followUpBehavior?: "queue" | "guide",
       followUpId?: string,
     ) => {
-      const newChat = typeof input !== "string";
-      const text = newChat ? input.newChat : input;
+      const skydive = typeof input !== "string" && "skydiveSession" in input ? input : null;
+      const newChat = typeof input !== "string" && "newChat" in input;
+      const text = typeof input === "string" ? input : newChat ? input.newChat : input.text;
       const trimmedText = text.trim();
       const sendAnimation = followUpBehavior === undefined ? messageSendMotion.take(displayText ?? text) : null;
       const petDescription = parsePetCommand(trimmedText);
@@ -1851,6 +1852,7 @@ export function App() {
       if (!promptText.trim() && attachments.length === 0) return;
       const projectSelection = projectSelectionRef.current;
       if (projectSelection && !(await projectSelection)) return;
+      if (skydive?.signal.aborted) return false;
       const ownerTask = !newChat && view === "automation" ? taskRequest?.id : undefined;
       const continueId = !newChat && (view === "chat" || ownerTask) ? activeId : null;
       if (continueId && !chatEnvMode) {
@@ -1860,6 +1862,10 @@ export function App() {
       const storedEnvMode = continueId ? chatEnvMode : localStorage.getItem("envMode");
       const effectiveEnvMode: "local" | "remote" =
         (petDescription !== null && view === "start") ? "local" : envMode ?? (storedEnvMode === "remote" ? "remote" : "local");
+      // A voice turn must never become a persisted follow-up or a remote terminal task.
+      if (skydive && (effectiveEnvMode === "remote" || (continueId && activeRunIdsRef.current.has(continueId)))) {
+        return false;
+      }
       const storedConnectionId = continueId ? chatConnectionId : localStorage.getItem("ssh_connection_id");
       const effectiveConnectionId =
         effectiveEnvMode === "remote"
@@ -1955,6 +1961,8 @@ export function App() {
       }
       activeRunIdsRef.current.set(runKey, runId);
       const preflightController = new AbortController();
+      const abortSkydive = () => preflightController.abort();
+      skydive?.signal.addEventListener("abort", abortSkydive, { once: true });
       preflightAbortControllersRef.current.set(runId, preflightController);
       runPhaseRef.current.set(runId, "preparing");
       if (continueId) {
@@ -2767,7 +2775,7 @@ export function App() {
         return;
       }
       runPhaseRef.current.set(runId, "starting");
-      runChat(
+      const completion = runChat(
         userContent,
         onEvent,
         (request) => {
@@ -2790,6 +2798,7 @@ export function App() {
         preflightController.signal,
         planForExecution?.id,
         goalInput,
+        skydive?.skydiveSession,
       )
         .then((newSessionId) => {
           if (newSessionId && runKey === pendingKey) adoptSession(newSessionId);
@@ -2811,6 +2820,7 @@ export function App() {
                 setPlanMode(null);
               });
           }
+          return true;
         })
         .catch((err) => {
           const transcript = liveTranscripts.current.get(runKey) ?? [];
@@ -2824,11 +2834,14 @@ export function App() {
           ) {
             appendSettledRunError(err.message);
           }
+          return false;
         })
         .finally(() => {
+          skydive?.signal.removeEventListener("abort", abortSkydive);
           mutateParts((parts) => parts, "settled");
           finishRun();
         });
+      if (skydive) return completion;
     },
     [activeId, view, taskRequest, refreshSessions, activePendingRunKey, messageSendMotion, chatFrameKey, modePreviews, planMode, updateModePreview, refreshSessionGoal, t, chatEnvMode, chatConnectionId, selectEnvironment]
   );

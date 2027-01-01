@@ -306,7 +306,7 @@ fn sanitize(name: &str) -> String {
 // ---- cpal-backed recorder (behind the `audio` feature) --------------------
 
 #[cfg(feature = "audio")]
-pub use cpal_impl::CpalRecorder;
+pub use cpal_impl::{CpalRecorder, PrivateRecording};
 
 #[cfg(feature = "audio")]
 mod cpal_impl {
@@ -369,15 +369,53 @@ mod cpal_impl {
         }
 
         fn start(&self, session_id: &str, output_path: &Path) -> Result<()> {
-            let path = output_path.to_path_buf();
             let listener = self.listener.lock().map_err(lock_err)?.clone();
+            self.start_inner(session_id, Some(output_path.to_path_buf()), listener, None)
+        }
+
+        fn pause(&self, session_id: &str) -> Result<()> {
+            self.send(session_id, Ctl::Pause)
+        }
+        fn resume(&self, session_id: &str) -> Result<()> {
+            self.send(session_id, Ctl::Resume)
+        }
+        fn stop(&self, session_id: &str) -> Result<()> {
+            let handle = {
+                let mut map = self.handles.lock().map_err(lock_err)?;
+                map.remove(session_id)
+            };
+            if let Some(h) = handle {
+                h.stop()?;
+            }
+            Ok(())
+        }
+
+        fn set_chunk_listener(&self, listener: Option<AudioChunkListener>) -> Result<()> {
+            *self.listener.lock().map_err(lock_err)? = listener;
+            Ok(())
+        }
+    }
+
+    impl CpalRecorder {
+        fn start_inner(
+            &self,
+            session_id: &str,
+            path: Option<std::path::PathBuf>,
+            listener: Option<AudioChunkListener>,
+            cancel: Option<tokio_util::sync::CancellationToken>,
+        ) -> Result<()> {
             let session_id_for_stream = session_id.to_string();
             let (tx, rx) = mpsc::channel::<Ctl>();
             let (ready_tx, ready_rx) = mpsc::channel::<Result<()>>();
 
             let thread = std::thread::spawn(move || {
                 let paused = Arc::new(AtomicBool::new(false));
-                let build = build_stream(&path, paused.clone(), listener, session_id_for_stream);
+                let build = build_stream(
+                    path.as_deref(),
+                    paused.clone(),
+                    listener,
+                    session_id_for_stream,
+                );
                 let (stream, writer) = match build {
                     Ok(v) => v,
                     Err(e) => {
@@ -385,6 +423,12 @@ mod cpal_impl {
                         return Ok(());
                     }
                 };
+                // Device initialization may outlive a closed window. Do not start
+                // the stream after the permission was revoked during setup.
+                if cancel.as_ref().is_some_and(|token| token.is_cancelled()) {
+                    let _ = ready_tx.send(Err(CoreError::Other("recording cancelled".into())));
+                    return Ok(());
+                }
                 if let Err(e) = stream.play() {
                     let _ = writer.lock().map(|mut w| w.take());
                     let _ = ready_tx.send(Err(CoreError::Other(format!("stream play: {e}"))));
@@ -420,30 +464,6 @@ mod cpal_impl {
             }
         }
 
-        fn pause(&self, session_id: &str) -> Result<()> {
-            self.send(session_id, Ctl::Pause)
-        }
-        fn resume(&self, session_id: &str) -> Result<()> {
-            self.send(session_id, Ctl::Resume)
-        }
-        fn stop(&self, session_id: &str) -> Result<()> {
-            let handle = {
-                let mut map = self.handles.lock().map_err(lock_err)?;
-                map.remove(session_id)
-            };
-            if let Some(h) = handle {
-                h.stop()?;
-            }
-            Ok(())
-        }
-
-        fn set_chunk_listener(&self, listener: Option<AudioChunkListener>) -> Result<()> {
-            *self.listener.lock().map_err(lock_err)? = listener;
-            Ok(())
-        }
-    }
-
-    impl CpalRecorder {
         fn send(&self, session_id: &str, ctl: Ctl) -> Result<()> {
             let map = self.handles.lock().map_err(lock_err)?;
             if let Some(h) = map.get(session_id) {
@@ -454,13 +474,103 @@ mod cpal_impl {
         }
     }
 
+    /// A separate device stream. No meeting registry, live event, transcript or WAV file.
+    pub struct PrivateRecording {
+        recorder: CpalRecorder,
+        pcm: Arc<Mutex<PrivatePcm>>,
+    }
+
+    #[derive(Default)]
+    struct PrivatePcm {
+        rate: u32,
+        samples: Vec<i16>,
+        overflow: bool,
+    }
+
+    impl PrivatePcm {
+        fn push(&mut self, chunk: &[i16], rate: u32) {
+            self.rate = rate;
+            if self.samples.len() + chunk.len() > rate as usize * 120 {
+                self.overflow = true;
+            } else if !self.overflow {
+                self.samples.extend_from_slice(chunk);
+            }
+        }
+
+        fn wav(&self) -> Result<Vec<u8>> {
+            if self.overflow || self.samples.is_empty() {
+                return Err(CoreError::Other(
+                    "empty recording or voice input exceeds 120 seconds".into(),
+                ));
+            }
+            let mut bytes = Vec::with_capacity(44 + self.samples.len() * 2);
+            crate::speech_service::write_pcm(&mut bytes, &self.samples, self.rate)?;
+            Ok(bytes)
+        }
+    }
+
+    impl PrivateRecording {
+        pub fn start(cancel: tokio_util::sync::CancellationToken) -> Result<Self> {
+            if cancel.is_cancelled() {
+                return Err(CoreError::Other("recording cancelled".into()));
+            }
+            let recorder = CpalRecorder::new();
+            let pcm = Arc::new(Mutex::new(PrivatePcm::default()));
+            let buffer = pcm.clone();
+            recorder.start_inner(
+                "private",
+                None,
+                Some(Arc::new(move |_, chunk, rate| {
+                    if let Ok(mut pcm) = buffer.lock() {
+                        pcm.push(chunk, rate);
+                    }
+                })),
+                Some(cancel),
+            )?;
+            Ok(Self { recorder, pcm })
+        }
+
+        pub fn finish(self) -> Result<Vec<u8>> {
+            self.recorder.stop("private")?;
+            self.pcm.lock().map_err(lock_err)?.wav()
+        }
+    }
+
+    impl Drop for PrivateRecording {
+        fn drop(&mut self) {
+            let _ = self.recorder.stop("private");
+        }
+    }
+
+    #[test]
+    fn skydive_private_pcm_is_bounded_and_produces_mono_wav() {
+        let cancelled = tokio_util::sync::CancellationToken::new();
+        cancelled.cancel();
+        assert!(PrivateRecording::start(cancelled).is_err());
+        let mut pcm = PrivatePcm::default();
+        assert!(pcm.wav().is_err());
+        pcm.push(&[12, -13], 16000);
+        let bytes = pcm.wav().unwrap();
+        let mut wav = hound::WavReader::new(bytes.as_slice()).unwrap();
+        assert_eq!(wav.spec().sample_rate, 16000);
+        assert_eq!(
+            wav.samples::<i16>()
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .unwrap(),
+            [12, -13]
+        );
+        pcm.push(&[0; 121], 1);
+        assert!(pcm.wav().is_err());
+        assert_eq!(pcm.samples.len(), 2);
+    }
+
     type SharedWriter = Arc<Mutex<Option<hound::WavWriter<std::io::BufWriter<std::fs::File>>>>>;
 
     /// Build a cpal input stream on the default device that downmixes to mono
     /// i16 and writes to a hound WAV at the device sample rate. Returns the
     /// stream (kept alive by the caller's thread) + the shared writer.
     fn build_stream(
-        path: &Path,
+        path: Option<&Path>,
         paused: Arc<AtomicBool>,
         listener: Option<AudioChunkListener>,
         session_id: String,
@@ -481,9 +591,11 @@ mod cpal_impl {
             bits_per_sample: 16,
             sample_format: hound::SampleFormat::Int,
         };
-        let writer = hound::WavWriter::create(path, spec)
+        let writer = path
+            .map(|path| hound::WavWriter::create(path, spec))
+            .transpose()
             .map_err(|e| CoreError::Other(format!("create wav: {e}")))?;
-        let writer: SharedWriter = Arc::new(Mutex::new(Some(writer)));
+        let writer: SharedWriter = Arc::new(Mutex::new(writer));
 
         let err_fn = |e| eprintln!("[recording] stream error: {e}");
         let stream = match config.sample_format() {
@@ -499,13 +611,15 @@ mod cpal_impl {
                             return;
                         }
                         if let Ok(mut guard) = w.lock() {
-                            if let Some(wr) = guard.as_mut() {
+                            if guard.is_some() || l.is_some() {
                                 let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let avg =
                                         frame.iter().copied().sum::<f32>() / channels.max(1) as f32;
                                     let s = (avg.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
-                                    let _ = wr.write_sample(s);
+                                    if let Some(wr) = guard.as_mut() {
+                                        let _ = wr.write_sample(s);
+                                    }
                                     chunk.push(s);
                                 }
                                 if let Some(listener) = l.as_ref() {
@@ -530,12 +644,14 @@ mod cpal_impl {
                             return;
                         }
                         if let Ok(mut guard) = w.lock() {
-                            if let Some(wr) = guard.as_mut() {
+                            if guard.is_some() || l.is_some() {
                                 let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let sum: i32 = frame.iter().map(|&s| s as i32).sum();
                                     let avg = (sum / channels.max(1) as i32) as i16;
-                                    let _ = wr.write_sample(avg);
+                                    if let Some(wr) = guard.as_mut() {
+                                        let _ = wr.write_sample(avg);
+                                    }
                                     chunk.push(avg);
                                 }
                                 if let Some(listener) = l.as_ref() {
@@ -560,12 +676,14 @@ mod cpal_impl {
                             return;
                         }
                         if let Ok(mut guard) = w.lock() {
-                            if let Some(wr) = guard.as_mut() {
+                            if guard.is_some() || l.is_some() {
                                 let mut chunk = Vec::with_capacity(data.len() / channels.max(1));
                                 for frame in data.chunks(channels) {
                                     let sum: i32 = frame.iter().map(|&s| s as i32 - 32768).sum();
                                     let avg = (sum / channels.max(1) as i32) as i16;
-                                    let _ = wr.write_sample(avg);
+                                    if let Some(wr) = guard.as_mut() {
+                                        let _ = wr.write_sample(avg);
+                                    }
                                     chunk.push(avg);
                                 }
                                 if let Some(listener) = l.as_ref() {

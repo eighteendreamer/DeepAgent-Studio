@@ -740,6 +740,7 @@ pub struct ModelAgent {
     memory_provider: Option<Arc<dyn RelevantMemoryProvider>>,
     /// Resolves image attachment references to data URLs at request build time.
     attachment_resolver: Option<Arc<dyn AttachmentDataResolver>>,
+    transient_frame: Option<TransientFrame>,
     /// In-flight background prefetch task; polled non-blocking each turn.
     memory_prefetch_handle: Option<tokio::task::JoinHandle<Result<Vec<RelevantMemory>>>>,
     /// When the in-flight prefetch started (for injection-latency telemetry).
@@ -771,6 +772,13 @@ pub struct ModelAgent {
     tool_calls_made: usize,
     /// Run start instant for the `turn_elapsed_seconds` runtime-state fact.
     run_started_at: std::time::Instant,
+}
+
+// Kept off the replayable history, including snapshots written during tool calls.
+struct TransientFrame {
+    user_input: String,
+    reference: deepagent_core::message::MessageAttachment,
+    data_url: Arc<str>,
 }
 
 impl ModelAgent {
@@ -854,6 +862,7 @@ impl ModelAgent {
             doom_loop_nudged_signature: None,
             memory_provider: None,
             attachment_resolver: None,
+            transient_frame: None,
             memory_prefetch_handle: None,
             memory_prefetch_started_at: None,
             last_prefetch_query: None,
@@ -1154,6 +1163,60 @@ impl ModelAgent {
         self.request_for_history(&self.response_history)
     }
 
+    pub fn with_transient_frame(mut self, data_url: Arc<str>) -> Self {
+        self.transient_frame = Some(TransientFrame {
+            user_input: self
+                .messages
+                .last()
+                .expect("live user message")
+                .content
+                .clone(),
+            reference: deepagent_core::message::MessageAttachment {
+                id: format!("frame_{}", deepagent_core::id::EventId::new()),
+                kind: "image".into(),
+                media_type: Some("image/png".into()),
+                path: None,
+                sha256: None,
+            },
+            data_url,
+        });
+        self
+    }
+
+    fn project_frame(&self, request: &mut ResponseRequest, materialize: bool) {
+        let Some(frame) = &self.transient_frame else {
+            return;
+        };
+        // Never move a frame to another prompt after compaction or follow-up input.
+        for item in request.input.iter_mut().rev() {
+            match item {
+                ResponseInputItem::Message { role, content }
+                    if role == "user" && content == &frame.user_input =>
+                {
+                    *item = ResponseInputItem::InputMessage {
+                        role: role.clone(),
+                        content: std::mem::take(content),
+                        attachments: vec![frame.reference.clone()],
+                    };
+                }
+                ResponseInputItem::InputMessage {
+                    role,
+                    content,
+                    attachments,
+                } if role == "user" && content == &frame.user_input => {
+                    attachments.push(frame.reference.clone());
+                }
+                _ => continue,
+            }
+            if materialize {
+                request
+                    .attachment_data_urls
+                    .insert(frame.reference.id.clone(), frame.data_url.to_string());
+            }
+            break;
+        }
+    }
+
     fn request_for_history(&self, history: &ResponseHistory) -> Result<ResponseRequest> {
         let mut request = history.request(self.model.clone());
         if let Some(session) = self.cache_session {
@@ -1193,6 +1256,10 @@ impl ModelAgent {
             if !urls.is_empty() {
                 request.attachment_data_urls = urls;
             }
+        }
+        if self.transient_frame.is_some() {
+            self.project_frame(&mut request, true);
+            self.client.validate_response_image_contract(&request)?;
         }
         Ok(request)
     }
@@ -1560,6 +1627,7 @@ impl ModelAgent {
             .request_budget(&self.model, self.request_max_output_override)
             .map(|budget| budget.output_tokens as u32)
             .or(self.request_max_output_override);
+        self.project_frame(&mut request, false);
         request
     }
 
@@ -1591,10 +1659,14 @@ impl ModelAgent {
             .flat_map(ResponseInputItem::image_attachments)
             .filter(|attachment| {
                 image_contract_valid
-                    && self
-                        .attachment_resolver
+                    && (self
+                        .transient_frame
                         .as_ref()
-                        .is_some_and(|resolver| resolver.is_resolvable(attachment))
+                        .is_some_and(|frame| &frame.reference == *attachment)
+                        || self
+                            .attachment_resolver
+                            .as_ref()
+                            .is_some_and(|resolver| resolver.is_resolvable(attachment)))
             })
             .count()
             .saturating_mul(reserve);

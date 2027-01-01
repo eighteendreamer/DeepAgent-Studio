@@ -213,6 +213,7 @@ pub struct ChatService {
     /// to wrap local shell/git commands in the legacy executor when available.
     local_command_executor: Option<Arc<dyn deepagent_builtins::bash_tool::CommandExecutor>>,
     runtime_broker: Option<Arc<crate::RuntimeBroker>>,
+    pub(crate) transient_frame: Option<(String, Arc<str>)>,
     /// Immutable backend set used to resolve one command executor per run.
     sandbox_backend_registry: Option<Arc<crate::sandbox_backend::SandboxBackendRegistry>>,
     /// Optional remote-context factory for remote (SSH) sessions. When set,
@@ -333,6 +334,12 @@ type DesktopBrowserToolFactory =
     dyn Fn(&str, bool) -> Option<Arc<dyn deepagent_tools::Tool>> + Send + Sync;
 
 impl ChatService {
+    /// Only attach to the admitted run on this transport-local clone.
+    pub fn with_transient_frame(mut self, run_id: String, data_url: Arc<str>) -> Self {
+        self.transient_frame = Some((run_id, data_url));
+        self
+    }
+
     /// Build a chat service over the shared DB, settings, model transport, and
     /// workspace root.
     pub fn new(
@@ -384,6 +391,7 @@ impl ChatService {
             executor_factory: None,
             local_command_executor: None,
             runtime_broker: None,
+            transient_frame: None,
             browser_tool: None,
             pet_tool: None,
             sandbox_backend_registry: None,
