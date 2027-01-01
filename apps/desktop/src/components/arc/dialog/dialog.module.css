@@ -1,0 +1,16 @@
+.overlay { position: fixed; inset: var(--app-content-top, 0px) 0 0; background: #0006; z-index: 241; }
+.content {
+  position: fixed; top: calc(50% + var(--app-content-top, 0px) / 2); left: 50%; translate: -50% -50%;
+  width: min(440px, 100vw - 32px); max-height: calc(100dvh - var(--app-content-top, 0px) - 32px);
+  display: flex; flex-direction: column; z-index: 241; padding: 22px 24px; gap: 18px;
+  background: var(--theme-elevated); color: var(--theme-fg); border-radius: 16px;
+  box-shadow: 0 16px 60px #0002, 0 2px 12px #0001; outline: none;
+}
+.header { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.title { display: grid; font-size: 18px; font-weight: 600; line-height: 26px; }
+.swap { grid-area: 1 / 1; overflow-wrap: anywhere; }
+.description { margin-top: 6px; font-size: 13px; color: var(--theme-text-secondary); }
+.close { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 8px; color: var(--theme-text-secondary); background: var(--theme-hover); }
+.close:hover { color: var(--theme-fg); }
+.body { min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+@media (max-height: 420px) { .content { padding: 12px 16px; gap: 8px; } }

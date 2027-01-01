@@ -1,0 +1,19 @@
+/* Motion scales the menu from the pointer (transform-origin is set inline) and fades it out faster than it arrives. */
+.menu { position: fixed; z-index: 220; min-width: min(13rem, calc(100vw - 16px)); max-width: calc(100vw - 16px); max-height: calc(100vh - var(--app-content-top, 0px) - 16px); overflow-y: auto; padding: 5px; border: 1px solid var(--theme-border); border-radius: 12px; background: var(--theme-elevated); color: var(--theme-fg); box-shadow: 0 8px 30px #0002, 0 2px 6px #0001; outline: none; }
+.highlight { position: absolute; top: 0; right: 5px; left: 5px; border-radius: calc(12px - 6px); background: var(--theme-hover); opacity: 0; pointer-events: none; transition: background-color 100ms ease-out; }
+.highlight[data-tone="danger"] { background: color-mix(in oklab, var(--menu-danger) 8%, var(--theme-bg)); }
+.item { position: relative; display: flex; width: 100%; min-height: 34px; align-items: center; gap: 9px; padding: 0 11px; border: 0; border-radius: calc(12px - 6px); background: transparent; color: inherit; font: inherit; font-size: 13px; letter-spacing: var(--tracking-body); line-height: var(--leading-body); text-align: left; cursor: pointer; outline: none; transition: background-color 100ms ease-out, color 100ms ease-out; }
+/* The gliding highlight is the focus indicator, as in the dropdown menu. */
+.item:focus-visible { outline: none; }
+/* Rows press with a tint, not a scale. */
+.item:active:not(:disabled) { background: color-mix(in oklab, var(--theme-fg) 5%, transparent); }
+.item:disabled { opacity: .45; cursor: default; }
+.item.destructive { color: var(--menu-danger); }
+.icon { display: inline-flex; flex: none; width: 16px; align-items: center; justify-content: center; color: var(--theme-text-secondary); }
+.label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.destructive .icon { color: currentColor; }
+@media (prefers-reduced-motion: reduce) { .item, .highlight { animation: none; transition: none; } }
+.menu { --menu-danger: #c42838; }
+:global(.dark) .menu { --menu-danger: #ff8289; }
+.item[data-separator] { margin-top: 9px; }
+.item[data-separator]::before { content: ""; position: absolute; inset: -5px 0 auto; height: 1px; background: var(--theme-border); }

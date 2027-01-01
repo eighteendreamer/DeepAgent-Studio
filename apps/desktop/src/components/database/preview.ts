@@ -1,21 +1,8 @@
-export interface Connection {
-  name: string;
-  engine: string;
-  host: string;
-  port: number;
-  database: string;
-  username: string;
-}
-
 export interface PreviewTable {
   name: string;
   columns: { name: string; type: string; primary?: boolean }[];
   rows: (string | number)[][];
 }
-
-export const demo: Connection = {
-  name: "Studio Demo", engine: "PostgreSQL", host: "localhost", port: 5432, database: "studio_dev", username: "studio",
-};
 
 const id = { name: "id", type: "bigint", primary: true };
 const created = { name: "created_at", type: "timestamp" };

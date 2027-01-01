@@ -1,0 +1,8 @@
+.content { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; padding: 6px 2px; }
+.tag { display: inline-flex; flex: none; align-items: center; gap: 3px; min-height: 28px; border: 1px solid var(--theme-border); border-radius: 999px; padding: 0 4px 0 9px; background: var(--theme-hover); color: var(--theme-text-secondary); font-size: 13px; white-space: nowrap; }
+.tag[data-picked] { border-color: color-mix(in srgb, var(--theme-accent) 40%, transparent); background: color-mix(in srgb, var(--theme-accent) 10%, transparent); color: var(--theme-fg); }
+.tag button { display: inline-flex; align-items: center; gap: 6px; min-height: 22px; border-radius: 999px; }
+.tag button:last-child { width: 22px; justify-content: center; }
+.tag button:hover { color: var(--theme-fg); }
+.tag button:last-child:hover { background: var(--theme-bg); }
+.tag button:focus-visible { outline: 2px solid var(--theme-accent); }
