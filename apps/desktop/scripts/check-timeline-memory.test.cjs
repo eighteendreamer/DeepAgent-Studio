@@ -197,6 +197,8 @@ test("no durable event disappears from the transcript without a decision", () =>
     McpInstructionsDelta: "bookkeeping about which servers announced",
     ToolsDiscovered: "deferred tool catalog bookkeeping",
     TodoReminderProgress: "durable pacing counters for the periodic todo reminder; the row it triggers is a model-visible attachment, not a transcript entry",
+    CompactionCheckpoint: "complete model-context replacement is consumed by the resume/checkpoint loader; the visible boundary is represented by ContextCompacted",
+    ContextPinChanged: "session-local pin state is consumed by context reconstruction and is intentionally not an additional conversation row",
   };
   const unmapped = [];
   for (const variant of variants) {
