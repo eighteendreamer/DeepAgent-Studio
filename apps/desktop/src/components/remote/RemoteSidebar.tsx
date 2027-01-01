@@ -49,6 +49,7 @@ interface ManagerProps extends RemoteSidebarProps {
   setManagerOpen: (open: boolean) => void;
   connectingId: string | null;
   setConnectingId: (id: string | null) => void;
+  openMode?: ManagerMode;
 }
 
 const statusDotClassName = (status: SshConnection["status"]) => {
@@ -73,6 +74,7 @@ export function RemoteConnectionManager({
   setManagerOpen,
   connectingId,
   setConnectingId,
+  openMode = "list",
 }: ManagerProps) {
   const { t } = useTranslation();
   const [connections, setConnections] = useState<SshConnection[]>([]);
@@ -81,7 +83,7 @@ export function RemoteConnectionManager({
   const selectionAttempt = useRef<{ id: string } | null>(null);
   const confirmation = useSshConnectionConfirmation();
   const [trustConnection, setTrustConnection] = useState<SshConnection | null>(null);
-  const [managerMode, setManagerMode] = useState<ManagerMode>("list");
+  const [managerMode, setManagerMode] = useState<ManagerMode>(openMode);
   const [form, setForm] = useState<SshConnectionForm>(emptyForm);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
   const [editingConn, setEditingConn] = useState<SshConnection | null>(null);
@@ -101,6 +103,10 @@ export function RemoteConnectionManager({
   useEffect(() => {
     if (managerOpen) loadConnections();
   }, [managerOpen]);
+
+  useEffect(() => {
+    if (managerOpen) setManagerMode(openMode);
+  }, [managerOpen, openMode]);
 
   useEffect(() => {
     return () => { selectionAttempt.current = null; ++listRevision.current; };

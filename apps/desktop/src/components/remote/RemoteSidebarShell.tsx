@@ -19,6 +19,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
   const [managerOpen, setManagerOpen] = useState(false);
   const [connectingId, setConnectingId] = useState<string | null>(null);
   const [started, setStarted] = useState(false);
+  const [managerMode, setManagerMode] = useState<"list" | "create">("list");
   const [connections, setConnections] = useState<Awaited<ReturnType<typeof sshListConnections>>>([]);
   const [search, setSearch] = useState("");
 
@@ -43,8 +44,9 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
     return `${connection.name} ${connection.username}@${connection.host}:${connection.port}`.toLocaleLowerCase().includes(query);
   });
 
-  const openConnectionManager = () => {
+  const openCreateConnection = () => {
     setStarted(true);
+    setManagerMode("create");
     loadConnections();
     setManagerOpen(true);
   };
@@ -68,7 +70,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
           aria-haspopup="dialog"
           aria-expanded={managerOpen}
           onPointerEnter={() => void Manager.preload().catch(() => {})}
-          onClick={openConnectionManager}
+          onClick={openCreateConnection}
           className="h-9 shrink-0 gap-1.5 rounded-xl px-3 text-[13px]"
         >
           <Plus className="size-4" aria-hidden="true" />
@@ -84,7 +86,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
                 key={connection.id}
                 type="button"
                 variant="ghost"
-                onClick={openConnectionManager}
+                onClick={() => props.onSelect(connection)}
                 className={`flex h-auto w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left transition-colors hover:bg-hover-bg ${selected?.id === connection.id ? "bg-sidebar-highlight" : ""}`}
               >
                 <Server className="size-4 shrink-0 text-text-secondary" aria-hidden="true" />
@@ -99,7 +101,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
         ) : (
           <button
             type="button"
-            onClick={openConnectionManager}
+            onClick={openCreateConnection}
             className="mt-10 flex w-full flex-col items-center rounded-xl border border-dashed border-border-theme px-4 py-8 text-center transition-colors hover:bg-hover-bg"
           >
             <Server className="mb-3 size-7 text-text-secondary" strokeWidth={1.5} aria-hidden="true" />
@@ -110,7 +112,7 @@ export function RemoteSidebar(props: RemoteSidebarProps) {
       </div>
 
       {(started || connectRequestId) && <Manager {...props} managerOpen={managerOpen} setManagerOpen={setManagerOpen}
-        connectingId={connectingId} setConnectingId={setConnectingId} />}
+        connectingId={connectingId} setConnectingId={setConnectingId} openMode={managerMode} />}
     </aside>
   );
 }
