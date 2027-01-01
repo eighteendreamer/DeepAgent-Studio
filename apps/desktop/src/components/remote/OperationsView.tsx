@@ -4,6 +4,7 @@ import {
   Container,
   Globe,
   Network,
+  PanelRightOpen,
   ShieldCheck,
   Server,
   type LucideIcon,
@@ -31,8 +32,15 @@ const TAB_COPY: Record<Exclude<OperationsTab, "servers">, { title: string; descr
   tunneling: { title: "内网穿透", description: "配置内网服务的访问通道", action: "新建隧道" },
 };
 
-export function OperationsView({ connection }: { connection?: SshConnection | null }) {
+export function OperationsView({
+  connection,
+  onCloseConnection,
+}: {
+  connection?: SshConnection | null;
+  onCloseConnection: () => void;
+}) {
   const [activeTab, setActiveTab] = useState<OperationsTab>("servers");
+  const [chatOpen, setChatOpen] = useState(true);
 
   return (
     <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base">
@@ -60,11 +68,28 @@ export function OperationsView({ connection }: { connection?: SshConnection | nu
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-label={chatOpen ? "收起远程聊天" : "打开远程聊天"}
+          aria-expanded={chatOpen}
+          aria-controls="remote-assistant"
+          onClick={() => setChatOpen((open) => !open)}
+          className="ml-auto flex size-8 shrink-0 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-hover-bg hover:text-text-base"
+        >
+          <PanelRightOpen className="size-4" strokeWidth={1.8} aria-hidden="true" />
+        </button>
       </nav>
 
       <div className="min-h-0 flex-1">
         {activeTab === "servers" ? (
-          connection?.status === "connected" ? <RemoteView connection={connection} /> : <RemoteEmptyState connection={connection} />
+          connection?.status === "connected" ? (
+            <RemoteView
+              connection={connection}
+              chatOpen={chatOpen}
+              onChatOpenChange={setChatOpen}
+              onCloseConnection={onCloseConnection}
+            />
+          ) : <RemoteEmptyState connection={connection} />
         ) : (
           <OperationsPlaceholder tab={activeTab} />
         )}

@@ -3612,7 +3612,11 @@ export function App() {
             )}
             {view === "remote" && (
               <div key={viewFrameKey} data-surface="remote" className="view-frame">
-                <OperationsView key={remoteConnection?.id ?? "no-connection"} connection={remoteConnection} />
+                <OperationsView
+                  key={remoteConnection?.id ?? "no-connection"}
+                  connection={remoteConnection}
+                  onCloseConnection={() => setRemoteConnection(null)}
+                />
               </div>
             )}
             {(view === "database" || visitedViews.includes("database")) && (

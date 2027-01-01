@@ -4,7 +4,7 @@ import type { FileEndpoint } from "./filePanelModel";
 import { Button } from "../shadcn/button";
 import { HoverInfo } from "../ui/HoverInfo";
 import { useEffect, useState } from "react";
-import { FileText, Loader2, PanelRightOpen, Terminal, X } from "lucide-react";
+import { FileText, Loader2, Server, Terminal, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { TerminalWorkspace, type TerminalOpenIntent } from "../terminal/TerminalWorkspace";
 import { RemoteChatPanel } from "./RemoteChatPanel";
@@ -39,6 +39,9 @@ const SyntaxHighlightedCode = deferredPage<React.ComponentProps<typeof import(".
 
 interface RemoteViewProps {
   connection: SshConnection;
+  chatOpen?: boolean;
+  onChatOpenChange?: (open: boolean) => void;
+  onCloseConnection?: () => void;
 }
 
 interface FileTab {
@@ -96,7 +99,7 @@ const languageForFile = (name: string) => {
   return EXT_LANGUAGE[ext] ?? "";
 };
 
-export function RemoteView({ connection }: RemoteViewProps) {
+export function RemoteView({ connection, chatOpen, onChatOpenChange, onCloseConnection }: RemoteViewProps) {
   const { t } = useTranslation();
   const [fileAction, setFileAction] = useState<FileAction | null>(null);
   const [terminalDirectory, setTerminalDirectory] = useState<{ endpoint: FileEndpoint; path: string; token: number }>();
@@ -104,8 +107,13 @@ export function RemoteView({ connection }: RemoteViewProps) {
   const [fileTabs, setFileTabs] = useState<FileTab[]>([]);
   const [activeKey, setActiveKey] = useState<string>("terminal-1");
   const [fileStates, setFileStates] = useState<Record<string, FileTabState>>({});
-  const [chatOpen, setChatOpen] = useState(true);
+  const [localChatOpen, setLocalChatOpen] = useState(true);
   const [activeTerminal, setActiveTerminal] = useState<TerminalViewHandle | null>(null);
+  const effectiveChatOpen = chatOpen ?? localChatOpen;
+  const setChatOpen = (open: boolean) => {
+    setLocalChatOpen(open);
+    onChatOpenChange?.(open);
+  };
 
   const [filesOpened, setFilesOpened] = useState(false);
   const connectionId = connection.id;
@@ -197,7 +205,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
   };
 
   const tabButtonClassName = (active: boolean) =>
-    `flex h-[30px] shrink-0 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] transition-colors ${
+    `flex h-[27px] shrink-0 items-center gap-1.5 rounded-[8px] px-2 text-[12px] transition-colors ${
       active
         ? "bg-bg-base text-text-base shadow-sm"
         : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
@@ -208,12 +216,20 @@ export function RemoteView({ connection }: RemoteViewProps) {
       <ResizablePanel id="remote-workspace" label={t("remoteView.workspace")} defaultSize={68.5} minSize={360}>
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden">
           <div
-            className="flex h-[55px] shrink-0 items-center gap-2.5 overflow-x-auto border-b border-border-theme px-3 [&_svg]:size-4 [&_svg]:stroke-[1.8]"
+            className="flex h-[38px] shrink-0 items-center gap-2 overflow-x-auto border-b border-border-theme px-3 [&_svg]:size-3.5 [&_svg]:stroke-[1.8]"
             data-custom-contextmenu="1"
           >
-            <div className="flex shrink-0 gap-[3px] rounded-[14px] bg-ui-tint-strong p-1">
-              <Button variant="ghost" size="sm" aria-pressed={activeKey === "files"} className={tabButtonClassName(activeKey === "files")} onClick={() => { setFilesOpened(true); setActiveKey("files"); }}>{t("remote.files.title")}</Button>
-              <Button variant="ghost" size="sm" aria-pressed={isTerminalTab(activeKey)} className={tabButtonClassName(isTerminalTab(activeKey))} onClick={() => setActiveKey("terminal-1")}><Terminal />{t("remote.tabTerminal")}</Button>
+            <div className="flex min-w-0 shrink-0 items-center gap-1 rounded-[9px] bg-ui-tint-strong px-1 py-0.5">
+              <Server className="ml-1 size-3.5 shrink-0 text-text-secondary" />
+              <span className="max-w-[160px] truncate px-1 text-[12px] text-text-base">{connection.name}</span>
+              <button
+                type="button"
+                aria-label={`关闭 ${connection.name}`}
+                className="flex size-5 shrink-0 items-center justify-center rounded-md text-text-secondary hover:bg-hover-bg hover:text-text-base"
+                onClick={() => onCloseConnection?.()}
+              >
+                <X className="size-3" />
+              </button>
             </div>
             {fileTabs.map((tab) => (
               <ContextMenu key={tab.id}>
@@ -247,12 +263,10 @@ export function RemoteView({ connection }: RemoteViewProps) {
                 </ContextMenuContent>
               </ContextMenu>
             ))}
-            <HoverInfo content={chatOpen ? t("remoteView.collapseChat") : t("remoteView.expandChat")}>
-              <Button variant="ghost" size="icon" className="ml-auto size-8 shrink-0 rounded-xl" aria-label={t("remoteView.toggleChat")} aria-expanded={chatOpen}
-                aria-controls="remote-assistant" onClick={() => setChatOpen((open) => !open)}>
-                <PanelRightOpen className="size-4" />
-              </Button>
-            </HoverInfo>
+            <div className="ml-auto flex shrink-0 gap-1 rounded-[9px] bg-ui-tint-strong p-0.5">
+              <Button variant="ghost" size="sm" aria-pressed={activeKey === "files"} className={tabButtonClassName(activeKey === "files")} onClick={() => { setFilesOpened(true); setActiveKey("files"); }}>{t("remote.files.title")}</Button>
+              <Button variant="ghost" size="sm" aria-pressed={isTerminalTab(activeKey)} className={tabButtonClassName(isTerminalTab(activeKey))} onClick={() => setActiveKey("terminal-1")}><Terminal />{t("remote.tabTerminal")}</Button>
+            </div>
           </div>
           <div className="min-h-0 flex-1">
             {filesOpened && <div className="h-full" style={{ display: activeKey === "files" ? undefined : "none" }}><FileWorkspace active={activeKey === "files"} key={connection.id} connection={connection} terminalDirectory={terminalDirectory} onOpenTerminal={(endpoint, cwd) => addTerminalTab(endpoint, cwd)} onOpenFile={openEndpointFile} onAdvancedCopy={(source, destination) => setFileAction({ kind: "copy", source, destination })} onExternalEdit={(connectionId, path) => setFileAction({ kind: "editor", connectionId, path })} onExtract={(connectionId, path, directory) => setFileAction({ kind: "extract", connectionId, path, directory })} /></div>}
@@ -316,7 +330,7 @@ export function RemoteView({ connection }: RemoteViewProps) {
         </div>
       </ResizablePanel>
       <ResizablePanel id="remote-assistant" label={t("remoteView.chat")} defaultSize={31.5} minSize={320} overlaySize={420}
-        collapsible collapsed={!chatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
+        collapsible collapsed={!effectiveChatOpen} onCollapsedChange={(collapsed) => setChatOpen(!collapsed)}>
         <RemoteChatPanel key={connection.id} connectionId={connection.id} connected terminal={activeTerminal} onClose={() => setChatOpen(false)} />
       </ResizablePanel>
     </ResizablePanels>
