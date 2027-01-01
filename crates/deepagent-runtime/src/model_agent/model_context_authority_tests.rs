@@ -55,6 +55,7 @@ async fn h111_proactive_prefire_consumer_books_regenerated_usage_once_even_when_
             .with_reactive_compactor(Arc::new(RegeneratedPrefire(adopted)))
             .with_proactive_compaction(1);
         agent.prefire_cache = Some(PrefireNote {
+            compaction_response_id: None,
             note: "old note".into(),
             prefix_end: 1,
             fingerprint: 0,

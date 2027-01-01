@@ -1283,15 +1283,7 @@ impl<'a> RunAssembler<'a> {
         let instruction_hooks_started = std::time::Instant::now();
         // A prepared/SDK run may start in a pre-created empty session. Inspect
         // its own lifecycle rather than the caller's continuation argument.
-        let has_prior_turn = prior_events
-            .iter()
-            .rev()
-            .take_while(|event| !matches!(event.payload, EventPayload::SessionStarted { .. }))
-            .any(|event| {
-                matches!(event.payload, EventPayload::TaskCreated { .. })
-                    || matches!(&event.payload, EventPayload::MessageAppended { message }
-                        if message.role == deepagent_core::message::Role::User)
-            });
+        let has_prior_turn = crate::input_runtime::has_prior_turn(&prior_events);
         if !has_prior_turn && !run_context.loaded_instructions.is_empty() {
             let cancel = cancellation.cancellation();
             for instruction in &run_context.loaded_instructions {
@@ -1604,10 +1596,8 @@ impl<'a> RunAssembler<'a> {
 
         let session_events_started = std::time::Instant::now();
         let session_sequence = deepagent_persistence::event_store::EventStore::new(self.db)
-            .load_session(session.id())?
-            .last()
-            .map(|event| event.sequence as i64)
-            .unwrap_or(0);
+            .event_count(session.id())?
+            .saturating_sub(1) as i64;
         append_run_preparation_phase(
             self.runtime_logs,
             &run_id,
@@ -2108,10 +2098,8 @@ impl<'a> RunAssembler<'a> {
         ));
 
         let session_sequence = deepagent_persistence::event_store::EventStore::new(self.db)
-            .load_session(session.id())?
-            .last()
-            .map(|event| event.sequence as i64)
-            .unwrap_or(0);
+            .event_count(session.id())?
+            .saturating_sub(1) as i64;
 
         let channel_gate =
             ChannelApprovalGate::new(self.coordinator.pending(), Arc::new(on_approval));

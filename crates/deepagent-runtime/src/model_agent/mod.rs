@@ -133,6 +133,8 @@ impl CompactionFailure {
 /// (`grok-build/.../session/compaction_config.rs` L38-55).
 #[derive(Debug, Clone)]
 pub struct PrefireNote {
+    /// Redacted provider identity for the accepted summary, if reported.
+    pub compaction_response_id: Option<String>,
     /// Pass-1 summary text of the summarized prefix (the NOTE₁).
     pub note: String,
     /// Number of leading live-conversation messages the summary covers (the
@@ -5633,6 +5635,7 @@ mod tests {
                 self.release.notified().await;
                 self.completed.notify_one();
                 Ok(Some(PrefireNote {
+                    compaction_response_id: None,
                     note: "audit note".into(),
                     prefix_end: 1,
                     fingerprint: 0,
@@ -5706,6 +5709,7 @@ mod tests {
                 _items: &[ResponseInputItem],
             ) -> Result<Option<PrefireNote>> {
                 Ok(Some(PrefireNote {
+                    compaction_response_id: None,
                     note: "prefire note".into(),
                     prefix_end: 1,
                     fingerprint: 0,

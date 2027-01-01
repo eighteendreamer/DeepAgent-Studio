@@ -206,7 +206,8 @@ impl RunAssembler<'_> {
             .ok_or_else(|| CoreError::not_found("prepared chat session"))?;
         let effective_env_mode = env_mode
             .or_else(|| (session.mode == deepagent_core::SessionMode::Remote).then_some("remote"));
-        let prior_events = EventStore::new(self.db).load_session(session_id.parse()?)?;
+        let (_, prior_events) =
+            crate::input_runtime::recover_turn(self.db, &SystemClock, session_id.parse()?)?;
         let tools = self.prepare_chat_tools(
             &root,
             session_project.clone(),

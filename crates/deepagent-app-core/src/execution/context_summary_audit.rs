@@ -432,6 +432,18 @@ async fn check_compaction_mode(
             .count(),
         1
     );
+    let checkpoint = events
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::CompactionCheckpoint { checkpoint } => Some(checkpoint),
+            _ => None,
+        })
+        .expect("one durable checkpoint");
+    assert_eq!(
+        checkpoint.compaction_response_id.as_deref(),
+        model_marker.map(|_| "fixture-response"),
+        "{mode}: only an accepted model summary owns a response ID"
+    );
     let replay = crate::input_runtime::response_items_from_events(&events);
     assert!(replay == sent, "{mode}: cold replay must equal live wire");
     let replay_text = serde_json::to_string(&replay).unwrap();

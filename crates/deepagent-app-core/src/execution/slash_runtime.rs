@@ -1301,6 +1301,7 @@ pub(crate) fn append_heuristic_compaction(
         expected,
         Default::default(),
         None,
+        None,
         &events,
     )? {
         return Err(CoreError::other("session changed during compaction"));

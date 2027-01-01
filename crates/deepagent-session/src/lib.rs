@@ -97,7 +97,35 @@ impl<'db, C: Clock> Session<'db, C> {
     /// This is the crash-recovery path: regardless of where execution stopped,
     /// folding the durable events reconstructs the exact prior state.
     pub fn recover(db: &'db Database, clock: &'db C, id: SessionId) -> Result<Self> {
-        Self::recover_with_events(db, clock, id).map(|(session, _)| session)
+        Self::recover_window(db, clock, id).map(|(session, _)| session)
+    }
+
+    /// Recover lifecycle counters and tasks without decoding retired model history.
+    /// The returned slice starts at the checkpoint, unless full replay was needed.
+    pub fn recover_window(
+        db: &'db Database,
+        clock: &'db C,
+        id: SessionId,
+    ) -> Result<(Self, Vec<Event>)> {
+        let store = EventStore::new(db);
+        let events = store.load_model_window(id)?;
+        let Some(mut state) = SessionState::from_window(id, &events) else {
+            return Self::recover_with_events(db, clock, id);
+        };
+        let record = store
+            .get_session(id)?
+            .filter(|_| !events.is_empty())
+            .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
+        state.mode = record.mode;
+        Ok((
+            Self {
+                db,
+                clock,
+                id,
+                state,
+            },
+            events,
+        ))
     }
 
     /// Return the exact validated cut used for the session fold. Consumers of

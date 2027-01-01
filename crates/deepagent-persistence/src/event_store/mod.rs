@@ -72,6 +72,9 @@ pub struct SessionVersion {
     pub history_digest: [u8; 32],
     pub window_number: u64,
     mode: SessionMode,
+    project_digest: Option<[u8; 32]>,
+    execution_config_digest: [u8; 32],
+    ended_at: Option<Timestamp>,
     session_id: SessionId,
 }
 
@@ -232,43 +235,67 @@ impl<'db> EventStore<'db> {
     }
 
     fn version_locked(&self, session_id: SessionId) -> Result<SessionVersion> {
-        let loaded = session_files::load(&self.db.session_files_root(), session_id)?
+        let root = self.db.session_files_root();
+        let physical = session_files::current_cursor(&root, session_id)?
             .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
+        let events = self.model_window_locked(session_id)?;
+        let config = self.execution_config_locked(session_id)?;
         let record = self
             .get_session(session_id)?
             .ok_or_else(|| CoreError::not_found(format!("session {session_id}")))?;
+        let last_sequence = events.last().map(|event| event.sequence);
+        // Each installed checkpoint already commits to its source digest.
+        // Rehash only that anchor and its suffix. A rewrite advances the file
+        // generation even if it recreates the same count and last sequence.
         Ok(SessionVersion {
-            generation: loaded.generation,
-            last_sequence: loaded.events.last().map(|event| event.sequence),
-            event_count: loaded.events.len() as u64,
-            history_digest: history_digest(&loaded.events)?,
-            window_number: loaded
-                .events
-                .iter()
-                .rev()
-                .find_map(|event| match &event.payload {
-                    EventPayload::CompactionCheckpoint { checkpoint }
-                        if checkpoint.is_complete() =>
-                    {
+            generation: physical.generation,
+            last_sequence,
+            event_count: last_sequence.map_or(0, |seq| seq.saturating_add(1)),
+            history_digest: history_digest(&events)?,
+            window_number: events
+                .first()
+                .and_then(|event| match &event.payload {
+                    EventPayload::CompactionCheckpoint { checkpoint } => {
                         Some(checkpoint.window_number)
                     }
                     _ => None,
                 })
                 .unwrap_or(0),
             mode: record.mode,
+            project_digest: record
+                .project
+                .as_deref()
+                .map(|p| Sha256::digest(p.as_bytes()).into()),
+            execution_config_digest: Sha256::digest(serde_json::to_vec(&config)?).into(),
+            ended_at: record.ended_at,
             session_id,
         })
     }
 
-    /// Model-only projection. Lifecycle, export and audit keep using the full log.
+    /// Read the latest complete anchor and subsequent records from the log.
     pub fn load_model_window(&self, session_id: SessionId) -> Result<Vec<Event>> {
         let root = self.db.session_files_root();
         let _lock = session_files::lock_session(&root, session_id)?;
-        let hint = self.db.with_conn(|c| c.query_row(
-            "SELECT generation,frame_offset,sequence,event_id FROM session_model_cursors WHERE session_id=?1",
-            [session_id.to_string()], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))
-        ).optional().map_err(map_sqlite))?;
-        Ok(session_files::model_window(&root, session_id, hint)?.unwrap_or_default())
+        self.model_window_locked(session_id)
+    }
+
+    fn model_window_locked(&self, session_id: SessionId) -> Result<Vec<Event>> {
+        let hint = self.db.with_conn(|c| {
+            c.query_row(
+                "SELECT generation,frame_offset,sequence,event_id FROM session_model_cursors
+             WHERE session_id=?1 AND typeof(generation)='integer' AND generation>0
+             AND typeof(frame_offset)='integer' AND frame_offset>0
+             AND typeof(sequence)='integer' AND sequence>=0 AND typeof(event_id)='text'",
+                [session_id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(map_sqlite)
+        })?;
+        Ok(
+            session_files::model_window(&self.db.session_files_root(), session_id, hint)?
+                .unwrap_or_default(),
+        )
     }
 
     /// Append only when the session still has the version captured before a
@@ -546,14 +573,20 @@ impl<'db> EventStore<'db> {
         &self,
         id: SessionId,
     ) -> Result<Option<deepagent_core::execution_config::SessionExecutionConfig>> {
-        let loaded = self
-            .load_session_file(id)?
-            .ok_or_else(|| CoreError::not_found(format!("session {id}")))?;
-        let config = loaded.header.execution_config;
-        if let Some(config) = &config {
-            config.validate()?;
-        }
-        Ok(config)
+        let _lock = session_files::lock_session(&self.db.session_files_root(), id)?;
+        self.execution_config_locked(id)
+    }
+
+    fn execution_config_locked(
+        &self,
+        id: SessionId,
+    ) -> Result<Option<deepagent_core::execution_config::SessionExecutionConfig>> {
+        // Parse and validate the authoritative header without loading the body.
+        Ok(
+            session_files::page::catalog_header(&self.db.session_files_root(), id)?
+                .ok_or_else(|| CoreError::not_found(format!("session {id}")))?
+                .execution_config,
+        )
     }
 
     /// Append `payload` to `session_id`'s stream, returning the full [`Event`]
@@ -2572,6 +2605,10 @@ mod tests {
             EventPayload::ContextCompacted { .. }
         ));
         assert_eq!(store.load_model_window(sid).unwrap(), full[1..]);
+        let anchored = store.session_version(sid).unwrap();
+        assert_eq!(anchored.event_count, full.len() as u64);
+        assert_eq!(anchored.history_digest, history_digest(&full[1..]).unwrap());
+        assert_eq!(anchored.window_number, 1);
         db.with_conn(|c| {
             assert_eq!(
                 c.execute("UPDATE session_model_cursors SET frame_offset=1", [])
@@ -2582,6 +2619,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(store.load_model_window(sid).unwrap(), full[1..]);
+        assert_eq!(store.session_version(sid).unwrap(), anchored);
+        db.with_conn(|c| {
+            c.execute("UPDATE session_model_cursors SET frame_offset=-1", [])
+                .map_err(map_sqlite)?;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(store.session_version(sid).unwrap(), anchored);
         store.truncate_after(sid, 0).unwrap();
         assert_eq!(store.load_model_window(sid).unwrap(), full[..1]);
     }

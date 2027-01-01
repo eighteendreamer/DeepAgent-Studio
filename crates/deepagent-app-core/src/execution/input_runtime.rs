@@ -28,6 +28,167 @@ pub(crate) struct AcceptedInputTurn<'db, C: Clock> {
     pub(crate) session_id: String,
 }
 
+// Only the non-model consumers of a turn need these historical records.
+// Preserve their real identities and sequence order. They precede the anchor
+// and are never appended to the model's replacement history.
+fn turn_record(payload: &EventPayload) -> bool {
+    matches!(
+        payload,
+        EventPayload::ToolsDiscovered { .. }
+            | EventPayload::McpInstructionsDelta { .. }
+            | EventPayload::UsageRecorded { .. }
+            | EventPayload::TodoReminderProgress { .. }
+            | EventPayload::GoalChanged { .. }
+            | EventPayload::GoalSettlementProposed { .. }
+            | EventPayload::RunTerminal { .. }
+            | EventPayload::TaskCreated { .. }
+            | EventPayload::ToolCallCompleted { .. }
+    ) || matches!(payload, EventPayload::ToolCallRequested { call }
+        if call.name == deepagent_builtins::SKILL_TOOL_NAME)
+}
+
+fn prior_turn_records(id: SessionId, window: &[Event]) -> Option<Vec<Event>> {
+    let Some(first) = window.first().filter(|e| e.sequence > 0) else {
+        return Some(Vec::new());
+    };
+    let EventPayload::CompactionCheckpoint { checkpoint } = &first.payload else {
+        return None;
+    };
+    let meta = checkpoint.resume_metadata.as_ref()?;
+    if meta["schema"] != 3
+        || checkpoint.session_id != id
+        || checkpoint.source_event_count != first.sequence
+    {
+        return None;
+    }
+    let records: Vec<Event> = serde_json::from_value(meta.get("turn_records")?.clone()).ok()?;
+    if !records
+        .iter()
+        .all(|e| e.session_id == id && e.sequence < first.sequence && turn_record(&e.payload))
+        || !records
+            .windows(2)
+            .all(|pair| pair[0].sequence < pair[1].sequence)
+    {
+        return None;
+    }
+    Some(records)
+}
+
+fn latest_user_sequence(events: &[Event]) -> Option<u64> {
+    events.iter().rev().find_map(|e| match &e.payload {
+        EventPayload::MessageAppended { message } if message.role == Role::User => Some(e.sequence),
+        EventPayload::CompactionCheckpoint { checkpoint }
+            if checkpoint.session_id == e.session_id =>
+        {
+            checkpoint
+                .resume_metadata
+                .as_ref()?
+                .get("latest_user_sequence")?
+                .as_u64()
+                .filter(|seq| *seq < e.sequence)
+        }
+        _ => None,
+    })
+}
+
+pub(crate) fn has_prior_turn(events: &[Event]) -> bool {
+    let start = events
+        .iter()
+        .rposition(|e| matches!(e.payload, EventPayload::SessionStarted { .. }))
+        .map_or(0, |i| i + 1);
+    let events = &events[start..];
+    latest_user_sequence(events).is_some()
+        || events
+            .iter()
+            .any(|e| matches!(e.payload, EventPayload::TaskCreated { .. }))
+}
+
+pub(crate) fn checkpoint_resume_metadata(
+    db: &Database,
+    id: SessionId,
+    window: &[Event],
+    strategy: &str,
+) -> Result<serde_json::Value> {
+    use deepagent_session::SessionState;
+    let full;
+    let (state, prior, events) = match (
+        SessionState::from_window(id, window),
+        prior_turn_records(id, window),
+    ) {
+        (Some(state), Some(prior)) => (state, prior, window),
+        _ => {
+            // Upgrade a historical checkpoint once, without trusting partial metadata.
+            full = deepagent_persistence::event_store::EventStore::new(db)
+                .load_session_for_model(id)?;
+            (
+                SessionState::replay(id, full.iter().map(|e| &e.payload)),
+                Vec::new(),
+                full.as_slice(),
+            )
+        }
+    };
+    let last_user = latest_user_sequence(events);
+    let mut skills = HashSet::new();
+    let mut latest_task = None;
+    let mut usage = None;
+    let mut todo = None;
+    let mut records = Vec::new();
+    for e in prior
+        .iter()
+        .chain(events)
+        .filter(|e| turn_record(&e.payload))
+    {
+        match &e.payload {
+            EventPayload::ToolCallRequested { call } => {
+                skills.insert(call.id.as_str());
+            }
+            EventPayload::ToolCallCompleted { call_id, .. } if !skills.remove(call_id.as_str()) => {
+                continue
+            }
+            EventPayload::UsageRecorded { .. } => {
+                usage = Some(e);
+                continue;
+            }
+            EventPayload::TodoReminderProgress { .. } => {
+                todo = Some(e);
+                continue;
+            }
+            EventPayload::TaskCreated { .. } => {
+                latest_task = Some(e);
+                continue;
+            }
+            _ => {}
+        }
+        records.push(e);
+    }
+    records.extend([usage, todo, latest_task].into_iter().flatten());
+    records.sort_unstable_by_key(|e| e.sequence);
+    let meta = serde_json::json!({"schema":3, "source":"deepagent", "strategy":strategy,
+        "session_state":state, "turn_records":records, "latest_user_sequence":last_user});
+    // A large task or skill catalog must not turn the checkpoint into another
+    // transcript. The full log is always the authoritative fallback.
+    if serde_json::to_vec(&meta)?.len() > 256 * 1024 {
+        return Ok(serde_json::json!({"schema":2, "source":"deepagent", "strategy":strategy}));
+    }
+    Ok(meta)
+}
+
+pub(crate) fn recover_turn<'db, C: Clock>(
+    db: &'db Database,
+    clock: &'db C,
+    id: SessionId,
+) -> Result<(Session<'db, C>, Vec<Event>)> {
+    let (session, mut events) = Session::recover_window(db, clock, id)?;
+    let Some(mut prior) = prior_turn_records(id, &events) else {
+        return Session::recover_with_events(db, clock, id);
+    };
+    if prior.is_empty() {
+        return Ok((session, events));
+    }
+    prior.append(&mut events);
+    Ok((session, prior))
+}
+
 /// Model-only reminder appended once before the next user input after an
 /// interrupted run. It deliberately is not persisted as a chat message: the
 /// durable `RunTerminal` event is the source of truth and the reminder is a
@@ -37,7 +198,9 @@ const ABORTED_TURN_REMINDER: &str = "The previous turn was aborted by the user. 
 fn latest_terminal_was_cancelled(events: &[Event]) -> bool {
     let mut latest_task = None;
     let mut cancelled = false;
-    for event in events {
+    let after_user =
+        latest_user_sequence(events).map_or(0, |seq| events.partition_point(|e| e.sequence <= seq));
+    for event in &events[after_user..] {
         match &event.payload {
             EventPayload::MessageAppended { message } if message.role == Role::User => {
                 latest_task = None;
@@ -182,7 +345,7 @@ where
     }
     let (mut session, prior_events) = match created_session {
         Some(session) => (session, Vec::new()),
-        None => Session::recover_with_events(db, clock, session_identity)?,
+        None => recover_turn(db, clock, session_identity)?,
     };
     if cancel_flag.load(std::sync::atomic::Ordering::Acquire) {
         return Err(CoreError::other(
@@ -348,7 +511,7 @@ fn compaction_boundary(events: &[Event]) -> Option<CompactionBoundary<'_>> {
 /// visible instead of risking cutting mid-pair — redundancy is cheap here,
 /// a broken tool pair is not. `None` means the caller must not write a
 /// verbatim-keeping boundary (it falls back to "summary plus whatever follows").
-fn without_user_tag(content: &str) -> &str {
+pub(crate) fn without_user_tag(content: &str) -> &str {
     if let Some((text, suffix)) = content.rsplit_once("\n[id:u") {
         if suffix
             .strip_suffix(']')
@@ -2314,6 +2477,91 @@ mod tests {
             !orphan,
             "a boundary must not leave a tool result without its call: {history2:?}"
         );
+    }
+
+    #[test]
+    fn cold_turn_restores_two_windows_without_replaying_retired_messages() {
+        use deepagent_persistence::event_store::EventStore;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("turn.sqlite");
+        let clock = deepagent_core::clock::SystemClock;
+        let id = {
+            let db = Database::open(&path).unwrap();
+            let mut session = Session::create(&db, &clock, Some("session")).unwrap();
+            session
+                .append(EventPayload::MessageAppended {
+                    message: Message::user("first"),
+                })
+                .unwrap();
+            let task = session.create_task("original task").unwrap();
+            session
+                .append(EventPayload::ToolsDiscovered {
+                    names: vec!["first_tool".into()],
+                })
+                .unwrap();
+            session
+                .append(EventPayload::McpInstructionsDelta {
+                    added: vec!["server".into()],
+                    removed: vec![],
+                })
+                .unwrap();
+            session
+                .append(EventPayload::RunTerminal {
+                    run_id: None,
+                    task_id: Some(task),
+                    kind: "cancelled".into(),
+                    reason: None,
+                })
+                .unwrap();
+            crate::slash_runtime::append_heuristic_compaction(&db, &session, "manual").unwrap();
+            let (mut resumed, prior) = recover_turn(&db, &clock, session.id()).unwrap();
+            assert!(latest_terminal_was_cancelled(&prior));
+            assert!(has_prior_turn(&prior));
+            assert!(resumed.state().task(task).is_some());
+            resumed
+                .append(EventPayload::MessageAppended {
+                    message: Message::user("second"),
+                })
+                .unwrap();
+            resumed
+                .append(EventPayload::ToolsDiscovered {
+                    names: vec!["second_tool".into()],
+                })
+                .unwrap();
+            crate::slash_runtime::append_heuristic_compaction(&db, &resumed, "manual").unwrap();
+            resumed
+                .append(EventPayload::MessageAppended {
+                    message: Message::assistant("suffix"),
+                })
+                .unwrap();
+            session.id()
+        };
+        let db = Database::open(&path).unwrap();
+        let (session, prior) = recover_turn(&db, &clock, id).unwrap();
+        let full = EventStore::new(&db).load_session_for_model(id).unwrap();
+        assert_eq!(
+            session.state(),
+            &deepagent_session::SessionState::replay(id, full.iter().map(|e| &e.payload))
+        );
+        assert_eq!(session.state().message_count, 3);
+        assert!(!latest_terminal_was_cancelled(&prior));
+        assert_eq!(
+            collect_discovered_tools_from_events(&prior),
+            ["first_tool", "second_tool"]
+        );
+        assert_eq!(
+            collect_announced_mcp_servers_from_events(&prior),
+            HashSet::from(["server".to_owned()])
+        );
+        assert_eq!(
+            response_items_from_events(&prior),
+            response_items_from_events(&full)
+        );
+        assert!(prior.len() < full.len());
+        assert!(!prior.iter().any(|e| matches!(&e.payload, EventPayload::MessageAppended { message } if message.role == Role::User)));
+        let fork = Session::fork(&db, &clock, id, full.last().unwrap().sequence).unwrap();
+        assert_eq!(fork.state().id, fork.id());
+        assert_eq!(fork.state().message_count, 3);
     }
 
     #[test]

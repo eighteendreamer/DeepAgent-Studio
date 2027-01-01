@@ -11,7 +11,7 @@ use deepagent_core::id::{SessionId, TaskId};
 use deepagent_core::task::TaskState;
 
 /// Snapshot of a single task within the session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct TaskView {
     /// Task id.
     pub id: TaskId,
@@ -22,7 +22,7 @@ pub struct TaskView {
 }
 
 /// The folded state of a session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SessionState {
     /// Session id.
     pub id: SessionId,
@@ -67,6 +67,39 @@ impl SessionState {
             state.apply(p);
         }
         state
+    }
+
+    /// Fold an authoritative model window. A copied checkpoint (fork), an
+    /// old format, or an incomplete snapshot must use full transcript replay.
+    pub fn from_window(id: SessionId, events: &[deepagent_core::event::Event]) -> Option<Self> {
+        let Some((first, tail)) = events.split_first() else {
+            return Some(Self::new(id));
+        };
+        if first.sequence == 0 {
+            return Some(Self::replay(id, events.iter().map(|event| &event.payload)));
+        }
+        let EventPayload::CompactionCheckpoint { checkpoint } = &first.payload else {
+            return None;
+        };
+        if !checkpoint.is_complete()
+            || checkpoint.session_id != id
+            || first.session_id != id
+            || checkpoint.source_event_count != first.sequence
+        {
+            return None;
+        }
+        let meta = checkpoint.resume_metadata.as_ref()?;
+        if meta["schema"] != 3 {
+            return None;
+        }
+        let mut state: Self = serde_json::from_value(meta.get("session_state")?.clone()).ok()?;
+        if state.id != id {
+            return None;
+        }
+        for event in tail {
+            state.apply(&event.payload);
+        }
+        Some(state)
     }
 
     /// Apply a single event payload to the state (the fold step).

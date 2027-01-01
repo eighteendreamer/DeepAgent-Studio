@@ -246,6 +246,7 @@ mod tests {
                 version,
                 Default::default(),
                 None,
+                None,
                 &store.load_model_window(session).unwrap()
             )
             .unwrap());
@@ -262,9 +263,9 @@ mod tests {
         let db = Arc::new(Database::open(&path).unwrap());
         let events = EventStore::new(&db).load_model_window(session).unwrap();
         let replay = crate::input_runtime::response_items_from_events(&events);
-        assert_eq!(replay[1].client_tool_call_id(), Some("call"));
+        assert_eq!(replay[0].client_tool_call_id(), Some("call"));
         let deepagent_core::response_item::ResponseItem::FunctionCallOutput { call_id, output } =
-            &replay[2]
+            &replay[1]
         else {
             panic!("missing recovered receipt")
         };

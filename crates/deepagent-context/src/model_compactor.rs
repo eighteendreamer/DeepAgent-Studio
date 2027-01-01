@@ -24,6 +24,35 @@ use deepagent_models::{
 
 use crate::compaction::{HeuristicSummarizer, Summarizer, TaskSummary};
 
+/// Capture only the protocol adapter's already validated and redacted identity.
+/// A fresh observer per attempt prevents a failed retry from donating its ID.
+#[derive(Default)]
+struct SummaryObserver {
+    accounting: Option<CallUsageObserver>,
+    response_id: Option<String>,
+}
+
+impl deepagent_models::DeltaObserver for SummaryObserver {
+    fn on_event(&mut self, event: deepagent_models::stream::ModelStreamEvent) {
+        if let deepagent_models::stream::ModelStreamEvent::ResponseStreamEvent {
+            response_id: Some(id),
+            ..
+        } = &event
+        {
+            self.response_id = Some(id.clone());
+        }
+        if let Some(observer) = &mut self.accounting {
+            observer.on_event(event);
+        }
+    }
+
+    fn on_usage(&mut self, usage: Usage, raw: &serde_json::Value) {
+        if let Some(observer) = &mut self.accounting {
+            observer.on_usage(usage, raw);
+        }
+    }
+}
+
 /// Summarizes older conversation turns into a [`TaskSummary`] via a model call,
 /// with a deterministic heuristic fallback.
 pub struct ModelCompactor {
@@ -133,8 +162,18 @@ impl ModelCompactor {
         prior: &TaskSummary,
         older_turns: &[String],
     ) -> (TaskSummary, Usage) {
+        let (summary, usage, _) = self.summarize_with_id(goal, prior, older_turns).await;
+        (summary, usage)
+    }
+
+    pub async fn summarize_with_id(
+        &self,
+        goal: &str,
+        prior: &TaskSummary,
+        older_turns: &[String],
+    ) -> (TaskSummary, Usage, Option<String>) {
         match self
-            .summarize_accounted_cancelled(goal, prior, older_turns, None)
+            .summarize_with_id_cancelled(goal, prior, older_turns, None)
             .await
         {
             Ok(result) => result,
@@ -143,6 +182,7 @@ impl ModelCompactor {
                 (
                     HeuristicSummarizer.summarize(goal, prior, older_turns),
                     failure.usage,
+                    None,
                 )
             }
         }
@@ -158,16 +198,29 @@ impl ModelCompactor {
         older_turns: &[String],
         cancel: Option<Arc<AtomicBool>>,
     ) -> std::result::Result<(TaskSummary, Usage), ModelCompactionError> {
-        let (summary, spent) = self
+        self.summarize_with_id_cancelled(goal, prior, older_turns, cancel)
+            .await
+            .map(|(summary, usage, _)| (summary, usage))
+    }
+
+    pub async fn summarize_with_id_cancelled(
+        &self,
+        goal: &str,
+        prior: &TaskSummary,
+        older_turns: &[String],
+        cancel: Option<Arc<AtomicBool>>,
+    ) -> std::result::Result<(TaskSummary, Usage, Option<String>), ModelCompactionError> {
+        let (summary, spent, id) = self
             .try_model_summary(goal, prior, older_turns, cancel)
             .await?;
         match summary {
-            Some(summary) => Ok((summary, spent)),
+            Some(summary) => Ok((summary, spent, id)),
             None => {
                 tracing::warn!("model compaction failed; falling back to heuristic summarizer");
                 Ok((
                     HeuristicSummarizer.summarize(goal, prior, older_turns),
                     spent,
+                    None,
                 ))
             }
         }
@@ -185,10 +238,11 @@ impl ModelCompactor {
         prior: &TaskSummary,
         older_turns: &[String],
         cancel: Option<Arc<AtomicBool>>,
-    ) -> std::result::Result<(Option<TaskSummary>, Usage), ModelCompactionError> {
+    ) -> std::result::Result<(Option<TaskSummary>, Usage, Option<String>), ModelCompactionError>
+    {
         let mut spent = Usage::default();
         if older_turns.is_empty() {
-            return Ok((Some(prior.clone()), spent));
+            return Ok((Some(prior.clone()), spent, None));
         }
         let mut keep_from = 0usize;
         for attempt in 0..=MAX_PTL_RETRIES {
@@ -203,7 +257,7 @@ impl ModelCompactor {
             }
             let slice = &older_turns[keep_from..];
             if slice.is_empty() {
-                return Ok((None, spent));
+                return Ok((None, spent, None));
             }
             let mut user = build_user_prompt(goal, prior, slice);
             if let Some(instructions) = &self.custom_instructions {
@@ -224,27 +278,29 @@ impl ModelCompactor {
                     usage: spent,
                 })?;
             }
-            let mut accounting = self
-                .call_usage_sink
-                .as_ref()
-                .map(|sink| CallUsageObserver::new(sink.clone(), self.model.clone(), false));
-            let mut noop = deepagent_models::stream::NoopObserver;
-            let observer: &mut dyn deepagent_models::DeltaObserver = match accounting.as_mut() {
-                Some(observer) => observer,
-                None => &mut noop,
+            let mut observer = SummaryObserver {
+                accounting: self
+                    .call_usage_sink
+                    .as_ref()
+                    .map(|sink| CallUsageObserver::new(sink.clone(), self.model.clone(), false)),
+                response_id: None,
             };
             let response = match cancel.clone() {
                 Some(flag) => {
                     self.client
-                        .stream_response_observed_cancelled(request, observer, flag)
+                        .stream_response_observed_cancelled(request, &mut observer, flag)
                         .await
                 }
                 None => {
                     self.client
-                        .stream_response_observed(request, observer)
+                        .stream_response_observed(request, &mut observer)
                         .await
                 }
             };
+            let SummaryObserver {
+                mut accounting,
+                response_id,
+            } = observer;
             if let (Some(observer), Ok(response)) = (&mut accounting, &response) {
                 observer.completed(response.usage, response.raw_usage.as_ref());
             }
@@ -281,6 +337,7 @@ impl ModelCompactor {
                         parse_summary_json(&content)
                             .map(|parsed| merge_into_prior(prior, parsed, goal)),
                         spent,
+                        response_id,
                     ));
                 }
                 Err(error) => {
@@ -297,7 +354,7 @@ impl ModelCompactor {
                         });
                     }
                     if failure != ModelFailureKind::ContextOverflow || attempt == MAX_PTL_RETRIES {
-                        return Ok((None, spent));
+                        return Ok((None, spent, None));
                     }
                     keep_from += 1;
                     tracing::warn!(
@@ -309,7 +366,7 @@ impl ModelCompactor {
                 }
             }
         }
-        Ok((None, spent))
+        Ok((None, spent, None))
     }
 }
 
@@ -896,13 +953,14 @@ mod tests {
             deepagent_models::ModelConfig::deepseek("test"),
         ));
         let compactor = ModelCompactor::new(client, "deepseek-flash");
-        let summary = compactor
-            .summarize(
+        let (summary, _, response_id) = compactor
+            .summarize_with_id(
                 "g",
                 &TaskSummary::default(),
                 &["a".into(), "b".into(), "c".into(), "d".into()],
             )
             .await;
+        assert_eq!(response_id.as_deref(), Some("fixture-response"));
         // The PTL retry dropped only the oldest safe turn and succeeded on the
         // second call.
         assert_eq!(summary.goal, "g");

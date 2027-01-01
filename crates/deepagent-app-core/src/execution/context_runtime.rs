@@ -269,7 +269,7 @@ impl HookedReactiveContextCompactor {
         &self,
         zone: &[ResponseInputItem],
         custom: Option<&str>,
-    ) -> (String, deepagent_models::Usage) {
+    ) -> (String, deepagent_models::Usage, Option<String>) {
         let store = crate::session_memory::SessionMemoryStore::new(self.db.clone());
         if let Some(note) = custom
             .is_none()
@@ -280,16 +280,13 @@ impl HookedReactiveContextCompactor {
                 format!("Session notes maintained during this conversation:\n{note}"),
                 &self.db.session_transcript_dir(self.session_id),
             );
-            return (summary, deepagent_models::Usage::default());
+            return (summary, deepagent_models::Usage::default(), None);
         }
-        let rendered = zone
-            .iter()
-            .map(render_response_item_for_compaction)
-            .collect::<Vec<_>>();
+        let rendered = render_summary_groups(zone);
         let goal = latest_user_content_from_response_items(zone).unwrap_or_default();
-        let (summary, usage) = self
+        let (summary, usage, response_id) = self
             .model_compactor(custom)
-            .summarize_accounted(&goal, &deepagent_context::TaskSummary::default(), &rendered)
+            .summarize_with_id(&goal, &deepagent_context::TaskSummary::default(), &rendered)
             .await;
         let mut summary_block = summary.to_context_block();
         // Post-compaction re-injection (Phase E): modified files, failed checks
@@ -305,6 +302,7 @@ impl HookedReactiveContextCompactor {
                 &self.db.session_transcript_dir(self.session_id),
             ),
             usage,
+            response_id,
         )
     }
 
@@ -312,7 +310,7 @@ impl HookedReactiveContextCompactor {
         &self,
         zone: &[Message],
         custom: Option<&str>,
-    ) -> (String, deepagent_models::Usage) {
+    ) -> (String, deepagent_models::Usage, Option<String>) {
         let (_, items) = deepagent_models::response_items_from_messages(zone);
         self.summarize_response_item_zone(&items, custom).await
     }
@@ -349,7 +347,8 @@ impl HookedReactiveContextCompactor {
         zone: &[ResponseInputItem],
         cancel: Option<Arc<AtomicBool>>,
         custom: Option<&str>,
-    ) -> std::result::Result<(String, deepagent_models::Usage), CompactionFailure> {
+    ) -> std::result::Result<(String, deepagent_models::Usage, Option<String>), CompactionFailure>
+    {
         if cancel
             .as_ref()
             .is_some_and(|flag| flag.load(Ordering::Acquire))
@@ -369,16 +368,13 @@ impl HookedReactiveContextCompactor {
                 format!("Session notes maintained during this conversation:\n{note}"),
                 &self.db.session_transcript_dir(self.session_id),
             );
-            return Ok((summary, deepagent_models::Usage::default()));
+            return Ok((summary, deepagent_models::Usage::default(), None));
         }
-        let rendered = zone
-            .iter()
-            .map(render_response_item_for_compaction)
-            .collect::<Vec<_>>();
+        let rendered = render_summary_groups(zone);
         let goal = latest_user_content_from_response_items(zone).unwrap_or_default();
-        let (summary, usage) = self
+        let (summary, usage, response_id) = self
             .model_compactor(custom)
-            .summarize_accounted_cancelled(
+            .summarize_with_id_cancelled(
                 &goal,
                 &deepagent_context::TaskSummary::default(),
                 &rendered,
@@ -406,6 +402,7 @@ impl HookedReactiveContextCompactor {
                 &self.db.session_transcript_dir(self.session_id),
             ),
             usage,
+            response_id,
         ))
     }
 
@@ -478,15 +475,15 @@ impl HookedReactiveContextCompactor {
             .map_err(|error| CompactionFailure::new(error, Default::default()))?;
         let count = |items: &[ResponseInputItem]| self.measure_native_items(instructions, items);
         let tokens_before = count(items);
-        let (summary_block, summary_usage) = self
+        let (summary_block, summary_usage, compaction_response_id) = self
             .summarize_response_item_zone_cancelled(
                 &items[..split],
                 cancel.clone(),
                 custom.as_deref(),
             )
             .await?;
-        let compacted_items = replacement_window(items, split, &summary_block);
-        let tokens_after = count(&compacted_items);
+        let (compacted_items, tokens_after) =
+            measured_window(items, split, &summary_block, tokens_before, count);
         if tokens_after >= tokens_before {
             self.breaker
                 .lock()
@@ -548,6 +545,7 @@ impl HookedReactiveContextCompactor {
                 replacement_history,
                 expected_version,
                 summary_usage,
+                compaction_response_id,
             )
             .map_err(|error| CompactionFailure::new(error, summary_usage))?
         {
@@ -577,7 +575,7 @@ impl HookedReactiveContextCompactor {
         let Some(split) = pairing_safe_response_item_compaction_split(items) else {
             return Ok(None);
         };
-        let (summary_block, summary_usage) = self
+        let (summary_block, summary_usage, compaction_response_id) = self
             .summarize_response_item_zone_cancelled(&items[..split], cancel.clone(), None)
             .await?;
         if cancel
@@ -590,9 +588,10 @@ impl HookedReactiveContextCompactor {
             ));
         }
         Ok(Some(PrefireNote {
+            compaction_response_id,
             note: summary_block,
             prefix_end: split,
-            fingerprint: fingerprint_response_item_prefix(&items[..split]),
+            fingerprint: fingerprint_prefix(&items[..split]),
             usage: summary_usage,
         }))
     }
@@ -615,7 +614,7 @@ impl HookedReactiveContextCompactor {
         }
         if note.prefix_end == 0
             || note.prefix_end > items.len()
-            || fingerprint_response_item_prefix(&items[..note.prefix_end]) != note.fingerprint
+            || fingerprint_prefix(&items[..note.prefix_end]) != note.fingerprint
         {
             return Ok(CompactionOutcome::observed(note.usage));
         }
@@ -645,10 +644,10 @@ impl HookedReactiveContextCompactor {
         let custom = compaction_custom_instructions(&before)
             .map_err(|error| CompactionFailure::new(error, note.usage))?;
         let mut usage = note.usage;
-        let summary = if custom.is_some() {
+        let (summary, compaction_response_id) = if custom.is_some() {
             // Pass-1 ran before this side-effectful hook. Regenerate the actual
             // source prefix once; a cached summary cannot honor missing facts.
-            let (summary, spent) = self
+            let (summary, spent, response_id) = self
                 .summarize_response_item_zone_cancelled(
                     &items[..note.prefix_end],
                     cancel.clone(),
@@ -660,14 +659,19 @@ impl HookedReactiveContextCompactor {
                     CompactionFailure::new(failure.error, usage)
                 })?;
             usage.absorb(spent);
-            summary
+            (summary, response_id)
         } else {
-            note.note.clone()
+            (note.note.clone(), note.compaction_response_id.clone())
         };
         let tokens_before = self.measure_native_items(instructions, items);
         let tail = &items[note.prefix_end..];
-        let compacted_items = replacement_window(items, note.prefix_end, &summary);
-        let tokens_after = self.measure_native_items(instructions, &compacted_items);
+        let (compacted_items, tokens_after) = measured_window(
+            items,
+            note.prefix_end,
+            &summary,
+            tokens_before,
+            |candidate| self.measure_native_items(instructions, candidate),
+        );
         if tokens_after >= tokens_before {
             return Ok(CompactionOutcome::observed(usage));
         }
@@ -707,6 +711,7 @@ impl HookedReactiveContextCompactor {
                 &compacted_items,
                 expected_version,
                 usage,
+                compaction_response_id,
             )
             .map_err(|error| CompactionFailure::new(error, usage))?
         {
@@ -765,10 +770,18 @@ impl HookedReactiveContextCompactor {
         replacement_history: &[ResponseInputItem],
         expected: SessionVersion,
         usage: deepagent_models::Usage,
+        compaction_response_id: Option<String>,
     ) -> Result<bool> {
         let store = deepagent_persistence::event_store::EventStore::new(&self.db);
         let events = store.load_model_window(self.session_id)?;
         let origin = self.client.model_origin(&self.model);
+        // Check the reconstructed sections rather than comparing delta text
+        // to a full snapshot. A stale live prefix must not rewrite host state.
+        let durable = crate::input_runtime::response_items_from_events(&events);
+        if !baseline_matches(&durable, replacement_history) {
+            tracing::info!(session_id=%self.session_id, "discarded compaction with a conflicting runtime snapshot");
+            return Ok(false);
+        }
         let cut = crate::input_runtime::sequence_of_route_tail(&events, tail, origin.as_ref())
             .ok_or_else(|| {
                 CoreError::invalid("cannot resolve native compaction tail in durable session log")
@@ -784,6 +797,7 @@ impl HookedReactiveContextCompactor {
             replacement_history.to_vec(),
             expected,
             usage,
+            compaction_response_id,
             origin,
             &events,
         )
@@ -800,6 +814,7 @@ impl HookedReactiveContextCompactor {
         replacement_messages: &[Message],
         expected: SessionVersion,
         usage: deepagent_models::Usage,
+        compaction_response_id: Option<String>,
     ) -> Result<bool> {
         let store = deepagent_persistence::event_store::EventStore::new(&self.db);
         let events = store.load_model_window(self.session_id)?;
@@ -822,6 +837,7 @@ impl HookedReactiveContextCompactor {
             history,
             expected,
             usage,
+            compaction_response_id,
             None,
             &events,
         )
@@ -840,6 +856,7 @@ pub(crate) fn install_window(
     replacement_history: Vec<ResponseInputItem>,
     expected: SessionVersion,
     usage: deepagent_models::Usage,
+    compaction_response_id: Option<String>,
     origin: Option<deepagent_core::event::ModelOrigin>,
     events: &[Event],
 ) -> Result<bool> {
@@ -867,11 +884,11 @@ pub(crate) fn install_window(
             keep_tool_pair: true,
         },
         window_number: expected.window_number.saturating_add(1),
-        compaction_response_id: None,
+        compaction_response_id,
         latest_token_usage: Some(serde_json::to_value(usage)?),
-        resume_metadata: Some(
-            serde_json::json!({"schema":2,"source":"deepagent","strategy":strategy}),
-        ),
+        resume_metadata: Some(crate::input_runtime::checkpoint_resume_metadata(
+            db, session_id, events, strategy,
+        )?),
     };
     let installed = deepagent_persistence::event_store::EventStore::new(db).install_compaction(
         expected,
@@ -887,35 +904,13 @@ pub(crate) fn install_window(
     Ok(installed)
 }
 
-/// Cheap fingerprint of a conversation prefix for prefire NOTE₁ validity
-/// (Grok `compaction.rs::fingerprint_prefix`). A mismatch means the prefix
-/// changed (edit / rewind / branch) since pass-1, so the cached note no longer
-/// summarizes the current prefix and must be dropped.
-fn fingerprint_prefix(items: &[Message]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    items.len().hash(&mut hasher);
-    for message in items {
-        let tag: u8 = match message.role {
-            deepagent_core::message::Role::System => 0,
-            deepagent_core::message::Role::User => 1,
-            deepagent_core::message::Role::Assistant => 2,
-            deepagent_core::message::Role::Tool => 3,
-        };
-        tag.hash(&mut hasher);
-        render_message_for_compaction(message).hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-fn fingerprint_response_item_prefix(items: &[ResponseInputItem]) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    items.len().hash(&mut hasher);
-    for item in items {
-        render_response_item_for_compaction(item).hash(&mut hasher);
-    }
-    hasher.finish()
+/// Key speculative summaries by the complete serialized prefix. Rendered
+/// prose loses attachment identities, private reasoning and tool metadata.
+fn fingerprint_prefix<T: serde::Serialize>(items: &[T]) -> u64 {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, items).expect("serializable history items");
+    u64::from_le_bytes(hash.finalize()[..8].try_into().unwrap())
 }
 
 #[async_trait]
@@ -1030,7 +1025,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         }
 
         // Stage 2 — full structured summary of the compacted zone.
-        let (summary_block, summary_usage) =
+        let (summary_block, summary_usage, compaction_response_id) =
             self.summarize_zone(&body[..split], custom.as_deref()).await;
 
         let mut compacted = Vec::with_capacity(system_end + 1 + body.len() - split);
@@ -1073,6 +1068,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             &compacted,
             expected_version,
             summary_usage,
+            compaction_response_id,
         )? {
             return Ok(None);
         }
@@ -1146,8 +1142,10 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             return Ok(None);
         };
         let prefix_end = system_end + split;
-        let (summary_block, summary_usage) = self.summarize_zone(&body[..split], None).await;
+        let (summary_block, summary_usage, compaction_response_id) =
+            self.summarize_zone(&body[..split], None).await;
         Ok(Some(PrefireNote {
+            compaction_response_id,
             note: summary_block,
             prefix_end,
             fingerprint: fingerprint_prefix(&messages[..prefix_end]),
@@ -1223,14 +1221,14 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
         }
         let custom = compaction_custom_instructions(&before)?;
         let mut usage = note.usage;
-        let summary = if custom.is_some() {
-            let (summary, spent) = self
+        let (summary, compaction_response_id) = if custom.is_some() {
+            let (summary, spent, response_id) = self
                 .summarize_zone(&messages[system_end..note.prefix_end], custom.as_deref())
                 .await;
             usage.absorb(spent);
-            summary
+            (summary, response_id)
         } else {
-            note.note.clone()
+            (note.note.clone(), note.compaction_response_id.clone())
         };
 
         let counter = HeuristicTokenizer::new();
@@ -1279,6 +1277,7 @@ impl ReactiveContextCompactor for HookedReactiveContextCompactor {
             &compacted,
             expected_version,
             usage,
+            compaction_response_id,
         )? {
             return Ok(None);
         }
@@ -1420,12 +1419,93 @@ fn response_item_carries_text(item: &ResponseInputItem) -> bool {
     }
 }
 
+fn baseline_matches(source: &[ResponseInputItem], candidate: &[ResponseInputItem]) -> bool {
+    use deepagent_core::runtime_snapshot::{latest_snapshot, retain_latest_snapshot};
+    let mut expected = Vec::new();
+    retain_latest_snapshot(source, &mut expected);
+    if expected.is_empty() && latest_snapshot(source).is_some() {
+        return false; // missing or inconsistent delta baseline
+    }
+    let mut actual = Vec::new();
+    retain_latest_snapshot(candidate, &mut actual);
+    expected == actual && (actual.len() == 1 || latest_snapshot(candidate).is_none())
+}
+
+/// Keep recent user text independently of tool receipts. A partially kept
+/// occurrence keeps its identifier and never revives a discarded media file.
+fn retained_user_text(content: &str, budget: usize) -> Option<(String, usize)> {
+    use deepagent_context::TokenCounter;
+    let counter = HeuristicTokenizer::new();
+    let count = |s: &str| counter.count(&format!("user: {s}"));
+    let cost = count(content);
+    if cost <= budget {
+        return Some((content.to_owned(), cost));
+    }
+    let body = crate::input_runtime::without_user_tag(content);
+    let tag = &content[body.len()..];
+    let marker = "\n[… truncated …]\n";
+    let mut low = 0;
+    let mut high = body.len().min(budget.saturating_mul(12));
+    let mut best = None;
+    while low < high {
+        let mid = low + (high - low).div_ceil(2);
+        let mut left = mid.div_ceil(2);
+        let mut right = body.len() - mid / 2;
+        while !body.is_char_boundary(left) {
+            left -= 1;
+        }
+        while !body.is_char_boundary(right) {
+            right += 1;
+        }
+        let text = format!("{}{marker}{}{tag}", &body[..left], &body[right..]);
+        let used = count(&text);
+        if used <= budget {
+            if left > 0 || right < body.len() {
+                best = Some((text, used));
+            }
+            low = mid;
+        } else {
+            high = mid - 1;
+        }
+    }
+    best
+}
+
+const USER_HISTORY_TOKENS: usize = 20_000;
+
+fn measured_window(
+    items: &[ResponseInputItem],
+    split: usize,
+    summary: &str,
+    before: u64,
+    measure: impl Fn(&[ResponseInputItem]) -> u64,
+) -> (Vec<ResponseInputItem>, u64) {
+    let mut result = replacement_window(items, split, summary);
+    let mut after = measure(&result);
+    if after >= before {
+        // A provider tokenizer may disagree with the estimate. Reuse the same
+        // summary, intact pairs and live suffix before declaring it ineffective.
+        result = replacement_with_budget(items, split, summary, 0);
+        after = measure(&result);
+    }
+    (result, after)
+}
+
 /// Prefer explicitly retained tool receipts to ordinary prefix traffic. Keep
 /// the request and output together, without reviving other calls or media.
 pub(crate) fn replacement_window(
     items: &[ResponseInputItem],
     split: usize,
     summary: &str,
+) -> Vec<ResponseInputItem> {
+    replacement_with_budget(items, split, summary, USER_HISTORY_TOKENS)
+}
+
+fn replacement_with_budget(
+    items: &[ResponseInputItem],
+    split: usize,
+    summary: &str,
+    user_budget: usize,
 ) -> Vec<ResponseInputItem> {
     use deepagent_context::TokenCounter;
     use deepagent_core::response_item::ResponseItem::*;
@@ -1435,29 +1515,84 @@ pub(crate) fn replacement_window(
     let remaining = ContextPolicy::KEEP_WINDOW
         .max_tokens
         .saturating_sub(tail.iter().map(cost).sum::<usize>());
-    let (retained, _) = retained_pairs(prefix, tail, remaining);
-    let mut result = vec![Message {
+    let (mut selected, pinned) = retained_pairs(prefix, tail, remaining);
+    let summary = Message {
         role: "user".into(),
         content: format!(
             "{}\n{summary}",
             crate::input_runtime::COMPACTED_SUMMARY_HEADER
         ),
-    }];
-    for (call, receipt) in retained.into_iter().rev() {
-        result.push(call.clone());
-        result.push(receipt);
+    };
+    // A fully manual cut explicitly asks for a summary-only conversation.
+    // Automatic cuts retain recent user occurrences ahead of the summary.
+    if !tail.is_empty() && user_budget > 0 {
+        let fixed = pinned.saturating_add(cost(&summary));
+        let live_user_tokens: usize = tail
+            .iter()
+            .filter(|item| {
+                matches!(item,
+                    Message { role, .. } | InputMessage { role, .. } if role == "user"
+                )
+            })
+            .map(cost)
+            .sum();
+        let mut budget = user_budget
+            .saturating_sub(live_user_tokens)
+            .min(remaining.saturating_sub(fixed))
+            .min(
+                prefix
+                    .iter()
+                    .map(cost)
+                    .sum::<usize>()
+                    .saturating_sub(fixed + 1),
+            );
+        for (index, item) in prefix.iter().enumerate().rev() {
+            if budget == 0 {
+                break;
+            }
+            let content = match item {
+                Message { role, content } | InputMessage { role, content, .. }
+                    if role == "user"
+                        && !content.trim().is_empty()
+                        && !content.starts_with(crate::input_runtime::COMPACTED_SUMMARY_HEADER)
+                        && !content
+                            .starts_with(deepagent_core::response_item::HOOK_CONTEXT_PREFIX)
+                        && !content.starts_with("<system-reminder>") =>
+                {
+                    content
+                }
+                _ => continue,
+            };
+            let Some((text, used)) = retained_user_text(content, budget) else {
+                break;
+            };
+            let truncated = text != *content;
+            selected.insert(
+                index,
+                Message {
+                    role: "user".into(),
+                    content: text,
+                },
+            );
+            budget -= used;
+            if truncated {
+                break;
+            }
+        }
     }
+    let mut result: Vec<_> = selected.into_values().collect();
+    result.push(summary);
     result.extend_from_slice(tail);
     deepagent_core::runtime_snapshot::retain_latest_snapshot(items, &mut result);
     // Keep the approved live input byte-for-byte, including an untagged user turn.
     result
 }
 
-fn retained_pairs<'a>(
-    prefix: &'a [ResponseInputItem],
+fn retained_pairs(
+    prefix: &[ResponseInputItem],
     tail: &[ResponseInputItem],
     budget: usize,
-) -> (Vec<(&'a ResponseInputItem, ResponseInputItem)>, usize) {
+) -> (BTreeMap<usize, ResponseInputItem>, usize) {
     use deepagent_context::TokenCounter;
     use deepagent_core::response_item::ResponseItem::*;
     let counter = HeuristicTokenizer::new();
@@ -1475,7 +1610,7 @@ fn retained_pairs<'a>(
             calls.insert(id, (index, item));
         }
     }
-    let mut retained = Vec::new();
+    let mut retained = BTreeMap::new();
     for (index, item) in prefix.iter().enumerate().rev() {
         let (id, output) = match item {
             FunctionCallOutput { call_id, output } | CustomToolCallOutput { call_id, output } => {
@@ -1536,7 +1671,8 @@ fn retained_pairs<'a>(
             continue;
         };
         remaining = left;
-        retained.push((call, receipt));
+        retained.insert(request_index, call.clone());
+        retained.insert(index, receipt);
     }
     (retained, budget - remaining)
 }
@@ -1611,6 +1747,33 @@ fn is_tool_output_item(item: &ResponseInputItem) -> bool {
         ResponseInputItem::FunctionCallOutput { .. }
             | ResponseInputItem::CustomToolCallOutput { .. }
     )
+}
+
+/// Only cut a retry after every request in an overlapping batch has its
+/// output. A provider may interleave the results of parallel tool calls.
+fn render_summary_groups(items: &[ResponseInputItem]) -> Vec<String> {
+    let mut outputs = HashMap::new();
+    for (i, item) in items.iter().enumerate() {
+        if let Some(id) = item.client_tool_output_call_id() {
+            outputs.insert(id, i);
+        }
+    }
+    let mut end = 0;
+    let mut group = String::new();
+    let mut groups = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if let Some(last) = item.client_tool_call_id().and_then(|id| outputs.get(id)) {
+            end = end.max(*last);
+        }
+        if !group.is_empty() {
+            group.push('\n');
+        }
+        group.push_str(&render_response_item_for_compaction(item));
+        if i >= end {
+            groups.push(std::mem::take(&mut group));
+        }
+    }
+    groups
 }
 
 pub(crate) fn render_response_item_for_compaction(item: &ResponseInputItem) -> String {
@@ -2529,6 +2692,104 @@ mod tests {
     use super::*;
 
     #[test]
+    fn overflow_retries_treat_overlapping_tool_pairs_as_one_group() {
+        use deepagent_core::response_item::ResponseItem::*;
+        let call = |id: &str| FunctionCall {
+            call_id: id.into(),
+            name: "fixture".into(),
+            arguments: "{}".into(),
+        };
+        let output = |id: &str| FunctionCallOutput {
+            call_id: id.into(),
+            output: "done".into(),
+        };
+        let items = [
+            call("a"),
+            call("b"),
+            output("b"),
+            output("a"),
+            Message {
+                role: "user".into(),
+                content: "next".into(),
+            },
+        ];
+        let groups = render_summary_groups(&items);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].matches("call_id=").count(), 4);
+        assert_eq!(groups[1], "user: next");
+    }
+
+    #[test]
+    fn prefire_fingerprint_distinguishes_attachment_identity_and_world_state() {
+        use deepagent_core::runtime_snapshot::RuntimeSnapshot;
+        let item = |id: &str| ResponseInputItem::InputMessage {
+            role: "user".into(),
+            content: "same prompt".into(),
+            attachments: vec![deepagent_core::message::MessageAttachment {
+                id: id.into(),
+                kind: "image".into(),
+                media_type: None,
+                path: None,
+                sha256: None,
+            }],
+        };
+        assert_ne!(
+            fingerprint_prefix(&[item("a")]),
+            fingerprint_prefix(&[item("b")])
+        );
+        let baseline = RuntimeSnapshot {
+            version: 1,
+            series: 1,
+            revision: 1,
+            stable_rules_sha256: "a".repeat(64),
+            context: "read only".into(),
+        };
+        let newer = RuntimeSnapshot {
+            revision: 2,
+            context: "changed".into(),
+            ..baseline.clone()
+        };
+        assert!(baseline_matches(
+            &[baseline.to_item()],
+            &[baseline.to_item()]
+        ));
+        assert!(!baseline_matches(&[baseline.to_item()], &[newer.to_item()]));
+        assert!(!baseline_matches(&[baseline.to_item()], &[]));
+    }
+
+    #[test]
+    fn retention_counts_unicode_preserves_occurrences_and_never_truncates_live_input() {
+        use deepagent_core::response_item::ResponseItem::*;
+        let user = |s: &str| Message {
+            role: "user".into(),
+            content: s.into(),
+        };
+        let long = format!("start{}end\n[id:u7]", "模型🦀".repeat(30_000));
+        let (kept, cost) = retained_user_text(&long, 128).unwrap();
+        assert!(
+            cost <= 128
+                && kept.contains("truncated")
+                && kept.starts_with("start")
+                && kept.ends_with("end\n[id:u7]")
+        );
+        let items = vec![
+            user("retired"),
+            user(&long),
+            user("same"),
+            user("same"),
+            user("current"),
+        ];
+        let result = replacement_window(&items, 4, "summary");
+        assert_eq!(result.len(), 5);
+        assert_eq!(result[1..3], items[2..4]);
+        assert_eq!(result.last(), items.last());
+        assert!(
+            matches!(&result[0],Message{content,..} if content.ends_with("[id:u7]") && content.len() < long.len())
+        );
+        assert!(matches!(&result[3],Message{content,..} if content.ends_with("summary")));
+    }
+
+    #[test]
     fn retained_artifact_survives_two_windows_as_one_pair() {
         use deepagent_core::response_item::ResponseItem::*;
         let items=vec![
@@ -2553,8 +2814,8 @@ mod tests {
         let second = replacement_window(&first, 3, "second");
         for window in [first, second] {
             assert_eq!(window.len(), 4);
-            assert_eq!(window[1], items[0]);
-            let FunctionCallOutput { call_id, output } = &window[2] else {
+            assert_eq!(window[0], items[0]);
+            let FunctionCallOutput { call_id, output } = &window[1] else {
                 panic!("missing output")
             };
             assert_eq!(call_id, "a");
@@ -2652,16 +2913,16 @@ mod tests {
         let history = crate::input_runtime::model_history_from_events(&events);
         let (_, items) = deepagent_models::response_items_from_messages(&history);
         let compactor = make_compactor(unreachable_client());
-        let (text, usage) = compactor.summarize_response_item_zone(&items, None).await;
+        let (text, usage, _) = compactor.summarize_response_item_zone(&items, None).await;
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
-        let (text, usage) = compactor
+        let (text, usage, _) = compactor
             .summarize_response_item_zone_cancelled(&items, None, None)
             .await
             .unwrap();
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
-        let (text, usage) = compactor.summarize_zone(&history, None).await;
+        let (text, usage, _) = compactor.summarize_zone(&history, None).await;
         assert!(text.contains("RED"));
         assert_eq!(usage, deepagent_models::Usage::default());
 
@@ -2686,7 +2947,7 @@ mod tests {
                 r#"{"goal":"Keep BLUE","completed":["BLUE decision"]}"#,
             )]);
             let compactor = make_compactor(client);
-            let (summary, usage) = match path {
+            let (summary, usage, _) = match path {
                 "native" => compactor.summarize_response_item_zone(&items, None).await,
                 "cancelled_native" => compactor
                     .summarize_response_item_zone_cancelled(
