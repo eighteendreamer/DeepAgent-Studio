@@ -686,7 +686,10 @@
       "nodes": "节点",
       "vectors": "向量集合",
       "aliases": "别名"
-    }
+    },
+    "objectInfo": "对象信息",
+    "objectType": "对象类型",
+    "objectCount": "对象数量"
   },
   "remote": {
     "files": {

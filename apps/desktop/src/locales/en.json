@@ -686,7 +686,10 @@
       "nodes": "Nodes",
       "vectors": "Vector collections",
       "aliases": "Aliases"
-    }
+    },
+    "objectInfo": "Object information",
+    "objectType": "Object type",
+    "objectCount": "Object count"
   },
   "remote": {
     "files": {

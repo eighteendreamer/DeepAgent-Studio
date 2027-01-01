@@ -59,6 +59,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const [showInfo, setShowInfo] = useState(true);
   const [record, setRecord] = useState<(string | number)[] | null>(null);
+  const [selectedNode, setSelectedNode] = useState<ObjectNode | null>(null);
   const infoLabel = t(showInfo ? "database.hideInfo" : "database.showInfo");
 
   useEffect(() => { if (!visible) setPopup(null); }, [visible]);
@@ -67,6 +68,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
     setSelected(connection.id);
     setStructure(false);
     setRecord(null);
+    setSelectedNode(null);
   }
   function save(connection: Connection) {
     setConnections(list => list.some(item => item.id === connection.id)
@@ -94,6 +96,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
         setSelected(remaining[0]?.id ?? "");
         setRecord(null);
         setStructure(false);
+        setSelectedNode(null);
       }
     } else if (action === "query") {
       save({ ...c, options: { ...c.options, query: value } });
@@ -110,9 +113,11 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
     const node = objects.find(item => item.id === id);
     setViews(old => ({ ...old, [selected]: { tags: nextTags, active: id, database: node?.database ?? database } }));
     setRecord(null);
+    setSelectedNode(node ?? null);
   }
   function openObject(c: Connection, node: ObjectNode) {
     if (c.id !== selected || node.table) select(c);
+    setSelectedNode(node);
     setViews(old => {
       const prior = old[c.id] ?? { tags: [] };
       const tags = node.table && !prior.tags.includes(node.id) ? [...prior.tags, node.id] : prior.tags;
@@ -178,14 +183,14 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
           collapsible collapsed={!showInfo} onCollapsedChange={collapsed => setShowInfo(!collapsed)}>
           <div className="database-toolbar flex shrink-0 items-center justify-end border-b border-border-theme">{showInfo && toggle}</div>
           <aside className="database-info min-h-0 flex-1 overflow-y-auto" aria-label={t("database.info")}>
-            {table && record && <section>
+            {selectedNode?.table && table && record && <section>
               <div className="flex items-center justify-between">
                 <h3>{t("database.record")}</h3>
                 <Button size="icon" variant="ghost" aria-label={t("common.close")} onClick={() => setRecord(null)}><X size={16} /></Button>
               </div>
               <dl>{table.columns.map((column, index) => <div key={column.name}><dt>{column.name}</dt><dd>{record[index]}</dd></div>)}</dl>
             </section>}
-            {table && !record && <section>
+            {selectedNode?.table && table && !record && <section>
               <h3><Table2 size={16} />{t("database.tableInfo")}</h3>
               <dl>
                 <div><dt>{t("database.table")}</dt><dd>{table.name}</dd></div>
@@ -193,7 +198,7 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
                 <div><dt>{t("database.fieldCount")}</dt><dd>{table.columns.length}</dd></div>
               </dl>
             </section>}
-            {current && <section>
+            {selectedNode?.kind === "database" && current && <section>
               <h3><Database size={16} />{t("database.connection")}</h3>
               <dl>
                 <div><dt>{t("database.name")}</dt><dd>{current.name}</dd></div>
@@ -205,7 +210,15 @@ export default function DatabaseView({ sidebar, onSelect }: DatabaseProps) {
                 {current.username && <div><dt>{t("database.username")}</dt><dd>{current.username}</dd></div>}
               </dl>
             </section>}
-            {table && !record && <section>
+            {selectedNode && !selectedNode.table && selectedNode.kind !== "database" && <section>
+              <h3><Database size={16} />{t("database.objectInfo")}</h3>
+              <dl>
+                <div><dt>{t("database.objectType")}</dt><dd>{t("database.objects." + selectedNode.kind)}</dd></div>
+                {selectedNode.name && <div><dt>{t("database.name")}</dt><dd>{selectedNode.name}</dd></div>}
+                <div><dt>{t("database.objectCount")}</dt><dd>{selectedNode.children?.length ?? 0}</dd></div>
+              </dl>
+            </section>}
+            {selectedNode?.table && table && !record && <section>
               <h3><Columns3 size={16} />{t("database.fields")}</h3>
               <dl>{table.columns.map(column => <div key={column.name}>
                 <dt className="flex items-center gap-1.5 !text-text-base">{column.name}
