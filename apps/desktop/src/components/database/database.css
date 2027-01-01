@@ -41,9 +41,17 @@
 .database-connections button { cursor: pointer; }
 
 .database-toolbar {
-  min-height: 70px;
-  padding: 12px 16px;
+  min-height: 52px;
+  height: 52px;
+  padding: 6px 10px;
 }
+.database-toolbar > div > button,
+.database-toolbar > button {
+  min-height: 32px;
+  height: 32px;
+  padding-inline: 10px;
+}
+.database-toolbar > button[aria-label] { width: 32px; padding-inline: 0; }
 
 .database-view .db-table-add { padding: 0; width: 28px; height: 28px; min-height: 28px; flex: none; justify-content: center; border: none; background: transparent; }
 .database-view .db-table-add:hover { background: var(--theme-hover); }
@@ -104,7 +112,10 @@
 .database-info dd { text-align: right; overflow-wrap: anywhere; }
 
 @container database (max-width: 720px) {
-  .database-toolbar { min-height: 56px; gap: 4px; padding: 8px; }
+  .database-toolbar { min-height: 46px; height: 46px; gap: 3px; padding: 4px 6px; }
+  .database-toolbar > div > button,
+  .database-toolbar > button { min-height: 30px; height: 30px; padding-inline: 8px; }
+  .database-toolbar > button[aria-label] { width: 30px; }
   .database-info section { padding: 12px 10px; }
   .database-table-panel footer { flex-wrap: wrap; height: auto; min-height: 40px; }
 }
