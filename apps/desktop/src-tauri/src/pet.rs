@@ -145,7 +145,6 @@ impl PetManager {
                     tauri::WebviewUrl::App("pet.html".into()),
                 )
                 .title("DeepAgent Studio · 桌宠")
-                .inner_size(overlay.width, overlay.height)
                 .transparent(true)
                 .background_color(tauri::webview::Color(0, 0, 0, 0))
                 .decorations(false)
