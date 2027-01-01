@@ -132,7 +132,6 @@ import { createSessionPinController } from "./sessionPinController";
 import { invoke as queryDispatcher } from "./queryDispatcher";
 import { preloadMarkdownRenderers } from "./components/MarkdownText";
 import { ChatView } from "./components/ChatView";
-import { RemoteEmptyState } from "./components/remote/RemoteEmptyState";
 import { RemoteSidebar } from "./components/remote/RemoteSidebarShell";
 import { CustomizeSidebar, WorkspaceSidebar } from "./components/WorkspaceSidebar";
 import { pluginMoreMenuPages, renderPluginMenuPage } from "./components/plugins/pluginRegistry";
@@ -163,8 +162,8 @@ const SearchModal = lazy(() =>
 const OnboardingWizard = lazy(() =>
   import("./components/OnboardingWizard").then((module) => ({ default: module.OnboardingWizard })),
 );
-const RemoteView = deferredPage<React.ComponentProps<typeof import("./components/remote/RemoteView").RemoteView>>(
-  () => import("./components/remote/RemoteView").then(module => ({ default: module.RemoteView })), "remote.tabTerminal",
+const OperationsView = deferredPage<React.ComponentProps<typeof import("./components/remote/OperationsView").OperationsView>>(
+  () => import("./components/remote/OperationsView").then(module => ({ default: module.OperationsView })), "sidebar.remote",
 );
 
 type View = "start" | "chat" | "skills" | "knowledge" | "plugins" | "automation" | "remote" | "settings" | "database" | PluginPageId;
@@ -3469,7 +3468,7 @@ export function App() {
           onOpenSettings={() => navigateFromRail("settings")} onPrepareSurface={preloadSurface} onLogout={onLogout}
           pluginPages={pluginMenuPages} onOpenPluginPage={navigateFromRail} />
         <DirectoryFrame control={directoryControl} customizing={!!customizeView}
-          overlaySize={view === "settings" ? 232 : view === "remote" ? 256 : view === "automation" ? 304 : 240}
+          overlaySize={view === "settings" ? 232 : view === "remote" ? 330 : view === "automation" ? 304 : 240}
           mainRef={mainSurfaceRef} sidebarRef={sidebarRegionRef}
           sidebar={view === "knowledge" ? null : <div ref={sidebarRegionRef} id="app-context-sidebar" className="app-sidebar-region">
           {customizeView && <CustomizeSidebar active={customizeView}
@@ -3554,7 +3553,7 @@ export function App() {
         >
           <MessageSendMotionContext.Provider value={messageSendMotion}>
           <OpenModelSettingsContext.Provider value={openModelSettings}>
-          <Suspense fallback={view === "remote" ? <RemoteEmptyState /> : <PagePlaceholder title={t(`sidebar.${view}`, { defaultValue: t("sidebar.home") })} />}>
+          <Suspense fallback={<PagePlaceholder title={t(`sidebar.${view}`, { defaultValue: t("sidebar.home") })} />}>
             {view !== "chat" && view !== "automation" && (
               <Activity mode={view === "start" ? "visible" : "hidden"}>
               <div key="start" data-surface="start" hidden={view !== "start"} className="view-frame">
@@ -3613,9 +3612,7 @@ export function App() {
             )}
             {view === "remote" && (
               <div key={viewFrameKey} data-surface="remote" className="view-frame">
-                {remoteConnection?.status === "connected"
-                  ? <RemoteView key={remoteConnection.id} connection={remoteConnection} />
-                  : <RemoteEmptyState connection={remoteConnection} />}
+                <OperationsView key={remoteConnection?.id ?? "no-connection"} connection={remoteConnection} />
               </div>
             )}
             {(view === "database" || visitedViews.includes("database")) && (

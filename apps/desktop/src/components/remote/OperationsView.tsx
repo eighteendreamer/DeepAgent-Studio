@@ -1,0 +1,98 @@
+import { useState } from "react";
+import {
+  Activity,
+  Container,
+  Globe,
+  Network,
+  ShieldCheck,
+  Server,
+  type LucideIcon,
+} from "lucide-react";
+import type { SshConnection } from "../../api";
+import { RemoteEmptyState } from "./RemoteEmptyState";
+import { RemoteView } from "./RemoteView";
+
+type OperationsTab = "servers" | "docker" | "website" | "certificates" | "monitoring" | "tunneling";
+
+const OPERATIONS_TABS: { id: OperationsTab; label: string; icon: LucideIcon }[] = [
+  { id: "servers", label: "服务器", icon: Server },
+  { id: "docker", label: "Docker", icon: Container },
+  { id: "website", label: "网站部署", icon: Globe },
+  { id: "certificates", label: "SSL 证书", icon: ShieldCheck },
+  { id: "monitoring", label: "网页监控", icon: Activity },
+  { id: "tunneling", label: "内网穿透", icon: Network },
+];
+
+const TAB_COPY: Record<Exclude<OperationsTab, "servers">, { title: string; description: string; action: string }> = {
+  docker: { title: "Docker", description: "管理 Docker 连接与容器环境", action: "新建连接" },
+  website: { title: "网站部署", description: "双击左侧连接，管理站点配置和项目发布", action: "新建站点" },
+  certificates: { title: "SSL 证书", description: "集中查看和配置站点证书", action: "新建证书" },
+  monitoring: { title: "网页监控", description: "查看网站可用性与运行状态", action: "新建监控" },
+  tunneling: { title: "内网穿透", description: "配置内网服务的访问通道", action: "新建隧道" },
+};
+
+export function OperationsView({ connection }: { connection?: SshConnection | null }) {
+  const [activeTab, setActiveTab] = useState<OperationsTab>("servers");
+
+  return (
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-hidden bg-bg-base">
+      <nav
+        className="flex h-[56px] shrink-0 items-center gap-1 overflow-x-auto border-b border-border-theme px-4"
+        aria-label="运维功能"
+      >
+        {OPERATIONS_TABS.map((tab) => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={active ? "page" : undefined}
+              onClick={() => setActiveTab(tab.id)}
+              className={`relative flex h-10 shrink-0 items-center gap-2 rounded-lg px-3 text-[14px] transition-colors ${
+                active
+                  ? "font-semibold text-text-base"
+                  : "text-text-secondary hover:bg-hover-bg hover:text-text-base"
+              }`}
+            >
+              <tab.icon className="size-[17px]" strokeWidth={1.8} aria-hidden="true" />
+              {tab.label}
+              {active && <span className="absolute inset-x-3 -bottom-[9px] h-0.5 rounded-full bg-text-base" />}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="min-h-0 flex-1">
+        {activeTab === "servers" ? (
+          connection?.status === "connected" ? <RemoteView connection={connection} /> : <RemoteEmptyState connection={connection} />
+        ) : (
+          <OperationsPlaceholder tab={activeTab} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function OperationsPlaceholder({ tab }: { tab: Exclude<OperationsTab, "servers"> }) {
+  const copy = TAB_COPY[tab];
+  return (
+    <section className="flex h-full flex-col items-center justify-center px-8 text-center">
+      <div className="mb-5 flex size-16 items-center justify-center rounded-2xl bg-ui-tint-strong text-text-secondary">
+        {tab === "docker" && <Container className="size-7" strokeWidth={1.6} />}
+        {tab === "website" && <Globe className="size-7" strokeWidth={1.6} />}
+        {tab === "certificates" && <ShieldCheck className="size-7" strokeWidth={1.6} />}
+        {tab === "monitoring" && <Activity className="size-7" strokeWidth={1.6} />}
+        {tab === "tunneling" && <Network className="size-7" strokeWidth={1.6} />}
+      </div>
+      <h2 className="text-xl font-semibold text-text-base">{copy.title}</h2>
+      <p className="mt-2 max-w-md text-sm leading-6 text-text-secondary">{copy.description}</p>
+      <button
+        type="button"
+        className="mt-6 rounded-xl bg-text-base px-4 py-2 text-sm font-medium text-bg-base transition-opacity hover:opacity-85"
+        onClick={() => undefined}
+      >
+        {copy.action}
+      </button>
+    </section>
+  );
+}
