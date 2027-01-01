@@ -25,7 +25,10 @@ async function main() {
         })) }
       }});
       window.setQueueFixture('dispatching', 'short message', 2);
-      createRoot(document.getElementById('root')).render(<FollowUpPanel sessionId="overflow-fixture" />);
+      createRoot(document.getElementById('root')).render(<div data-test-composer>
+        <div data-composer-follow-ups><FollowUpPanel sessionId="overflow-fixture" /></div>
+        <div className="composer-frame"><div className="studio-composer" data-test-input /></div>
+      </div>);
     ` },
     outfile: 'fixture.js', bundle: true, write: false, format: 'esm', platform: 'browser', jsx: 'automatic',
     define: { 'process.env.NODE_ENV': '"production"' },
@@ -34,10 +37,12 @@ async function main() {
   const source = path.join(desktop, 'src/styles.css');
   const css = (await require('postcss')(config.plugins).process(fs.readFileSync(source, 'utf8').replace(/^@import[^;]+;/gm, ''), { from: source })).css;
   const js = bundle.outputFiles.find(file => file.path.endsWith('.js')).text.replace(/<\/script/gi, '<\\/script');
-  const html = `<!doctype html><html><head><meta charset="utf-8"><style>${css}
+  const html = `<!doctype html><html><head><meta charset="utf-8"><style>
     :root { --theme-bg:#fff; --theme-fg:#26282d; --theme-text-secondary:#5b6069; --theme-hover:#f5f5f6; --theme-border:#e8e8eb; --theme-elevated:#fff; }
     #root { width:100%; padding:24px 0; font-family:'Segoe UI',sans-serif; }
-    </style></head><body><div id="root"></div><script type="module">${js}</script></body></html>`;
+    [data-test-composer] { width: min(100%, 752px); margin: 0 auto; }
+    [data-test-input] { height: 96px; border: 1px solid var(--theme-border); border-radius: 24px; background: var(--theme-elevated); }
+    </style><style>${css}</style></head><body><div id="root"></div><script type="module">${js}</script></body></html>`;
   fs.writeFileSync(path.join(output, 'index.html'), html);
   const browser = await chromium.launch({ channel: 'msedge', headless: true });
   const results = [], errors = [];
@@ -60,7 +65,13 @@ async function main() {
             overflowX: getComputedStyle(node).overflowX, rowHeight: node.firstElementChild.getBoundingClientRect().height,
             textWidth: text.clientWidth, textScrollWidth: text.scrollWidth, textOverflow: style.textOverflow, whiteSpace: style.whiteSpace };
         });
-        results.push({ viewport: width, state, kind, count, ...metrics });
+        const attachment = await page.evaluate(() => {
+          const queue = document.querySelector('[data-follow-up-strip]').getBoundingClientRect();
+          const input = document.querySelector('[data-test-input]').getBoundingClientRect();
+          return { queueInputGap: input.top - queue.bottom, queueLeft: queue.left, inputLeft: input.left,
+            queueWidth: queue.width, inputWidth: input.width, inputTopRadius: getComputedStyle(document.querySelector('[data-test-input]')).borderTopLeftRadius };
+        });
+        results.push({ viewport: width, state, kind, count, ...metrics, ...attachment });
         await page.locator('[data-follow-up-strip]').screenshot({ path: path.join(output, `${width}-${state}-${kind}.png`) });
         if (count === 8) {
           const list = page.locator('.follow-up-rows');
@@ -75,6 +86,10 @@ async function main() {
       assert.equal(result.scrollWidth, result.width, `horizontal overflow: ${JSON.stringify(result)}`);
       assert.equal(result.overflowX, 'hidden');
       assert.equal(result.rowHeight, 28);
+      assert(result.queueInputGap >= -2 && result.queueInputGap <= 1, `queue detached from composer: ${JSON.stringify(result)}`);
+      assert(Math.abs(result.queueLeft - result.inputLeft) <= 1, `queue width origin drift: ${JSON.stringify(result)}`);
+      assert(Math.abs(result.queueWidth - result.inputWidth) <= 1, `queue width drift: ${JSON.stringify(result)}`);
+      assert.equal(result.inputTopRadius, '0px');
       if (result.kind === 'long') { assert(result.textScrollWidth > result.textWidth); assert.equal(result.textOverflow, 'ellipsis'); assert.equal(result.whiteSpace, 'nowrap'); }
       if (result.count === 8) { assert.equal(result.height, 112); assert.equal(result.scrollHeight, 224); }
     }

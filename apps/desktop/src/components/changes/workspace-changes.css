@@ -5,6 +5,7 @@
   min-width: 0;
   flex-direction: column;
   color: var(--theme-fg);
+  container: workspace-changes / inline-size;
 }
 .changes-file-list {
   min-height: 0;
@@ -66,3 +67,11 @@
 .change-diff-hunk{display:block;flex:1;background:var(--theme-hover,#f0f1f3);padding:3px 12px;color:var(--theme-text-secondary,#687079);font:11px/20px "Segoe UI","Microsoft YaHei",sans-serif}
 .change-diff-wrap .change-diff-content{width:100%}.change-diff-wrap .change-diff-line{white-space:pre-wrap}.change-diff-wrap code{min-width:0;overflow-wrap:anywhere;flex:1}
 .change-context-toggle{height:28px;width:100%;justify-content:flex-start;border-radius:0;background:var(--theme-hover,#f0f1f3);font:11px "Segoe UI","Microsoft YaHei",sans-serif}
+
+/* A narrow workbench should keep the diff readable even when the user has
+   left horizontal code scrolling enabled on a wider display. */
+@container workspace-changes (max-width: 620px) {
+  .change-diff-scroll:not(.change-diff-wrap) .change-diff-content { width: 100%; }
+  .change-diff-scroll:not(.change-diff-wrap) .change-diff-line { white-space: pre-wrap; }
+  .change-diff-scroll:not(.change-diff-wrap) .change-diff-line code { min-width: 0; overflow-wrap: anywhere; flex: 1; }
+}
