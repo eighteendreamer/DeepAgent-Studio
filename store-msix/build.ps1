@@ -34,6 +34,7 @@ Write-Host "MSIX: $($manifest.Package.Identity.Name) / $($manifest.Package.Ident
 $nodeMajor=& node -p 'process.versions.node.split(".")[0]'
 if ($LASTEXITCODE -or [int]$nodeMajor -lt 24) {throw 'Use Node.js 24 or newer.'}
 Invoke-Checked node @($layout,'check',$repoPath,$Version)
+Invoke-Checked node @('--test',(Join-Path $PSScriptRoot 'layout.test.cjs'))
 if ($Mode -eq 'Check') {
   Write-Host 'Source compatibility check only. Build uses committed HEAD. No package created.'
   Write-Host 'v4 | Project Ed25519 + SHA-256. No PFX or timestamp required for this workflow.'
@@ -42,8 +43,7 @@ if ($Mode -eq 'Check') {
 if (!$IsWindows -or [System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString() -ne 'X64') {throw 'Use x64 Windows.'}
 foreach ($tool in @('git','pnpm.cmd','cargo','rustc')) { [void](Get-Command $tool) }
 $make=Get-MakeAppx
-# Keep the distributable outside ignored build directories. Some workspace
-# cleanup jobs remove files under target after a successful build.
+# Keep local distributables separate from disposable build outputs.
 if (!$OutDir) {$OutDir=Join-Path (Split-Path -Parent $repoPath) "DeepAgent-Studio-MSIX/$Mode"}
 $OutDir=[IO.Path]::GetFullPath($OutDir)
 $prefix=if ($Mode -eq 'Trial') {'DO-NOT-SUBMIT-Trial-'} else {''}
@@ -68,7 +68,16 @@ try {
   foreach ($n in $names) {Set-Item -LiteralPath "Env:$n" -Value $null}
   New-Item -ItemType File -Path (Join-Path $work '.store-temp') | Out-Null
   Invoke-Checked git @('-c','core.longpaths=true','clone','--local','--no-hardlinks','--no-checkout','--quiet','--',$repoPath,$source)
-  Invoke-Checked git @('-C',$source,'-c','core.longpaths=true','checkout','--quiet','--detach',$sha)
+  # Never materialize the optional offensive-security reference bundle in
+  # the Store checkout. Defender quarantined its contents and the old MSIX.
+  $excludedSkill='apps/desktop/src-tauri/resources/skills/reverse'
+  $patterns=Join-Path $source '.git/info/sparse-checkout'
+  [void][IO.Directory]::CreateDirectory((Split-Path -Parent $patterns))
+  [IO.File]::WriteAllText($patterns,"/*`n!/$excludedSkill/`n")
+  Invoke-Checked git @('-C',$source,'-c','core.longpaths=true','-c','core.sparseCheckout=true','-c','core.sparseCheckoutCone=false','checkout','--quiet','--detach',$sha)
+  if ((Test-Path -LiteralPath (Join-Path $source $excludedSkill)) -or
+      (& git -C $source rev-parse HEAD) -ne $sha) {throw 'Unexpected Store checkout or skill contents.'}
+  Write-Host "Verified isolated HEAD $sha. Optional reverse skill excluded."
   Invoke-Checked node @($layout,'prepare',$source,$Version)
   Push-Location (Join-Path $source 'apps/desktop')
   try {

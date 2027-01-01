@@ -27,6 +27,7 @@ $repo = 'M:\Code-StoreHouse\DeepAgent-Studio'
 ```
 
 - Check 只检查当前工作区的源码结构和资源。实际构建会重新检查 Git HEAD 的隔离副本，未提交的源码修改不进入包。
+- Store 和 Trial 在隔离检出时排除可选的 `resources/skills/reverse` 技能及其全部参考资料。Windows Defender 曾隔离含这些资料的包。若构建步骤重新引入该目录，封装会失败。原工作区和独立 NSIS 发布配置不变。
 - Store 和 Trial 都执行相同的签名验证和打包流程。Store 直接生成提交候选文件，无需先运行 Trial。默认输出在仓库同级的 `DeepAgent-Studio-MSIX` 目录下，按模式分为 `Store` 和 `Trial`。Trial 文件名带 DO-NOT-SUBMIT，供流程测试。
 - 请等到脚本打印 MSIX 路径和 SHA-256 再确认成功。若输出已存在，脚本会停止，避免覆盖。
 

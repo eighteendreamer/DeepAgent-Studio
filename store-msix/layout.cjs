@@ -71,6 +71,10 @@ function executable(file) {
       'Expected Windows x64 binary: '+file);
   } finally { fs.closeSync(fd); }
 }
+function checkStorePath(name) {
+  requireTrue(!/^resources\/skills\/reverse(?:\/|$)/i.test(name.replaceAll('\\','/')),
+    'The optional reverse skill must not be bundled in the Store package');
+}
 function stage(root, dest, version) {
   requireTrue(validVersion(version),'Invalid Store version');
   const t=paths(root), cfg=json(t.conf);
@@ -85,6 +89,7 @@ function stage(root, dest, version) {
   const seen=new Set(), app=p.join(dest,'App'), assets=p.join(dest,'Assets');
   fs.mkdirSync(dest);fs.mkdirSync(assets);
   for(const item of parsed.files){
+    checkStorePath(item.path);
     const key=item.path.toLowerCase();
     requireTrue(!seen.has(key) && !/[\\:\x00-\x1f]/.test(key) &&
       key.split('/').every(x=>x && !/[. ]$/.test(x)) && !/\.(pfx|p12|key|pem)$|(^|\/)\.env(\.|$)/i.test(key),
@@ -118,7 +123,7 @@ function stage(root, dest, version) {
   fs.writeFileSync(p.join(dest,'AppxManifest.xml'),manifest);
   console.log('Staged '+seen.size+' application files for Store '+version);
 }
-module.exports={validVersion,prepare,stage};
+module.exports={validVersion,prepare,stage,checkStorePath};
 if(require.main===module){
   const [mode,root,version,out]=process.argv.slice(2);
   requireTrue(validVersion(version),'Use a version such as 1.0.0.0, fourth component zero');
