@@ -3815,6 +3815,7 @@
     "actions": "互動動作",
     "actionCount": "{{count}} 個動作",
     "download": "下載",
+    "downloadFailed": "桌寵下載失敗：{{error}}",
     "turnActions": "轉身張望",
     "workActions": "工作狀態",
     "pouchActions": "錢袋動作",

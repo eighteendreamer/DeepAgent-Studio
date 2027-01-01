@@ -12,6 +12,7 @@ import { downloadPetCharacter, getPet, getPetPreferences, isPetAwake, listenPet,
 import "./SettingsSurface.css";
 import { PetPreview, petDisplayName } from "../../pet/PetPreview";
 import { createPetPreferenceQueue, type PetPreferenceEdit } from "../../pet/preferences";
+import { message } from "../message";
 
 export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const { t } = useTranslation();
@@ -69,16 +70,18 @@ export function PetSettings({ onCreatePet }: { onCreatePet?: () => void }) {
   const change = (edit: PetPreferenceEdit) => { setError(""); return preferences.update(edit); };
   const select = async (id: string, installed: boolean) => {
     const intent = ++selection.current;
+    setError("");
     if (!installed) {
       setDownload({ id, percent: 0 });
       const listener = listenPet<[string, number]>("download", ([key, percent]) => {
         if (key === id) setDownload({ id, percent });
       });
       try {
-        if (!await run(async () => {
-          await listener;
-          await downloadPetCharacter(id);
-        })) return;
+        await listener;
+        await downloadPetCharacter(id);
+      } catch (reason) {
+        message.error(t("desktopPet.downloadFailed", { error: String(reason) }));
+        return;
       } finally {
         void listener.then(unlisten => unlisten(), () => undefined);
         setDownload(undefined);

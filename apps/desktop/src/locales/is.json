@@ -3726,6 +3726,7 @@
     "actions": "Aðgerðir",
     "actionCount": "Hreyfimyndir: {{count}}",
     "download": "Sækja",
+    "downloadFailed": "Niðurhal skjáborðsgæludýrs mistókst: {{error}}",
     "turnActions": "Líta í kringum sig",
     "workActions": "Við vinnu",
     "pouchActions": "Peningapyngja",

@@ -3726,6 +3726,7 @@
     "actions": "Үйлдлүүд",
     "actionCount": "{{count}} хөдөлгөөн",
     "download": "Татах",
+    "downloadFailed": "Ширээний тэжээвэр амьтныг татаж чадсангүй: {{error}}",
     "turnActions": "Эргэн тойрноо харах",
     "workActions": "Ажлын үйлдэл",
     "pouchActions": "Зоосны уут",

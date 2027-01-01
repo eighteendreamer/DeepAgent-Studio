@@ -3726,6 +3726,7 @@
     "actions": "Дејства",
     "actionCount": "Анимации: {{count}}",
     "download": "Преземи",
+    "downloadFailed": "Преземањето на миленикот за работната површина не успеа: {{error}}",
     "turnActions": "Разгледување наоколу",
     "workActions": "Работни активности",
     "pouchActions": "Ќесе за монети",

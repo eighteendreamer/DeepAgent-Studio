@@ -836,6 +836,7 @@
     "success": "Task completed",
     "error": "Task failed",
     "download": "Download",
+    "downloadFailed": "Desktop pet download failed: {{error}}",
     "names": {
       "blue-maid": "Blue-haired maid",
       "gpt": "GPT Dragon Girl",

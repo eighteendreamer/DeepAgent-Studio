@@ -3726,6 +3726,7 @@
     "actions": "လုပ်ဆောင်ချက်များ",
     "actionCount": "လှုပ်ရှားမှု {{count}} ခု",
     "download": "ဒေါင်းလုဒ်လုပ်ရန်",
+    "downloadFailed": "Desktop pet ရယူမှု မအောင်မြင်ပါ: {{error}}",
     "turnActions": "ပတ်ဝန်းကျင်ကြည့်",
     "workActions": "အလုပ်လုပ်နေမှု",
     "pouchActions": "အကြွေစေ့အိတ်",

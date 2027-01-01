@@ -3717,6 +3717,7 @@
     "actions": "アクション",
     "actionCount": "アクション {{count}} 件",
     "download": "ダウンロード",
+    "downloadFailed": "デスクトップペットのダウンロードに失敗しました：{{error}}",
     "turnActions": "振り向く・見回す",
     "workActions": "作業中",
     "pouchActions": "巾着の動き",

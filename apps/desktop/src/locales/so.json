@@ -3726,6 +3726,7 @@
     "actions": "Ficillo",
     "actionCount": "{{count}} dhaqdhaqaaq",
     "download": "Soo deji",
+    "downloadFailed": "Soo dejinta xayawaanka desktop-ka way fashilantay: {{error}}",
     "turnActions": "Hareeraha eeg",
     "workActions": "Hawlaha shaqada",
     "pouchActions": "Kiish qadaadiic",

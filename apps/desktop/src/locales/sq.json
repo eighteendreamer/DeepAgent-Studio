@@ -3726,6 +3726,7 @@
     "actions": "Veprimet",
     "actionCount": "{{count}} animacione",
     "download": "Shkarko",
+    "downloadFailed": "Shkarkimi i kafshës së desktopit dështoi: {{error}}",
     "turnActions": "Shikon përreth",
     "workActions": "Aktiviteti në punë",
     "pouchActions": "Qese monedhash",

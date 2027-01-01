@@ -3726,6 +3726,7 @@
     "actions": "Գործողություններ",
     "actionCount": "{{count}} շարժապատկեր",
     "download": "Ներբեռնել",
+    "downloadFailed": "Սեղանի կենդանու ներբեռնումը ձախողվեց։ {{error}}",
     "turnActions": "Շուրջը նայել",
     "workActions": "Աշխատանք",
     "pouchActions": "Դրամապանակ",

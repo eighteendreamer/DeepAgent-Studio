@@ -836,6 +836,7 @@
     "success": "任务已完成",
     "error": "任务失败",
     "download": "下载",
+    "downloadFailed": "桌宠下载失败：{{error}}",
     "names": {
       "blue-maid": "蓝毛小女仆",
       "gpt": "GPT 龙娘",

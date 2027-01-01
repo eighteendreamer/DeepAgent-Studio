@@ -3726,6 +3726,7 @@
     "actions": "ინტერაქციები",
     "actionCount": "{{count}} ანიმაცია",
     "download": "ჩამოტვირთვა",
+    "downloadFailed": "დესკტოპის შინაური ცხოველის ჩამოტვირთვა ვერ მოხერხდა: {{error}}",
     "turnActions": "მიხედ-მოხედვა",
     "workActions": "სამუშაო მდგომარეობა",
     "pouchActions": "ქისის მოძრაობები",
