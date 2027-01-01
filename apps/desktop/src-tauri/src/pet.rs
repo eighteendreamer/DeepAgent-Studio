@@ -134,11 +134,6 @@ impl PetManager {
             return Ok(());
         }
         self.assets.install()?;
-        let frame = pet_frame(preferences.size);
-        let overlay = tauri::LogicalSize::new(
-            frame.width + 2.0 * MENU_GUTTER_X,
-            frame.height + 2.0 * MENU_GUTTER_Y,
-        );
         let window = match app.get_webview_window(WINDOW_LABEL) {
             Some(window) => window,
             None => {
@@ -169,7 +164,11 @@ impl PetManager {
         window
             .set_always_on_top(preferences.always_on_top)
             .map_err(|e| e.to_string())?;
-        let (origin, scale) = restore_position(&window, &preferences, frame, reset)?;
+        let (origin, scale, frame) = restore_position(&window, &preferences, preferences.size, reset)?;
+        let overlay = tauri::LogicalSize::new(
+            frame.width + 2.0 * MENU_GUTTER_X,
+            frame.height + 2.0 * MENU_GUTTER_Y,
+        );
         window
             .set_position(tauri::PhysicalPosition::new(origin.x, origin.y))
             .map_err(|e| e.to_string())?;
@@ -224,9 +223,9 @@ fn monitor_areas(window: &tauri::WebviewWindow) -> Result<Vec<Rect>, String> {
 fn restore_position(
     window: &tauri::WebviewWindow,
     preferences: &Preferences,
-    frame: tauri::LogicalSize<f64>,
+    preferred_size: u32,
     reset: bool,
-) -> Result<(Position, f64), String> {
+) -> Result<(Position, f64, tauri::LogicalSize<f64>), String> {
     let requested = preferences.position.filter(|_| !reset);
     let primary = window.primary_monitor().map_err(|e| e.to_string())?;
     let target = if let Some(position) = requested {
@@ -246,6 +245,8 @@ fn restore_position(
         width: 1920.0,
         height: 1080.0,
     });
+    let size = fit_pet_size(preferred_size, scale, &area);
+    let frame = pet_frame(size);
     let size = frame.to_physical::<u32>(scale);
     let position = requested.unwrap_or_else(|| Position {
         x: (area.x + area.width - f64::from(size.width) - 24.0) as i32,
@@ -257,7 +258,17 @@ fn restore_position(
         f64::from(size.height),
         &monitor_areas(window)?,
     );
-    Ok((offset_position(clamped, scale, -1.0), scale))
+    Ok((offset_position(clamped, scale, -1.0), scale, frame))
+}
+
+fn fit_pet_size(preferred: u32, scale: f64, area: &Rect) -> u32 {
+    let safe_scale = scale.max(0.01);
+    let logical_width = area.width / safe_scale;
+    let logical_height = area.height / safe_scale;
+    let width_limit = logical_width - 2.0 * MENU_GUTTER_X;
+    let height_limit = (logical_height - 2.0 * MENU_GUTTER_Y - STAGE_TOP - STAGE_BOTTOM) * 16.0 / 9.0;
+    let limit = width_limit.min(height_limit).max(1.0).floor() as u32;
+    preferred.min(limit).max(1)
 }
 
 fn authorize(window: &tauri::Webview) -> Result<(), String> {
@@ -493,7 +504,7 @@ pub fn pet_roam(
     };
     let scale = window.scale_factor().map_err(|e| e.to_string())?;
     let frame = offset_position(origin, scale, 1.0);
-    let (size, movement) = {
+    let (_size, movement) = {
         let mut store = manager.store.lock().map_err(|e| e.to_string())?;
         let preferences = store.preferences()?;
         // A queued playback callback may arrive after a manual character change.
@@ -510,7 +521,12 @@ pub fn pet_roam(
             .ok_or("当前宠物没有这个走动动作")?;
         (preferences.size, movement)
     };
-    let width = pet_frame(size).to_physical::<u32>(scale).width;
+    let inner_width = window.inner_size().map_err(|e| e.to_string())?.width;
+    let gutter = (2.0 * MENU_GUTTER_X * scale).round() as u32;
+    let width = inner_width.saturating_sub(gutter);
+    if width == 0 {
+        return Ok(None);
+    }
     let Some(monitor) = window
         .monitor_from_point(
             f64::from(frame.x) + f64::from(width) / 2.0,
@@ -877,6 +893,15 @@ mod tests {
         let origin = offset_position(saved, 1.25, -1.0);
         assert_eq!(origin, Position { x: -580, y: 654 });
         assert_eq!(offset_position(origin, 1.25, 1.0), saved);
+    }
+
+    #[test]
+    fn pet_size_fits_the_work_area_after_display_scaling() {
+        let normal = Rect { x: 0.0, y: 0.0, width: 1920.0, height: 1040.0 };
+        assert_eq!(fit_pet_size(800, 1.0, &normal), 800);
+
+        let scaled_small = Rect { x: 0.0, y: 0.0, width: 1366.0, height: 768.0 };
+        assert_eq!(fit_pet_size(800, 1.5, &scaled_small), 455);
     }
 
     #[test]

@@ -471,7 +471,7 @@ export function MCPSettings() {
                 aria-label={t("settings.mcp.jsonConfig")} value={importText} aria-invalid={!!importError}
                 aria-describedby={importError ? "mcp-import-error" : undefined}
                 placeholder={'{\n  "mcpServers": {\n    "mysql": { "command": "node", "args": ["server.js"] }\n  }\n}'}
-                className="h-[360px] rounded-2xl text-text-base"
+                className="mcp-json-editor rounded-2xl text-text-base"
                 onChange={event => onJsonChange(event.target.value)} />
             </TabsContent>
           </Tabs>

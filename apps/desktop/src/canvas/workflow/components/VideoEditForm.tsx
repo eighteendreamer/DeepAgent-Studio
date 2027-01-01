@@ -238,7 +238,7 @@ export function VideoEditForm({ data, onUpdate }: {
       <Dialog open={editorOpen} onOpenChange={setEditorOpen}>
         <DialogContent backdropClassName="bg-black/60" className="w-[min(1080px,calc(100vw-48px))] max-w-none overflow-auto rounded-[24px] border border-white/10 bg-[var(--wf-panel)] p-0 text-white shadow-2xl">
           <CanvasDialogHeader title={t("canvas.videoEdit.title")} />
-          <div className="grid min-h-[560px] grid-cols-[minmax(0,1fr)_280px]">
+          <div className="wf-video-edit-grid grid grid-cols-[minmax(0,1fr)_280px]">
             <div className="flex min-w-0 flex-col bg-black/25 p-5">
               <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-lg bg-black">
                 {src && <video ref={editorVideoRef} src={src} controls className="max-h-[430px] max-w-full" onTimeUpdate={(event) => setPlayhead(event.currentTarget.currentTime)} />}
@@ -261,7 +261,7 @@ export function VideoEditForm({ data, onUpdate }: {
                 </div>
               </div>
             </div>
-            <aside className="border-l border-white/10 p-5">
+            <aside className="wf-video-edit-sidebar border-l border-white/10 p-5">
               <h3 className="text-xs font-medium text-white/80">{t("canvas.videoEdit.settings")}</h3>
               <p className="mt-1 text-[11px] leading-5 text-white/45">{t("canvas.videoEdit.trimHint")}</p>
               <div className="mt-5 space-y-4">

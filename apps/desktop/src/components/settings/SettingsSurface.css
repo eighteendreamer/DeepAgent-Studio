@@ -28,6 +28,16 @@
 .settings-navigation .settings-back svg { color: var(--theme-text-secondary); }
 .settings-navigation .settings-back:hover { background: var(--theme-hover); }
 .settings-navigation button:focus-visible { outline: 2px solid var(--theme-accent); outline-offset: -2px; }
+
+.mcp-json-editor {
+  height: min(360px, 42dvh);
+  min-height: 180px;
+}
+
+.hooks-editor {
+  height: min(281px, 38dvh);
+  min-height: 160px;
+}
 .settings-navigation .ui-active-highlight { background: var(--theme-ui-tint-strong, color-mix(in srgb, var(--theme-fg) 9%, transparent)); border-radius: 12px; }
 
 .settings-viewport {

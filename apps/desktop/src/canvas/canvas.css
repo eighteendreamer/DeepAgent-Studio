@@ -248,6 +248,66 @@ body:has(.studio-canvas) .lucide:not([stroke-width="0"]) {
   text-align: center;
 }
 
+.wf-video-edit-grid {
+  min-height: min(560px, calc(100dvh - 112px));
+}
+
+.wf-video-edit-grid > * {
+  min-width: 0;
+}
+
+.wf-video-edit-sidebar {
+  min-width: 0;
+  overflow-y: auto;
+}
+
+.wf-settings-dialog {
+  width: min(1180px, 94vw);
+  height: min(760px, 90dvh);
+}
+
+.wf-settings-nav {
+  width: 180px;
+}
+
+@media (max-width: 760px) {
+  .wf-video-edit-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .wf-video-edit-sidebar {
+    border-top: 1px solid rgb(255 255 255 / 10%);
+    border-left: 0;
+  }
+}
+
+@media (max-width: 560px) {
+  .wf-settings-dialog {
+    width: calc(100vw - 24px);
+    height: min(760px, calc(100dvh - 24px));
+  }
+
+  .wf-settings-dialog > div {
+    flex-direction: column;
+  }
+
+  .wf-settings-nav {
+    width: 100%;
+    flex-direction: row;
+    gap: 2px;
+    overflow-x: auto;
+    border-right: 0 !important;
+    border-bottom: 1px solid rgb(255 255 255 / 10%);
+    padding: 8px;
+  }
+
+  .wf-settings-nav button {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+}
+
 .wf-empty[data-mode="professional"] {
   width: 288px;
 }

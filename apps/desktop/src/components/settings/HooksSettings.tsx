@@ -490,7 +490,7 @@ export function HooksSettings() {
           aria-label={t("settings.hooks.editorTitle")}
           rows={12}
           placeholder={PLACEHOLDER}
-          className={`block h-[281px] w-full resize-y rounded-[14px] border bg-hover-bg p-4 font-mono text-[13px] leading-[21px] text-text-base outline-none transition-colors ${
+          className={`hooks-editor block w-full resize-y rounded-[14px] border bg-hover-bg p-4 font-mono text-[13px] leading-[21px] text-text-base outline-none transition-colors ${
             valid
               ? "border-border-theme focus:border-text-secondary"
               : "border-red-400 focus:border-red-500"

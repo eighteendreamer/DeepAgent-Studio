@@ -67,12 +67,10 @@ export function CanvasSettingsDialog() {
   return (
     <Dialog open={settingsOpen} onOpenChange={(open) => { if (!open) closeSettings(); }}>
       <DialogContent
-        className="wf-settings !rounded-[22px] p-0"
+        className="wf-settings wf-settings-dialog !rounded-[22px] p-0"
         backdropClassName="bg-black/60"
         zIndexClass="z-[10000]"
         style={{
-          width: 1180,
-          height: 760,
           maxWidth: "94vw",
           maxHeight: "90vh",
           background: "var(--wf-panel)",
@@ -82,9 +80,8 @@ export function CanvasSettingsDialog() {
       >
         <DialogTitle className="sr-only">{t("canvas.settings")}</DialogTitle>
         <div className="flex h-full min-h-0">
-          <nav className="flex shrink-0 flex-col gap-[3px]"
+          <nav className="wf-settings-nav flex shrink-0 flex-col gap-[3px]"
             style={{
-              width: 180,
               borderRight: `1px solid ${NAV_BORDER}`,
               background: NAV_BG,
               padding: "12px 8px",
